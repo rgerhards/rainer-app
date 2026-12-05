@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from base64 import b32decode
 from datetime import timedelta
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
@@ -36,9 +37,10 @@ def https_client(**kwargs):
     return Client(HTTP_HOST=HOST, HTTPS="on", **kwargs)
 
 
-def otp(encrypted):
+def otp(encrypted, *, step=None):
     key = b32decode(totp_seed(encrypted))
-    step = int(time.time()) // 30
+    if step is None:
+        step = int(time.time()) // 30
     mac = hmac.new(key, struct.pack(">Q", step), "sha1").digest()
     offset = mac[-1] & 15
     return f"{(int.from_bytes(mac[offset : offset + 4], 'big') & 0x7FFFFFFF) % 1000000:06d}"
@@ -278,10 +280,18 @@ class WebAuthnTests(TestCase):
     def setUp(self):
         self.client = https_client()
         self.device = VirtualAuthenticator()
-        secret = console_bootstrap("rainer")
-        self.assertRedirects(self.client.post(reverse("accounts:login"), {
-            "username": "rainer", "password": secret,
+        self.claim_enrollment("rainer", self.client)
+
+    def claim_enrollment(self, username, browser):
+        secret = console_bootstrap(username)
+        self.assertRedirects(browser.post(reverse("accounts:login"), {
+            "username": username, "password": secret,
         }, secure=True), reverse("accounts:setup"), fetch_redirect_response=False)
+
+    def setup_post(self, action, browser=None, **data):
+        return (browser or self.client).post(
+            reverse("accounts:setup"), {"action": action, **data}, secure=True,
+        )
 
     def begin(self, purpose, payload=None, browser=None):
         response = (browser or self.client).post(
@@ -350,24 +360,94 @@ class WebAuthnTests(TestCase):
         key.refresh_from_db()
         self.assertEqual(key.counter, 4)
 
-    def test_complete_enrollment_then_security_key_login(self):
-        setup_url = reverse("accounts:setup")
-        self.client.post(setup_url, {
-            "action": "password", "password": PASSWORD, "confirmation": PASSWORD,
-        }, secure=True)
-        self.client.post(setup_url, {"action": "totp_start"}, secure=True)
+    def test_personal_enrollment_without_key_then_register_key(self):
+        self.setup_post("totp_start")
         enrollment = Enrollment.objects.get()
-        self.client.post(setup_url, {
-            "action": "totp_verify", "totp": otp(enrollment.totp),
-        }, secure=True)
+        verification = self.setup_post("totp_verify", totp=otp(enrollment.totp))
+        self.assertRedirects(verification, reverse("accounts:setup"), fetch_redirect_response=False)
+        self.assertIsNone(self.setup_post("issue_codes").context.get("codes"))
+
+        self.setup_post("password", password=PASSWORD, confirmation=PASSWORD)
+        # Replacing the seed invalidates the earlier verification.
+        self.setup_post("totp_start")
+        self.assertIsNone(self.setup_post("issue_codes").context.get("codes"))
+        enrollment = Enrollment.objects.get()
+        previous_step = int(time.time()) // 30 - 1
+        with patch("accounts.services.time") as service_time:
+            service_time.time.return_value = previous_step * 30
+            self.setup_post("totp_verify", totp=otp(enrollment.totp, step=previous_step))
+
+        self.assertEqual(self.setup_post("activate").status_code, 200)
+        self.assertFalse(Account.objects.get().user.is_active)
+        receipt = self.setup_post("issue_codes")
+        self.assertContains(receipt, "Wiederherstellungscodes")
+        self.assertEqual(self.setup_post("activate", confirmation="invalid").status_code, 200)
+        self.assertFalse(Account.objects.get().user.is_active)
+        self.assertFalse(RecoveryCode.objects.exists())
+
+        response = self.setup_post("activate", confirmation=receipt.context["confirmation"])
+        self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
+        self.assertEqual(set(RecoveryCode.objects.values_list("code_hash", flat=True)),
+                         {digest(code) for code in receipt.context["codes"]})
+        self.assertFalse(SecurityKey.objects.exists())
+
+        account = Account.objects.get()
+        response = password_login(self.client, account)
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+
+        options = self.begin("register", {"label": "Schlüssel"})
+        self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 200)
+        key = SecurityKey.objects.get()
+        self.assertIsNone(key.enrollment_id)
+        options = self.begin("test", {"key": key.pk})
+        response = self.complete("test", self.device.assertion(options, counter=1))
+        self.assertEqual(response.status_code, 200, response.content)
+        key.refresh_from_db()
+        self.assertIsNotNone(key.tested_at)
+
+    def test_emergency_enrollment_requires_two_tested_keys(self):
+        browser = https_client()
+        self.claim_enrollment("not-admin", browser)
+        account = Account.objects.get(emergency=True)
+        self.setup_post("password", browser, password=PASSWORD, confirmation=PASSWORD)
+        self.setup_post("totp_start", browser)
+        self.setup_post("totp_verify", browser, totp=otp(Enrollment.objects.get(account=account).totp))
+        self.assertIsNone(self.setup_post("issue_codes", browser).context.get("codes"))
+
+        for label in ("Erster Schlüssel", "Zweiter Schlüssel"):
+            device = VirtualAuthenticator()
+            options = self.begin("register", {"label": label}, browser)
+            response = self.complete("register", device.registration(options), browser)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertIsNone(self.setup_post("issue_codes", browser).context.get("codes"))
+            key = SecurityKey.objects.get(account=account, label=label)
+            options = self.begin("test", {"key": key.pk}, browser)
+            response = self.complete("test", device.assertion(options, counter=1), browser)
+            self.assertEqual(response.status_code, 200, response.content)
+
+        receipt = self.setup_post("issue_codes", browser)
+        self.assertContains(receipt, "Wiederherstellungscodes")
+        self.assertEqual(self.setup_post("activate", browser, confirmation="invalid").status_code, 200)
+        account.user.refresh_from_db()
+        self.assertFalse(account.user.is_active)
+        response = self.setup_post("activate", browser, confirmation=receipt.context["confirmation"])
+        self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
+        account.user.refresh_from_db()
+        self.assertTrue(account.user.is_active)
+        self.assertEqual(account.securitykey_set.filter(
+            enrollment__isnull=True, tested_at__isnull=False, revoked=False,
+        ).count(), 2)
+
+    def test_complete_enrollment_then_security_key_login(self):
+        self.setup_post("password", password=PASSWORD, confirmation=PASSWORD)
+        self.setup_post("totp_start")
+        self.setup_post("totp_verify", totp=otp(Enrollment.objects.get().totp))
 
         options = self.begin("register", {"label": "Schlüssel"})
         response = self.complete("register", self.device.registration(options))
         self.assertEqual(response.status_code, 200, response.content)
         key = SecurityKey.objects.get()
         self.assertIsNone(key.tested_at)
-        self.client.post(setup_url, {"action": "issue_codes"}, secure=True)
-        self.assertFalse(Account.objects.get().user.is_active)
 
         options = self.begin("test", {"key": key.pk})
         self.assertEqual(self.complete("test", self.device.assertion(
@@ -377,17 +457,12 @@ class WebAuthnTests(TestCase):
         response = self.complete("test", self.device.assertion(options, counter=1))
         self.assertEqual(response.status_code, 200, response.content)
 
-        response = self.client.post(setup_url, {"action": "issue_codes"}, secure=True)
+        response = self.setup_post("issue_codes")
         self.assertContains(response, "Wiederherstellungscodes")
         codes = response.context["codes"]
         self.assertFalse(Account.objects.get().user.is_active)
         self.assertFalse(RecoveryCode.objects.exists())
-        wrong = self.client.post(setup_url, {"action": "activate", "confirmation": "invalid"}, secure=True)
-        self.assertEqual(wrong.status_code, 200)
-        self.assertFalse(Account.objects.get().user.is_active)
-        activate = self.client.post(setup_url, {
-            "action": "activate", "confirmation": response.context["confirmation"],
-        }, secure=True)
+        activate = self.setup_post("activate", confirmation=response.context["confirmation"])
         self.assertRedirects(activate, reverse("accounts:login"), fetch_redirect_response=False)
         self.assertEqual(set(RecoveryCode.objects.values_list("code_hash", flat=True)),
                          {digest(code) for code in codes})
@@ -405,6 +480,12 @@ class WebAuthnTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json(), {"redirect": reverse("home")})
         self.assertEqual(self.complete("login", assertion).status_code, 400)
+        revoke = self.client.post(reverse("accounts:security"), {
+            "action": "revoke_key", "key": str(key.pk),
+        }, secure=True)
+        self.assertEqual(revoke.status_code, 403)
+        key.refresh_from_db()
+        self.assertFalse(key.revoked)
 
         second_browser = https_client()
         options = self.begin("login", browser=second_browser)

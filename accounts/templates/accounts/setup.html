@@ -3,6 +3,12 @@
 {% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
 {% block content %}
 <h1>Anmeldung für {{ enrollment.account.user.username }} einrichten</h1>
+{% if ready %}
+<form method="post">
+  {% csrf_token %}
+  <button class="button primary" type="submit" name="action" value="issue_codes">Weiter zu den Wiederherstellungscodes</button>
+</form>
+{% endif %}
 {% if enrollment.recovery_receipt %}
 <p>Wenn du das Fenster mit den Wiederherstellungscodes geschlossen hast, kannst du neue Codes ausgeben.</p>
 {% else %}
@@ -32,16 +38,10 @@
   {% if enrollment.account.emergency %}
   <p>Registriere zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene Sicherheitsschlüssel. Bewahre sie an verschiedenen Orten auf.</p>
   {% else %}
-  <p>Registriere und prüfe mindestens einen Sicherheitsschlüssel.</p>
+  <p>Optional: Du kannst jetzt einen Sicherheitsschlüssel registrieren oder ihn später unter „Kontosicherheit“ hinzufügen.</p>
   {% endif %}
   {% include "accounts/keys.html" %}
   {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
 </section>
-{% endif %}
-{% if ready %}
-<form method="post">
-  {% csrf_token %}
-  <button class="button primary" type="submit" name="action" value="issue_codes">Wiederherstellungscodes ausgeben</button>
-</form>
 {% endif %}
 {% endblock %}

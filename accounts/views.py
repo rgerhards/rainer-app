@@ -162,6 +162,8 @@ def recover(request):
 def enrollment_ready(enrollment):
     if not enrollment.password or enrollment.last_totp < 0:
         return False
+    if not enrollment.account.emergency:
+        return True
     count = SecurityKey.objects.filter(
         enrollment=enrollment, tested_at__isnull=False, revoked=False
     ).count()

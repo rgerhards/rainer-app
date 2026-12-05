@@ -52,7 +52,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist purchases. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 
-Für die Ersteinrichtung wird ein externer FIDO2-Schlüssel mit Benutzerverifikation und Unterstützung für gerätegebundene Passkeys benötigt. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
+Persönliche Konten können die Ersteinrichtung mit Passwort, bestätigtem TOTP und gesicherten Wiederherstellungscodes abschließen. Externe FIDO2-Schlüssel mit Benutzerverifikation und gerätegebundenen Passkeys lassen sich auch später hinzufügen. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
 
 ### Gmail und Import aus dem Chat
 
