@@ -1,0 +1,32 @@
+purchases/assisted_upload.py
+  h_95716f3de0caf5 4,8,24-25
+purchases/periods.py
+  h_95716f3de0caf5 1-127
+purchases/price_index.py
+  h_95716f3de0caf5 7,12,50-52,63-64,67-68,72-75
+purchases/test_views.py
+  h_95716f3de0caf5 74,124,147-228
+purchases/views.py
+  h_95716f3de0caf5 2,9,11-12,22,77-78,90-98,101,105-133,140,144,147,174,180-182,194-195,198-201,203-207,215-218,220-223,225-230,232-239,241-245,250,262-264,267,280-282,286-287,291-293,306-311,315-316,320,323,328,335,354,357,362,372-373,404
+static/css/purchase-periods.css
+  h_95716f3de0caf5 1-35
+templates/purchases/merchant_filter.html
+  h_95716f3de0caf5 4
+templates/purchases/overview.html
+  h_95716f3de0caf5 2,4,9,12,19-40,45,47-48,65,69-87,90,93,109,112-118,143,171,213,225,235
+templates/purchases/period_fields.html
+  h_95716f3de0caf5 1-7
+templates/purchases/prices.html
+  h_95716f3de0caf5 4,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac3647fded89beafd7d3b0f4bd00508cc8268238",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
