@@ -1,0 +1,14 @@
+purchases/test_views.py
+  h_95716f3de0caf5 356-360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a91eee4d98133b0f2633d8ccd3712f489a945d0",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
