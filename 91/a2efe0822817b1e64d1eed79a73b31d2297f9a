@@ -1,0 +1,14 @@
+static/js/purchase-periods.js
+  h_95716f3de0caf5 24,37-41,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "91a2efe0822817b1e64d1eed79a73b31d2297f9a",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
