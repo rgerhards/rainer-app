@@ -2,6 +2,7 @@
 !requirements.txt
 !requirements-auth.txt
 !requirements-purchases.txt
+!requirements-health.txt
 !manage.py
 !accounts/
 !accounts/**
@@ -9,6 +10,8 @@
 !core/**
 !purchases/
 !purchases/**
+!health/
+!health/**
 !static/
 !static/**
 !templates/

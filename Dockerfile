@@ -11,18 +11,20 @@ RUN apt-get update \
     && groupadd --system --gid 10001 rainer-app \
     && useradd --system --uid 10001 --gid 10001 --no-create-home rainer-app
 
-COPY requirements.txt requirements-auth.txt requirements-purchases.txt ./
+COPY requirements.txt requirements-auth.txt requirements-purchases.txt requirements-health.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY manage.py ./
 COPY accounts/ accounts/
 COPY core/ core/
 COPY purchases/ purchases/
+COPY health/ health/
 COPY static/ static/
 COPY templates/ templates/
 
 RUN DJANGO_SECRET_KEY=collectstatic-build-placeholder \
     APP_ORIGIN=https://collectstatic.invalid \
+    APP_MODULES="purchases health" \
     python manage.py collectstatic --noinput
 
 USER 10001:10001

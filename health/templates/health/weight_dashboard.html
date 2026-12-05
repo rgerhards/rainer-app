@@ -1,0 +1,65 @@
+{% load static %}
+<div class="weight-summary">
+  <section class="card stat stat-main" aria-labelledby="weight-current">
+    <h2 id="weight-current">Aktuelles Gewicht</h2>
+    <p class="stat-value">{{ history.latest.kilograms|floatformat:"-3" }} kg</p>
+    <p>Messung am <time datetime="{{ history.latest.measured_at|date:'c' }}">{{ history.latest.measured_at|date:"d.m.Y" }}</time>.</p>
+    {% if history.latest_older_than_four_weeks %}<p>Die Messung liegt vor dem ausgewerteten 28-Tage-Zeitraum.</p>{% endif %}
+    {% if history.latest_missing %}<p>Fehlte bei einem späteren Google-Abruf.</p>{% endif %}
+  </section>
+  <section class="card stat" aria-labelledby="weight-recent">
+    <h2 id="weight-recent">Letzte vier Wochen</h2>
+    {% if history.recent_count > 1 %}
+      <p class="stat-value">{% if history.change > 0 %}+{% endif %}{{ history.change|floatformat:"-3" }} kg</p>
+      <p>{{ history.first.kilograms|floatformat:"-3" }} kg am {{ history.first.measured_at|date:"d.m.Y" }} · {{ history.last.kilograms|floatformat:"-3" }} kg am {{ history.last.measured_at|date:"d.m.Y" }}</p>
+    {% elif history.recent_count %}
+      <p>Eine Messung am {{ history.last.measured_at|date:"d.m.Y" }}. Für eine Veränderung sind mindestens zwei Messungen nötig.</p>
+    {% else %}
+      <p>Keine Messung in diesem Zeitraum.</p>
+    {% endif %}
+    <p>{{ history.start|date:"d.m.Y" }} – {{ history.today|date:"d.m.Y" }}</p>
+  </section>
+</div>
+
+{% if history.outliers %}
+  <p class="notice">
+    {% with count=history.outliers|length %}{% if count == 1 %}Ein auffälliger Messwert wurde{% else %}{{ count }} auffällige Messwerte wurden{% endif %}{% endwith %}
+    im Diagramm und in den Kennzahlen ausgelassen. Die Werte bleiben im Messverlauf gespeichert.
+    {% if only_outliers %}<a href="?auffaellig=0#history-title">Alle Messwerte anzeigen</a>{% else %}<a href="?auffaellig=1#history-title">Auffällige Messwerte ansehen</a>{% endif %}
+  </p>
+{% endif %}
+
+<figure id="weight-chart" class="card weight-chart" hidden>
+  <figcaption class="card-heading"><h2>Gewicht</h2></figcaption>
+  <div class="weight-chart-controls">
+    <label for="weight-chart-year">Jahr<select id="weight-chart-year"></select></label>
+    <label for="weight-chart-start-year" hidden>Von Jahr<select id="weight-chart-start-year"></select></label>
+    <label for="weight-chart-end-year" hidden>Bis Jahr<select id="weight-chart-end-year"></select></label>
+    <label for="weight-chart-quarter">Quartal
+      <select id="weight-chart-quarter">
+        <option value="0">Ganzes Jahr</option>
+        <option value="1">1. Quartal</option>
+        <option value="2">2. Quartal</option>
+        <option value="3">3. Quartal</option>
+        <option value="4">4. Quartal</option>
+      </select>
+    </label>
+    <div class="weight-chart-zoom" role="group" aria-label="Diagramm vergrößern oder verkleinern">
+      <button class="button secondary" type="button" id="weight-chart-zoom-out" aria-label="Verkleinern">−</button>
+      <button class="button secondary" type="button" id="weight-chart-zoom-in" aria-label="Vergrößern">+</button>
+      <button class="button subtle" type="button" id="weight-chart-reset">Zoom zurücksetzen</button>
+    </div>
+  </div>
+  <ul class="weight-chart-legend">
+    <li class="weight-chart-measurement">Messung</li>
+    <li class="weight-chart-average">Gleitender Mittelwert aus 7 Messungen</li>
+    {% if history.has_missing %}<li class="weight-chart-missing">Fehlte bei einem späteren Google-Abruf</li>{% endif %}
+  </ul>
+  <p class="weight-chart-status" id="weight-chart-range" role="status"></p>
+  <canvas role="img" aria-label="Zeitreihe in Kilogramm. Die Messwerte stehen auch in der Tabelle unten."></canvas>
+  <p class="weight-chart-reading" id="weight-chart-reading"></p>
+  <p class="weight-chart-hint" id="weight-chart-hint">Zum Vergrößern einen Zeitraum im Diagramm aufziehen.</p>
+</figure>
+<noscript><p>Für das interaktive Diagramm ist JavaScript erforderlich. Die Messwerte stehen in der Tabelle.</p></noscript>
+{{ history.series|json_script:"weight-chart-data" }}
+<script src="{% static 'health/weight-history.js' %}" defer></script>

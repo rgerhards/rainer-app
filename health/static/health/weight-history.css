@@ -1,0 +1,73 @@
+.weight-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.weight-summary .stat p + p { margin-top: 5px; }
+.weight-sync { margin-bottom: 14px; }
+.weight-sync > p { margin: 0 20px 10px; }
+.weight-sync .detail-actions { padding: 0 20px 18px; }
+
+.weight-chart {
+  margin: 0 0 14px;
+  padding: 0 20px 16px;
+}
+
+.weight-chart .card-heading { padding-inline: 0; }
+.weight-chart-controls,
+.weight-chart-zoom {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.weight-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 14px 0 7px;
+  padding: 0;
+  list-style: none;
+  font-size: .86rem;
+}
+
+.weight-chart-legend li { display: flex; align-items: center; gap: 7px; }
+.weight-chart-legend li::before {
+  content: "";
+  width: 18px;
+  height: 3px;
+  background: #4285f4;
+  border-radius: 2px;
+}
+
+.weight-chart-legend .weight-chart-average::before { background: #ea4335; }
+.weight-chart-legend .weight-chart-missing::before {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-inline: 4px;
+  border: 2px solid #4285f4;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.weight-chart canvas {
+  display: block;
+  width: 100%;
+  height: clamp(245px, 42vw, 390px);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.weight-chart-status,
+.weight-chart-reading,
+.weight-chart-hint { color: var(--muted); font-size: .84rem; }
+.weight-chart-reading { min-height: 1.4em; }
+.weight-chart-hint { margin-top: 3px; }
+
+@media (max-width: 520px) {
+  .weight-chart { padding-inline: 12px; }
+}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Körpergewicht · Rainer{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'health/weight-history.css' %}">
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Körpergewicht</h1>
+    <p>Persönliche Gewichtsmessungen aus Google Health.</p>
+  </div>
+  <div class="page-actions">
+    {% if connection %}
+      <form method="post" action="{% url 'health:sync' %}">
+        {% csrf_token %}
+        <button class="button primary" type="submit"{% if running %} disabled{% endif %}>Messwerte abrufen</button>
+      </form>
+      {% if connection.archive_authorized %}<a class="button secondary" href="{% url 'health:archive' %}">Gesundheitsarchiv</a>{% endif %}
+    {% else %}
+      <a class="button primary" href="{% url 'health:disclosure' %}">Google Health verbinden</a>
+    {% endif %}
+  </div>
+</header>
+
+{% if history %}
+  {% include "health/weight_dashboard.html" %}
+{% endif %}
+
+{% if connection %}
+  <section class="card weight-sync" aria-labelledby="sync-title">
+    <div class="card-heading"><h2 id="sync-title">Google Health</h2></div>
+    <p>
+      {% if running %}
+        Abruf läuft.
+      {% elif connection.sync_id %}
+        Der letzte Abruf wurde unterbrochen. Du kannst ihn erneut starten.
+      {% elif connection.last_error %}
+        {{ connection.get_last_error_display }}
+      {% elif connection.archive_authorized and connection.last_succeeded_at %}
+        Den Abrufstand je Datentyp findest du im Gesundheitsarchiv.
+      {% elif connection.last_succeeded_at %}
+        {{ connection.last_count }} Messungen beim letzten Abruf.
+      {% else %}
+        Bereit für den ersten Abruf.
+      {% endif %}
+    </p>
+    {% if connection.last_succeeded_at %}
+      <p>Letzter erfolgreicher Abruf am {{ connection.last_succeeded_at|date:"d.m.Y" }} um {{ connection.last_succeeded_at|time:"H:i" }} Uhr.</p>
+    {% endif %}
+    <div class="detail-actions">
+      <a class="button secondary" href="{% url 'health:disclosure' %}">{% if connection.archive_authorized %}Zugang erneuern{% else %}Gesundheitsarchiv freigeben{% endif %}</a>
+      <a class="button subtle" href="{% url 'health:removal' %}">Verbindung und Daten entfernen</a>
+    </div>
+  </section>
+{% endif %}
+
+<section class="card" aria-labelledby="history-title">
+  <div class="card-heading"><h2 id="history-title">Messverlauf</h2></div>
+  {% if error %}
+    <p class="notice warning">{{ error }}</p>
+  {% elif page %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Messzeit</th><th scope="col">Gewicht</th><th scope="col">Google Health</th></tr></thead>
+        <tbody>
+          {% for measurement, missing_once, outlier in page %}
+            <tr>
+              <td><time datetime="{{ measurement.measured_at|date:'c' }}">{{ measurement.measured_at|date:"d.m.Y H:i" }}</time></td>
+              <td>{{ measurement.kilograms|floatformat:"-3" }} kg{% if outlier %} · Auffälliger Messwert{% endif %}</td>
+              <td>{% if missing_once %}Fehlte bei einem späteren Abruf{% else %}Importiert{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+      <nav class="detail-actions" aria-label="Messverlauf">
+        {% if page.has_previous %}<a class="button secondary" href="?{% if only_outliers %}auffaellig=1&amp;{% endif %}seite={{ page.previous_page_number }}">Neuere Messungen</a>{% endif %}
+        <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="button secondary" href="?{% if only_outliers %}auffaellig=1&amp;{% endif %}seite={{ page.next_page_number }}">Ältere Messungen</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p>Es sind noch keine Messungen gespeichert.</p>
+  {% endif %}
+</section>
+{% endblock %}

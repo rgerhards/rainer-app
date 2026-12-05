@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Gesundheitsarchiv · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Gesundheitsarchiv</h1>
+    <p>Persönliche Messungen und Zusammenfassungen aus Google Health.</p>
+  </div>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:overview' %}">Zum Gewicht</a>
+  </div>
+</header>
+
+<section class="card" aria-labelledby="archive-data">
+  <div class="card-heading"><h2 id="archive-data">Archivierte Messwerte</h2></div>
+  <form method="get" class="detail-actions">
+    <label for="archive-kind">Datentyp
+      <select id="archive-kind" name="typ">
+        {% for kind in kinds %}<option value="{{ kind.key }}"{% if kind == spec %} selected{% endif %}>{{ kind.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label for="archive-day">Datum<input type="date" id="archive-day" name="tag" value="{{ day|date:'Y-m-d' }}" required></label>
+    <button class="button primary" type="submit">Anzeigen</button>
+  </form>
+  <p>Tageswerte und Sitzungen sind dem von Google erfassten Ortsdatum zugeordnet. Stundenwerte und Einzelmessungen verwenden UTC. Schlafsitzungen erscheinen am Datum ihres Endes.</p>
+  {% if error %}
+    <p class="notice warning">{{ error }}</p>
+  {% elif rows %}
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Zeit oder Zeitraum</th><th scope="col">Messwert</th><th scope="col">Quelle</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{% if row.start %}{{ row.start }}{% else %}{{ day|date:"d.m.Y" }}{% endif %}{% if row.end %} – {{ row.end }}{% endif %}</td>
+              <td>
+                {% if row.activity %}{{ row.activity }}{% endif %}
+                {% for label, value, unit in row.metrics %}{% if row.activity or not forloop.first %} · {% endif %}{{ label }} {{ value }}{% if unit %} {{ unit }}{% endif %}{% empty %}{% if not row.activity %}Kein Messwert gemeldet{% endif %}{% endfor %}
+                {% if row.estimated %} · Schätzung von Google{% endif %}
+              </td>
+              <td>{{ row.origin|default:"Google Health (ohne Quellenangabe)" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+      <nav class="detail-actions" aria-label="Archivierte Messwerte">
+        {% if page.has_previous %}<a class="button secondary" href="?typ={{ spec.key }}&amp;tag={{ day|date:'Y-m-d' }}&amp;seite={{ page.previous_page_number }}">Zurück</a>{% endif %}
+        <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="button secondary" href="?typ={{ spec.key }}&amp;tag={{ day|date:'Y-m-d' }}&amp;seite={{ page.next_page_number }}">Weiter</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p>Für dieses Datum sind keine Werte archiviert.</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="archive-progress">
+  <div class="card-heading"><h2 id="archive-progress">Abrufstand</h2></div>
+  {% if connection.retry_at %}<p>Google hat den Abruf begrenzt. Ein neuer Versuch ist ab {{ connection.retry_at|date:"d.m.Y H:i" }} möglich.</p>{% endif %}
+  {% if archive_start %}<p>Der historische Abruf reicht bis zum konfigurierten Startdatum {{ archive_start|date:"d.m.Y" }} zurück. Google kann je nach Gerät und Zeitraum weniger Daten liefern.</p>{% endif %}
+  {% if blocked %}<p>Blockierte Zeitfenster lassen sich manuell über „Messwerte abrufen“ in der Gewichtsansicht erneut versuchen.</p>{% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Datentyp</th><th scope="col">Abgefragtes Zeitfenster</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        {% for kind, stream in status %}
+          <tr>
+            <td>{{ kind.label }}</td>
+            <td>{% if stream.fresh_until %}{{ stream.history_before|date:"d.m.Y" }} bis vor {{ stream.fresh_until|date:"d.m.Y" }}{% else %}Noch kein Fenster abgeschlossen{% endif %}</td>
+            <td>
+              {% if stream.last_error %}{{ stream.get_last_error_display }}
+              {% elif stream.window_start %}Teilabruf gespeichert. Der nächste Abruf setzt hier fort.
+              {% elif stream.fresh_until and archive_start and stream.history_before > archive_start %}Ältere Zeitfenster stehen noch aus.
+              {% elif stream.fresh_until %}Historischer Abruf abgeschlossen.
+              {% else %}Noch kein Abruf abgeschlossen.{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -4,3 +4,4 @@ gunicorn>=23,<27
 whitenoise>=6.8,<7
 -r requirements-auth.txt
 -r requirements-purchases.txt
+-r requirements-health.txt

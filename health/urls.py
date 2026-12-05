@@ -1,0 +1,15 @@
+from django.urls import path
+
+from . import views
+
+app_name = "health"
+urlpatterns = [
+    path("", views.overview, name="overview"),
+    path("archiv/", views.archive, name="archive"),
+    path("google/datennutzung/", views.disclosure, name="disclosure"),
+    path("google/verbinden/", views.connect, name="connect"),
+    path("google/rueckkehr/", views.oauth_callback, name="oauth_callback"),
+    path("google/abrufen/", views.sync, name="sync"),
+    path("google/daten-entfernen/", views.removal, name="removal"),
+    path("google/daten-loeschen/", views.remove, name="remove"),
+]

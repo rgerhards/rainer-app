@@ -1,0 +1,93 @@
+from django.conf import settings
+from django.db import models
+
+
+class GoogleHealthConnection(models.Model):
+    class Error(models.TextChoices):
+        CONFIG = "config", "Google Health ist auf dem Server nicht vollständig eingerichtet."
+        TOKEN = "token", "Der Zugriff ist abgelaufen oder wurde widerrufen. Bitte erneut verbinden."
+        NOT_LINKED = "not_linked", (
+            "Melde dich zuerst mit diesem Konto in der Google-Health-App an "
+            "oder übertrage dein bisheriges Fitbit-Konto zu Google. Verbinde den Zugang danach erneut."
+        )
+        ACCESS = "access", "Google Health verweigert den Lesezugriff. Bitte API und Freigabe prüfen."
+        NETWORK = "network", "Google Health ist vorübergehend nicht erreichbar. Bitte erneut versuchen."
+        RATE_LIMIT = "rate_limit", "Google Health hat zu viele Anfragen erhalten. Der Abruf wird später fortgesetzt."
+        RESPONSE = "response", "Google Health hat unerwartete Messdaten zurückgegeben."
+        LIMIT = "limit", "Der Abruf hat sein Zeit- oder Seitenlimit erreicht. Bitte erneut versuchen."
+        PAGE_TOKEN = "page_token", "Die Google-Abrufseite ist abgelaufen. Das Zeitfenster wird erneut abgefragt."
+        WINDOW_SIZE = "window_size", "Zeitfenster blockiert. Google Health hat zu viele Seiten geliefert."
+        PAGE_BLOCKED = "page_blocked", "Zeitfenster blockiert. Google hat die Fortsetzung wiederholt abgelehnt."
+
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    encrypted_google_user_id = models.BinaryField()
+    encrypted_refresh_token = models.BinaryField()
+    sync_id = models.UUIDField(null=True)
+    last_started_at = models.DateTimeField(null=True)
+    last_succeeded_at = models.DateTimeField(null=True)
+    last_count = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=20, choices=Error.choices, blank=True)
+    archive_authorized = models.BooleanField(default=False)
+    encrypted_archive_key = models.BinaryField(null=True)
+    retry_at = models.DateTimeField(null=True)
+
+
+class GoogleHealthAuthorization(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    session_hash = models.CharField(max_length=64)
+    state_hash = models.CharField(max_length=64)
+    encrypted_verifier = models.BinaryField()
+    expires_at = models.DateTimeField()
+    consumed = models.BooleanField(default=False)
+    archive_consent = models.BooleanField(default=False)
+
+
+class WeightMeasurement(models.Model):
+    connection = models.ForeignKey(GoogleHealthConnection, on_delete=models.CASCADE)
+    source_key = models.CharField(max_length=64)
+    encrypted_payload = models.BinaryField()
+    position = models.PositiveIntegerField()
+    missing_once = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "source_key"], name="health_weight_source_key"),
+        ]
+        indexes = [models.Index(fields=["connection", "position"], name="health_weight_timeline")]
+
+
+class ArchiveStream(models.Model):
+    connection = models.ForeignKey(GoogleHealthConnection, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=32)
+    fresh_until = models.DateField(null=True)
+    history_before = models.DateField(null=True)
+    window_start = models.DateField(null=True)
+    window_end = models.DateField(null=True)
+    window_backfill = models.BooleanField(default=False)
+    prefer_history = models.BooleanField(default=False)
+    encrypted_page_token = models.BinaryField(null=True)
+    page_number = models.PositiveIntegerField(default=0)
+    window_restarts = models.PositiveIntegerField(default=0)
+    last_attempted_at = models.DateTimeField(null=True)
+    last_succeeded_at = models.DateTimeField(null=True)
+    last_fresh_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=20, choices=GoogleHealthConnection.Error.choices, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["connection", "kind"], name="health_archive_stream"),
+        ]
+
+
+class ArchiveMeasurement(models.Model):
+    stream = models.ForeignKey(ArchiveStream, on_delete=models.CASCADE)
+    source_key = models.CharField(max_length=64)
+    day_key = models.CharField(max_length=64)
+    encrypted_payload = models.BinaryField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["stream", "source_key"], name="health_archive_source"),
+        ]
+        indexes = [models.Index(fields=["stream", "day_key", "id"], name="health_archive_day")]
