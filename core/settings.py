@@ -18,8 +18,6 @@ WEBAUTHN_RP_ID = origin.hostname
 ALLOWED_HOSTS = [origin.hostname]
 CSRF_TRUSTED_ORIGINS = [WEBAUTHN_ORIGIN]
 AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
-WEBAUTHN_YUBIKEY_AAGUIDS = os.environ.get("WEBAUTHN_YUBIKEY_AAGUIDS", "").split()
-WEBAUTHN_YUBIKEY_ROOTS = os.environ.get("WEBAUTHN_YUBIKEY_ROOTS", "").split()
 INSTALLED_APPS = [
     "core", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",

@@ -1,10 +1,8 @@
 import json
 from datetime import timedelta
-from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from cryptography import x509
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.db import IntegrityError, transaction
@@ -14,8 +12,6 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
-from fido2.attestation import AttestationType, PackedAttestation
-from fido2.attestation.base import InvalidAttestation
 from fido2.server import Fido2Server
 from fido2.webauthn import (
     AttestationConveyancePreference,
@@ -29,7 +25,6 @@ from fido2.webauthn import (
     ResidentKeyRequirement,
     UserVerificationRequirement,
 )
-from OpenSSL import crypto
 
 from .models import Account, Challenge, Enrollment, SecurityKey
 from .services import (
@@ -46,35 +41,9 @@ from .services import (
 UV_REQUIRED = UserVerificationRequirement.REQUIRED
 BACKUP_FLAGS = AuthenticatorData.FLAG.BE | AuthenticatorData.FLAG.BS
 CEREMONY_ERRORS = (
-    AssertionError, InvalidAttestation, KeyError, TypeError, ValueError, IndexError,
+    AssertionError, KeyError, TypeError, ValueError, IndexError,
     OSError, AttributeError, RecursionError, RequestDataTooBig,
-    crypto.Error, crypto.X509StoreContextError,
 )
-
-
-def verify_attestation(attestation, client_data_hash):
-    allowlist = getattr(settings, "WEBAUTHN_YUBIKEY_AAGUIDS", ())
-    root_paths = getattr(settings, "WEBAUTHN_YUBIKEY_ROOTS", ())
-    if not allowlist or not root_paths or attestation.fmt != "packed":
-        raise ValueError("Trusted YubiKey attestation required.")
-    data = attestation.auth_data.credential_data
-    if data is None or not data.aaguid or UUID(bytes=data.aaguid) not in {
-        UUID(value) for value in allowlist
-    }:
-        raise ValueError("Authenticator model is not approved.")
-
-    result = PackedAttestation().verify(
-        attestation.att_stmt, attestation.auth_data, client_data_hash
-    )
-    if result.attestation_type != AttestationType.BASIC or not result.trust_path:
-        raise ValueError("Manufacturer attestation required.")
-
-    store = crypto.X509Store()
-    for path in root_paths:
-        for root in x509.load_pem_x509_certificates(Path(path).read_bytes()):
-            store.add_cert(crypto.X509.from_cryptography(root))
-    chain = [crypto.load_certificate(crypto.FILETYPE_ASN1, cert) for cert in result.trust_path]
-    crypto.X509StoreContext(store, chain[0], chain[1:]).verify_certificate()
 
 
 def server():
@@ -91,15 +60,14 @@ def server():
         raise ValueError("WebAuthn requires the configured HTTPS host as RP ID.")
     service = Fido2Server(
         PublicKeyCredentialRpEntity(id=rp_id, name="Persönliche Assistenz"),
-        attestation=AttestationConveyancePreference.DIRECT,
+        attestation=AttestationConveyancePreference.NONE,
         verify_origin=lambda supplied: supplied == origin,
-        verify_attestation=verify_attestation,
     )
     service.timeout = 90_000
     return service
 
 
-def rejected(message="YubiKey-Vorgang fehlgeschlagen.", status=400):
+def rejected(message="Sicherheitsschlüssel-Vorgang fehlgeschlagen.", status=400):
     return JsonResponse({"error": message}, status=status)
 
 
@@ -163,7 +131,7 @@ def begin(request, purpose):
         if purpose == "register":
             label = body.get("label", "").strip()
             if not 1 <= len(label) <= 80:
-                return rejected("Gib dem YubiKey einen Namen.")
+                return rejected("Gib dem Sicherheitsschlüssel einen Namen.")
             keys = SecurityKey.objects.filter(revoked=False)
             if enrollment is not None:
                 keys = keys.exclude(account=account, enrollment__isnull=True)

@@ -28,14 +28,14 @@
   {% endif %}
 </section>
 <section>
-  <h2>YubiKeys</h2>
+  <h2>Sicherheitsschlüssel</h2>
   {% if enrollment.account.emergency %}
-  <p>Registriere zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene YubiKeys. Bewahre sie an verschiedenen Orten auf.</p>
+  <p>Registriere zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene Sicherheitsschlüssel. Bewahre sie an verschiedenen Orten auf.</p>
   {% else %}
-  <p>Registriere und prüfe mindestens einen YubiKey.</p>
+  <p>Registriere und prüfe mindestens einen Sicherheitsschlüssel.</p>
   {% endif %}
   {% include "accounts/keys.html" %}
-  {% include "accounts/key_form.html" with purpose="register" caption="YubiKey registrieren" %}
+  {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
 </section>
 {% endif %}
 {% if ready %}

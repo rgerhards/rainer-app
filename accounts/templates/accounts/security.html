@@ -4,10 +4,10 @@
 {% block content %}
 <h1>Kontosicherheit</h1>
 <section>
-  <h2>YubiKeys</h2>
+  <h2>Sicherheitsschlüssel</h2>
   {% include "accounts/keys.html" %}
   {% if fresh %}
-    {% include "accounts/key_form.html" with purpose="register" caption="YubiKey registrieren" %}
+    {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
   {% else %}
     <p><a href="{% url 'accounts:login' %}">Für Änderungen erneut anmelden</a></p>
   {% endif %}
@@ -29,7 +29,7 @@
     </form>
   {% endif %}
   {% else %}
-    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut mit YubiKey anmelden</a></p>
+    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut mit Sicherheitsschlüssel anmelden</a></p>
   {% endif %}
 </section>
 {% endblock %}

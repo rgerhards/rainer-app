@@ -12,6 +12,9 @@ urlpatterns = [
     path("wiederherstellen/", views.recover, name="recover"),
     path("sicherheit/", views.security, name="security"),
     path("notfall/", views.emergency, name="emergency"),
+    # Compatibility for already-open enrollment forms.
     path("yubikey/<str:purpose>/start/", webauthn.begin, name="webauthn_begin"),
     path("yubikey/<str:purpose>/abschliessen/", webauthn.complete, name="webauthn_complete"),
+    path("passkey/<str:purpose>/start/", webauthn.begin, name="webauthn_begin"),
+    path("passkey/<str:purpose>/abschliessen/", webauthn.complete, name="webauthn_complete"),
 ]

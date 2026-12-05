@@ -52,7 +52,7 @@ for (const form of document.querySelectorAll("form[data-webauthn]")) {
     button.disabled = true;
     try {
       if (!window.isSecureContext || !window.PublicKeyCredential) {
-        status.textContent = "Dieser Browser unterstützt YubiKeys nur in einem sicheren Kontext.";
+        status.textContent = "Dieser Browser unterstützt Sicherheitsschlüssel nur in einem sicheren Kontext.";
         return;
       }
       status.textContent = "Folge den Hinweisen deines Browsers.";
@@ -71,7 +71,7 @@ for (const form of document.querySelectorAll("form[data-webauthn]")) {
     } catch (error) {
       status.textContent = error.name === "Error" && error.message
         ? error.message
-        : "YubiKey-Vorgang fehlgeschlagen. Prüfe den Schlüssel und versuche es erneut.";
+        : "Sicherheitsschlüssel-Vorgang fehlgeschlagen. Prüfe den Schlüssel und versuche es erneut.";
     } finally {
       button.disabled = false;
     }

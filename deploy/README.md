@@ -4,7 +4,7 @@
 
 Das Dockerfile im Repository-Stamm erstellt das Linux-Image für den Compose-Dienst `app`. Es sammelt statische Dateien beim Build. Zur Laufzeit liefert WhiteNoise sie aus. Gunicorn lauscht innerhalb des Containers auf Port 8137 und läuft mit UID und GID 10001. Der Reverse Proxy übernimmt HTTPS und ist der einzige Zugang zum Webdienst.
 
-Die Compose-Konfiguration auf dem Zielhost lädt die Laufzeitwerte aus `/etc/rainerapp/app.env`. Die Tabelle unten beschreibt die verwendeten Einstellungen. `APP_ORIGIN` muss dem festen HTTPS-Namen entsprechen. Unter `WEBAUTHN_YUBIKEY_ROOTS` stehen die Pfade innerhalb des Containers. Die schreibgeschützt eingebundenen PEM-Dateien müssen für UID 10001 lesbar sein. PostgreSQL benötigt einen eigenen persistenten Speicher.
+Die Compose-Konfiguration auf dem Zielhost lädt die Laufzeitwerte aus `/etc/rainerapp/app.env`. Die Tabelle unten beschreibt die verwendeten Einstellungen. `APP_ORIGIN` muss dem festen HTTPS-Namen entsprechen. PostgreSQL benötigt einen eigenen persistenten Speicher.
 
 Nachdem PostgreSQL läuft, im Verzeichnis der Compose-Konfiguration die Migrationen und den Deployment-Check mit dem Anwendungsimage ausführen. Anschließend den Webdienst starten und die HTTPS-Anmeldeseite über seinen regulären Namen prüfen.
 
@@ -48,13 +48,11 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | APP_TRUST_PROXY | 1 für den exklusiven, korrekt konfigurierten lokalen Reverse Proxy |
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
-| WEBAUTHN_YUBIKEY_AAGUIDS | Explizit freigegebene AAGUIDs der eigenen Modelle, per Leerzeichen getrennt |
-| WEBAUTHN_YUBIKEY_ROOTS | Absolute Pfade zu verifizierten Yubico-Attestierungswurzeln im PEM-Format, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
 | APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist purchases. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 
-Passende Vertrauensanker und Modellkennungen müssen anhand der Herstellerangaben zu den tatsächlich verwendeten YubiKeys ausgewählt werden. Die Ersteinrichtung lehnt eine fehlende Vertrauenskonfiguration ab. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
+Für die Ersteinrichtung wird ein externer FIDO2-Schlüssel mit Benutzerverifikation und Unterstützung für gerätegebundene Passkeys benötigt. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
 
 ### Gmail und Import aus dem Chat
 

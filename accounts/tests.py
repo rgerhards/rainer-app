@@ -2,18 +2,15 @@ import hashlib
 import hmac
 import secrets
 import struct
-import tempfile
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from base64 import b32decode
 from datetime import timedelta
-from pathlib import Path
 
-from cryptography import x509
 from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.contrib.auth import get_user_model
 from django.db import close_old_connections
@@ -32,7 +29,6 @@ from .services import console_bootstrap, digest, new_totp, totp_seed
 HOST = "rainer.test"
 ORIGIN = f"https://{HOST}"
 PASSWORD = "eine zufaellige Kette 59382!"
-AAGUID = uuid.UUID("49c1d57f-9f75-4af0-915b-1e85f1ed2b21")
 UP_UV = AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV
 
 
@@ -232,37 +228,18 @@ class AccountTests(TestCase):
         self.assertEqual(emergency_client.post(emergency_url, data, secure=True).status_code, 403)
 
 
-def make_certificate(name, key, *, issuer=None, issuer_key=None, ca=False):
-    now = timezone.now()
-    common_name = x509.NameAttribute(x509.NameOID.COMMON_NAME, name)
-    subject = x509.Name([common_name] if ca else [
-        x509.NameAttribute(x509.NameOID.COUNTRY_NAME, "DE"),
-        x509.NameAttribute(x509.NameOID.ORGANIZATION_NAME, "Test fixture"),
-        x509.NameAttribute(x509.NameOID.ORGANIZATIONAL_UNIT_NAME, "Authenticator Attestation"),
-        common_name,
-    ])
-    return (
-        x509.CertificateBuilder().subject_name(subject).issuer_name(issuer or subject)
-        .public_key(key.public_key()).serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
-        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
-        .sign(issuer_key or key, hashes.SHA256())
-    )
-
-
 class VirtualAuthenticator:
-    """Software fixture for server-side attestation and assertion validation."""
+    """Software fixture for server-side WebAuthn ceremony validation."""
 
     def __init__(self):
-        root_key = ec.generate_private_key(ec.SECP256R1())
-        self.root = make_certificate("test FIDO root", root_key, ca=True)
-        self.attest_key = ec.generate_private_key(ec.SECP256R1())
-        self.leaf = make_certificate(
-            "test FIDO leaf", self.attest_key, issuer=self.root.subject, issuer_key=root_key,
-        )
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.raw_id = secrets.token_bytes(32)
         self.rp_hash = hashlib.sha256(HOST.encode()).digest()
+
+    def credential_data(self, aaguid):
+        return AttestedCredentialData.create(
+            aaguid, self.raw_id, ES256.from_cryptography_key(self.key.public_key())
+        )
 
     def result(self, options, response):
         credential_id = websafe_encode(self.raw_id)
@@ -270,17 +247,14 @@ class VirtualAuthenticator:
             "id": credential_id, "rawId": credential_id, "type": "public-key", "response": response,
         }}
 
-    def registration(self, options, *, origin=ORIGIN, fmt="packed", flags=UP_UV):
+    def registration(self, options, *, origin=ORIGIN, aaguid=bytes(16), flags=UP_UV):
         client_data = CollectedClientData.create(
             CollectedClientData.TYPE.CREATE, options["publicKey"]["challenge"], origin
         )
-        credential = AttestedCredentialData.create(AAGUID.bytes, self.raw_id,
-                                                   ES256.from_cryptography_key(self.key.public_key()))
-        data = AuthenticatorData.create(self.rp_hash, flags | AuthenticatorData.FLAG.AT, 0, credential)
-        signature = self.attest_key.sign(data + client_data.hash, ec.ECDSA(hashes.SHA256()))
-        attestation = AttestationObject.create(fmt, data, {
-            "alg": -7, "sig": signature, "x5c": [self.leaf.public_bytes(serialization.Encoding.DER)],
-        })
+        data = AuthenticatorData.create(
+            self.rp_hash, flags | AuthenticatorData.FLAG.AT, 0, self.credential_data(aaguid)
+        )
+        attestation = AttestationObject.create("none", data, {})
         return self.result(options, {"attestationObject": websafe_encode(attestation),
                                      "clientDataJSON": client_data.b64})
 
@@ -298,19 +272,12 @@ class VirtualAuthenticator:
 
 @override_settings(
     ALLOWED_HOSTS=[HOST], AUTH_FERNET_KEYS=[Fernet.generate_key().decode("ascii")],
-    WEBAUTHN_ORIGIN=ORIGIN, WEBAUTHN_RP_ID=HOST, WEBAUTHN_YUBIKEY_AAGUIDS=[str(AAGUID)],
+    WEBAUTHN_ORIGIN=ORIGIN, WEBAUTHN_RP_ID=HOST,
 )
 class WebAuthnTests(TestCase):
     def setUp(self):
         self.client = https_client()
         self.device = VirtualAuthenticator()
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        root_path = Path(temporary.name) / "root.pem"
-        root_path.write_bytes(self.device.root.public_bytes(serialization.Encoding.PEM))
-        trusted = override_settings(WEBAUTHN_YUBIKEY_ROOTS=[root_path])
-        trusted.enable()
-        self.addCleanup(trusted.disable)
         secret = console_bootstrap("rainer")
         self.assertRedirects(self.client.post(reverse("accounts:login"), {
             "username": "rainer", "password": secret,
@@ -331,29 +298,59 @@ class WebAuthnTests(TestCase):
             secure=True, content_type="application/json",
         )
 
-    def test_packed_signature_and_model_enforced(self):
+    def test_registration_requests_a_device_bound_security_key_without_attestation(self):
+        options = self.begin("register", {"label": "Schlüssel"})
+        self.assertEqual(options["publicKey"]["attestation"], "none")
+        selection = options["publicKey"]["authenticatorSelection"]
+        self.assertEqual(selection["authenticatorAttachment"], "cross-platform")
+        self.assertEqual(selection["residentKey"], "required")
+        self.assertEqual(selection["userVerification"], "required")
+
+        payload = self.device.registration(options, aaguid=uuid.uuid4().bytes)
+        self.assertEqual(self.complete("register", payload).status_code, 200)
+        self.assertEqual(SecurityKey.objects.get().credential_hash, digest(self.device.raw_id))
+
+    def test_registration_rejects_wrong_origin_and_consumes_challenge(self):
         options = self.begin("register", {"label": "Schlüssel"})
         payload = self.device.registration(options, origin="https://other.example")
         self.assertEqual(self.complete("register", payload).status_code, 400)
         self.assertEqual(SecurityKey.objects.count(), 0)
         self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 400)
 
-        options = self.begin("register", {"label": "Schlüssel"})
-        with override_settings(WEBAUTHN_YUBIKEY_AAGUIDS=[]):
-            self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 400)
-        options = self.begin("register", {"label": "Schlüssel"})
-        with override_settings(WEBAUTHN_YUBIKEY_ROOTS=[]):
-            self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 400)
-
-        options = self.begin("register", {"label": "Schlüssel"})
-        untrusted = VirtualAuthenticator()
-        self.assertEqual(self.complete("register", untrusted.registration(options)).status_code, 400)
-        options = self.begin("register", {"label": "Schlüssel"})
-        self.assertEqual(self.complete("register", self.device.registration(options, fmt="none")).status_code,
-                         400)
+    def test_registration_rejects_backup_eligibility_and_requires_user_verification(self):
+        for flags in (UP_UV | AuthenticatorData.FLAG.BE, AuthenticatorData.FLAG.UP):
+            with self.subTest(flags=flags):
+                options = self.begin("register", {"label": "Schlüssel"})
+                payload = self.device.registration(options, flags=flags)
+                self.assertEqual(self.complete("register", payload).status_code, 400)
         self.assertEqual(SecurityKey.objects.count(), 0)
 
-    def test_complete_enrollment_then_hardware_only_login(self):
+    def test_existing_key_login_preserves_backup_and_counter_checks(self):
+        account = account_fixture("existing-user")
+        key = SecurityKey.objects.create(
+            account=account, label="Bestehender Schlüssel",
+            credential=bytes(self.device.credential_data(uuid.uuid4().bytes)),
+            credential_hash=digest(self.device.raw_id), counter=3, tested_at=timezone.now(),
+        )
+        handle = websafe_encode(account.handle.bytes)
+        browser = https_client()
+
+        for counter, flags in ((3, UP_UV), (4, UP_UV | AuthenticatorData.FLAG.BE)):
+            with self.subTest(counter=counter, flags=flags):
+                options = self.begin("login", browser=browser)
+                payload = self.device.assertion(options, counter=counter, flags=flags, user_handle=handle)
+                self.assertEqual(self.complete("login", payload, browser=browser).status_code, 400)
+                self.assertNotIn("_auth_user_id", browser.session)
+                key.refresh_from_db()
+                self.assertEqual(key.counter, 3)
+
+        options = self.begin("login", browser=browser)
+        payload = self.device.assertion(options, counter=4, user_handle=handle)
+        self.assertEqual(self.complete("login", payload, browser=browser).status_code, 200)
+        key.refresh_from_db()
+        self.assertEqual(key.counter, 4)
+
+    def test_complete_enrollment_then_security_key_login(self):
         setup_url = reverse("accounts:setup")
         self.client.post(setup_url, {
             "action": "password", "password": PASSWORD, "confirmation": PASSWORD,

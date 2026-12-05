@@ -6,13 +6,13 @@
     {% if key.tested_at %}
     <span>Bestätigt</span>
     {% else %}
-    {% include "accounts/key_form.html" with purpose="test" caption="YubiKey prüfen" %}
+    {% include "accounts/key_form.html" with purpose="test" caption="Sicherheitsschlüssel prüfen" %}
     {% endif %}
     {% if fresh %}
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="key" value="{{ key.pk }}">
-      <button type="submit" name="action" value="revoke_key">YubiKey sperren</button>
+      <button type="submit" name="action" value="revoke_key">Sicherheitsschlüssel sperren</button>
     </form>
     {% endif %}
   </li>

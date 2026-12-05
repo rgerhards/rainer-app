@@ -4,8 +4,8 @@
 {% block content %}
 <h1>{% if reauth %}Anmeldung bestätigen{% else %}Anmelden{% endif %}</h1>
 <section>
-  <h2>YubiKey</h2>
-  {% include "accounts/key_form.html" with purpose="login" caption="Mit YubiKey anmelden" %}
+  <h2>Sicherheitsschlüssel</h2>
+  {% include "accounts/key_form.html" with purpose="login" caption="Mit Sicherheitsschlüssel anmelden" %}
 </section>
 <section>
   <h2>Passwort und Authenticator-App</h2>

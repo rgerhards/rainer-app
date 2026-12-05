@@ -3,7 +3,7 @@
       data-complete="{% url 'accounts:webauthn_complete' purpose %}">
   {% csrf_token %}
   {% if purpose == 'register' %}
-  <p><label for="key-label">Name des YubiKeys</label>
+  <p><label for="key-label">Name des Sicherheitsschlüssels</label>
     <input id="key-label" name="label" maxlength="80" required></p>
   {% elif purpose == 'test' %}
   <input type="hidden" name="key" value="{{ key.pk }}">
