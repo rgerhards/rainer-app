@@ -13,6 +13,8 @@
   </div>
 </header>
 
+{% include "purchases/merchant_filter.html" %}
+
 <section class="summary-grid" aria-label="Produktübersicht">
   <article class="card stat stat-main">
     <h2>{% if unit %}Letzter Preis je {{ unit }}{% else %}Letzter vergleichbarer Preis{% endif %}</h2>
@@ -46,6 +48,7 @@
       <table>
         <thead><tr>
           <th scope="col">Einkaufstag und Bon</th>
+          <th scope="col">Markt</th>
           <th scope="col">Händlerbezeichnung</th>
           <th scope="col">Packungsinhalt</th>
           <th scope="col">Je Packung</th>
@@ -55,6 +58,7 @@
           {% for row in observations %}
             <tr>
               <td><a class="text-link" href="{{ row.receipt_url }}">{{ row.line.receipt.purchase_date|date:"d.m.Y" }} <span aria-hidden="true">↗</span></a></td>
+              <td>{{ row.line.receipt.get_merchant_display|default:"—" }}{% if row.line.receipt.branch %}<br>{{ row.line.receipt.branch }}{% endif %}</td>
               <td>{{ row.line.description }}{% if row.line.discounted %} <span class="tag">Aktion</span>{% endif %}</td>
               <td>{% if row.size %}{{ row.size }} {{ row.line.pack_unit }}{% else %}—{% endif %}</td>
               <td class="row-price">{{ row.per_pack }}</td>

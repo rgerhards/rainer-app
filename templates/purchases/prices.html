@@ -4,12 +4,14 @@
 <a class="back-link" href="{% url 'purchases:overview' %}">← Einkäufe</a>
 <header class="page-heading"><div><h1>Produktpreise</h1>
 <p>Erster und letzter Einkauf im Vergleich, nach Preissteigerung sortiert.</p></div></header>
+{% include "purchases/merchant_filter.html" %}
 <section class="card observations"><div class="card-heading"><h2>Meine Produkte</h2></div>
 {% if rows %}<div class="table-wrap"><table><thead><tr>
-<th>Produkt</th><th>Von / bis</th><th>Beobachtungen</th><th>Letzter Preis</th><th>Änderung</th>
+<th>Produkt</th><th>Händler</th><th>Von / bis</th><th>Beobachtungen</th><th>Letzter Preis</th><th>Änderung</th>
 </tr></thead><tbody>
 {% for row in rows %}<tr>
 <td><a class="text-link" href="{% url 'purchases:product' row.product.pk %}">{{ row.product }}</a></td>
+<td>{{ row.merchants|join:", "|default:"—" }}</td>
 <td>{{ row.first|date:"d.m.Y" }} – {{ row.last|date:"d.m.Y" }}</td><td>{{ row.count }}</td>
 <td>{% if row.price != None %}{{ row.price|floatformat:2 }} € / {{ row.unit }}{% else %}—{% endif %}</td>
 <td>{% if row.change != None %}{% if row.change > 0 %}+{% endif %}{{ row.change|floatformat:1 }} %{% else %}—{% endif %}</td>

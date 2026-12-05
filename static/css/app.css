@@ -297,6 +297,8 @@ ul, ol { margin: 0; }
 .month-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .month-controls, .month-form { display: flex; align-items: center; gap: 6px; }
 .month-form input { width: auto; max-width: 100%; }
+.merchant-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.merchant-filter select { width: auto; }
 .summary-grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; margin-bottom: 24px; }
 .stat { min-height: 146px; padding: 21px; }
 .stat-main { border-color: #cfe2d1; background: #e5efe4; }

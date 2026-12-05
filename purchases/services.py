@@ -18,6 +18,7 @@ from .parser import (
     PdfExtractionError,
     extract_pdf_text,
     parse_netto,
+    parse_receipt,
 )
 
 
@@ -41,19 +42,20 @@ def _identity_label(label):
     return _normalize_label(label)[:255]
 
 
-def _product_for(owner_id, line):
+def _product_for(receipt, line):
     key = _identity_label(line.description)
     if not key:
         return None
     alias = ProductAlias.objects.filter(
-        owner_id=owner_id, description=key, quantity_unit=line.quantity_unit,
-        product__owner_id=owner_id,
+        owner_id=receipt.owner_id, merchant=receipt.merchant, description=key,
+        quantity_unit=line.quantity_unit, product__owner_id=receipt.owner_id,
     ).first()
     if alias:
         return alias.product_id
-    product = Product.objects.create(owner_id=owner_id, name=line.description)
+    product = Product.objects.create(owner_id=receipt.owner_id, name=line.description)
     ProductAlias.objects.create(
-        owner_id=owner_id, description=key, quantity_unit=line.quantity_unit, product=product
+        owner_id=receipt.owner_id, merchant=receipt.merchant, description=key,
+        quantity_unit=line.quantity_unit, product=product,
     )
     return product.pk
 
@@ -80,6 +82,19 @@ def _identify_duplicate(receipt, parsed):
     return similar.filter(status=Receipt.Status.CONFIRMED).exists() or similar.filter(pk__lt=receipt.pk).exists()
 
 
+def _same_transcription(receipt, parsed):
+    return (
+        receipt.parse_source == Receipt.ParseSource.SCAN
+        and bool(parsed.merchant and parsed.branch and parsed.purchase_date and receipt.assisted_text_hash)
+        and Receipt.objects.filter(
+            owner_id=receipt.owner_id,
+            merchant=parsed.merchant,
+            assisted_text_hash=receipt.assisted_text_hash,
+            status=Receipt.Status.CONFIRMED,
+        ).exclude(pk=receipt.pk).exists()
+    )
+
+
 def _store_parse(receipt, parsed):
     reasons = list(dict.fromkeys(parsed.review_reasons))
     if not receipt.has_pdf and AmbiguousGmailSource.objects.filter(
@@ -88,18 +103,21 @@ def _store_parse(receipt, parsed):
         reasons.append(AMBIGUOUS_GMAIL_SOURCE)
     if _identify_duplicate(receipt, parsed):
         reasons.append("Ein anderer Beleg hat am selben Tag dieselbe Netto-Bonkennung.")
+    if _same_transcription(receipt, parsed):
+        reasons.append("Ein bestätigter Beleg hat denselben Scantext.")
     receipt.purchase_date = parsed.purchase_date
     receipt.total = parsed.total
     receipt.status = Receipt.Status.REVIEW if reasons else Receipt.Status.CONFIRMED
     receipt.review_reason = " ".join(reasons)
     receipt.receipt_number = parsed.receipt_number
-    receipt.merchant = Receipt.Merchant.NETTO if parsed.is_netto else ""
-    receipt.merchant_source = receipt.parse_source if parsed.is_netto else ""
+    receipt.merchant = parsed.merchant
+    receipt.merchant_source = receipt.parse_source if parsed.merchant else ""
+    receipt.branch = parsed.branch
     receipt.original_text = parsed.original_text
     receipt.parser_version = PARSER_VERSION
     receipt.save(update_fields=[
         "purchase_date", "total", "status", "review_reason", "receipt_number",
-        "merchant", "merchant_source", "original_text", "parser_version",
+        "merchant", "merchant_source", "branch", "original_text", "parser_version",
     ])
 
     mappings = _manual_mappings(receipt)
@@ -115,15 +133,16 @@ def _store_parse(receipt, parsed):
                 line.pack_unit = previous.pack_unit
                 line.manual_assignment = True
             elif receipt.status == Receipt.Status.CONFIRMED:
-                line.product_id = _product_for(receipt.owner_id, line)
+                line.product_id = _product_for(receipt, line)
         lines.append(line)
     receipt.lines.all().delete()
     ReceiptLine.objects.bulk_create(lines)
 
 
-def _extract_and_parse(data, *, keep_failed):
+def _extract_and_parse(data, *, keep_failed, netto_only=False):
     try:
-        return parse_netto(extract_pdf_text(data))
+        parse = parse_netto if netto_only else parse_receipt
+        return parse(extract_pdf_text(data))
     except PdfExtractionError as exc:
         if not keep_failed:
             raise ReceiptInputError(str(exc)) from exc
@@ -196,7 +215,7 @@ def import_receipt(owner, filename, data, *, assisted_source_id=None):
         return existing, False
     parsed = None
     if not existing or existing.parse_source == Receipt.ParseSource.ASSISTED:
-        parsed = _extract_and_parse(data, keep_failed=True)
+        parsed = _extract_and_parse(data, keep_failed=True, netto_only=bool(assisted_source_id))
     with transaction.atomic():
         _lock_owner(owner.pk)
         if assisted_source_id:
@@ -227,7 +246,7 @@ def _assisted_text_digest(text):
 
 def _record_assisted_text(receipt, text_hash):
     recorded = receipt.assisted_text_hash
-    if not recorded and receipt.parse_source == Receipt.ParseSource.ASSISTED:
+    if not recorded and receipt.parse_source in (Receipt.ParseSource.ASSISTED, Receipt.ParseSource.SCAN):
         recorded = _assisted_text_digest(receipt.original_text)
     if recorded and text_hash != recorded:
         raise ReceiptInputError("Für diese Quelle wurde bereits ein anderer Bontext gespeichert.")
@@ -237,8 +256,22 @@ def _record_assisted_text(receipt, text_hash):
 
 
 def import_assisted_receipt(owner, filename, text, source_id, data=None):
+    return _import_receipt_text(owner, filename, text, source_id, data, Receipt.ParseSource.ASSISTED)
+
+
+def import_scanned_receipt(owner, filename, text, source_id, data=None):
+    _validate_text_source_id(source_id)
+    source_key = "scan:" + sha256(source_id.encode("utf-8")).hexdigest()
+    return _import_receipt_text(owner, filename, text, source_key, data, Receipt.ParseSource.SCAN)
+
+
+def _validate_text_source_id(source_id):
     if not source_id or len(source_id) > 255 or any(not c.isprintable() for c in source_id):
         raise ReceiptInputError("Eine eindeutige Quellkennung mit maximal 255 Zeichen ist erforderlich.")
+
+
+def _import_receipt_text(owner, filename, text, source_id, data, source):
+    _validate_text_source_id(source_id)
     if not text.strip() or len(text.encode("utf-8")) >= MAX_TEXT_BYTES or "\x00" in text:
         raise ReceiptInputError("Der Belegtext ist leer oder überschreitet das Textlimit.")
     if data is not None:
@@ -266,6 +299,13 @@ def import_assisted_receipt(owner, filename, text, source_id, data=None):
                 matching.save(update_fields=["assisted_source_id"])
             if matching.assisted_source_id == source_id:
                 _record_assisted_text(matching, text_hash)
+                if (
+                    source == Receipt.ParseSource.SCAN and matching.parse_source == Receipt.ParseSource.PDF
+                    and matching.status == Receipt.Status.REVIEW
+                ):
+                    matching.parse_source = source
+                    matching.save(update_fields=["parse_source"])
+                    _store_parse(matching, parse_receipt(text))
             return matching, False
         receipt = Receipt.objects.create(
             owner=owner,
@@ -275,9 +315,10 @@ def import_assisted_receipt(owner, filename, text, source_id, data=None):
             content_hash=content_hash,
             assisted_source_id=source_id,
             assisted_text_hash=text_hash,
-            parse_source=Receipt.ParseSource.ASSISTED,
+            parse_source=source,
         )
-        _store_parse(receipt, parse_netto(text))
+        parse = parse_netto if source == Receipt.ParseSource.ASSISTED else parse_receipt
+        _store_parse(receipt, parse(text))
         return receipt, True
 
 
@@ -286,9 +327,13 @@ def reparse_receipt(receipt):
     _lock_owner(receipt.owner_id)
     current = Receipt.objects.select_for_update().get(pk=receipt.pk, owner_id=receipt.owner_id)
     if current.parse_source == Receipt.ParseSource.PDF:
-        parsed = _extract_and_parse(bytes(current.pdf), keep_failed=False)
-    else:
+        parsed = _extract_and_parse(
+            bytes(current.pdf), keep_failed=False, netto_only=bool(current.gmail_sender),
+        )
+    elif current.parse_source == Receipt.ParseSource.ASSISTED:
         parsed = parse_netto(current.original_text)
+    else:
+        parsed = parse_receipt(current.original_text)
     _store_parse(current, parsed)
     return current
 
@@ -317,9 +362,10 @@ def assign_product(line, product, remember=False, pack_size=None, pack_unit=""):
     line.product = product
     line.manual_assignment = True
     line.save(update_fields=["product", "manual_assignment", "pack_size", "pack_unit"])
-    if remember and product:
+    if remember and product and line.receipt.merchant:
         ProductAlias.objects.update_or_create(
             owner_id=owner_id,
+            merchant=line.receipt.merchant,
             description=_identity_label(line.description),
             quantity_unit=line.quantity_unit,
             defaults={"product": product, "confirmed": True},

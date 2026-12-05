@@ -11,6 +11,8 @@ from django.urls import reverse
 from accounts.models import Account
 
 from .models import Product, Receipt, ReceiptLine
+from .services import import_scanned_receipt
+from .tests import EDEKA_REFUND_TEXT, EDEKA_TEXT
 
 
 class PurchasesViewTests(TestCase):
@@ -24,17 +26,18 @@ class PurchasesViewTests(TestCase):
         cls.other_product = Product.objects.create(owner=cls.other_owner, name="Privater Artikel")
         cls.older = cls.receipt(cls.owner, date(2026, 11, 24), "1.99", "1001")
         cls.newer = cls.receipt(cls.owner, date(2026, 12, 4), "1.99", "1002")
-        cls.open_receipt = cls.receipt(cls.owner, None, "99.99", "1003", Receipt.Status.REVIEW)
+        cls.open_receipt = cls.receipt(cls.owner, None, "99.99", "1003", Receipt.Status.REVIEW, merchant="")
         cls.other_receipt = cls.receipt(cls.other_owner, date(2026, 12, 4), "59.99", "1004")
         cls.older_line = cls.product_line(cls.older, cls.product, 500)
         cls.newer_line = cls.product_line(cls.newer, cls.product, 450)
         cls.private_line = cls.product_line(cls.other_receipt, cls.other_product, 450)
 
     @staticmethod
-    def receipt(owner, purchased, total, number, status=Receipt.Status.CONFIRMED):
+    def receipt(owner, purchased, total, number, status=Receipt.Status.CONFIRMED, *,
+                merchant=Receipt.Merchant.NETTO):
         data = f"%PDF-1.4 {number}".encode()
         return Receipt.objects.create(
-            owner=owner, purchase_date=purchased, total=Decimal(total), status=status,
+            owner=owner, purchase_date=purchased, total=Decimal(total), status=status, merchant=merchant,
             receipt_number=number, filename="beleg.pdf", pdf=data,
             content_hash=sha256(data).hexdigest(),
         )
@@ -84,6 +87,62 @@ class PurchasesViewTests(TestCase):
         self.assertContains(response, "Netto Marken-Discount · Bereitgestellter Bontext")
         self.assertContains(response, f"Gmail-Absender laut From-Kopfzeile · {sender}")
         self.assertContains(response, "Händler offen · Zu prüfen")
+
+    def test_month_combines_merchants_and_includes_signed_deposit_refunds(self):
+        purchase, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "sample-purchase")
+        refund, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_REFUND_TEXT, "sample-refund")
+        self.assertTrue(purchase.reconciled)
+        self.assertTrue(refund.reconciled)
+        response = self.client.get(
+            reverse("purchases:overview"), {"monat": "2026-12", "beleg": refund.pk},
+        )
+        self.assertEqual(response.context["summary"]["amount"], Decimal("2.61"))
+        self.assertEqual(response.context["summary"]["count"], 3)
+        self.assertContains(response, "EDEKA · Gescannter Kassenbon")
+        self.assertContains(response, "E-Center Beispielmarkt, Musterweg 99, 12345 Musterstadt")
+        self.assertContains(response, "Pfanderstattung")
+        self.assertContains(response, "-2,50 €")
+
+    def test_merchant_filter_is_shared_by_spending_receipts_and_product_views(self):
+        edeka = self.receipt(self.owner, date(2026, 12, 3), "2.99", "3001", merchant=Receipt.Merchant.EDEKA)
+        unknown = self.receipt(self.owner, date(2026, 12, 2), "9.99", "3002", merchant="")
+        self.product_line(edeka, self.product, 500)
+        self.product_line(unknown, self.product, 500)
+        overview = reverse("purchases:overview")
+        prices = reverse("purchases:prices")
+        product = reverse("purchases:product", args=[self.product.pk])
+
+        with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
+            all_receipts = self.client.get(overview, {"monat": "2026-12"})
+            self.assertEqual(all_receipts.context["summary"]["amount"], Decimal("14.97"))
+            self.assertEqual(all_receipts.context["review_count"], 1)
+
+            netto = self.client.get(overview, {"monat": "2026-12", "haendler": "netto"})
+            self.assertEqual(netto.context["summary"]["amount"], Decimal("1.99"))
+            self.assertEqual(netto.context["review_count"], 0)
+            self.assertEqual(netto.context["spending_charts"][0]["bars"][-1]["value"], "1,99 €")
+            self.assertEqual(netto.context["spending_charts"][1]["bars"][-1]["value"], "1,99 €")
+            self.assertEqual(self.client.get(prices).context["rows"][0]["count"], 2)
+
+            history = self.client.get(product)
+            self.assertEqual(len(history.context["chart"]), 2)
+            self.assertEqual(history.context["change"], "+11,1 %")
+
+            other_history = self.client.get(product, {"haendler": "andere"})
+            self.assertEqual([row["line"].receipt_id for row in other_history.context["observations"]], [edeka.pk])
+            self.assertEqual(len(other_history.context["chart"]), 1)
+            self.assertEqual(self.client.get(prices).context["rows"][0]["merchants"], ["EDEKA"])
+
+            other = self.client.get(overview, {"monat": "2026-12", "beleg": self.newer.pk})
+            self.assertEqual(other.context["selected"].pk, edeka.pk)
+            self.assertEqual(other.context["summary"]["amount"], Decimal("2.99"))
+            self.assertEqual(other.context["spending_charts"][0]["bars"][-1]["value"], "2,99 €")
+            self.assertEqual([row["receipt"].pk for row in other.context["receipt_rows"]], [edeka.pk])
+
+            self.assertEqual(self.client.get(prices, {"haendler": "alle"}).context["rows"][0]["count"], 4)
+            self.assertEqual(
+                self.client.get(overview, {"monat": "2026-12"}).context["merchant_filter"], "alle",
+            )
 
     def test_shrinkflation_preserves_return_selection_and_receipt_links(self):
         response = self.client.get(
@@ -148,6 +207,9 @@ class PurchasesViewTests(TestCase):
         )
 
     def test_home_spending_charts_stay_visible_after_saving_preferences(self):
+        self.receipt(self.owner, date(2026, 12, 4), "4.99", "3001", merchant=Receipt.Merchant.EDEKA)
+        self.receipt(self.owner, date(2026, 12, 4), "3.99", "3002", merchant="")
+        self.client.get(reverse("purchases:overview"), {"haendler": "andere"})
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
             response = self.client.get(reverse("home"))
             self.assertEqual(response.context["cards"], [])
@@ -158,7 +220,12 @@ class PurchasesViewTests(TestCase):
             })
             response = self.client.get(reverse("home"))
         self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
-        self.assertContains(response, "Ausgaben für Einkäufe")
+        self.assertContains(response, "Ausgaben für Einkäufe bei Netto")
+        self.assertNotContains(response, "4,99 €")
+        self.assertNotContains(response, "3,99 €")
+        self.assertEqual(
+            self.client.get(reverse("purchases:overview")).context["merchant_filter"], "andere",
+        )
         from core.models import DashboardPreferences
         self.assertEqual(DashboardPreferences.objects.get(owner=self.owner).visible_options, ["purchases.amount"])
 

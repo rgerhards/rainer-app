@@ -13,9 +13,11 @@ class Receipt(models.Model):
     class ParseSource(models.TextChoices):
         PDF = "pdf", "Original-PDF"
         ASSISTED = "assisted", "Bereitgestellter Bontext"
+        SCAN = "scan", "Gescannter Kassenbon"
 
     class Merchant(models.TextChoices):
         NETTO = "netto", "Netto Marken-Discount"
+        EDEKA = "edeka", "EDEKA"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     purchase_date = models.DateField(null=True, blank=True)
@@ -23,6 +25,7 @@ class Receipt(models.Model):
     status = models.CharField(max_length=9, choices=Status, default=Status.REVIEW)
     review_reason = models.TextField(blank=True)
     merchant = models.CharField(max_length=32, blank=True, choices=Merchant, db_default="")
+    branch = models.CharField(max_length=255, blank=True, db_default="")
     merchant_source = models.CharField(max_length=8, blank=True, choices=ParseSource, db_default="")
     gmail_sender = models.EmailField(blank=True, db_default="")
     receipt_number = models.CharField(max_length=80, blank=True)
@@ -69,6 +72,7 @@ class Product(models.Model):
 
 class ProductAlias(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    merchant = models.CharField(max_length=32, blank=True, choices=Receipt.Merchant, db_default="")
     description = models.CharField(max_length=255)
     quantity_unit = models.CharField(max_length=6)
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="aliases")
@@ -77,7 +81,8 @@ class ProductAlias(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["owner", "description", "quantity_unit"], name="product_owner_alias_unique"
+                fields=["owner", "merchant", "description", "quantity_unit"],
+                name="product_merchant_alias_unique",
             ),
         ]
 

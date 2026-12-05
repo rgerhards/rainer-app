@@ -16,9 +16,10 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_safe
 
+from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
 from .models import GmailConnection, Product, Receipt, ReceiptLine
 from .parser import MAX_PDF_BYTES, PACK_UNITS
-from .price_index import compare
+from .price_index import compare, product_observations
 from .services import ReceiptInputError, assign_product, import_receipt, reparse_receipt
 
 
@@ -62,9 +63,9 @@ def _move_month(day, delta):
     return date(year, month + 1, 1) if 1 <= year <= 9999 else None
 
 
-def _month_receipts(owner, first_day):
+def _month_receipts(receipts, first_day):
     last_day = first_day.replace(day=monthrange(first_day.year, first_day.month)[1])
-    return Receipt.objects.filter(owner=owner, purchase_date__range=(first_day, last_day))
+    return receipts.filter(purchase_date__range=(first_day, last_day))
 
 
 def _snapshot(receipts):
@@ -118,7 +119,7 @@ def _spending_chart(title, periods, daily_totals):
     }
 
 
-def _dashboard_spending(owner, today):
+def _spending_charts(owner, today, merchant_filter):
     month = today.replace(day=1)
     monday = today - timedelta(days=today.weekday())
     months = []
@@ -136,10 +137,13 @@ def _dashboard_spending(owner, today):
     receipts = Receipt.objects.filter(
         owner=owner, status=Receipt.Status.CONFIRMED,
         purchase_date__range=(min(months[0][1], weeks[0][1]), today),
-    ).values("purchase_date").annotate(amount=Sum("total")).values_list("purchase_date", "amount")
+    )
+    totals = for_merchant(receipts, merchant_filter).values("purchase_date").annotate(
+        amount=Sum("total"),
+    ).values_list("purchase_date", "amount")
     daily_totals = {
         day: amount.quantize(Decimal("0.01")) if amount is not None else None
-        for day, amount in receipts
+        for day, amount in totals
     }
     return [
         _spending_chart("Letzte 3 Kalendermonate", months, daily_totals),
@@ -150,11 +154,12 @@ def _dashboard_spending(owner, today):
 def dashboard_cards(request):
     def month_card():
         month = timezone.localdate().replace(day=1)
-        snapshot = _snapshot(_month_receipts(request.user, month))
+        receipts = for_merchant(Receipt.objects.filter(owner=request.user), MerchantFilter.NETTO)
+        snapshot = _snapshot(_month_receipts(receipts, month))
         count = snapshot["count"]
         receipt_label = "bestätigter Beleg" if count == 1 else "bestätigte Belege"
         return {
-            "title": _month_label(month),
+            "title": f"Netto · {_month_label(month)}",
             "value": _money(snapshot["amount"]) if count else "Keine erfassten Belege",
             "detail": f"{count} {receipt_label}" if count else "",
             "url": _overview_url(_month_key(month)),
@@ -166,7 +171,7 @@ def dashboard_cards(request):
         "enabled_by_default": True,
         "type": "action",
         "title": "Kassenbon importieren",
-        "description": "Netto-Kassenbons als PDF übernehmen und Einkäufe im Monatsverlauf ansehen.",
+        "description": "Netto- und EDEKA-Kassenbons übernehmen und Einkäufe im Monatsverlauf ansehen.",
         "button": "PDF importieren",
         "url": reverse("purchases:overview") + "#import",
         "art": "receipt",
@@ -174,13 +179,13 @@ def dashboard_cards(request):
     yield {
         "key": "purchases.amount",
         "type": "card",
-        "title": "Monatsbetrag auf der Startseite anzeigen",
+        "title": "Netto-Monatsbetrag auf der Startseite anzeigen",
         "load": month_card,
     }
     yield {
         "type": "section",
         "template": "purchases/dashboard_spending.html",
-        "load": lambda today: _dashboard_spending(request.user, today),
+        "load": lambda today: _spending_charts(request.user, today, MerchantFilter.NETTO),
     }
 
 
@@ -201,22 +206,21 @@ def _receipt_rows(receipt, month_key, products):
 @login_required
 @require_safe
 def overview(request):
+    merchant_filter = current_merchant_filter(request)
     month = _month(request.GET.get("monat"))
     month_key = _month_key(month)
-    receipts = _month_receipts(request.user, month).defer("pdf", "original_text")
+    owned_receipts = Receipt.objects.filter(owner=request.user).defer("pdf", "original_text")
+    scoped_receipts = for_merchant(owned_receipts, merchant_filter)
+    receipts = _month_receipts(scoped_receipts, month)
     snapshot = _snapshot(receipts)
-    review = Receipt.objects.filter(
-        owner=request.user, status=Receipt.Status.REVIEW,
-    ).defer("pdf", "original_text")
-    review_rows = review.filter(purchase_date__isnull=True)
+    review_rows = scoped_receipts.filter(status=Receipt.Status.REVIEW, purchase_date__isnull=True)
     month_rows = receipts.order_by("-purchase_date", "-pk")
     receipt_list = [*month_rows, *review_rows.order_by("-pk")]
     requested_id = _numeric_id(request.GET.get("beleg"))
-    if requested_id:
-        selected = get_object_or_404(
-            Receipt.objects.defer("pdf", "original_text"), owner=request.user, pk=requested_id,
-        )
-    else:
+    selected = scoped_receipts.filter(pk=requested_id).first() if requested_id else None
+    if requested_id and selected is None and not owned_receipts.filter(pk=requested_id).exists():
+        raise Http404
+    if selected is None:
         selected = next(
             (receipt for receipt in receipt_list if receipt.status == Receipt.Status.CONFIRMED),
             receipt_list[0] if receipt_list else None,
@@ -227,6 +231,9 @@ def overview(request):
     context = {
         "month": month_key,
         "month_label": _month_label(month),
+        **merchant_filter_context(merchant_filter),
+        "selected_id": selected.pk if selected else "",
+        "spending_charts": _spending_charts(request.user, timezone.localdate(), merchant_filter),
         "prev_url": _overview_url(_month_key(prev_month)) if prev_month else "",
         "next_url": _overview_url(_month_key(next_month)) if next_month else "",
         "summary": snapshot,
@@ -250,17 +257,13 @@ def overview(request):
 @require_safe
 def product(request, pk):
     product = get_object_or_404(Product, owner=request.user, pk=pk)
+    merchant_filter = current_merchant_filter(request)
     month = _month_key(_month(request.GET.get("monat")))
     receipt_id = _numeric_id(request.GET.get("beleg"))
-    receipt = (
-        Receipt.objects.filter(owner=request.user, pk=receipt_id).only("pk").first()
-        if receipt_id else None
-    )
-    lines = list(product.lines.filter(
-        kind=ReceiptLine.Kind.PRODUCT, receipt__owner=request.user,
-        receipt__status=Receipt.Status.CONFIRMED,
-        receipt__purchase_date__isnull=False,
-    ).select_related("receipt").defer("receipt__pdf", "receipt__original_text", "source_text").order_by(
+    receipt = for_merchant(
+        Receipt.objects.filter(owner=request.user, pk=receipt_id), merchant_filter,
+    ).only("pk").first() if receipt_id else None
+    lines = list(product_observations(request.user, merchant_filter).filter(product=product).order_by(
         "receipt__purchase_date", "receipt_id", "position",
     ))
     comparison = compare(lines)
@@ -276,6 +279,9 @@ def product(request, pk):
         })
     return render(request, "purchases/product.html", {
         "product": product,
+        "month": month,
+        "selected_id": receipt.pk if receipt else "",
+        **merchant_filter_context(merchant_filter),
         "observations": observations,
         "back_url": _overview_url(month, receipt) + ("#beleg" if receipt else ""),
         "period_start": lines[0].receipt.purchase_date if lines else None,

@@ -9,7 +9,7 @@ from django.test import SimpleTestCase, TestCase
 
 from .gmail import SENDER, GmailImportError, _matches_sender, sync_mailbox
 from .models import GmailAttachment, GmailConnection, GmailProcessedMessage, Product, Receipt, ReceiptLine
-from .parser import extract_pdf_text, parse_netto
+from .parser import PdfExtractionError, extract_pdf_text, parse_netto, parse_receipt
 from .services import (
     DIFFERENT_ORIGINAL,
     ReceiptInputError,
@@ -17,6 +17,7 @@ from .services import (
     gmail_source_id,
     import_assisted_receipt,
     import_receipt,
+    import_scanned_receipt,
     reparse_receipt,
 )
 
@@ -53,6 +54,30 @@ Datum        Uhrzeit
 Filiale      Pos   Bed     Bon-Nr.
 0001000      001   234567  0013
 """
+
+
+EDEKA_TEXT = """EDEKA
+E-Center Beispielmarkt
+Musterweg 99
+12345 Musterstadt
+EUR
+Naturjoghurt 500g  1,99 € x 2  3,98 B
+Apfelsaft              1,89 A
+Flaschenpfand          0,25*A
+LEERGUT EINW.ALLG.    -2,50*B
+Rückgabe Schokolade   -0,50 B
+Posten: 6
+SUMME € 3,12
+EC-Cash € 3,12
+-K-U-N-D-E-N-B-E-L-E-G-
+E-Center Beispielmarkt
+Datum 04.12.26 09:34 Uhr
+"""
+
+EDEKA_REFUND_TEXT = EDEKA_TEXT.replace(
+    EDEKA_TEXT.split("EUR\n", 1)[1].split("Posten:", 1)[0],
+    "LEERGUT EINW.ALLG.    -2,50*B\n",
+).replace("Posten: 6", "Posten: 1").replace("3,12", "-2,50")
 
 
 def synthetic_pdf(text):
@@ -158,6 +183,40 @@ class NettoParserTests(SimpleTestCase):
         self.assertEqual(parsed.total, Decimal("4.11"))
 
 
+class EdekaParserTests(SimpleTestCase):
+    def test_scanned_layout_reconciles_and_keeps_source_lines(self):
+        parsed = parse_receipt(EDEKA_TEXT)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.merchant, Receipt.Merchant.EDEKA)
+        self.assertEqual(parsed.branch, "E-Center Beispielmarkt, Musterweg 99, 12345 Musterstadt")
+        self.assertEqual(parsed.purchase_date.isoformat(), "2026-12-04")
+        self.assertEqual(parsed.receipt_number, "")
+        self.assertEqual(parsed.total, Decimal("3.12"))
+        yogurt, juice, deposit, refund, returned = parsed.lines
+        self.assertEqual(yogurt.quantity, 2)
+        self.assertEqual(yogurt.unit_price, Decimal("1.99"))
+        self.assertEqual(yogurt.description, "Naturjoghurt 500g")
+        self.assertEqual(EDEKA_TEXT.splitlines()[yogurt.source_start - 1], yogurt.source_text)
+        self.assertEqual((deposit.kind, deposit.amount), (ReceiptLine.Kind.DEPOSIT, Decimal("0.25")))
+        self.assertEqual((refund.kind, refund.amount), (ReceiptLine.Kind.DEPOSIT, Decimal("-2.50")))
+        self.assertEqual((returned.kind, returned.amount), (ReceiptLine.Kind.RETURN, Decimal("-0.50")))
+
+    def test_negative_receipt_is_valid_and_count_errors_need_review(self):
+        refund = parse_receipt(EDEKA_REFUND_TEXT)
+        self.assertEqual(refund.review_reasons, [])
+        self.assertEqual(refund.total, Decimal("-2.50"))
+        self.assertTrue(parse_receipt(EDEKA_TEXT.replace("x 2", "x 3")).review_reasons)
+        self.assertTrue(parse_receipt(EDEKA_TEXT.replace("x 2", "x O")).review_reasons)
+        self.assertTrue(parse_receipt(EDEKA_TEXT.replace("SUMME € 3,12", "SUMME € 3,13")).review_reasons)
+
+    def test_footer_or_product_mentions_do_not_attribute_merchant(self):
+        text = EDEKA_TEXT.replace("EDEKA\nE-Center Beispielmarkt\n", "Anderer Händler\n", 1)
+        parsed = parse_receipt(text.replace("Apfelsaft", "EDEKA Apfelsaft"))
+        self.assertEqual(parsed.merchant, "")
+        self.assertEqual(parsed.branch, "")
+        self.assertTrue(parsed.review_reasons)
+
+
 class ReceiptImportTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("test-owner")
@@ -172,6 +231,7 @@ class ReceiptImportTests(TestCase):
         self.assertTrue(first.reconciled)
         self.assertEqual(first.merchant, Receipt.Merchant.NETTO)
         self.assertEqual(first.merchant_source, Receipt.ParseSource.PDF)
+        self.assertEqual(first.branch, "Filiale 1000")
         self.assertEqual(first.gmail_sender, "")
         self.assertEqual(extract.call_count, 1)
         possible, created = import_receipt(self.owner, "neuer-export.pdf", b"%PDF-1.4 second export")
@@ -229,6 +289,55 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(receipt.merchant, "")
         self.assertEqual(receipt.merchant_source, "")
         self.assertEqual(receipt.gmail_sender, "")
+
+    def test_scan_repeat_and_conflict_preserve_original_evidence(self):
+        data = b"%PDF-1.4 synthetic scan original"
+        receipt, created = import_scanned_receipt(self.owner, "scan.pdf", EDEKA_TEXT, "scan-001", data)
+        self.assertTrue(created)
+        self.assertTrue(receipt.reconciled)
+        self.assertEqual(receipt.merchant_source, Receipt.ParseSource.SCAN)
+        self.assertEqual(receipt.parse_source, Receipt.ParseSource.SCAN)
+        self.assertEqual(receipt.gmail_sender, "")
+        self.assertEqual(bytes(receipt.pdf), data)
+        self.assertEqual(receipt.original_text, EDEKA_TEXT)
+        repeat, created = import_scanned_receipt(self.owner, "scan.pdf", EDEKA_TEXT, "scan-001", data)
+        self.assertEqual(repeat.pk, receipt.pk)
+        self.assertFalse(created)
+        with self.assertRaises(ReceiptInputError):
+            import_scanned_receipt(self.owner, "scan.pdf", EDEKA_REFUND_TEXT, "scan-001", data)
+        reparsed = reparse_receipt(receipt)
+        self.assertTrue(reparsed.reconciled)
+        self.assertEqual(reparsed.merchant_source, Receipt.ParseSource.SCAN)
+        possible_copy, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "scan-002")
+        self.assertEqual(possible_copy.status, Receipt.Status.REVIEW)
+
+    @patch("purchases.services.extract_pdf_text", side_effect=PdfExtractionError("Keine Textschicht."))
+    def test_transcription_enriches_existing_pdf_without_text_layer(self, extract):
+        data = b"%PDF-1.4 synthetic scan original"
+        uploaded, _ = import_receipt(self.owner, "scan.pdf", data)
+        self.assertEqual(uploaded.status, Receipt.Status.REVIEW)
+        receipt, created = import_scanned_receipt(self.owner, "scan.pdf", EDEKA_TEXT, "scan-001", data)
+        self.assertFalse(created)
+        self.assertEqual(receipt.pk, uploaded.pk)
+        self.assertEqual(receipt.merchant_source, Receipt.ParseSource.SCAN)
+        self.assertTrue(receipt.reconciled)
+        self.assertEqual(extract.call_count, 1)
+
+    def test_product_aliases_are_merchant_scoped_with_explicit_cross_merchant_mapping(self):
+        netto, _ = import_assisted_receipt(self.owner, "netto.pdf", BON_TEXT, "netto-source")
+        edeka, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "scan-001")
+        netto_line = netto.lines.get(position=1)
+        edeka_line = edeka.lines.get(position=1)
+        self.assertEqual(netto_line.description, edeka_line.description)
+        self.assertNotEqual(netto_line.product_id, edeka_line.product_id)
+        assign_product(edeka_line, netto_line.product, remember=True)
+        later, _ = import_scanned_receipt(
+            self.owner, "scan2.txt", EDEKA_TEXT.replace("04.12.26", "05.12.26"), "scan-002",
+        )
+        self.assertEqual(later.lines.get(position=1).product_id, netto_line.product_id)
+        self.assertEqual(
+            reparse_receipt(netto).lines.get(position=1).product_id, netto_line.product_id,
+        )
 
     def test_pack_size_comparison_preserves_confirmed_manual_assignment(self):
         undiscounted = BON_TEXT.replace("Rabatt: Naturjoghurt 500g           -0,20\n", "").replace("4,11", "4,31")

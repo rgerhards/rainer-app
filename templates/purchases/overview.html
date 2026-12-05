@@ -3,7 +3,6 @@
 {% block content %}
 <header class="page-heading">
   <div>
-    <p class="eyebrow">Netto-Kassenbons</p>
     <h1>Einkäufe</h1>
     <p>Monatsbeträge, Kassenbons und persönliche Preisverläufe.</p>
   </div>
@@ -12,6 +11,8 @@
     <a class="button primary" href="#import"><span aria-hidden="true">+</span> Kassenbon importieren</a>
   </div>
 </header>
+
+{% include "purchases/merchant_filter.html" %}
 
 <section class="month-strip" aria-label="Monat auswählen">
   <h2>{{ month_label }}</h2>
@@ -50,6 +51,8 @@
   </article>
 </section>
 
+{% include "purchases/dashboard_spending.html" with data=spending_charts spending_title="Ausgaben für Einkäufe" %}
+
 <div class="purchase-grid">
   <section class="card receipt-list" aria-labelledby="receipts-title">
     <div class="card-heading">
@@ -64,6 +67,7 @@
             <div class="receipt-row-info">
               <strong>{% if row.receipt.purchase_date %}{{ row.receipt.purchase_date|date:"j. F Y" }}{% else %}Datum offen{% endif %}</strong>
               <span>{{ row.receipt.get_merchant_display|default:"Händler offen" }} · {{ row.receipt.get_status_display }}</span>
+              {% if row.receipt.branch %}<span>{{ row.receipt.branch }}</span>{% endif %}
             </div>
             <strong class="row-price">{{ row.amount }}</strong>
           </a>
@@ -81,6 +85,7 @@
           {% if selected.receipt_number %}<p class="eyebrow">Bon {{ selected.receipt_number }}</p>{% endif %}
           <h2 id="receipt-title">{% if selected.purchase_date %}{{ selected.purchase_date|date:"j. F Y" }}{% else %}Kassenbon zur Prüfung{% endif %}</h2>
           <p class="receipt-source">{{ selected.get_merchant_display|default:"Händler offen" }}{% if selected.merchant_source %} · {{ selected.get_merchant_source_display }}{% elif selected.assisted_source_id %} · {{ selected.get_parse_source_display }}{% endif %}</p>
+          {% if selected.branch %}<p class="receipt-source">{{ selected.branch }}</p>{% endif %}
           {% if selected.gmail_sender %}<p class="receipt-source">Gmail-Absender laut From-Kopfzeile · {{ selected.gmail_sender }}</p>{% endif %}
         </div>
         <p class="detail-total">{{ selected_amount }}</p>
@@ -111,7 +116,8 @@
                 <div class="item-meta">
                   {% if row.quantity %}<span>{{ row.quantity }}{% if row.line.quantity_unit %} {{ row.line.quantity_unit }}{% endif %}</span>{% endif %}
                   {% if row.pack_size %}<span>{{ row.pack_size }} {{ row.line.pack_unit }} je Packung</span>{% endif %}
-                  {% if not row.can_assign %}<span>{{ row.line.get_kind_display }}</span>{% endif %}
+                  {% if row.line.kind == 'deposit' and row.line.amount < 0 %}<span>Pfanderstattung</span>
+                  {% elif not row.can_assign %}<span>{{ row.line.get_kind_display }}</span>{% endif %}
                   {% if row.line.discounted %}<span class="tag">Aktion</span>{% endif %}
                 </div>
               </div>
@@ -144,7 +150,7 @@
                       </select>
                     </label>
                   </div>
-                  <label class="checkbox"><input type="checkbox" name="remember" value="yes"> Händlerbezeichnung als Alias speichern</label>
+                  {% if selected.merchant %}<label class="checkbox"><input type="checkbox" name="remember" value="yes"> Bezeichnung für diesen Händler merken</label>{% endif %}
                   <button type="submit" class="button primary">Zuordnung speichern</button>
                 </form>
               </details>
@@ -154,11 +160,13 @@
           <li class="empty">Keine Positionen erfasst.</li>
         {% endfor %}
       </ol>
-      {% if selected.status != 'confirmed' and selected.original_text %}
-        <details class="original-text">
-          <summary>Erfassten Belegtext anzeigen</summary>
-          <pre>{{ selected.original_text }}</pre>
-        </details>
+      {% if selected.status != 'confirmed' or selected.parse_source == 'scan' %}
+        {% if selected.original_text %}
+          <details class="original-text">
+            <summary>Erfassten Belegtext anzeigen</summary>
+            <pre>{{ selected.original_text }}</pre>
+          </details>
+        {% endif %}
       {% endif %}
     {% else %}
       <div class="card-heading"><h2 id="receipt-title">Belegdetails</h2></div>
@@ -170,7 +178,7 @@
 <section class="card import-card" id="import" aria-labelledby="import-title">
   <div>
     <h2 id="import-title">Kassenbon importieren</h2>
-    <p>Netto-Kassenbon als PDF, maximal 10 MB.</p>
+    <p>Netto- oder EDEKA-Kassenbon als PDF mit Textschicht, maximal 10 MB.</p>
   </div>
   <form method="post" action="{% url 'purchases:upload' %}" enctype="multipart/form-data" class="upload-form">
     {% csrf_token %}

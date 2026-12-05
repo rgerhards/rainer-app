@@ -1,6 +1,6 @@
 {% load l10n %}
 <section class="dashboard-section" aria-labelledby="purchase-spending-title">
-  <h2 id="purchase-spending-title">Ausgaben für Einkäufe</h2>
+  <h2 id="purchase-spending-title">{{ spending_title|default:"Ausgaben für Einkäufe bei Netto" }}</h2>
   <div class="card-grid">
     {% for chart in data %}
       <section class="card spending-chart" aria-labelledby="purchase-spending-chart-{{ forloop.counter }}">

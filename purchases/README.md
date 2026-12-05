@@ -1,8 +1,21 @@
-# Netto-Kassenbons betreiben
+# Kassenbons betreiben
 
 ## PDF-Verarbeitung
 
 Auf der Linux-VM benötigt der Import `poppler-utils`, `util-linux` und `bubblewrap` mit verfügbaren unprivilegierten Benutzer-Namespaces. Der Prozess erhält das PDF über stdin, mountet nur das Systemverzeichnis `/usr` lesbar und startet ohne Netzwerk, Zugangsdaten und Benutzerverzeichnisse. Regeln begrenzen PDF-Größe, Textausgabe, Adressraum, CPU- und Laufzeit. Scheitert die Isolation, erhält der Beleg einen Prüfstatus. Ein erneuter Lauf kann ihn nach der Korrektur auswerten. PostgreSQL speichert Original-PDF, extrahierten Bontext und Auswertungen als private Anwendungsdaten. Die Datenbanksicherung enthält damit auch die Originale.
+
+## Papierbon erfassen
+
+Für das unterstützte EDEKA-E-Center-Layout den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Datum müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
+
+```sh
+python manage.py import_scanned BENUTZER /privater/pfad/bon.txt \
+  --source-id SCAN-KENNUNG --pdf /privater/pfad/bon.pdf
+```
+
+`--pdf` speichert das Scanoriginal zusammen mit dem Text. Für einen reinen Textimport kann die Option entfallen. Bei Wiederholungen dieselbe Scan-Kennung angeben. Die Belegansicht zeigt die erfasste Filiale, den Scantext und gegebenenfalls das Original. Die Monatsbeträge enthalten bestätigte Netto- und EDEKA-Belege einschließlich negativer Pfanderstattungen.
+
+Die Händlerauswahl gilt während der Anmeldung für Monatsübersicht, Belege, Ausgabendiagramme und Produktpreise. Belege ohne zugeordneten Händler erscheinen unter „Alle Händler“. Die Ausgaben auf der Startseite beziehen sich auf Netto.
 
 ## Gmail verbinden
 

@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 from django.views.decorators.http import require_safe
 
+from .merchant_filter import current_merchant_filter, for_merchant, merchant_filter_context
 from .models import Receipt, ReceiptLine
 
 
@@ -32,21 +33,34 @@ def compare(lines):
     return Comparison("", [])
 
 
+def product_observations(owner, merchant_filter):
+    lines = ReceiptLine.objects.filter(
+        receipt__owner=owner, product__owner=owner, kind=ReceiptLine.Kind.PRODUCT,
+        receipt__status=Receipt.Status.CONFIRMED, receipt__purchase_date__isnull=False,
+    ).select_related("receipt").defer("receipt__pdf", "receipt__original_text", "source_text")
+    return for_merchant(lines, merchant_filter, related=True)
+
+
 @login_required
 @require_safe
 def index(request):
-    lines = ReceiptLine.objects.filter(
-        receipt__owner=request.user, product__owner=request.user, kind=ReceiptLine.Kind.PRODUCT,
-        receipt__status=Receipt.Status.CONFIRMED, receipt__purchase_date__isnull=False,
-    ).select_related("product", "receipt").defer("receipt__pdf", "receipt__original_text", "source_text").order_by(
+    merchant_filter = current_merchant_filter(request)
+    lines = product_observations(request.user, merchant_filter).select_related("product").order_by(
         "product_id", "receipt__purchase_date", "receipt_id", "position",
     )
     rows = []
     for _, items in groupby(lines.iterator(), key=lambda line: line.product_id):
         series = list(items)
         comparison = compare(series)
+        merchants = sorted({
+            line.receipt.get_merchant_display() for line in series if line.receipt.merchant
+        })
         rows.append({"product": series[0].product, "count": len(series), "unit": comparison.unit,
                      "first": series[0].receipt.purchase_date, "last": series[-1].receipt.purchase_date,
-                     "change": comparison.change, "price": comparison.prices[-1] if comparison.prices else None})
+                     "change": comparison.change, "price": comparison.prices[-1] if comparison.prices else None,
+                     "merchants": merchants})
     rows.sort(key=lambda row: (row["change"] is None, -(row["change"] or 0), row["product"].name.casefold()))
-    return render(request, "purchases/prices.html", {"rows": rows})
+    return render(request, "purchases/prices.html", {
+        "rows": rows,
+        **merchant_filter_context(merchant_filter),
+    })
