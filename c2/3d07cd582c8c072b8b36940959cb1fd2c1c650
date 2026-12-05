@@ -1,0 +1,18 @@
+AGENTS.md
+  h_95716f3de0caf5 4-7
+core/electricity.py
+  h_95716f3de0caf5 51-54,149
+core/tests/test_electricity.py
+  h_95716f3de0caf5 3,7,65-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c23d07cd582c8c072b8b36940959cb1fd2c1c650",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
