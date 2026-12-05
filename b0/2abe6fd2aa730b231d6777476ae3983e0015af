@@ -1,0 +1,24 @@
+core/dashboard.py
+  h_95716f3de0caf5 12,22-24,42-45,47,56-58
+purchases/test_views.py
+  h_95716f3de0caf5 150,152-155,160-161,165-188,195
+purchases/views.py
+  h_95716f3de0caf5 3,95-149,180-184
+static/css/app.css
+  h_95716f3de0caf5 185-233
+templates/dashboard.html
+  h_95716f3de0caf5 15-18
+templates/purchases/dashboard_spending.html
+  h_95716f3de0caf5 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b02abe6fd2aa730b231d6777476ae3983e0015af",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
