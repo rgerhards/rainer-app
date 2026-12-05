@@ -228,12 +228,41 @@ def _decode_observations(rows):
             yield code, start, end, value
 
 
-def electricity_dashboard():
+def _price_outlook(stored, now):
+    end = now + timedelta(hours=24)
+    intervals = {}
+    for _, start, stop, value in _decode_observations(stored):
+        begin, finish = max(start, now), min(stop, end)
+        if begin < finish:
+            intervals.setdefault((begin, finish), value)
+
+    chart_points = []
+    gaps = False
+    covered_until = now
+    for (begin, finish), value in sorted(intervals.items()):
+        gaps = gaps or begin > covered_until
+        covered_until = max(covered_until, finish)
+        chart_points.append({
+            "start": begin.isoformat(),
+            "end": finish.isoformat(),
+            "value": float(value),
+        })
+    return {
+        "points": chart_points,
+        "start": now.isoformat(),
+        "end": end.isoformat(),
+        "has_gaps": gaps or covered_until < end,
+    }
+
+
+def electricity_dashboard(*, include_outlook=False):
     data = {"configured": bool(settings.ENTSOE_API_TOKEN), "source_url": SOURCE_URL}
     if not data["configured"]:
         return data
     now = timezone.now()
     stored = snapshots([f"entsoe:{dataset}" for dataset in DATASETS], since=now - MAX_AGE)
+    if include_outlook:
+        data["outlook"] = _price_outlook(stored.get("entsoe:price", []), now)
     results = {}
     for dataset in DATASETS:
         observations = _decode_observations(stored.get(f"entsoe:{dataset}", []))

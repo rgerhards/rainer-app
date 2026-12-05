@@ -202,6 +202,15 @@ ul, ol { margin: 0; }
 .gas-storage-source { margin-top: 6px; font-size: .82rem; }
 .gas-storage-history figcaption { color: var(--muted); font-size: .88rem; font-weight: 650; }
 .gas-storage-history canvas { display: block; width: 100%; height: 116px; }
+.energy-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 14px;
+  margin-bottom: 29px;
+}
+.energy-overview > .card { max-width: none; margin: 0; }
+.energy-overview .gas-storage { grid-template-columns: minmax(0, 1fr); }
 .electricity { max-width: 760px; margin-bottom: 29px; padding: 18px; }
 .electricity h2 { margin-bottom: 12px; }
 .electricity-overview {
@@ -250,6 +259,8 @@ ul, ol { margin: 0; }
 .electricity-price-chart { margin-bottom: 12px; padding: 18px; }
 .electricity-price-chart figcaption { font-weight: 700; }
 .electricity-price-chart canvas { display: block; width: 100%; height: clamp(185px, 42vw, 270px); }
+.electricity-forecast { margin: 15px 0 0; padding: 0; }
+.electricity-forecast canvas { height: 136px; }
 .electricity-chart-legend { display: flex; flex-wrap: wrap; gap: 3px 15px; font-size: .82rem; }
 .electricity-chart-legend span::before {
   display: inline-block;

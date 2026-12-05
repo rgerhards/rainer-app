@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Energie · Rainer{% endblock %}
+{% block extra_head %}
+<script src="{% static 'js/gas-storage-chart.js' %}" defer></script>
+<script src="{% static 'js/electricity-price-chart.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Energie</h1>
+</header>
+{% include "energy/cards.html" with data=energy only %}
+{% endblock %}

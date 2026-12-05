@@ -5,9 +5,24 @@
       {% include "electricity/metric.html" with label="Börsenstrompreis (Day-ahead, DE–LU)" row=data.price unit="€/MWh" pending=data.pending only %}
       {% include "electricity/metric.html" with label="Stromverbrauch (Netzlast)" row=data.load unit="MW" pending=data.pending only %}
     </dl>
-    <a class="electricity-detail-link" href="{% url 'electricity_price_history' %}">Zum Börsenpreisverlauf und zur Stromerzeugung <span aria-hidden="true">→</span></a>
+    {% if data.outlook %}
+      {% if data.outlook.points %}
+        <figure class="electricity-price-chart electricity-forecast" hidden>
+          <figcaption>Börsenstrompreis der nächsten 24 Stunden in €/MWh</figcaption>
+          {{ data.outlook.points|json_script:"electricity-price-chart-data" }}
+          <canvas id="electricity-price-chart" data-window-start="{{ data.outlook.start }}" data-window-end="{{ data.outlook.end }}" aria-hidden="true"></canvas>
+        </figure>
+        {% with first=data.outlook.points|first last=data.outlook.points|last %}
+          <p class="visually-hidden">Der erste verfügbare Preis beträgt {{ first.value|floatformat:2 }} €/MWh, der letzte {{ last.value|floatformat:2 }} €/MWh. Einzelne Intervalle stehen auf der Detailseite als Tabelle.</p>
+        {% endwith %}
+        {% if data.outlook.has_gaps %}<p class="electricity-source">Für die Lücken im 24-Stunden-Zeitraum sind keine Preise verfügbar.</p>{% endif %}
+      {% else %}
+        <p>Für die nächsten 24 Stunden sind derzeit keine Preise verfügbar.</p>
+      {% endif %}
+    {% endif %}
   {% else %}
     <p>Für den Datenabruf ist ein ENTSO-E-Zugang erforderlich.</p>
   {% endif %}
+  <a class="electricity-detail-link" href="{% url 'energy:price_history' %}">Zum Börsenpreisverlauf und zur Stromerzeugung <span aria-hidden="true">→</span></a>
   <p class="electricity-source">Quelle: <a href="{{ data.source_url }}">ENTSO-E Transparency Platform</a></p>
 </section>

@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.db import OperationalError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import Account
 from core.electricity import (
@@ -102,20 +103,56 @@ class ElectricitySnapshotTests(TestCase):
         self.assertIsNone(electricity_dashboard()["price"])
         self.assertEqual(electricity_price_history()["price_history"], [])
 
-    def test_price_route_requires_login_and_page_requests_do_not_fetch(self):
-        url = reverse("electricity_price_history")
-        self.assertEqual(self.client.get(url, secure=True).status_code, 302)
+    def test_energy_routes_require_login_and_page_requests_do_not_fetch(self):
+        overview_url = reverse("energy:overview")
+        price_url = reverse("energy:price_history")
+        self.assertEqual(price_url, "/energie/strompreis/")
+        for url in (overview_url, price_url):
+            self.assertEqual(self.client.get(url, secure=True).status_code, 302)
         user = get_user_model().objects.create_user("energy-test")
         account = Account.objects.create(user=user)
         self.client.force_login(user)
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+        now = timezone.now()
+        EnergySnapshot.objects.create(source="entsoe:price", data=[
+            ("", now - timedelta(minutes=5), now + timedelta(minutes=10), Decimal("42.50")),
+        ])
         with patch("core.electricity._fetch_dataset") as electricity, patch("core.gas_storage.urlopen") as gas:
-            self.assertTemplateUsed(self.client.get(url, secure=True), "electricity/price_history.html")
-            self.assertTemplateUsed(self.client.get(reverse("home"), secure=True), "dashboard.html")
+            overview = self.client.get(overview_url, secure=True)
+            self.assertTemplateUsed(overview, "energy/overview.html")
+            self.assertContains(overview, f'href="{overview_url}" aria-current="true"')
+            self.assertContains(overview, f'href="{price_url}"')
+            self.assertTemplateUsed(self.client.get(price_url, secure=True), "electricity/price_history.html")
+            home = self.client.get(reverse("home"), secure=True)
+            self.assertTemplateUsed(home, "dashboard.html")
+            self.assertIn("energy", home.context["pinned_keys"])
+            self.assertContains(home, f'href="{overview_url}"')
+            self.assertContains(home, f'href="{price_url}"')
+            self.assertContains(home, 'id="electricity-price-chart" data-window-start=')
+            self.assertContains(home, "Für die Lücken im 24-Stunden-Zeitraum sind keine Preise verfügbar.")
         electricity.assert_not_called()
         gas.assert_not_called()
+
+    def test_price_outlook_clips_intervals_and_keeps_unpublished_time_visible(self):
+        now = datetime.fromisoformat("2026-10-25T00:05Z")
+        day_end = now + timedelta(hours=24)
+        first_end = now + timedelta(minutes=10)
+        last_start = now + timedelta(hours=23)
+        EnergySnapshot.objects.create(source="entsoe:price", data=[
+            ("", now - timedelta(minutes=5), first_end, Decimal("-2.25")),
+            ("", last_start, day_end + timedelta(hours=1), Decimal("55.50")),
+        ])
+        with patch("django.utils.timezone.now", return_value=now):
+            outlook = electricity_dashboard(include_outlook=True)["outlook"]
+        self.assertEqual(outlook["start"], now.isoformat())
+        self.assertEqual(outlook["end"], day_end.isoformat())
+        self.assertEqual(outlook["points"], [
+            {"start": now.isoformat(), "end": first_end.isoformat(), "value": -2.25},
+            {"start": last_start.isoformat(), "end": day_end.isoformat(), "value": 55.50},
+        ])
+        self.assertTrue(outlook["has_gaps"])
 
     def test_dashboard_does_not_fetch_on_missing_snapshot_or_database_error(self):
         with patch("core.electricity._fetch_dataset") as fetch:

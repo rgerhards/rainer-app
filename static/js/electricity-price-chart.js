@@ -13,8 +13,9 @@
     })).filter(({start, end, value}) => Number.isFinite(start) && end > start && Number.isFinite(value));
 
     if (points.length) {
-      const start = points[0].start;
-      const end = points.at(-1).end;
+      const forecast = Boolean(canvas.dataset.windowStart);
+      const start = forecast ? Date.parse(canvas.dataset.windowStart) : points[0].start;
+      const end = forecast ? Date.parse(canvas.dataset.windowEnd) : points.at(-1).end;
       const values = points.map(({value}) => value);
       const min = Math.min(...values);
       const max = Math.max(...values);
@@ -50,6 +51,21 @@
         context.textBaseline = "middle";
         context.textAlign = "right";
         context.fillStyle = "#52635a";
+
+        if (forecast) {
+          let coveredUntil = start;
+          context.fillStyle = "#edf0ed";
+          for (const point of points) {
+            if (point.start > coveredUntil) {
+              context.fillRect(x(coveredUntil), top, x(point.start) - x(coveredUntil), bottom - top);
+            }
+            coveredUntil = Math.max(coveredUntil, point.end);
+          }
+          if (coveredUntil < end) {
+            context.fillRect(x(coveredUntil), top, x(end) - x(coveredUntil), bottom - top);
+          }
+          context.fillStyle = "#52635a";
+        }
 
         for (let tick = lower; tick <= upper + step / 100; tick += step) {
           const value = y(tick);
