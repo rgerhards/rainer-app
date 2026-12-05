@@ -21,6 +21,7 @@ function automatePeriodSelection(controls) {
   const range = start.form;
   const endpoints = [start, end];
   const committed = new Set();
+  const keepEndpoint = range.querySelector('button[type="submit"]');
 
   function checkRangeOrder() {
     const ordered = start.value <= end.value;
@@ -33,6 +34,11 @@ function automatePeriodSelection(controls) {
 
   function commitEndpoint(input) {
     committed.add(input);
+    if (committed.size === 1 && input.value !== input.defaultValue
+      && endpoints.every(isValidMonth) && start.value <= end.value) {
+      keepEndpoint.textContent = input === start ? "Endmonat beibehalten" : "Startmonat beibehalten";
+      keepEndpoint.hidden = false;
+    }
     if (endpoints.every((endpoint) => committed.has(endpoint) && isValidMonth(endpoint))
       && endpoints.some((endpoint) => endpoint.value !== endpoint.defaultValue)
       && checkRangeOrder()) {
@@ -44,6 +50,7 @@ function automatePeriodSelection(controls) {
   for (const input of endpoints) {
     input.addEventListener("input", () => {
       committed.delete(input);
+      keepEndpoint.hidden = true;
       end.setCustomValidity("");
     });
     input.addEventListener("change", () => commitEndpoint(input));
