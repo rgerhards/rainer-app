@@ -1,0 +1,324 @@
+import re
+import unicodedata
+from collections import defaultdict, deque
+from dataclasses import asdict
+from decimal import Decimal
+from hashlib import sha256
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+
+from .models import AmbiguousGmailSource, Product, ProductAlias, Receipt, ReceiptLine
+from .parser import (
+    MAX_PDF_BYTES,
+    MAX_TEXT_BYTES,
+    PACK_UNITS,
+    PARSER_VERSION,
+    ParsedReceipt,
+    PdfExtractionError,
+    extract_pdf_text,
+    parse_netto,
+)
+
+
+class ReceiptInputError(ValueError):
+    pass
+
+
+AMBIGUOUS_GMAIL_SOURCE = "Die Gmail-Nachricht enthält mehrere gleichnamige Anhänge. Die MIME-Teilkennung fehlt."
+DIFFERENT_ORIGINAL = "Für diese Quelle wurde bereits ein anderes Original gespeichert."
+
+
+def _lock_owner(owner_id):
+    get_user_model().objects.select_for_update().only("pk").get(pk=owner_id)
+
+
+def _normalize_label(label):
+    return " ".join(unicodedata.normalize("NFC", label).casefold().split())
+
+
+def _identity_label(label):
+    return _normalize_label(label)[:255]
+
+
+def _product_for(owner_id, line):
+    key = _identity_label(line.description)
+    if not key:
+        return None
+    alias = ProductAlias.objects.filter(
+        owner_id=owner_id, description=key, quantity_unit=line.quantity_unit,
+        product__owner_id=owner_id,
+    ).first()
+    if alias:
+        return alias.product_id
+    product = Product.objects.create(owner_id=owner_id, name=line.description)
+    ProductAlias.objects.create(
+        owner_id=owner_id, description=key, quantity_unit=line.quantity_unit, product=product
+    )
+    return product.pk
+
+
+def _manual_mappings(receipt):
+    mappings = defaultdict(deque)
+    for line in receipt.lines.all():
+        if line.kind == ReceiptLine.Kind.PRODUCT:
+            key = (_normalize_label(line.description), line.quantity_unit)
+            mappings[key].append(line if line.manual_assignment else None)
+    return mappings
+
+
+def _identify_duplicate(receipt, parsed):
+    if not parsed.receipt_number or parsed.purchase_date is None:
+        return False
+    ambiguous_ids = AmbiguousGmailSource.objects.filter(owner_id=receipt.owner_id).values("source_id")
+    similar = Receipt.objects.filter(
+        owner_id=receipt.owner_id,
+        purchase_date=parsed.purchase_date,
+        receipt_number=parsed.receipt_number,
+    ).exclude(pk=receipt.pk).exclude(has_pdf=False, assisted_source_id__in=ambiguous_ids)
+    return similar.filter(status=Receipt.Status.CONFIRMED).exists() or similar.filter(pk__lt=receipt.pk).exists()
+
+
+def _store_parse(receipt, parsed):
+    reasons = list(dict.fromkeys(parsed.review_reasons))
+    if not receipt.has_pdf and AmbiguousGmailSource.objects.filter(
+        owner_id=receipt.owner_id, source_id=receipt.assisted_source_id,
+    ).exists():
+        reasons.append(AMBIGUOUS_GMAIL_SOURCE)
+    if _identify_duplicate(receipt, parsed):
+        reasons.append("Ein anderer Beleg hat am selben Tag dieselbe Netto-Bonkennung.")
+    receipt.purchase_date = parsed.purchase_date
+    receipt.total = parsed.total
+    receipt.status = Receipt.Status.REVIEW if reasons else Receipt.Status.CONFIRMED
+    receipt.review_reason = " ".join(reasons)
+    receipt.receipt_number = parsed.receipt_number
+    receipt.original_text = parsed.original_text
+    receipt.parser_version = PARSER_VERSION
+    receipt.save(update_fields=[
+        "purchase_date", "total", "status", "review_reason", "receipt_number",
+        "original_text", "parser_version",
+    ])
+
+    mappings = _manual_mappings(receipt)
+    lines = []
+    for position, parsed_line in enumerate(parsed.lines, start=1):
+        line = ReceiptLine(receipt=receipt, position=position, **asdict(parsed_line))
+        if line.kind == ReceiptLine.Kind.PRODUCT:
+            key = (_normalize_label(line.description), line.quantity_unit)
+            previous = mappings[key].popleft() if mappings[key] else None
+            if previous:
+                line.product_id = previous.product_id
+                line.pack_size = previous.pack_size
+                line.pack_unit = previous.pack_unit
+                line.manual_assignment = True
+            elif receipt.status == Receipt.Status.CONFIRMED:
+                line.product_id = _product_for(receipt.owner_id, line)
+        lines.append(line)
+    receipt.lines.all().delete()
+    ReceiptLine.objects.bulk_create(lines)
+
+
+def _extract_and_parse(data, *, keep_failed):
+    try:
+        return parse_netto(extract_pdf_text(data))
+    except PdfExtractionError as exc:
+        if not keep_failed:
+            raise ReceiptInputError(str(exc)) from exc
+        return ParsedReceipt(review_reasons=[str(exc)])
+
+
+def validate_pdf(data):
+    if not data or len(data) > MAX_PDF_BYTES:
+        raise ReceiptInputError("Bitte ein PDF mit maximal 10 MiB auswählen.")
+    if not data.startswith(b"%PDF-"):
+        raise ReceiptInputError("Die Datei besitzt keinen gültigen PDF-Kopf.")
+
+
+def _safe_filename(filename):
+    name = re.split(r"[/\\]", str(filename))[-1]
+    return "".join(character for character in name if character.isprintable())[:255] or "Kassenbon.pdf"
+
+
+def gmail_source_id(message_id, filename, part_id=None):
+    source = f"{message_id}\x00{filename}"
+    if part_id is not None:
+        source += f"\x00{part_id}"
+    return sha256(source.encode("utf-8")).hexdigest()
+
+
+@transaction.atomic
+def register_ambiguous_gmail_sources(owner, source_ids):
+    if not source_ids:
+        return
+    _lock_owner(owner.pk)
+    AmbiguousGmailSource.objects.bulk_create(
+        [AmbiguousGmailSource(owner=owner, source_id=source_id) for source_id in source_ids],
+        ignore_conflicts=True,
+    )
+    existing = Receipt.objects.filter(owner=owner, has_pdf=False, assisted_source_id__in=source_ids)
+    for receipt in existing.only("status", "review_reason"):
+        if AMBIGUOUS_GMAIL_SOURCE in receipt.review_reason:
+            continue
+        receipt.status = Receipt.Status.REVIEW
+        receipt.review_reason = f"{receipt.review_reason} {AMBIGUOUS_GMAIL_SOURCE}".strip()
+        receipt.save(update_fields=["status", "review_reason"])
+
+
+def _attach_original(receipt, data, content_hash):
+    if receipt.has_pdf:
+        if receipt.content_hash != content_hash:
+            raise ReceiptInputError(DIFFERENT_ORIGINAL)
+        return
+    if Receipt.objects.filter(owner_id=receipt.owner_id, content_hash=content_hash).exists():
+        raise ReceiptInputError("Dieses Original ist bereits einem anderen Beleg zugeordnet.")
+    receipt.pdf = data
+    receipt.has_pdf = True
+    receipt.content_hash = content_hash
+    receipt.save(update_fields=["pdf", "has_pdf", "content_hash"])
+
+
+def _use_pdf_evidence(receipt, parsed):
+    if receipt.parse_source == Receipt.ParseSource.ASSISTED and parsed and parsed.original_text:
+        receipt.parse_source = Receipt.ParseSource.PDF
+        receipt.save(update_fields=["parse_source"])
+        _store_parse(receipt, parsed)
+
+
+def import_receipt(owner, filename, data, *, assisted_source_id=None):
+    data = bytes(data)
+    validate_pdf(data)
+    content_hash = sha256(data).hexdigest()
+    existing = Receipt.objects.filter(owner=owner, content_hash=content_hash).defer("pdf", "original_text").first()
+    if existing and not assisted_source_id:
+        return existing, False
+    parsed = None
+    if not existing or existing.parse_source == Receipt.ParseSource.ASSISTED:
+        parsed = _extract_and_parse(data, keep_failed=True)
+    with transaction.atomic():
+        _lock_owner(owner.pk)
+        if assisted_source_id:
+            linked = Receipt.objects.filter(owner=owner, assisted_source_id=assisted_source_id).first()
+            if linked:
+                _attach_original(linked, data, content_hash)
+                _use_pdf_evidence(linked, parsed)
+                return linked, False
+        receipt, created = Receipt.objects.get_or_create(
+            owner=owner, content_hash=content_hash, defaults={
+                "filename": _safe_filename(filename), "pdf": data, "assisted_source_id": assisted_source_id,
+            },
+        )
+        if created:
+            _store_parse(receipt, parsed)
+        else:
+            if assisted_source_id and receipt.assisted_source_id is None:
+                receipt.assisted_source_id = assisted_source_id
+                receipt.save(update_fields=["assisted_source_id"])
+            _use_pdf_evidence(receipt, parsed)
+        return receipt, created
+
+
+def _assisted_text_digest(text):
+    normalized = "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+    return sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _record_assisted_text(receipt, text_hash):
+    recorded = receipt.assisted_text_hash
+    if not recorded and receipt.parse_source == Receipt.ParseSource.ASSISTED:
+        recorded = _assisted_text_digest(receipt.original_text)
+    if recorded and text_hash != recorded:
+        raise ReceiptInputError("Für diese Quelle wurde bereits ein anderer Bontext gespeichert.")
+    if not receipt.assisted_text_hash:
+        receipt.assisted_text_hash = text_hash
+        receipt.save(update_fields=["assisted_text_hash"])
+
+
+def import_assisted_receipt(owner, filename, text, source_id, data=None):
+    if not source_id or len(source_id) > 255 or any(not c.isprintable() for c in source_id):
+        raise ReceiptInputError("Eine eindeutige Quellkennung mit maximal 255 Zeichen ist erforderlich.")
+    if not text.strip() or len(text.encode("utf-8")) >= MAX_TEXT_BYTES or "\x00" in text:
+        raise ReceiptInputError("Der Belegtext ist leer oder überschreitet das Textlimit.")
+    if data is not None:
+        data = bytes(data)
+        validate_pdf(data)
+    source_digest = sha256(f"Assisted receipt source: {source_id}".encode("utf-8")).hexdigest()
+    content_hash = sha256(data).hexdigest() if data is not None else source_digest
+    text_hash = _assisted_text_digest(text)
+    with transaction.atomic():
+        _lock_owner(owner.pk)
+        existing = Receipt.objects.filter(owner=owner, assisted_source_id=source_id).first()
+        if (data is not None or (existing and existing.has_pdf)) and AmbiguousGmailSource.objects.filter(
+            owner=owner, source_id=source_id,
+        ).exists():
+            raise ReceiptInputError(AMBIGUOUS_GMAIL_SOURCE)
+        if existing:
+            _record_assisted_text(existing, text_hash)
+            if data is not None:
+                _attach_original(existing, data, content_hash)
+            return existing, False
+        matching = Receipt.objects.filter(owner=owner, content_hash=content_hash).first()
+        if matching:
+            if matching.assisted_source_id is None:
+                matching.assisted_source_id = source_id
+                matching.save(update_fields=["assisted_source_id"])
+            if matching.assisted_source_id == source_id:
+                _record_assisted_text(matching, text_hash)
+            return matching, False
+        receipt = Receipt.objects.create(
+            owner=owner,
+            filename=_safe_filename(filename),
+            pdf=data or b"",
+            has_pdf=data is not None,
+            content_hash=content_hash,
+            assisted_source_id=source_id,
+            assisted_text_hash=text_hash,
+            parse_source=Receipt.ParseSource.ASSISTED,
+        )
+        _store_parse(receipt, parse_netto(text))
+        return receipt, True
+
+
+@transaction.atomic
+def reparse_receipt(receipt):
+    _lock_owner(receipt.owner_id)
+    current = Receipt.objects.select_for_update().get(pk=receipt.pk, owner_id=receipt.owner_id)
+    if current.parse_source == Receipt.ParseSource.PDF:
+        parsed = _extract_and_parse(bytes(current.pdf), keep_failed=False)
+    else:
+        parsed = parse_netto(current.original_text)
+    _store_parse(current, parsed)
+    return current
+
+
+@transaction.atomic
+def assign_product(line, product, remember=False, pack_size=None, pack_unit=""):
+    owner_id = line.receipt.owner_id
+    _lock_owner(owner_id)
+    line = ReceiptLine.objects.select_for_update().get(pk=line.pk, receipt__owner_id=owner_id)
+    if line.kind != ReceiptLine.Kind.PRODUCT:
+        raise ReceiptInputError("Nur Warenpositionen können einem Produkt zugeordnet werden.")
+    if product is not None and product.owner_id != owner_id:
+        raise ReceiptInputError("Das Produkt gehört zu einem anderen Konto.")
+    if (pack_size is None) != (not pack_unit):
+        raise ReceiptInputError("Für den Packungsinhalt sind Menge und Einheit erforderlich.")
+    if pack_size is not None:
+        pack_size = Decimal(pack_size)
+        if (
+            not pack_size.is_finite() or not 0 < pack_size < Decimal("1000000000")
+            or pack_size != pack_size.quantize(Decimal(".001")) or pack_unit not in PACK_UNITS
+            or line.quantity_unit != "St"
+        ):
+            raise ReceiptInputError("Der Packungsinhalt ist ungültig.")
+        line.pack_size = pack_size
+        line.pack_unit = pack_unit
+    line.product = product
+    line.manual_assignment = True
+    line.save(update_fields=["product", "manual_assignment", "pack_size", "pack_unit"])
+    if remember and product:
+        ProductAlias.objects.update_or_create(
+            owner_id=owner_id,
+            description=_identity_label(line.description),
+            quantity_unit=line.quantity_unit,
+            defaults={"product": product, "confirmed": True},
+        )
+    return line

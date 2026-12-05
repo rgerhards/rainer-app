@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block title %}Einkäufe · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">Netto-Kassenbons</p>
+    <h1>Einkäufe</h1>
+    <p>Monatsbeträge, Kassenbons und persönliche Preisverläufe.</p>
+  </div>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'purchases:prices' %}">Produktpreise</a>
+    <a class="button primary" href="#import"><span aria-hidden="true">+</span> Kassenbon importieren</a>
+  </div>
+</header>
+
+<section class="month-strip" aria-label="Monat auswählen">
+  <h2>{{ month_label }}</h2>
+  <div class="month-controls">
+    {% if prev_url %}<a class="button square secondary" href="{{ prev_url }}" aria-label="Vorheriger Monat">‹</a>{% endif %}
+    <form method="get" class="month-form">
+      <label class="visually-hidden" for="monat">Monat</label>
+      <input id="monat" type="month" name="monat" value="{{ month }}" required>
+      <button class="button secondary" type="submit">Anzeigen</button>
+    </form>
+    {% if next_url %}<a class="button square secondary" href="{{ next_url }}" aria-label="Nächster Monat">›</a>{% endif %}
+  </div>
+</section>
+
+<section class="summary-grid" aria-label="Monatsübersicht">
+  <article class="card stat stat-main">
+    <h3>Monatsbetrag</h3>
+    <p class="stat-value">{{ month_total }}</p>
+    <p>{% if summary.count %}Bestätigte Bonbeträge inkl. Pfand und Erstattungen{% else %}Keine bestätigten Belege erfasst{% endif %}</p>
+  </article>
+  <article class="card stat">
+    <h3>Bestätigte Belege</h3>
+    <p class="stat-value">{{ summary.count }}</p>
+    <p>
+      {% if summary.first %}
+        {{ summary.first|date:"d.m.Y" }}{% if summary.last != summary.first %} – {{ summary.last|date:"d.m.Y" }}{% endif %}
+      {% else %}
+        Keine Einkaufstage erfasst
+      {% endif %}
+    </p>
+  </article>
+  <article class="card stat">
+    <h3>Offene Prüfungen</h3>
+    <p class="stat-value">{{ review_count }}</p>
+    <p>Für diesen Monat oder ohne Einkaufsdatum</p>
+  </article>
+</section>
+
+<div class="purchase-grid">
+  <section class="card receipt-list" aria-labelledby="receipts-title">
+    <div class="card-heading">
+      <h2 id="receipts-title">Kassenbons</h2>
+      <span class="count">{{ receipt_rows|length }}</span>
+    </div>
+    <ul class="receipt-rows">
+      {% for row in receipt_rows %}
+        <li>
+          <a class="receipt-row" href="{{ row.url }}"{% if row.receipt.pk == selected.pk %} aria-current="true"{% endif %}>
+            <span class="icon-tile" aria-hidden="true">▤</span>
+            <div class="receipt-row-info">
+              <strong>{% if row.receipt.purchase_date %}{{ row.receipt.purchase_date|date:"j. F Y" }}{% else %}Datum offen{% endif %}</strong>
+              <span>{% if row.receipt.status == 'confirmed' %}Bestätigt{% else %}Prüfung offen{% endif %}</span>
+            </div>
+            <strong class="row-price">{{ row.amount }}</strong>
+          </a>
+        </li>
+      {% empty %}
+        <li class="empty">Für diesen Monat sind keine Kassenbons erfasst.</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card receipt-detail" id="beleg" aria-labelledby="receipt-title">
+    {% if selected %}
+      <div class="card-heading receipt-heading">
+        <div>
+          {% if selected.receipt_number %}<p class="eyebrow">Bon {{ selected.receipt_number }}</p>{% endif %}
+          <h2 id="receipt-title">{% if selected.purchase_date %}{{ selected.purchase_date|date:"j. F Y" }}{% else %}Kassenbon zur Prüfung{% endif %}</h2>
+          {% if selected.assisted_source_id %}<p class="receipt-source">{{ selected.get_parse_source_display }}</p>{% endif %}
+        </div>
+        <p class="detail-total">{{ selected_amount }}</p>
+      </div>
+      {% if selected.status != 'confirmed' %}
+        <div class="notice warning"><strong>Prüfung offen</strong>{% if selected.review_reason %}<p>{{ selected.review_reason }}</p>{% endif %}</div>
+      {% endif %}
+      <div class="detail-actions">
+        {% if selected.has_pdf %}
+          <a class="button secondary" href="{% url 'purchases:download' selected.pk %}">Original-PDF laden</a>
+        {% endif %}
+        {% if selected.has_pdf or selected.assisted_source_id %}
+          <form method="post" action="{% url 'purchases:reparse' selected.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="monat" value="{{ month }}">
+            <button class="button subtle" type="submit">Neu auswerten</button>
+          </form>
+        {% endif %}
+      </div>
+      <div class="items-heading" aria-hidden="true"><span>Position</span><span>Betrag</span></div>
+      <ol class="receipt-items">
+        {% for row in selected_rows %}
+          <li id="position-{{ row.line.pk }}">
+            <div class="item-row">
+              <div>
+                {% if row.product_url %}<a class="text-link" href="{{ row.product_url }}">{{ row.line.description }} <span aria-hidden="true">↗</span></a>
+                {% else %}<strong>{{ row.line.description }}</strong>{% endif %}
+                <div class="item-meta">
+                  {% if row.quantity %}<span>{{ row.quantity }}{% if row.line.quantity_unit %} {{ row.line.quantity_unit }}{% endif %}</span>{% endif %}
+                  {% if row.pack_size %}<span>{{ row.pack_size }} {{ row.line.pack_unit }} je Packung</span>{% endif %}
+                  {% if not row.can_assign %}<span>{{ row.line.get_kind_display }}</span>{% endif %}
+                  {% if row.line.discounted %}<span class="tag">Aktion</span>{% endif %}
+                </div>
+              </div>
+              <span class="row-price">{{ row.amount }}</span>
+            </div>
+            {% if row.can_assign %}
+              <details class="map-product">
+                <summary>Produkt zuordnen</summary>
+                <form method="post" action="{% url 'purchases:map_product' row.line.pk %}" class="mapping-form">
+                  {% csrf_token %}
+                  <input type="hidden" name="monat" value="{{ month }}">
+                  <label>Vorhandenes Produkt
+                    <select name="product">
+                      <option value="">Keine Zuordnung</option>
+                      {% for product in row.products %}
+                        <option value="{{ product.pk }}"{% if product.pk == row.line.product_id %} selected{% endif %}>{{ product.name }}{% if product.variant %} · {{ product.variant }}{% endif %}</option>
+                      {% endfor %}
+                    </select>
+                  </label>
+                  <div class="form-pair">
+                    <label>Neues Produkt <input name="name" maxlength="255" placeholder="Optional"></label>
+                    <label>Variante <input name="variant" maxlength="120" placeholder="Optional"></label>
+                  </div>
+                  <div class="form-pair">
+                    <label>Inhalt je Packung <input name="pack_size" inputmode="decimal" value="{{ row.pack_size }}"></label>
+                    <label>Einheit
+                      <select name="pack_unit">
+                        <option value="">–</option>
+                        {% for unit in pack_units %}<option{% if unit == row.line.pack_unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
+                      </select>
+                    </label>
+                  </div>
+                  <label class="checkbox"><input type="checkbox" name="remember" value="yes"> Händlerbezeichnung als Alias speichern</label>
+                  <button type="submit" class="button primary">Zuordnung speichern</button>
+                </form>
+              </details>
+            {% endif %}
+          </li>
+        {% empty %}
+          <li class="empty">Keine Positionen erfasst.</li>
+        {% endfor %}
+      </ol>
+      {% if selected.status != 'confirmed' and selected.original_text %}
+        <details class="original-text">
+          <summary>Erfassten Belegtext anzeigen</summary>
+          <pre>{{ selected.original_text }}</pre>
+        </details>
+      {% endif %}
+    {% else %}
+      <div class="card-heading"><h2 id="receipt-title">Belegdetails</h2></div>
+      <p class="empty">Die Bonpositionen erscheinen hier, sobald ein Kassenbon für diesen Monat erfasst ist.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card import-card" id="import" aria-labelledby="import-title">
+  <div>
+    <h2 id="import-title">Kassenbon importieren</h2>
+    <p>Netto-Kassenbon als PDF, maximal 10 MB.</p>
+  </div>
+  <form method="post" action="{% url 'purchases:upload' %}" enctype="multipart/form-data" class="upload-form">
+    {% csrf_token %}
+    <input type="hidden" name="monat" value="{{ month }}">
+    <label class="visually-hidden" for="receipt-pdf">PDF-Kassenbon</label>
+    <input id="receipt-pdf" name="pdf" type="file" accept=".pdf,application/pdf" required>
+    <button class="button primary" type="submit">Importieren</button>
+  </form>
+  <details class="assisted-import">
+    <summary>Chat-Import</summary>
+    <p>Übernimm eine JSON-Datei mit den im Chat ausgelesenen Kassenbons. Die App erkennt bereits importierte Belege anhand ihrer Quellkennung.</p>
+    <form method="post" action="{% url 'purchases:assisted_upload' %}" enctype="multipart/form-data" class="upload-form">
+      {% csrf_token %}
+      <input type="hidden" name="monat" value="{{ month }}">
+      <label class="visually-hidden" for="chat-json">JSON-Datei für den Chat-Import</label>
+      <input id="chat-json" name="datei" type="file" accept=".json,application/json" required>
+      <button class="button primary" type="submit">JSON importieren</button>
+    </form>
+  </details>
+  {% if gmail %}
+    <p>Gmail-Abruf{% if gmail.last_success %} · Letzter erfolgreicher Abruf am {{ gmail.last_success|date:"d.m.Y" }} um {{ gmail.last_success|date:"H:i" }} Uhr{% else %} · Noch kein erfolgreicher Abruf{% endif %}</p>
+  {% endif %}
+</section>
+
+{% endblock %}

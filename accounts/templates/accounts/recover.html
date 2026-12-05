@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Konto wiederherstellen{% endblock %}
+{% block content %}
+<h1>Konto wiederherstellen</h1>
+<p>Verwende einen Wiederherstellungscode zusammen mit deinem Passwort oder einem aktuellen Code aus der Authenticator-App.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="button primary" type="submit">Wiederherstellung starten</button>
+</form>
+<p><a href="{% url 'accounts:login' %}">Zur Anmeldung</a></p>
+{% endblock %}

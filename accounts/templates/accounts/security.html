@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Kontosicherheit{% endblock %}
+{% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
+{% block content %}
+<h1>Kontosicherheit</h1>
+<section>
+  <h2>YubiKeys</h2>
+  {% include "accounts/keys.html" %}
+  {% if fresh %}
+    {% include "accounts/key_form.html" with purpose="register" caption="YubiKey registrieren" %}
+  {% else %}
+    <p><a href="{% url 'accounts:login' %}">Für Änderungen erneut anmelden</a></p>
+  {% endif %}
+</section>
+<section>
+  <h2>Passwort und Authenticator-App</h2>
+  {% if yubikey_verified %}
+  <form method="post">
+    {% csrf_token %}
+    {{ password_form.as_p }}
+    <button type="submit" name="action" value="password">Passwort ändern</button>
+  </form>
+  {% if seed %}
+    {% include "accounts/totp_form.html" %}
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <button type="submit" name="action" value="totp_start">Neue Authenticator-App koppeln</button>
+    </form>
+  {% endif %}
+  {% else %}
+    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut mit YubiKey anmelden</a></p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
+{% block content %}
+<h1>{% if reauth %}Anmeldung bestätigen{% else %}Anmelden{% endif %}</h1>
+<section>
+  <h2>YubiKey</h2>
+  {% include "accounts/key_form.html" with purpose="login" caption="Mit YubiKey anmelden" %}
+</section>
+<section>
+  <h2>Passwort und Authenticator-App</h2>
+  {% if not reauth %}
+  <p>Bei der Erstanmeldung gib dein Initialpasswort ein und lass den App-Code leer.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">Anmelden</button>
+  </form>
+</section>
+{% if not reauth %}
+<p><a href="{% url 'accounts:claim' %}">Konto einrichten</a> ·
+<a href="{% url 'accounts:recover' %}">Konto wiederherstellen</a></p>
+{% endif %}
+{% endblock %}

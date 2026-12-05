@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ product.name }} · Preisverlauf · Rainer{% endblock %}
+{% block extra_head %}<script src="{% static 'js/price-chart.js' %}" defer></script>{% endblock %}
+{% block content %}
+<a href="{{ back_url }}" class="back-link">← Zurück zu den Einkäufen</a>
+<header class="page-heading product-heading">
+  <div>
+    <p class="eyebrow">Preisverlauf</p>
+    <h1>{{ product.name }}</h1>
+    {% if product.variant %}<p>{{ product.variant }}</p>{% endif %}
+    <p>Persönlich beobachtete Preise an Einkaufstagen.</p>
+  </div>
+</header>
+
+<section class="summary-grid" aria-label="Produktübersicht">
+  <article class="card stat stat-main">
+    <h2>{% if unit %}Letzter Preis je {{ unit }}{% else %}Letzter vergleichbarer Preis{% endif %}</h2>
+    <p class="stat-value">{{ latest|default:"—" }}</p>
+    <p>{% if period_end %}{{ period_end|date:"j. F Y" }}{% else %}Keine bestätigten Beobachtungen{% endif %}</p>
+  </article>
+  <article class="card stat">
+    <h2>Preisänderung</h2>
+    <p class="stat-value">{{ change|default:"—" }}</p>
+    <p>{% if change %}Erster bis letzter beobachteter Preis{% else %}Vergleichbare Beobachtungen fehlen{% endif %}</p>
+  </article>
+  <article class="card stat">
+    <h2>Beobachtungen</h2>
+    <p class="stat-value">{{ observations|length }}</p>
+    {% if period_start %}<p>{{ period_start|date:"d.m.Y" }}{% if period_end != period_start %} – {{ period_end|date:"d.m.Y" }}{% endif %}</p>{% endif %}
+  </article>
+</section>
+
+{% if chart|length > 1 %}
+  <figure class="card price-chart" hidden>
+    <figcaption>Preis je {{ unit }}</figcaption>
+    {{ chart|json_script:"price-chart-data" }}
+    <canvas id="price-chart" aria-hidden="true"></canvas>
+  </figure>
+{% endif %}
+
+<section class="card observations" aria-labelledby="observations-title">
+  <div class="card-heading"><h2 id="observations-title">Beobachtete Preise</h2></div>
+  {% if observations %}
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="observations-title">
+      <table>
+        <thead><tr>
+          <th scope="col">Einkaufstag und Bon</th>
+          <th scope="col">Händlerbezeichnung</th>
+          <th scope="col">Packungsinhalt</th>
+          <th scope="col">Je Packung</th>
+          <th scope="col">Vergleichspreis</th>
+        </tr></thead>
+        <tbody>
+          {% for row in observations %}
+            <tr>
+              <td><a class="text-link" href="{{ row.receipt_url }}">{{ row.line.receipt.purchase_date|date:"d.m.Y" }} <span aria-hidden="true">↗</span></a></td>
+              <td>{{ row.line.description }}{% if row.line.discounted %} <span class="tag">Aktion</span>{% endif %}</td>
+              <td>{% if row.size %}{{ row.size }} {{ row.line.pack_unit }}{% else %}—{% endif %}</td>
+              <td class="row-price">{{ row.per_pack }}</td>
+              <td class="row-price">{{ row.per_unit }}{% if row.line.normalized_unit %} / {{ row.line.normalized_unit }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty">Für dieses Produkt sind keine Beobachtungen aus bestätigten Belegen vorhanden.</p>
+  {% endif %}
+</section>
+{% endblock %}

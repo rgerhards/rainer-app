@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Konto einrichten{% endblock %}
+{% block content %}
+<h1>Konto einrichten</h1>
+<p>Verwende den Einmalcode, den dir die Person mit Zugang zur VM-Konsole oder der Not-Admin gegeben hat.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="button primary" type="submit">Einrichtung öffnen</button>
+</form>
+<p><a href="{% url 'accounts:login' %}">Zur Anmeldung</a></p>
+{% endblock %}

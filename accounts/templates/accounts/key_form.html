@@ -1,0 +1,13 @@
+<form method="post" data-webauthn="{{ purpose }}"
+      data-begin="{% url 'accounts:webauthn_begin' purpose %}"
+      data-complete="{% url 'accounts:webauthn_complete' purpose %}">
+  {% csrf_token %}
+  {% if purpose == 'register' %}
+  <p><label for="key-label">Name des YubiKeys</label>
+    <input id="key-label" name="label" maxlength="80" required></p>
+  {% elif purpose == 'test' %}
+  <input type="hidden" name="key" value="{{ key.pk }}">
+  {% endif %}
+  <button class="button primary" type="submit">{{ caption }}</button>
+  <p role="status" data-webauthn-status></p>
+</form>

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Startseite · Rainer{% endblock %}
+{% block extra_head %}<script src="{% static 'js/fragment-details.js' %}" defer></script>{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">{{ today|date:"l, j. F Y" }}</p>
+    <h1>Startseite</h1>
+    <p>Deine Module und Schnellaktionen auf einen Blick.</p>
+  </div>
+  <a class="button secondary" href="#startseite-anpassen">Startseite anpassen</a>
+</header>
+
+{% for action in actions %}
+  <section class="hero" aria-labelledby="quick-title-{{ forloop.counter }}">
+    <div class="hero-content">
+      <p class="eyebrow">Schnellaktion</p>
+      <h2 id="quick-title-{{ forloop.counter }}">{{ action.title }}</h2>
+      <p>{{ action.description }}</p>
+      <a class="button hero-button" href="{{ action.url }}">{{ action.button }} <span aria-hidden="true">↗</span></a>
+    </div>
+    {% if action.art == "receipt" %}
+      <div class="hero-art" aria-hidden="true">
+        <div class="receipt-art">
+          <i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endfor %}
+
+<section class="dashboard-section" aria-labelledby="modules-title">
+  <h2 id="modules-title">Angeheftete Module</h2>
+  <div class="card-grid">
+    {% for module in pinned_modules %}
+      <a class="module-card card" href="{% url module.url_name %}">
+        <span class="icon-tile" aria-hidden="true">▤</span>
+        <div>
+          <h3>{{ module.title }}</h3>
+        </div>
+        <span class="forward" aria-hidden="true">→</span>
+      </a>
+    {% empty %}
+      <p class="card empty">Du hast keine Module angeheftet.</p>
+    {% endfor %}
+    {% for card in cards %}
+      <a class="module-card card" href="{{ card.url }}">
+        <span class="icon-tile" aria-hidden="true">{{ card.symbol }}</span>
+        <div>
+          <p>{{ card.title }}</p>
+          <h3>{{ card.value }}</h3>
+          {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
+        </div>
+        <span class="forward" aria-hidden="true">→</span>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+
+<details class="card settings-card" id="startseite-anpassen">
+  <summary>Startseite anpassen</summary>
+  <form method="post" action="{% url 'dashboard_settings' %}" class="settings-form">
+    {% csrf_token %}
+    {% if app_modules %}
+      <fieldset>
+        <legend>Angeheftete Module</legend>
+        {% for module in app_modules %}
+          <label class="checkbox"><input type="checkbox" name="modules" value="{{ module.key }}"{% if module.key in pinned_keys %} checked{% endif %}> {{ module.title }}</label>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+    {% if options %}
+      <fieldset>
+        <legend>Schnellaktionen und Karten</legend>
+        {% for option in options %}
+          <label class="checkbox"><input type="checkbox" name="options" value="{{ option.key }}"{% if option.key in selected_options %} checked{% endif %}> {{ option.title }}</label>
+        {% endfor %}
+      </fieldset>
+    {% endif %}
+    <button class="button primary" type="submit">Speichern</button>
+  </form>
+</details>
+{% endblock %}

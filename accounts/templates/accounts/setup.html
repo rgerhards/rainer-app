@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Anmeldung einrichten{% endblock %}
+{% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
+{% block content %}
+<h1>Anmeldung für {{ enrollment.account.user.username }} einrichten</h1>
+{% if enrollment.recovery_receipt %}
+<p>Wenn du das Fenster mit den Wiederherstellungscodes geschlossen hast, kannst du neue Codes ausgeben.</p>
+{% else %}
+<section>
+  <h2>Passwort</h2>
+  {% if enrollment.password %}<p>Passwort gespeichert.</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    {{ password_form.as_p }}
+    <button type="submit" name="action" value="password">Passwort speichern</button>
+  </form>
+</section>
+<section>
+  <h2>Authenticator-App</h2>
+  {% if seed %}
+  {% include "accounts/totp_form.html" %}
+  {% else %}
+    {% if enrollment.last_totp >= 0 %}<p>Authenticator-App bestätigt.</p>{% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit" name="action" value="totp_start">Authenticator-App koppeln</button>
+  </form>
+  {% endif %}
+</section>
+<section>
+  <h2>YubiKeys</h2>
+  {% if enrollment.account.emergency %}
+  <p>Registriere zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene YubiKeys. Bewahre sie an verschiedenen Orten auf.</p>
+  {% else %}
+  <p>Registriere und prüfe mindestens einen YubiKey.</p>
+  {% endif %}
+  {% include "accounts/keys.html" %}
+  {% include "accounts/key_form.html" with purpose="register" caption="YubiKey registrieren" %}
+</section>
+{% endif %}
+{% if ready %}
+<form method="post">
+  {% csrf_token %}
+  <button class="button primary" type="submit" name="action" value="issue_codes">Wiederherstellungscodes ausgeben</button>
+</form>
+{% endif %}
+{% endblock %}

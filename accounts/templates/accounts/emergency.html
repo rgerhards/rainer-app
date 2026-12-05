@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Notfallzugang{% endblock %}
+{% block content %}
+<h1>Notfallzugang</h1>
+<p><a href="{% url 'accounts:security' %}">Sicherheit des Notfallkontos</a></p>
+{% if locked %}<p role="status">Das Konto wurde gesperrt.</p>{% endif %}
+{% if revoked %}<p role="status">Die Sitzungen wurden widerrufen.</p>{% endif %}
+{% if fresh %}
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit" name="action" value="sessions">Sitzungen widerrufen</button>
+  <button type="submit" name="action" value="lock">Konto sperren</button>
+  <button class="button primary" type="submit" name="action" value="reset">Konto sperren und Einrichtung starten</button>
+</form>
+{% else %}
+<p><a href="{% url 'accounts:login' %}">Für Änderungen erneut anmelden</a></p>
+{% endif %}
+{% endblock %}

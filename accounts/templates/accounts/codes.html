@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Wiederherstellungscodes{% endblock %}
+{% block content %}
+<h1>Wiederherstellungscodes</h1>
+<p>Bewahre diese Codes offline und getrennt von deinen Anmeldefaktoren auf. Jeder Code funktioniert einmal. Diese Seite zeigt sie nur jetzt an.</p>
+<ul>
+  {% for code in codes %}
+  <li><code>{{ code }}</code></li>
+  {% endfor %}
+</ul>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="confirmation" value="{{ confirmation }}">
+  <button class="button primary" type="submit" name="action" value="activate">Codes gesichert und Konto aktivieren</button>
+</form>
+{% endblock %}

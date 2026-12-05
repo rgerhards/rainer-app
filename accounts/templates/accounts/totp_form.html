@@ -1,0 +1,13 @@
+{% load authenticator %}
+{% firstof enrollment.account.user.username request.user.username as owner_name %}
+{% authenticator_qr seed owner_name as qr %}
+<p>Scanne den QR-Code mit deiner Authenticator-App.</p>
+<img width="220" height="220" alt="QR-Code zum Koppeln des Authenticators" src="{{ qr }}">
+<p>Für die manuelle Einrichtung füge in deiner Authenticator-App ein zeitbasiertes Einmalpasswort hinzu. Verwende diesen Schlüssel mit sechs Stellen, einem Intervall von 30 Sekunden und SHA-1.</p>
+<p><code>{{ seed }}</code></p>
+<form method="post">
+  {% csrf_token %}
+  {{ totp_form.as_p }}
+  <button type="submit" name="action" value="totp_verify">App-Code prüfen</button>
+</form>
+

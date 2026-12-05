@@ -1,0 +1,60 @@
+{% load static %}
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f3">
+  <title>{% block title %}Rainer · Assistenz{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main">Zum Inhalt</a>
+  <div class="shell{% if not request.user.is_authenticated %} shell-public{% endif %}">
+    <aside class="sidebar">
+      <a class="brand" href="{% url 'home' %}">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span><strong>Rainer</strong><small>Persönliche Assistenz</small></span>
+      </a>
+      {% if request.user.is_authenticated %}
+        <nav class="navigation" aria-label="Hauptnavigation">
+          {% if request.account.emergency %}
+            <a href="{% url 'accounts:emergency' %}"{% if request.resolver_match.url_name == 'emergency' %} aria-current="page"{% endif %}>
+              <span class="nav-icon" aria-hidden="true">⌘</span> Notfallverwaltung
+            </a>
+          {% else %}
+            <a href="{% url 'home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>
+              <span class="nav-icon" aria-hidden="true">⊞</span> Startseite
+            </a>
+            {% for module in app_modules %}
+              <a href="{% url module.url_name %}"{% if request.resolver_match.namespace == module.key %} aria-current="true"{% endif %}>
+                <span class="nav-icon" aria-hidden="true">▤</span> {{ module.title }}
+              </a>
+            {% endfor %}
+          {% endif %}
+          <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
+            <span class="nav-icon nav-lock" aria-hidden="true"></span> Kontosicherheit
+          </a>
+        </nav>
+        <div class="sidebar-account">
+          <span class="avatar" aria-hidden="true">{{ request.user.get_username|first|upper }}</span>
+          <div class="account-name">{{ request.user.get_username }}</div>
+          <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="logout">Abmelden</button>
+          </form>
+        </div>
+      {% endif %}
+    </aside>
+    <main id="main" class="workspace{% if request.resolver_match.namespace == 'accounts' %} account-workspace{% endif %}" tabindex="-1">
+      {% if messages %}
+        <ul class="messages" role="status">
+          {% for message in messages %}<li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

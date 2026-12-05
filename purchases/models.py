@@ -1,0 +1,190 @@
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Sum
+
+
+class Receipt(models.Model):
+    class Status(models.TextChoices):
+        CONFIRMED = "confirmed", "Bestätigt"
+        REVIEW = "review", "Zu prüfen"
+
+    class ParseSource(models.TextChoices):
+        PDF = "pdf", "Original-PDF"
+        ASSISTED = "assisted", "Bereitgestellter Bontext"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    purchase_date = models.DateField(null=True, blank=True)
+    total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=9, choices=Status, default=Status.REVIEW)
+    review_reason = models.TextField(blank=True)
+    receipt_number = models.CharField(max_length=80, blank=True)
+    filename = models.CharField(max_length=255)
+    pdf = models.BinaryField()
+    has_pdf = models.BooleanField(default=True)
+    content_hash = models.CharField(max_length=64)
+    assisted_source_id = models.CharField(max_length=255, null=True, blank=True)
+    assisted_text_hash = models.CharField(max_length=64, blank=True)
+    original_text = models.TextField(blank=True)
+    parse_source = models.CharField(max_length=8, choices=ParseSource, default=ParseSource.PDF)
+    parser_version = models.PositiveIntegerField(default=0)
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "content_hash"], name="receipt_owner_hash_unique"),
+            models.UniqueConstraint(
+                fields=["owner", "assisted_source_id"], name="receipt_assisted_source_unique"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["owner", "status", "purchase_date"], name="receipt_month_idx"),
+            models.Index(fields=["owner", "receipt_number"], name="receipt_number_idx"),
+        ]
+
+    @property
+    def reconciled(self):
+        return (
+            self.status == self.Status.CONFIRMED
+            and self.total is not None
+            and self.lines.aggregate(value=Sum("amount"))["value"] == self.total
+        )
+
+
+class Product(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=255)
+    variant = models.CharField(max_length=120, blank=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.variant})" if self.variant else self.name
+
+
+class ProductAlias(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    description = models.CharField(max_length=255)
+    quantity_unit = models.CharField(max_length=6)
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="aliases")
+    confirmed = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "description", "quantity_unit"], name="product_owner_alias_unique"
+            ),
+        ]
+
+
+class ReceiptLine(models.Model):
+    class Kind(models.TextChoices):
+        PRODUCT = "product", "Ware"
+        DISCOUNT = "discount", "Rabatt"
+        DEPOSIT = "deposit", "Pfand"
+        RETURN = "return", "Rückgabe"
+
+    receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="lines")
+    position = models.PositiveIntegerField()
+    kind = models.CharField(max_length=8, choices=Kind)
+    description = models.CharField(max_length=255)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    quantity = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    quantity_unit = models.CharField(max_length=6, blank=True)
+    unit_price = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    pack_size = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    pack_unit = models.CharField(max_length=6, blank=True)
+    product = models.ForeignKey(
+        Product, on_delete=models.SET_NULL, null=True, blank=True, related_name="lines"
+    )
+    source_text = models.TextField()
+    source_start = models.PositiveIntegerField(default=0)
+    source_end = models.PositiveIntegerField(default=0)
+    discounted = models.BooleanField(default=False)
+    discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    manual_assignment = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["receipt", "position"], name="receipt_line_position_unique"),
+        ]
+
+    @property
+    def effective_amount(self):
+        return self.amount + self.discount_amount
+
+    @property
+    def price_per_pack(self):
+        if self.kind == self.Kind.PRODUCT and self.quantity_unit == "St" and self.quantity:
+            return self.effective_amount / self.quantity
+        return None
+
+    @property
+    def normalized_unit(self):
+        if self.kind != self.Kind.PRODUCT:
+            return ""
+        if self.quantity_unit in {"kg", "l"}:
+            return self.quantity_unit
+        if self.pack_size:
+            return {"g": "kg", "kg": "kg", "ml": "l", "l": "l", "St": "St"}.get(
+                self.pack_unit, ""
+            )
+        return ""
+
+    @property
+    def normalized_unit_price(self):
+        if self.normalized_unit and self.quantity_unit in {"kg", "l"} and self.quantity:
+            return self.effective_amount / self.quantity
+        per_pack = self.price_per_pack
+        if self.normalized_unit and per_pack is not None:
+            divisor = Decimal("1000") if self.pack_unit in {"g", "ml"} else Decimal("1")
+            return per_pack * divisor / self.pack_size
+        return None
+
+
+class GmailConnection(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    mailbox = models.EmailField()
+    encrypted_credentials = models.BinaryField()
+    last_success = models.DateTimeField(null=True, blank=True)
+    cursor = models.DateTimeField(null=True, blank=True)
+
+
+class GmailAttachment(models.Model):
+    connection = models.ForeignKey(GmailConnection, on_delete=models.CASCADE)
+    message_id = models.CharField(max_length=64)
+    part_id = models.CharField(max_length=120)
+    attachment_id = models.TextField(blank=True)
+    receipt = models.ForeignKey(Receipt, null=True, blank=True, on_delete=models.CASCADE)
+    rejection = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "message_id", "part_id"], name="gmail_attachment_unique"
+            ),
+        ]
+
+
+class GmailProcessedMessage(models.Model):
+    connection = models.ForeignKey(GmailConnection, on_delete=models.CASCADE)
+    message_id = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "message_id"], name="gmail_processed_message_unique"
+            ),
+        ]
+
+
+class AmbiguousGmailSource(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    source_id = models.CharField(max_length=255)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "source_id"], name="gmail_ambiguous_source_unique"
+            ),
+        ]

@@ -1,0 +1,17 @@
+[Unit]
+Description=Netto-Bons für %i abrufen
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+User=rainer-app
+Group=rainer-app
+WorkingDirectory=/opt/rainer-app
+EnvironmentFile=/etc/rainer-app/app.env
+EnvironmentFile=/etc/rainer-app/gmail.env
+ExecStart=/opt/rainer-app/.venv/bin/python manage.py import_netto_gmail --owner %i
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077

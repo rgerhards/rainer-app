@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Einmalcode für die Einrichtung{% endblock %}
+{% block content %}
+<h1>Einmalcode für {{ target }}</h1>
+<p>Gib diesen Code persönlich weiter. Er gilt 20 Minuten und wird nur einmal angezeigt.</p>
+<p><code>{{ secret }}</code></p>
+<p><a href="{% url 'accounts:emergency' %}">Zum Notfallzugang</a></p>
+{% endblock %}

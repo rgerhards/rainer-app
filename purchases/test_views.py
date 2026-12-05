@@ -1,0 +1,169 @@
+from datetime import date
+from decimal import Decimal
+from hashlib import sha256
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+from .models import Product, Receipt, ReceiptLine
+
+
+class PurchasesViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = users.create_user("einkaeufer")
+        cls.other_owner = users.create_user("anderes_konto")
+        cls.account = Account.objects.create(user=cls.owner)
+        cls.product = Product.objects.create(owner=cls.owner, name="Naturjoghurt")
+        cls.other_product = Product.objects.create(owner=cls.other_owner, name="Privater Artikel")
+        cls.older = cls.receipt(cls.owner, date(2026, 11, 24), "1.99", "1001")
+        cls.newer = cls.receipt(cls.owner, date(2026, 12, 4), "1.99", "1002")
+        cls.open_receipt = cls.receipt(cls.owner, None, "99.99", "1003", Receipt.Status.REVIEW)
+        cls.other_receipt = cls.receipt(cls.other_owner, date(2026, 12, 4), "59.99", "1004")
+        cls.older_line = cls.product_line(cls.older, cls.product, 500)
+        cls.newer_line = cls.product_line(cls.newer, cls.product, 450)
+        cls.private_line = cls.product_line(cls.other_receipt, cls.other_product, 450)
+
+    @staticmethod
+    def receipt(owner, purchased, total, number, status=Receipt.Status.CONFIRMED):
+        data = f"%PDF-1.4 {number}".encode()
+        return Receipt.objects.create(
+            owner=owner, purchase_date=purchased, total=Decimal(total), status=status,
+            receipt_number=number, filename="beleg.pdf", pdf=data,
+            content_hash=sha256(data).hexdigest(),
+        )
+
+    @staticmethod
+    def product_line(receipt, product, size):
+        return ReceiptLine.objects.create(
+            receipt=receipt, position=1, kind=ReceiptLine.Kind.PRODUCT,
+            description="Naturjoghurt", amount=Decimal("1.99"), quantity=1, quantity_unit="St",
+            pack_size=size, pack_unit="g" if size else "", product=product, source_text="Naturjoghurt",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+    def test_month_sums_only_confirmed_owned_receipts_and_lists_review(self):
+        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["summary"]["amount"], Decimal("1.99"))
+        self.assertEqual(response.context["summary"]["count"], 1)
+        self.assertEqual(response.context["review_count"], 1)
+        self.assertEqual(
+            {row["receipt"].pk for row in response.context["receipt_rows"]},
+            {self.newer.pk, self.open_receipt.pk},
+        )
+        self.assertContains(response, "1,99 €")
+        self.assertNotContains(response, "59,99 €")
+
+    def test_empty_month_shows_missing_data_without_imputing_zero_amount(self):
+        response = self.client.get(reverse("purchases:overview"), {"monat": "2025-02"})
+        self.assertEqual(response.context["month_total"], "—")
+        self.assertContains(response, "Keine bestätigten Belege erfasst")
+
+    def test_shrinkflation_preserves_return_selection_and_receipt_links(self):
+        response = self.client.get(
+            reverse("purchases:product", args=[self.product.pk]),
+            {"monat": "2026-12", "beleg": self.newer.pk},
+        )
+        self.assertEqual(response.context["change"], "+11,1 %")
+        self.assertEqual(response.context["latest"], "4,42 €")
+        self.assertEqual(response.context["unit"], "kg")
+        self.assertContains(response, "3,98 €")
+        self.assertContains(
+            response, f"monat=2026-12&amp;beleg={self.newer.pk}#beleg",
+        )
+        self.assertContains(
+            response, f"monat=2026-11&amp;beleg={self.older.pk}#beleg",
+        )
+
+    def test_unknown_pack_size_disables_comparison_and_keeps_observations(self):
+        ReceiptLine.objects.filter(pk=self.newer_line.pk).update(pack_size=None, pack_unit="")
+        response = self.client.get(reverse("purchases:product", args=[self.product.pk]))
+        self.assertEqual(response.context["change"], "")
+        self.assertEqual(response.context["chart"], [])
+        self.assertEqual(len(response.context["observations"]), 2)
+        self.assertContains(response, "Vergleichbare Beobachtungen fehlen")
+
+    def test_foreign_data_returns_404_for_direct_view_download_and_post(self):
+        overview = reverse("purchases:overview")
+        self.assertEqual(self.client.get(overview, {"beleg": self.other_receipt.pk}).status_code, 404)
+        for name, pk in (("download", self.other_receipt.pk), ("product", self.other_product.pk)):
+            self.assertEqual(self.client.get(reverse(f"purchases:{name}", args=[pk])).status_code, 404)
+        for name, pk in (("reparse", self.other_receipt.pk), ("map_product", self.private_line.pk)):
+            self.assertEqual(self.client.post(reverse(f"purchases:{name}", args=[pk])).status_code, 404)
+        response = self.client.post(
+            reverse("purchases:map_product", args=[self.newer_line.pk]), {"product": self.other_product.pk},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.newer_line.refresh_from_db()
+        self.assertEqual(self.newer_line.product, self.product)
+
+    def test_download_is_authenticated_attachment_and_post_required_for_mutations(self):
+        download_url = reverse("purchases:download", args=[self.newer.pk])
+        response = self.client.get(download_url)
+        self.assertEqual(response.headers["Content-Type"], "application/pdf")
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(self.client.get(reverse("purchases:upload")).status_code, 405)
+        self.assertEqual(
+            self.client.get(reverse("purchases:map_product", args=[self.newer_line.pk])).status_code,
+            405,
+        )
+        self.client.logout()
+        self.assertRedirects(self.client.get(download_url), reverse("accounts:login"))
+
+    @patch("purchases.views.import_receipt")
+    def test_pdf_upload_redirects_to_imported_month_and_selection(self, import_receipt):
+        import_receipt.return_value = (self.older, True)
+        response = self.client.post(reverse("purchases:upload"), {
+            "monat": "2026-12", "pdf": SimpleUploadedFile("beleg.pdf", b"%PDF-1.4"),
+        })
+        self.assertRedirects(
+            response, reverse("purchases:overview") + f"?monat=2026-11&beleg={self.older.pk}#beleg",
+        )
+
+    def test_home_only_reveals_purchase_amount_after_opt_in(self):
+        with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
+            self.assertNotContains(self.client.get(reverse("home")), "1,99 €")
+            self.client.post(reverse("dashboard_settings"), {
+                "modules": ["purchases"], "options": ["purchases.amount", "unknown.option"],
+            })
+            response = self.client.get(reverse("home"))
+        self.assertContains(response, "1,99 €")
+        from core.models import DashboardPreferences
+        self.assertEqual(DashboardPreferences.objects.get(owner=self.owner).visible_options, ["purchases.amount"])
+
+    @patch("core.modules.enabled_modules", return_value=())
+    @patch("core.dashboard.enabled_modules", return_value=())
+    def test_home_renders_when_no_modules_are_enabled(self, _dashboard, _navigation):
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "Du hast keine Module angeheftet.")
+        self.assertNotContains(response, "Kassenbon importieren")
+
+    def test_price_index_lists_only_owned_products_and_links_to_history(self):
+        response = self.client.get(reverse("purchases:prices"))
+        self.assertContains(response, "+11,1 %")
+        self.assertContains(response, reverse("purchases:product", args=[self.product.pk]))
+        self.assertNotContains(response, "Privater Artikel")
+
+    def test_assisted_upload_requires_csrf_and_preserves_month(self):
+        from django.test import Client
+        guarded = Client(enforce_csrf_checks=True)
+        guarded.cookies = self.client.cookies
+        target = reverse("purchases:assisted_upload")
+        self.assertEqual(guarded.post(target, {"monat": "2026-03"}).status_code, 403)
+        response = self.client.post(target, {"monat": "2026-03", "datei":
+            SimpleUploadedFile("test.json", b"{}")})
+        self.assertRedirects(response, reverse("purchases:overview") + "?monat=2026-03")
+

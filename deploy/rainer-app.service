@@ -1,0 +1,19 @@
+[Unit]
+Description=Persönliche Assistenz – Webanwendung
+After=network.target postgresql.service
+
+[Service]
+User=rainer-app
+Group=rainer-app
+WorkingDirectory=/opt/rainer-app
+EnvironmentFile=/etc/rainer-app/app.env
+ExecStart=/opt/rainer-app/.venv/bin/gunicorn core.wsgi:application --bind 127.0.0.1:8137 --workers 2 --timeout 60
+Restart=on-failure
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

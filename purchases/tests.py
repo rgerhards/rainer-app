@@ -1,0 +1,335 @@
+import base64
+import shutil
+from decimal import Decimal
+from unittest import skipUnless
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+
+from .gmail import GmailImportError, sync_mailbox
+from .models import GmailAttachment, GmailConnection, GmailProcessedMessage, Product, Receipt, ReceiptLine
+from .parser import extract_pdf_text, parse_netto
+from .services import (
+    DIFFERENT_ORIGINAL,
+    ReceiptInputError,
+    assign_product,
+    gmail_source_id,
+    import_assisted_receipt,
+    import_receipt,
+    reparse_receipt,
+)
+
+BON_TEXT = """*** eBon ***
+NETTO
+Filiale 1000
+WWW.NETTO-ONLINE.DE
+                                    EUR
+      2 x        1,99
+Naturjoghurt 500g                   3,98 B
+Rabatt: Naturjoghurt 500g           -0,20
+Birnen Lose                        0,93 B
+   0,466 kg x     1,99 EUR/kg
+Einwegleergut 19%                   -0,25 A
+Dosenpfand                         0,25 A
+Rueckgabe Schokolade                -0,50 B
+Rabatt                             -0,10
+SUMME [3]                          4,11
+Kartenzahlung EUR                   4,11
+Datum        Uhrzeit
+04.12.26     09:34
+Filiale      Pos   Bed     Bon-Nr.
+0001000      001   2345670012
+"""
+
+SECOND_TEXT = """*** eBon ***
+NETTO
+WWW.NETTO-ONLINE.DE
+                                    EUR
+Naturjoghurt 450g                   1,99 B
+SUMME [1]                          1,99
+Datum        Uhrzeit
+05.12.26     09:34
+Filiale      Pos   Bed     Bon-Nr.
+0001000      001   234567  0013
+"""
+
+
+def synthetic_pdf(text):
+    line_stream = []
+    for line in text.splitlines():
+        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        line_stream.append(f"({escaped}) Tj T*")
+    stream = ("BT /F1 10 Tf 12 TL 35 765 Td\n" + "\n".join(line_stream) + "\nET\n").encode("ascii")
+    pdf_objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+    ]
+    document = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for index, obj in enumerate(pdf_objects, start=1):
+        offsets.append(len(document))
+        document.extend(b"%d 0 obj\n%s\nendobj\n" % (index, obj))
+    xref_offset = len(document)
+    document.extend(b"xref\n0 6\n0000000000 65535 f \n")
+    for offset in offsets:
+        document.extend(b"%010d 00000 n \n" % offset)
+    document.extend(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref_offset)
+    return bytes(document)
+
+
+class NettoParserTests(SimpleTestCase):
+    def test_positions_reconcile_and_discount_attribution_has_provenance(self):
+        parsed = parse_netto(BON_TEXT)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.total, Decimal("4.11"))
+        self.assertEqual(parsed.receipt_number, "1000/001/0012")
+        self.assertEqual(parsed.purchase_date.isoformat(), "2026-12-04")
+        product, discount, weighed, deposit_return, deposit, returned, basket = parsed.lines
+        self.assertEqual((product.quantity, product.pack_size, product.pack_unit), (2, 500, "g"))
+        self.assertEqual(product.discount_amount, Decimal("-0.20"))
+        self.assertTrue(product.discounted)
+        self.assertIn("2 x", product.source_text)
+        self.assertEqual(discount.kind, ReceiptLine.Kind.DISCOUNT)
+        self.assertEqual((weighed.quantity, weighed.quantity_unit), (Decimal(".466"), "kg"))
+        self.assertIn("EUR/kg", weighed.source_text)
+        self.assertEqual((deposit_return.kind, deposit.kind), (ReceiptLine.Kind.DEPOSIT, ReceiptLine.Kind.DEPOSIT))
+        self.assertEqual(returned.kind, ReceiptLine.Kind.RETURN)
+        self.assertEqual(basket.kind, ReceiptLine.Kind.DISCOUNT)
+
+    def test_bad_total_and_unknown_zero_value_position_remain_reviewable(self):
+        mismatch = parse_netto(BON_TEXT.replace("SUMME [3]                          4,11", "SUMME [3] 4,12"))
+        unknown = parse_netto(BON_TEXT.replace("SUMME", "unbekannte Position\nSUMME"))
+        self.assertTrue(mismatch.review_reasons)
+        self.assertTrue(unknown.review_reasons)
+
+    @skipUnless(all(shutil.which(x) for x in ("prlimit", "bwrap", "pdftotext")), "PDF-Sandbox fehlt")
+    def test_sandbox_extracts_real_pdf(self):
+        text = extract_pdf_text(synthetic_pdf(BON_TEXT))
+        parsed = parse_netto(text)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.total, Decimal("4.11"))
+
+
+class ReceiptImportTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user("test-owner")
+
+    @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT)
+    def test_file_duplicates_and_potential_duplicate_receipt_numbers(self, extract):
+        first, created = import_receipt(self.owner, "tagesbon.pdf", b"%PDF-1.4 test document")
+        repeat, again = import_receipt(self.owner, "anderer-name.pdf", b"%PDF-1.4 test document")
+        self.assertEqual(first.pk, repeat.pk)
+        self.assertTrue(created)
+        self.assertFalse(again)
+        self.assertTrue(first.reconciled)
+        self.assertEqual(extract.call_count, 1)
+        possible, created = import_receipt(self.owner, "neuer-export.pdf", b"%PDF-1.4 second export")
+        self.assertTrue(created)
+        self.assertEqual(possible.status, Receipt.Status.REVIEW)
+        self.assertIn("Bonkennung", possible.review_reason)
+
+    def test_assisted_idempotency_and_original_attachment(self):
+        first, created = import_assisted_receipt(self.owner, "tagesbon.pdf", BON_TEXT, "message-1/part-2")
+        self.assertTrue(created)
+        self.assertFalse(first.has_pdf)
+        replay, created = import_assisted_receipt(
+            self.owner, "tagesbon.pdf", BON_TEXT, "message-1/part-2", data=b"%PDF-1.4 test document"
+        )
+        self.assertEqual(replay.pk, first.pk)
+        self.assertFalse(created)
+        self.assertTrue(replay.has_pdf)
+        self.assertTrue(replay.reconciled)
+        repeated_file, created = import_receipt(self.owner, "tagesbon.pdf", b"%PDF-1.4 test document")
+        self.assertFalse(created)
+        self.assertEqual(repeated_file.pk, first.pk)
+
+    @patch("purchases.services.extract_pdf_text", return_value=SECOND_TEXT)
+    def test_conflicting_assisted_replay_and_stale_reparse_keep_authoritative_pdf(self, extract):
+        source_id = gmail_source_id("msg", "Netto_Kassenbon_TEST.pdf")
+        stale, _ = import_assisted_receipt(self.owner, "test.pdf", BON_TEXT, source_id)
+        with self.assertRaises(ReceiptInputError):
+            import_assisted_receipt(self.owner, "test.pdf", SECOND_TEXT, source_id)
+        current, created = import_receipt(
+            self.owner, "test.pdf", b"%PDF-1.4 example", assisted_source_id=source_id,
+        )
+        self.assertFalse(created)
+        self.assertEqual(current.pk, stale.pk)
+        reparsed = reparse_receipt(stale)
+        self.assertEqual(reparsed.parse_source, Receipt.ParseSource.PDF)
+        self.assertEqual(reparsed.total, Decimal("1.99"))
+        self.assertEqual(extract.call_count, 2)
+        same, created = import_assisted_receipt(self.owner, "test.pdf", BON_TEXT, source_id)
+        self.assertFalse(created)
+        self.assertEqual(same.total, Decimal("1.99"))
+        with self.assertRaises(ReceiptInputError):
+            import_assisted_receipt(self.owner, "test.pdf", SECOND_TEXT, source_id)
+
+    def test_pack_size_comparison_preserves_confirmed_manual_assignment(self):
+        undiscounted = BON_TEXT.replace("Rabatt: Naturjoghurt 500g           -0,20\n", "").replace("4,11", "4,31")
+        original, _ = import_assisted_receipt(self.owner, "erster-bon.pdf", undiscounted, "first")
+        latest, _ = import_assisted_receipt(self.owner, "zweiter-bon.pdf", SECOND_TEXT, "second")
+        first_line = original.lines.get(position=1)
+        latest_line = latest.lines.get(position=1)
+        product = first_line.product
+        self.assertNotEqual(product, latest_line.product)
+        assign_product(latest_line, product, remember=True, pack_size=Decimal("450"), pack_unit="g")
+        latest_line = reparse_receipt(latest).lines.get(position=1)
+        self.assertEqual(latest_line.product, product)
+        self.assertEqual(latest_line.price_per_pack, Decimal("1.99"))
+        self.assertEqual(first_line.normalized_unit_price, Decimal("3.98"))
+        self.assertEqual(latest_line.normalized_unit_price.quantize(Decimal(".01")), Decimal("4.42"))
+        delta = (latest_line.normalized_unit_price / first_line.normalized_unit_price - 1) * 100
+        self.assertEqual(delta.quantize(Decimal(".1")), Decimal("11.1"))
+
+    def test_owner_scope_and_non_product_remapping(self):
+        receipt, _ = import_assisted_receipt(self.owner, "test.pdf", BON_TEXT, "one")
+        stranger = get_user_model().objects.create_user("another-owner")
+        product = Product.objects.create(owner=stranger, name="Unrelated")
+        with self.assertRaises(ValueError):
+            assign_product(receipt.lines.get(position=1), product)
+        with self.assertRaises(ValueError):
+            assign_product(receipt.lines.get(position=2), None)
+
+
+class GmailImportTests(TestCase):
+    def setUp(self):
+        owner = get_user_model().objects.create_user("test-owner")
+        self.connection = GmailConnection.objects.create(
+            owner=owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder"
+        )
+
+    @patch("purchases.gmail._credentials")
+    @patch("purchases.gmail.AuthorizedSession")
+    @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT)
+    @patch("purchases.gmail._api_get")
+    def test_pagination_incremental_retry_and_dedup(self, get, extractor, session, credentials):
+        data = b"%PDF-1.4 example"
+        encoded = base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+        fail_once = True
+        calls = []
+
+        def fake_api(_session, path, _deadline, params=None):
+            nonlocal fail_once
+            calls.append((path, params))
+            if path == "messages":
+                if params.get("pageToken"):
+                    return {"messages": [{"id": "second"}]}
+                return {"messages": [{"id": "first"}], "nextPageToken": "next"}
+            if path == "messages/second" and fail_once:
+                fail_once = False
+                raise GmailImportError("Simulierter Verbindungsfehler")
+            return {"payload": {
+                "headers": [{"name": "From", "value": "Netto <info@kundenkonto.netto-online.de>"}],
+                "parts": [
+                    {"partId": "0", "mimeType": "text/plain", "filename": "", "body": {}},
+                    {
+                        "partId": "1", "mimeType": "application/pdf", "filename": "Netto_Kassenbon_TEST.pdf",
+                        "body": {"size": len(data), "data": encoded},
+                    },
+                ],
+            }}
+
+        get.side_effect = fake_api
+        with self.assertRaises(GmailImportError):
+            sync_mailbox(self.connection)
+        self.connection.refresh_from_db()
+        self.assertIsNone(self.connection.cursor)
+        self.assertEqual(Receipt.objects.count(), 1)
+        calls.clear()
+        self.assertEqual(sync_mailbox(self.connection), (0, 0))
+        self.assertNotIn("messages/first", [path for path, _ in calls])
+        self.assertEqual(GmailAttachment.objects.count(), 2)
+        self.assertEqual(Receipt.objects.count(), 1)
+        self.assertEqual(extractor.call_count, 1)
+        self.connection.refresh_from_db()
+        self.assertIsNotNone(self.connection.last_success)
+        calls.clear()
+        self.assertEqual(sync_mailbox(self.connection), (0, 0))
+        self.assertIn(" after:", calls[0][1]["q"])
+        self.assertEqual([path for path, _ in calls], ["messages", "messages"])
+
+    def _duplicate_name_payload(self):
+        def part(number):
+            data = f"%PDF-1.4 test document {number}".encode("ascii")
+            return {
+                "partId": str(number), "mimeType": "application/pdf", "filename": "Netto_Kassenbon_TEST.pdf",
+                "body": {"size": len(data), "data": base64.urlsafe_b64encode(data).decode("ascii")},
+            }
+
+        payload = {
+            "headers": [{"name": "From", "value": "Netto <info@kundenkonto.netto-online.de>"}],
+            "parts": [part(1), part(2)],
+        }
+        return lambda _session, path, _deadline, _params=None: (
+            {"messages": [{"id": "duplicate-names"}]} if path == "messages" else {"payload": payload}
+        )
+
+    @patch("purchases.gmail._credentials")
+    @patch("purchases.gmail.AuthorizedSession")
+    @patch("purchases.services.extract_pdf_text", side_effect=[BON_TEXT, SECOND_TEXT])
+    @patch("purchases.gmail._api_get")
+    def test_same_filename_uses_part_id_and_legacy_chat_receipt_remains_review(self, get, extract, session, auth):
+        get.side_effect = self._duplicate_name_payload()
+        filename = "Netto_Kassenbon_TEST.pdf"
+        message = "duplicate-names"
+        owner = self.connection.owner
+        legacy_id = gmail_source_id(message, filename)
+        first_id = gmail_source_id(message, filename, "1")
+        second_id = gmail_source_id(message, filename, "2")
+        legacy, _ = import_assisted_receipt(owner, filename, BON_TEXT, legacy_id)
+        other, _ = import_assisted_receipt(owner, filename, SECOND_TEXT, second_id)
+        self.assertEqual(legacy.status, Receipt.Status.CONFIRMED)
+
+        self.assertEqual(sync_mailbox(self.connection), (1, 0))
+        legacy.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(reparse_receipt(legacy).status, Receipt.Status.REVIEW)
+        self.assertIn("MIME-Teilkennung", legacy.review_reason)
+        self.assertFalse(legacy.has_pdf)
+        self.assertTrue(other.has_pdf)
+        self.assertEqual(other.parse_source, Receipt.ParseSource.PDF)
+        first = Receipt.objects.get(assisted_source_id=first_id)
+        self.assertTrue(first.has_pdf)
+        self.assertEqual(first.total, Decimal("4.11"))
+        self.assertEqual(Receipt.objects.filter(status=Receipt.Status.CONFIRMED).count(), 2)
+        self.assertEqual(GmailAttachment.objects.filter(receipt__isnull=False).count(), 2)
+        self.assertEqual(sync_mailbox(self.connection, full=True), (0, 0))
+        self.assertEqual(extract.call_count, 2)
+        self.assertEqual(Receipt.objects.count(), 3)
+        with self.assertRaises(ReceiptInputError):
+            import_assisted_receipt(owner, filename, BON_TEXT, legacy_id, data=b"%PDF-1.4 test document 1")
+
+    @patch("purchases.gmail._credentials")
+    @patch("purchases.gmail.AuthorizedSession")
+    @patch("purchases.services.extract_pdf_text", side_effect=[BON_TEXT, SECOND_TEXT])
+    @patch("purchases.gmail._api_get")
+    def test_full_sync_recovers_record_rejected_by_legacy_filename_identity(self, get, extract, session, auth):
+        get.side_effect = self._duplicate_name_payload()
+        filename = "Netto_Kassenbon_TEST.pdf"
+        message = "duplicate-names"
+        first, _ = import_receipt(
+            self.connection.owner, filename, b"%PDF-1.4 test document 1",
+            assisted_source_id=gmail_source_id(message, filename),
+        )
+        GmailProcessedMessage.objects.create(connection=self.connection, message_id=message)
+        GmailAttachment.objects.create(
+            connection=self.connection, message_id=message, part_id="1", receipt=first,
+        )
+        rejected = GmailAttachment.objects.create(
+            connection=self.connection, message_id=message, part_id="2", rejection=DIFFERENT_ORIGINAL,
+        )
+        self.assertEqual(sync_mailbox(self.connection), (0, 0))
+        self.assertEqual(sync_mailbox(self.connection, full=True), (1, 0))
+        rejected.refresh_from_db()
+        self.assertEqual(rejected.rejection, "")
+        self.assertEqual(rejected.receipt.total, Decimal("1.99"))
+        self.assertEqual(Receipt.objects.filter(status=Receipt.Status.CONFIRMED).count(), 2)
+        with self.assertRaises(ReceiptInputError):
+            import_assisted_receipt(
+                self.connection.owner, filename, BON_TEXT, gmail_source_id(message, filename),
+            )
