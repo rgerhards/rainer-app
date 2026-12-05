@@ -353,7 +353,11 @@ class PurchasesViewTests(TestCase):
         self.receipt(self.other_owner, date(2026, 1, 5), "50.00", "2008")
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 1, 5)):
             response = self.client.get(reverse("home"))
-        months, weeks = response.context["sections"][0]["data"]
+        spending = next(
+            section for section in response.context["sections"]
+            if section["template"] == "purchases/dashboard_spending.html"
+        )
+        months, weeks = spending["data"]
         self.assertEqual(
             [(bar["label"], bar["value"]) for bar in months["bars"]],
             [("November 2025", "Keine Belege"), ("Dezember 2025", "-0,50 €"), ("Januar 2026", "4,25 €")],
