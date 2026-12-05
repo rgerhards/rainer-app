@@ -50,9 +50,20 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
 | APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist purchases. |
+| ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 
 Persönliche Konten können die Ersteinrichtung mit Passwort, bestätigtem TOTP und gesicherten Wiederherstellungscodes abschließen. Externe FIDO2-Schlüssel mit Benutzerverifikation und gerätegebundenen Passkeys lassen sich auch später hinzufügen. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
+
+### Stromdaten von ENTSO-E
+
+Die Stromtabelle zeigt die zuletzt veröffentlichte Netzlast und Erzeugung je Energieträger für Deutschland in MW. Der für das aktuelle Lieferintervall geltende Day-ahead-Preis bezieht sich auf die gemeinsame Gebotszone Deutschland–Luxemburg und wird in €/MWh angezeigt. Die Tabelle nennt den Zeitraum jeder Kennzahl. Last- und Erzeugungswerte können nach Veröffentlichung korrigiert werden.
+
+Für den Abruf den [REST-API-Zugang bei ENTSO-E freischalten](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token) und das Token als `ENTSOE_API_TOKEN` in der geschützten Laufzeitumgebung des Webdiensts hinterlegen. Der HTTP-Abruf erfolgt serverseitig über HTTPS zu `web-api.tp.entsoe.eu`. Nach Änderung der Laufzeitumgebung den Dienst mit der neuen Konfiguration starten.
+
+### Gasspeicherfüllstand
+
+Für den direkten Datenabruf einen kostenlosen [GIE-AGSI-API-Schlüssel](https://agsi.gie.eu/account) registrieren und im geschützten Laufzeitprofil des Webdienstes als `AGSI_API_KEY` setzen. Der Dienst benötigt HTTPS-Zugang zu `agsi.gie.eu` und `www.bundesnetzagentur.de`. Die Startseite zieht frische Werte von GIE AGSI vor. Ohne Schlüssel oder bei fehlenden direkten Daten greift die App auf den öffentlichen Export der Bundesnetzagentur zurück. Datum und Quelle stehen am Messwert.
 
 ### Gmail und Import aus dem Chat
 

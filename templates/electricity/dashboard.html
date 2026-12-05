@@ -1,0 +1,36 @@
+<section class="card electricity" aria-labelledby="electricity-title">
+  <h2 id="electricity-title">Strom in Deutschland</h2>
+  {% if data.configured %}
+    <div class="table-wrap">
+      <table class="electricity-table" aria-labelledby="electricity-title">
+        <thead>
+          <tr><th scope="col">Kennzahl</th><th scope="col">Wert</th><th scope="col">Zeitraum</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Stromverbrauch (Netzlast)</th>
+            {% include "electricity/value.html" with row=data.load unit="MW" only %}
+          </tr>
+          <tr>
+            <th scope="row">Börsenstrompreis (Day-ahead, DE–LU)</th>
+            {% include "electricity/value.html" with row=data.price unit="€/MWh" only %}
+          </tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="3">Stromerzeugung nach Energieträger</th></tr>
+          {% for row in data.generation %}
+            <tr>
+              <th scope="row">{{ row.label }}</th>
+              {% include "electricity/value.html" with row=row unit="MW" only %}
+            </tr>
+          {% empty %}
+            <tr><td colspan="3">Derzeit nicht verfügbar.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p>Für den Datenabruf ist ein ENTSO-E-Zugang erforderlich.</p>
+  {% endif %}
+  <p class="electricity-source">Quelle: <a href="{{ data.source_url }}">ENTSO-E Transparency Platform</a></p>
+</section>

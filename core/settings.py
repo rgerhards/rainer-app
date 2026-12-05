@@ -18,6 +18,7 @@ WEBAUTHN_RP_ID = origin.hostname
 ALLOWED_HOSTS = [origin.hostname]
 CSRF_TRUSTED_ORIGINS = [WEBAUTHN_ORIGIN]
 AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
+ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
 INSTALLED_APPS = [
     "core", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",

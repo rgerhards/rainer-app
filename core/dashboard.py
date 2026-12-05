@@ -5,6 +5,8 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 from django.views.decorators.http import require_POST, require_safe
 
+from .electricity import electricity_dashboard
+from .gas_storage import storage_dashboard
 from .models import DashboardPreferences
 from .modules import enabled_modules
 
@@ -42,6 +44,9 @@ def dashboard(request):
         "sections": [
             {"template": entry["template"], "data": entry["load"](today)}
             for entry in entries if entry["type"] == "section"
+        ] + [
+            {"template": "gas_storage/dashboard.html", "data": storage_dashboard(today)},
+            {"template": "electricity/dashboard.html", "data": electricity_dashboard()},
         ],
         "selected_options": selected_options,
         "today": today,

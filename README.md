@@ -68,6 +68,8 @@ Die [Betriebsanleitung](deploy/README.md) beschreibt VM-Konfiguration, Dienst un
 
 Die App startet mit einer Modulübersicht. Modul- und Kartenauswahl bleiben pro Konto gespeichert. Ein Modul registriert sich in seiner Django-AppConfig über core.modules.Module mit eigener URL-Konfiguration. Der optionale dashboard_provider liefert Schnellaktionen und Karten. Der Kern kann auch ohne aktivierte Fachmodule betrieben werden.
 
+Die Startseite zeigt den zuletzt verfügbaren deutschen Gasspeicherfüllstand und den Verlauf der letzten zwei Monate. Optional ruft sie GIE AGSI mit einem eigenen kostenlosen API-Schlüssel direkt ab; ohne Schlüssel oder bei einem Abruffehler verwendet sie den öffentlichen CSV-Export der Bundesnetzagentur auf Basis von GIE AGSI. Der Webprozess benötigt HTTPS-Zugang zu den jeweiligen Quellen. Erfolgreiche Abrufe werden pro Prozess zwischengespeichert, bei einem Fehler bleibt der letzte Stand im Prozesscache für bis zu 30 Tage verfügbar. Nach einem Neustart oder ohne Verbindung kann die Anzeige vorübergehend leer sein. Der angezeigte Gastag und ein Hinweis auf ältere Daten machen den Datenstand sichtbar. Die Konfiguration ist in der [Betriebsanleitung](deploy/README.md) beschrieben.
+
 Das Einkaufsmodul unterstützt private PDF-Dateien, den JSON-Import von hier gelesenen Gmail-Bons und einen getrennten Gmail-OAuth-Abruf. Die Produktpreisliste sortiert Artikel nach beobachteter Preisänderung und führt zu Verlauf und Belegen. Unbekannte Packungsinhalte sind bei Vergleichen je Verkaufseinheit ausdrücklich gekennzeichnet.
 
 ### Tests
