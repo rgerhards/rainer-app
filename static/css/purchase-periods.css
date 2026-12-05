@@ -1,0 +1,35 @@
+.purchase-period {
+  margin-bottom: 16px;
+}
+
+.purchase-period-controls,
+.purchase-period-controls form,
+.receipt-pagination {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.purchase-period-controls {
+  gap: 16px 24px;
+}
+
+.purchase-period-controls label {
+  display: grid;
+  gap: 4px;
+}
+
+.purchase-period-controls input {
+  width: auto;
+  max-width: 100%;
+}
+
+.purchase-period-controls input[type="number"] {
+  width: 7em;
+}
+
+.receipt-pagination {
+  align-items: center;
+  padding: 12px 0 0;
+}

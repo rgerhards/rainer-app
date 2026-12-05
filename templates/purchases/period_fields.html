@@ -1,0 +1,7 @@
+{% load l10n %}
+{% for name, value in period.fields.items %}
+  <input type="hidden" name="{{ name }}" value="{{ value|unlocalize }}">
+{% endfor %}
+{% if receipt_page_number > 1 %}
+  <input type="hidden" name="seite" value="{{ receipt_page_number|unlocalize }}">
+{% endif %}

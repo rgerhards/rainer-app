@@ -71,7 +71,7 @@ class PurchasesViewTests(TestCase):
 
     def test_empty_month_shows_missing_data_without_imputing_zero_amount(self):
         response = self.client.get(reverse("purchases:overview"), {"monat": "2025-02"})
-        self.assertEqual(response.context["month_total"], "—")
+        self.assertEqual(response.context["period_total"], "—")
         self.assertContains(response, "Keine bestätigten Belege erfasst")
 
     def test_receipt_list_and_detail_show_merchant_and_observed_sender(self):
@@ -121,7 +121,7 @@ class PurchasesViewTests(TestCase):
             self.assertEqual(netto.context["summary"]["amount"], Decimal("1.99"))
             self.assertEqual(netto.context["review_count"], 0)
             self.assertEqual(netto.context["spending_charts"][0]["bars"][-1]["value"], "1,99 €")
-            self.assertEqual(netto.context["spending_charts"][1]["bars"][-1]["value"], "1,99 €")
+            self.assertEqual(netto.context["spending_charts"][1]["bars"][0]["value"], "1,99 €")
             self.assertEqual(self.client.get(prices).context["rows"][0]["count"], 2)
 
             history = self.client.get(product)
@@ -143,6 +143,88 @@ class PurchasesViewTests(TestCase):
             self.assertEqual(
                 self.client.get(overview, {"monat": "2026-12"}).context["merchant_filter"], "alle",
             )
+
+    def test_inclusive_range_navigates_across_years_and_keeps_merchant_filter(self):
+        edeka = Receipt.Merchant.EDEKA
+        start = self.receipt(self.owner, date(2026, 12, 1), "3.75", "4001", merchant=edeka)
+        end = self.receipt(self.owner, date(2027, 1, 31), "-1.25", "4002", merchant=edeka)
+        self.receipt(self.owner, date(2026, 11, 30), "50.00", "4003", merchant=edeka)
+        self.receipt(self.owner, date(2027, 2, 1), "50.00", "4004", merchant=edeka)
+        review = self.receipt(
+            self.owner, date(2027, 1, 15), "77.00", "4005", Receipt.Status.REVIEW, merchant=edeka,
+        )
+        overview = reverse("purchases:overview")
+        response = self.client.get(overview, {"von": "2026-12", "bis": "2027-01", "haendler": "andere"})
+        self.assertEqual(response.context["summary"]["amount"], Decimal("2.50"))
+        self.assertEqual(response.context["summary"]["count"], 2)
+        self.assertEqual(response.context["review_count"], 1)
+        self.assertEqual(response.context["prev_url"], f"{overview}?von=2026-10&bis=2026-11")
+        self.assertEqual(response.context["next_url"], f"{overview}?von=2027-02&bis=2027-03")
+        self.assertEqual(
+            [bar["value"] for bar in response.context["spending_charts"][0]["bars"]], ["3,75 €", "-1,25 €"],
+        )
+        rows = response.context["receipt_rows"]
+        self.assertEqual([row["receipt"].pk for row in rows], [end.pk, review.pk, start.pk])
+        selected = self.client.get(rows[-1]["url"])
+        self.assertEqual(selected.context["selected"].pk, start.pk)
+        self.assertEqual(selected.context["merchant_filter"], "andere")
+        outside = self.client.get(overview, {"von": "2026-12", "bis": "2027-01", "beleg": self.older.pk})
+        self.assertEqual(outside.context["selected"].pk, end.pk)
+
+    def test_calendar_year_and_long_ranges_have_scoped_aggregations(self):
+        self.receipt(self.owner, date(2025, 12, 31), "30.00", "5001")
+        self.receipt(self.owner, date(2026, 1, 1), "5.00", "5002")
+        self.receipt(self.owner, date(2026, 12, 31), "7.00", "5003")
+        self.receipt(self.owner, date(2027, 1, 1), "40.00", "5004")
+        overview = reverse("purchases:overview")
+        response = self.client.get(overview, {"jahr": "2026"})
+        self.assertEqual(response.context["summary"]["amount"], Decimal("15.98"))
+        self.assertEqual(response.context["summary"]["count"], 4)
+        self.assertEqual(response.context["prev_url"], f"{overview}?jahr=2025")
+        self.assertEqual(response.context["next_url"], f"{overview}?jahr=2027")
+        self.assertContains(response, "Kalenderjahr 2026")
+        self.assertEqual(len(response.context["spending_charts"][0]["bars"]), 12)
+
+        long_range = self.client.get(overview, {"von": "0001-01", "bis": "9999-12"})
+        self.assertEqual(long_range.context["summary"]["amount"], Decimal("85.98"))
+        self.assertEqual(
+            [(row["year"], row["amount"]) for row in long_range.context["yearly_spending"]],
+            [(2025, Decimal("30.00")), (2026, Decimal("15.98")), (2027, Decimal("40.00"))],
+        )
+        self.assertContains(long_range, "Ausgaben nach Kalenderjahr")
+
+    def test_invalid_period_shows_feedback_and_uses_current_month(self):
+        overview = reverse("purchases:overview")
+        with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
+            for params in ({"von": "2026-12", "bis": "2026-01"}, {"jahr": "99999"}, {"monat": "0000-12"}):
+                with self.subTest(params=params):
+                    response = self.client.get(overview, params)
+                    self.assertTrue(response.context["period_error"])
+                    self.assertEqual(response.context["period"].fields, {"monat": "2026-12"})
+                    self.assertEqual(response.context["summary"]["amount"], Decimal("1.99"))
+
+    def test_pagination_keeps_the_year_and_totals(self):
+        for offset in range(50):
+            self.receipt(self.owner, date(2026, 1, 1), "0.01", str(6000 + offset))
+        overview = reverse("purchases:overview")
+        first = self.client.get(overview, {"jahr": "2026"})
+        self.assertEqual(first.context["summary"]["count"], 52)
+        self.assertEqual(len(first.context["receipt_rows"]), 50)
+        self.assertEqual(first.context["next_page"], f"{overview}?jahr=2026&seite=2#belege")
+        second = self.client.get(first.context["next_page"])
+        self.assertEqual(second.context["summary"]["amount"], Decimal("4.48"))
+        self.assertEqual(len(second.context["receipt_rows"]), 3)
+        self.assertEqual(second.context["receipt_rows"][-1]["receipt"].pk, self.open_receipt.pk)
+        self.assertIn("jahr=2026", second.context["receipt_rows"][-1]["url"])
+
+    def test_product_and_price_index_links_keep_the_overview_period(self):
+        overview = reverse("purchases:overview")
+        response = self.client.get(overview, {"jahr": "2026", "beleg": self.newer.pk})
+        product = self.client.get(response.context["selected_rows"][0]["product_url"])
+        self.assertEqual(product.context["back_url"], f"{overview}?jahr=2026&beleg={self.newer.pk}#beleg")
+        prices = self.client.get(response.context["prices_url"])
+        self.assertEqual(prices.context["back_url"], f"{overview}?jahr=2026&beleg={self.newer.pk}")
+        self.assertIn(f"jahr=2026&beleg={self.newer.pk}", prices.context["rows"][0]["url"])
 
     def test_shrinkflation_preserves_return_selection_and_receipt_links(self):
         response = self.client.get(

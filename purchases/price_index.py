@@ -4,10 +4,12 @@ from itertools import groupby
 
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from django.utils import timezone
 from django.views.decorators.http import require_safe
 
 from .merchant_filter import current_merchant_filter, for_merchant, merchant_filter_context
 from .models import Receipt, ReceiptLine
+from .periods import numeric_id, period_url, read_period
 
 
 @dataclass
@@ -45,6 +47,9 @@ def product_observations(owner, merchant_filter):
 @require_safe
 def index(request):
     merchant_filter = current_merchant_filter(request)
+    period, _ = read_period(request.GET, timezone.localdate())
+    page = numeric_id(request.GET.get("seite"))
+    receipt_id = numeric_id(request.GET.get("beleg"))
     lines = product_observations(request.user, merchant_filter).select_related("product").order_by(
         "product_id", "receipt__purchase_date", "receipt_id", "position",
     )
@@ -55,12 +60,18 @@ def index(request):
         merchants = sorted({
             line.receipt.get_merchant_display() for line in series if line.receipt.merchant
         })
-        rows.append({"product": series[0].product, "count": len(series), "unit": comparison.unit,
+        product = series[0].product
+        rows.append({"product": product, "count": len(series), "unit": comparison.unit,
                      "first": series[0].receipt.purchase_date, "last": series[-1].receipt.purchase_date,
                      "change": comparison.change, "price": comparison.prices[-1] if comparison.prices else None,
-                     "merchants": merchants})
+                     "merchants": merchants,
+                     "url": period_url("purchases:product", period, args=[product.pk], receipt_id=receipt_id, page=page)})
     rows.sort(key=lambda row: (row["change"] is None, -(row["change"] or 0), row["product"].name.casefold()))
     return render(request, "purchases/prices.html", {
         "rows": rows,
+        "period": period,
+        "receipt_page_number": page,
+        "selected_id": receipt_id,
+        "back_url": period_url("purchases:overview", period, receipt_id=receipt_id, page=page),
         **merchant_filter_context(merchant_filter),
     })

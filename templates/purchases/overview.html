@@ -1,36 +1,51 @@
 {% extends "base.html" %}
+{% load static l10n %}
 {% block title %}Einkäufe · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/purchase-periods.css' %}">{% endblock %}
 {% block content %}
 <header class="page-heading">
   <div>
     <h1>Einkäufe</h1>
-    <p>Monatsbeträge, Kassenbons und persönliche Preisverläufe.</p>
+    <p>Ausgaben, Kassenbons und persönliche Preisverläufe.</p>
   </div>
   <div class="page-actions">
-    <a class="button secondary" href="{% url 'purchases:prices' %}">Produktpreise</a>
+    <a class="button secondary" href="{{ prices_url }}">Produktpreise</a>
     <a class="button primary" href="#import"><span aria-hidden="true">+</span> Kassenbon importieren</a>
   </div>
 </header>
 
 {% include "purchases/merchant_filter.html" %}
 
-<section class="month-strip" aria-label="Monat auswählen">
-  <h2>{{ month_label }}</h2>
-  <div class="month-controls">
-    {% if prev_url %}<a class="button square secondary" href="{{ prev_url }}" aria-label="Vorheriger Monat">‹</a>{% endif %}
-    <form method="get" class="month-form">
-      <label class="visually-hidden" for="monat">Monat</label>
-      <input id="monat" type="month" name="monat" value="{{ month }}" required>
-      <button class="button secondary" type="submit">Anzeigen</button>
+<section class="purchase-period" aria-labelledby="purchase-period-title">
+  <div class="month-strip">
+    <h2 id="purchase-period-title">{{ period.label }}</h2>
+    <nav class="month-controls" aria-label="Zeitraum wechseln">
+      {% if prev_url %}<a class="button square secondary" href="{{ prev_url }}" aria-label="Vorheriger Zeitraum">‹</a>{% endif %}
+      {% if next_url %}<a class="button square secondary" href="{{ next_url }}" aria-label="Nächster Zeitraum">›</a>{% endif %}
+    </nav>
+  </div>
+  {% if period_error %}<p class="notice warning" role="alert">{{ period_error }}</p>{% endif %}
+  <div class="purchase-period-controls">
+    <form method="get" aria-label="Einzelmonat">
+      <label for="monat">Monat <input id="monat" type="month" name="monat" value="{{ start_month }}" required></label>
+      <button class="button secondary" type="submit">Monat anzeigen</button>
     </form>
-    {% if next_url %}<a class="button square secondary" href="{{ next_url }}" aria-label="Nächster Monat">›</a>{% endif %}
+    <form method="get" aria-label="Zeitraum von Monat bis Monat">
+      <label for="von">Von <input id="von" type="month" name="von" value="{{ start_month }}" required></label>
+      <label for="bis">Bis <input id="bis" type="month" name="bis" value="{{ end_month }}" required></label>
+      <button class="button secondary" type="submit">Zeitraum anzeigen</button>
+    </form>
+    <form method="get" aria-label="Kalenderjahr">
+      <label for="jahr">Kalenderjahr <input id="jahr" type="number" name="jahr" value="{{ period.start.year|unlocalize }}" min="1" max="9999" required></label>
+      <button class="button secondary" type="submit">Jahr anzeigen</button>
+    </form>
   </div>
 </section>
 
-<section class="summary-grid" aria-label="Monatsübersicht">
+<section class="summary-grid" aria-label="Ausgewählter Zeitraum">
   <article class="card stat stat-main">
-    <h3>Monatsbetrag</h3>
-    <p class="stat-value">{{ month_total }}</p>
+    <h3>{% if period.mode == "month" %}Monatsbetrag{% elif period.mode == "year" %}Jahresbetrag{% else %}Betrag im Zeitraum{% endif %}</h3>
+    <p class="stat-value">{{ period_total }}</p>
     <p>{% if summary.count %}Bestätigte Bonbeträge inkl. Pfand und Erstattungen{% else %}Keine bestätigten Belege erfasst{% endif %}</p>
   </article>
   <article class="card stat">
@@ -47,17 +62,35 @@
   <article class="card stat">
     <h3>Offene Prüfungen</h3>
     <p class="stat-value">{{ review_count }}</p>
-    <p>Für diesen Monat oder ohne Einkaufsdatum</p>
+    <p>Im ausgewählten Zeitraum oder ohne Einkaufsdatum</p>
   </article>
 </section>
 
-{% include "purchases/dashboard_spending.html" with data=spending_charts spending_title="Ausgaben für Einkäufe" %}
+{% if spending_charts %}
+  {% include "purchases/dashboard_spending.html" with data=spending_charts spending_title="Ausgaben für Einkäufe" %}
+{% else %}
+  <section class="dashboard-section" aria-labelledby="yearly-spending-title">
+    <h2 id="yearly-spending-title">Ausgaben nach Kalenderjahr</h2>
+    {% if yearly_spending %}
+      <div class="card table-wrap">
+        <table>
+          <thead><tr><th scope="col">Jahr mit Belegen</th><th scope="col">Bestätigte Belege</th><th scope="col">Betrag</th></tr></thead>
+          <tbody>{% for year in yearly_spending %}
+            <tr><th scope="row">{{ year.year|unlocalize }}</th><td>{{ year.count }}</td><td>{{ year.value }}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </div>
+    {% else %}
+      <p>Keine bestätigten Belege erfasst.</p>
+    {% endif %}
+  </section>
+{% endif %}
 
 <div class="purchase-grid">
-  <section class="card receipt-list" aria-labelledby="receipts-title">
+  <section class="card receipt-list" id="belege" aria-labelledby="receipts-title">
     <div class="card-heading">
       <h2 id="receipts-title">Kassenbons</h2>
-      <span class="count">{{ receipt_rows|length }}</span>
+      <span class="count">{{ receipt_page.paginator.count }}</span>
     </div>
     <ul class="receipt-rows">
       {% for row in receipt_rows %}
@@ -73,9 +106,16 @@
           </a>
         </li>
       {% empty %}
-        <li class="empty">Für diesen Monat sind keine Kassenbons erfasst.</li>
+        <li class="empty">Für diesen Zeitraum sind keine Kassenbons erfasst.</li>
       {% endfor %}
     </ul>
+    {% if prev_page or next_page %}
+      <nav class="receipt-pagination" aria-label="Belegseiten">
+        {% if prev_page %}<a class="button secondary" href="{{ prev_page }}">Zurück</a>{% endif %}
+        <span>Seite {{ receipt_page.number }} von {{ receipt_page.paginator.num_pages }}</span>
+        {% if next_page %}<a class="button secondary" href="{{ next_page }}">Weiter</a>{% endif %}
+      </nav>
+    {% endif %}
   </section>
 
   <section class="card receipt-detail" id="beleg" aria-labelledby="receipt-title">
@@ -100,7 +140,7 @@
         {% if selected.has_pdf or selected.assisted_source_id %}
           <form method="post" action="{% url 'purchases:reparse' selected.pk %}">
             {% csrf_token %}
-            <input type="hidden" name="monat" value="{{ month }}">
+            {% include "purchases/period_fields.html" %}
             <button class="button subtle" type="submit">Neu auswerten</button>
           </form>
         {% endif %}
@@ -128,7 +168,7 @@
                 <summary>Produkt zuordnen</summary>
                 <form method="post" action="{% url 'purchases:map_product' row.line.pk %}" class="mapping-form">
                   {% csrf_token %}
-                  <input type="hidden" name="monat" value="{{ month }}">
+                  {% include "purchases/period_fields.html" %}
                   <label>Vorhandenes Produkt
                     <select name="product">
                       <option value="">Keine Zuordnung</option>
@@ -170,7 +210,7 @@
       {% endif %}
     {% else %}
       <div class="card-heading"><h2 id="receipt-title">Belegdetails</h2></div>
-      <p class="empty">Die Bonpositionen erscheinen hier, sobald ein Kassenbon für diesen Monat erfasst ist.</p>
+      <p class="empty">Die Bonpositionen erscheinen hier, sobald ein Kassenbon für diesen Zeitraum erfasst ist.</p>
     {% endif %}
   </section>
 </div>
@@ -182,7 +222,7 @@
   </div>
   <form method="post" action="{% url 'purchases:upload' %}" enctype="multipart/form-data" class="upload-form">
     {% csrf_token %}
-    <input type="hidden" name="monat" value="{{ month }}">
+    {% include "purchases/period_fields.html" %}
     <label class="visually-hidden" for="receipt-pdf">PDF-Kassenbon</label>
     <input id="receipt-pdf" name="pdf" type="file" accept=".pdf,application/pdf" required>
     <button class="button primary" type="submit">Importieren</button>
@@ -192,7 +232,7 @@
     <p>Übernimm eine JSON-Datei mit den im Chat ausgelesenen Kassenbons. Die App erkennt bereits importierte Belege anhand ihrer Quellkennung.</p>
     <form method="post" action="{% url 'purchases:assisted_upload' %}" enctype="multipart/form-data" class="upload-form">
       {% csrf_token %}
-      <input type="hidden" name="monat" value="{{ month }}">
+      {% include "purchases/period_fields.html" %}
       <label class="visually-hidden" for="chat-json">JSON-Datei für den Chat-Import</label>
       <input id="chat-json" name="datei" type="file" accept=".json,application/json" required>
       <button class="button primary" type="submit">JSON importieren</button>

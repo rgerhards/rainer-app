@@ -1,7 +1,7 @@
 {% load static %}
 <script src="{% static 'js/merchant-filter.js' %}" defer></script>
 <form method="get" class="merchant-filter">
-  {% if month %}<input type="hidden" name="monat" value="{{ month }}">{% endif %}
+  {% include "purchases/period_fields.html" %}
   {% if selected_id %}<input type="hidden" name="beleg" value="{{ selected_id }}">{% endif %}
   <label for="merchant-filter">Händler</label>
   <select id="merchant-filter" name="haendler">
