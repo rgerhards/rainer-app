@@ -9,7 +9,7 @@ from .models import DashboardPreferences
 from .modules import enabled_modules
 
 
-def _dashboard_options(request, modules):
+def _dashboard_entries(request, modules):
     for module in modules:
         if module.dashboard_provider:
             yield from import_string(module.dashboard_provider)(request)
@@ -19,7 +19,9 @@ def _dashboard_options(request, modules):
 @require_safe
 def dashboard(request):
     modules = enabled_modules()
-    options = list(_dashboard_options(request, modules))
+    entries = list(_dashboard_entries(request, modules))
+    options = [entry for entry in entries if entry["type"] != "section"]
+    today = timezone.localdate()
     preferences = DashboardPreferences.objects.filter(owner=request.user).first()
     pinned_keys = preferences.pinned_modules if preferences else [module.key for module in modules]
     selected_options = preferences.visible_options if preferences else [
@@ -37,8 +39,12 @@ def dashboard(request):
             option["load"]() for option in options
             if option["type"] == "card" and option["key"] in selected_options
         ],
+        "sections": [
+            {"template": entry["template"], "data": entry["load"](today)}
+            for entry in entries if entry["type"] == "section"
+        ],
         "selected_options": selected_options,
-        "today": timezone.localdate(),
+        "today": today,
     })
 
 
@@ -47,7 +53,9 @@ def dashboard(request):
 def dashboard_settings(request):
     modules = enabled_modules()
     allowed_modules = {module.key for module in modules}
-    allowed_options = {option["key"] for option in _dashboard_options(request, modules)}
+    allowed_options = {
+        entry["key"] for entry in _dashboard_entries(request, modules) if entry["type"] != "section"
+    }
     DashboardPreferences.objects.update_or_create(owner=request.user, defaults={
         "pinned_modules": [key for key in request.POST.getlist("modules") if key in allowed_modules],
         "visible_options": [key for key in request.POST.getlist("options") if key in allowed_options],

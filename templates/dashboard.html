@@ -12,6 +12,10 @@
   <a class="button secondary" href="#startseite-anpassen">Startseite anpassen</a>
 </header>
 
+{% for section in sections %}
+  {% include section.template with data=section.data only %}
+{% endfor %}
+
 {% for action in actions %}
   <section class="hero" aria-labelledby="quick-title-{{ forloop.counter }}">
     <div class="hero-content">

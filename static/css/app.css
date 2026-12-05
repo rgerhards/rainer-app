@@ -182,6 +182,55 @@ ul, ol { margin: 0; }
 .dashboard-section { margin: 29px 0; }
 .dashboard-section h2 { margin-bottom: 14px; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 14px; }
+.spending-chart { padding: 18px; }
+.spending-periods {
+  display: grid;
+  gap: 13px;
+  margin-top: 15px;
+  padding: 0;
+  list-style: none;
+}
+.spending-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  margin-bottom: 5px;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.spending-caption small { display: block; color: var(--muted); font-size: .77rem; }
+.spending-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: .65rem;
+  border-radius: 4px;
+  background: #edf1ec;
+}
+.spending-track.signed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.spending-track.signed::after, .spending-track.zero::after {
+  position: absolute;
+  inset-block: -.12rem;
+  inset-inline-start: 0;
+  width: 2px;
+  background: var(--muted);
+  content: "";
+}
+.spending-track.signed::after { inset-inline-start: calc(50% - 1px); }
+.spending-track.zero::after { width: 3px; background: var(--green); }
+.spending-track meter {
+  appearance: none;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  color: var(--green);
+}
+.spending-track.signed meter { grid-column: 2; }
+.spending-track.signed .negative { grid-column: 1; transform: scaleX(-1); color: #854229; }
+.spending-track meter::-webkit-meter-bar { height: 100%; border: 0; border-radius: 0; background: transparent; }
+.spending-track meter::-webkit-meter-optimum-value { border-radius: 4px; background: currentColor; }
+.spending-track meter::-moz-meter-bar { border-radius: 4px; background: currentColor; }
 .module-card {
   display: flex;
   align-items: center;

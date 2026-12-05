@@ -1,6 +1,6 @@
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from urllib.parse import urlencode
@@ -92,6 +92,61 @@ def _numeric_id(value):
     return None
 
 
+def _spending_chart(title, periods, daily_totals):
+    bars = []
+    for label, start, end in periods:
+        amounts = [amount for day, amount in daily_totals.items() if start <= day <= end]
+        known_amounts = [amount for amount in amounts if amount is not None]
+        total = sum(known_amounts, Decimal(0)) if known_amounts else None
+        value = "Kein Betrag" if amounts else "Keine Belege"
+        if total is not None:
+            value = _money(total)
+        bars.append({
+            "label": label,
+            "start": start,
+            "end": end,
+            "value": value,
+            "magnitude": abs(total) if total is not None else 0,
+            "negative": total is not None and total < 0,
+            "zero": total == 0,
+        })
+    return {
+        "title": title,
+        "bars": bars,
+        "maximum": max(bar["magnitude"] for bar in bars) or 1,
+        "signed": any(bar["negative"] for bar in bars),
+    }
+
+
+def _dashboard_spending(owner, today):
+    month = today.replace(day=1)
+    monday = today - timedelta(days=today.weekday())
+    months = []
+    for offset in range(-2, 1):
+        start = _move_month(month, offset)
+        end = start.replace(day=monthrange(start.year, start.month)[1])
+        months.append((_month_label(start), start, end))
+    weeks = []
+    for offset in range(-3, 1):
+        start = monday + timedelta(weeks=offset)
+        end = start + timedelta(days=6)
+        iso_week = start.isocalendar()
+        weeks.append((f"KW {iso_week.week:02d}/{iso_week.year}", start, end))
+
+    receipts = Receipt.objects.filter(
+        owner=owner, status=Receipt.Status.CONFIRMED,
+        purchase_date__range=(min(months[0][1], weeks[0][1]), today),
+    ).values("purchase_date").annotate(amount=Sum("total")).values_list("purchase_date", "amount")
+    daily_totals = {
+        day: amount.quantize(Decimal("0.01")) if amount is not None else None
+        for day, amount in receipts
+    }
+    return [
+        _spending_chart("Letzte 3 Kalendermonate", months, daily_totals),
+        _spending_chart("Letzte 4 Kalenderwochen", weeks, daily_totals),
+    ]
+
+
 def dashboard_cards(request):
     def month_card():
         month = timezone.localdate().replace(day=1)
@@ -121,6 +176,11 @@ def dashboard_cards(request):
         "type": "card",
         "title": "Monatsbetrag auf der Startseite anzeigen",
         "load": month_card,
+    }
+    yield {
+        "type": "section",
+        "template": "purchases/dashboard_spending.html",
+        "load": lambda today: _dashboard_spending(request.user, today),
     }
 
 

@@ -147,16 +147,44 @@ class PurchasesViewTests(TestCase):
             response, reverse("purchases:overview") + f"?monat=2026-11&beleg={self.older.pk}#beleg",
         )
 
-    def test_home_only_reveals_purchase_amount_after_opt_in(self):
+    def test_home_spending_charts_stay_visible_after_saving_preferences(self):
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
-            self.assertNotContains(self.client.get(reverse("home")), "1,99 €")
+            response = self.client.get(reverse("home"))
+            self.assertEqual(response.context["cards"], [])
+            self.assertContains(response, "Ausgaben für Einkäufe")
+            self.assertContains(response, "1,99 €")
             self.client.post(reverse("dashboard_settings"), {
                 "modules": ["purchases"], "options": ["purchases.amount", "unknown.option"],
             })
             response = self.client.get(reverse("home"))
-        self.assertContains(response, "1,99 €")
+        self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
+        self.assertContains(response, "Ausgaben für Einkäufe")
         from core.models import DashboardPreferences
         self.assertEqual(DashboardPreferences.objects.get(owner=self.owner).visible_options, ["purchases.amount"])
+
+    def test_home_spending_uses_calendar_periods_and_signed_receipt_totals(self):
+        self.receipt(self.owner, date(2025, 10, 31), "50.00", "2001")
+        self.receipt(self.owner, date(2025, 12, 28), "-2.50", "2002")
+        self.receipt(self.owner, date(2025, 12, 29), "2.00", "2003")
+        self.receipt(self.owner, date(2026, 1, 4), "-2.00", "2004")
+        self.receipt(self.owner, date(2026, 1, 5), "6.25", "2005")
+        self.receipt(self.owner, date(2026, 1, 6), "50.00", "2006")
+        self.receipt(self.owner, date(2026, 1, 5), "50.00", "2007", Receipt.Status.REVIEW)
+        self.receipt(self.other_owner, date(2026, 1, 5), "50.00", "2008")
+        with patch("purchases.views.timezone.localdate", return_value=date(2026, 1, 5)):
+            response = self.client.get(reverse("home"))
+        months, weeks = response.context["sections"][0]["data"]
+        self.assertEqual(
+            [(bar["label"], bar["value"]) for bar in months["bars"]],
+            [("November 2025", "Keine Belege"), ("Dezember 2025", "-0,50 €"), ("Januar 2026", "4,25 €")],
+        )
+        self.assertEqual(
+            [(bar["label"], bar["value"]) for bar in weeks["bars"]],
+            [("KW 51/2025", "Keine Belege"), ("KW 52/2025", "-2,50 €"),
+             ("KW 01/2026", "0,00 €"), ("KW 02/2026", "6,25 €")],
+        )
+        self.assertContains(response, '<meter class="negative" value="2.50" max="6.25"></meter>', html=True)
+        self.assertContains(response, '<time datetime="2026-01-04">04.01.2026</time>', html=True)
 
     @patch("core.modules.enabled_modules", return_value=())
     @patch("core.dashboard.enabled_modules", return_value=())
@@ -164,6 +192,7 @@ class PurchasesViewTests(TestCase):
         response = self.client.get(reverse("home"))
         self.assertContains(response, "Du hast keine Module angeheftet.")
         self.assertNotContains(response, "Kassenbon importieren")
+        self.assertNotContains(response, "Ausgaben für Einkäufe")
 
     def test_price_index_lists_only_owned_products_and_links_to_history(self):
         response = self.client.get(reverse("purchases:prices"))

@@ -1,0 +1,31 @@
+{% load l10n %}
+<section class="dashboard-section" aria-labelledby="purchase-spending-title">
+  <h2 id="purchase-spending-title">Ausgaben für Einkäufe</h2>
+  <div class="card-grid">
+    {% for chart in data %}
+      <section class="card spending-chart" aria-labelledby="purchase-spending-chart-{{ forloop.counter }}">
+        <h3 id="purchase-spending-chart-{{ forloop.counter }}">{{ chart.title }}</h3>
+        <ul class="spending-periods" role="list">
+          {% for bar in chart.bars %}
+            <li>
+              <div class="spending-caption">
+                <span>
+                  {{ bar.label }}
+                  <small>
+                    <time datetime="{{ bar.start|date:'Y-m-d' }}">{{ bar.start|date:'d.m.Y' }}</time>–<time datetime="{{ bar.end|date:'Y-m-d' }}">{{ bar.end|date:'d.m.Y' }}</time>
+                  </small>
+                </span>
+                <strong>{{ bar.value }}</strong>
+              </div>
+              <div class="spending-track{% if chart.signed %} signed{% endif %}{% if bar.zero %} zero{% endif %}" aria-hidden="true">
+                {% if bar.magnitude %}
+                  <meter{% if bar.negative %} class="negative"{% endif %} value="{{ bar.magnitude|unlocalize }}" max="{{ chart.maximum|unlocalize }}"></meter>
+                {% endif %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endfor %}
+  </div>
+</section>
