@@ -49,7 +49,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
-| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist purchases. |
+| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations`. Bei einem gesetzten Wert die Schlüssel `lunch` und `vacations` für die beiden Module ergänzen. |
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 

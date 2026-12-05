@@ -19,12 +19,14 @@ COPY accounts/ accounts/
 COPY core/ core/
 COPY purchases/ purchases/
 COPY health/ health/
+COPY lunch/ lunch/
+COPY vacations/ vacations/
 COPY static/ static/
 COPY templates/ templates/
 
 RUN DJANGO_SECRET_KEY=collectstatic-build-placeholder \
     APP_ORIGIN=https://collectstatic.invalid \
-    APP_MODULES="purchases health" \
+    APP_MODULES="purchases health lunch vacations" \
     python manage.py collectstatic --noinput
 
 USER 10001:10001

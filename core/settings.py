@@ -22,7 +22,7 @@ ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
 INSTALLED_APPS = [
     "core", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",
-    *os.environ.get("APP_MODULES", "purchases").split(),
+    *os.environ.get("APP_MODULES", "purchases lunch vacations").split(),
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "core.middleware.BrowserPolicy",

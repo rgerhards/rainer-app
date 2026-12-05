@@ -12,6 +12,10 @@
 !purchases/**
 !health/
 !health/**
+!lunch/
+!lunch/**
+!vacations/
+!vacations/**
 !static/
 !static/**
 !templates/
