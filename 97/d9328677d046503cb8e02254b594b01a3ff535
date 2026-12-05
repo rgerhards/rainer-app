@@ -1,0 +1,40 @@
+core/apps.py
+  h_95716f3de0caf5 1-11
+core/electricity.py
+  h_95716f3de0caf5 231-258,264-265
+core/energy_urls.py
+  h_95716f3de0caf5 1-10
+core/energy_views.py
+  h_95716f3de0caf5 1-32
+core/migrations/0003_pin_energy_module.py
+  h_95716f3de0caf5 1-15
+core/tests/test_electricity.py
+  h_95716f3de0caf5 9,106-111,118-121,123-134,138-156
+core/urls.py
+  h_95716f3de0caf5 3
+static/css/app.css
+  h_95716f3de0caf5 205-213,262-263
+static/js/electricity-price-chart.js
+  h_95716f3de0caf5 16-18,55-69
+templates/dashboard.html
+  h_95716f3de0caf5 7
+templates/electricity/dashboard.html
+  h_95716f3de0caf5 8-19,23
+templates/electricity/price_history.html
+  h_95716f3de0caf5 6
+templates/energy/cards.html
+  h_95716f3de0caf5 1-4
+templates/energy/overview.html
+  h_95716f3de0caf5 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97d9328677d046503cb8e02254b594b01a3ff535",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
