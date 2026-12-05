@@ -219,6 +219,7 @@ def overview(request):
     context = {
         "period": period,
         "period_error": period_error,
+        "show_current_month_link": period != PurchasePeriod.month(today),
         "start_month": month_key(period.start),
         "end_month": month_key(period.last_month),
         **merchant_filter_context(merchant_filter),

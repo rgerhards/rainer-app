@@ -23,6 +23,9 @@
   <div class="month-strip">
     <h2 id="purchase-period-title">{{ period.label }}</h2>
     <nav class="month-controls" aria-label="Zeitraum wechseln">
+      {% if show_current_month_link %}
+        <a class="button secondary" href="{% url 'purchases:overview' %}">Aktueller Monat</a>
+      {% endif %}
       {% if prev_url %}<a class="button square secondary" href="{{ prev_url }}" aria-label="Vorheriger Zeitraum">‹</a>{% endif %}
       {% if next_url %}<a class="button square secondary" href="{{ next_url }}" aria-label="Nächster Zeitraum">›</a>{% endif %}
     </nav>
@@ -31,7 +34,7 @@
   <div class="purchase-period-controls">
     <form method="get" aria-label="Einzelmonat">
       <label for="monat">Monat <input id="monat" type="month" name="monat" value="{{ start_month }}" required></label>
-      <button class="button secondary" type="submit">Monat anzeigen</button>
+      <button class="button secondary" type="submit"{% if period.mode != "month" %} data-period-switch="month"{% endif %}>Monat anzeigen</button>
     </form>
     <form method="get" aria-label="Zeitraum von Monat bis Monat">
       <label for="von">Von <input id="von" type="month" name="von" value="{{ start_month }}" required></label>
@@ -40,7 +43,7 @@
     </form>
     <form method="get" aria-label="Kalenderjahr">
       <label for="jahr">Kalenderjahr <input id="jahr" type="number" name="jahr" value="{{ period.start.year|unlocalize }}" min="1" max="9999" required></label>
-      <button class="button secondary" type="submit">Jahr anzeigen</button>
+      <button class="button secondary" type="submit"{% if period.mode != "year" %} data-period-switch="year"{% endif %}>Jahr anzeigen</button>
     </form>
   </div>
 </section>

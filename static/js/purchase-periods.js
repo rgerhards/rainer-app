@@ -63,7 +63,7 @@ function automatePeriodSelection(controls) {
     committed.clear();
   });
 
-  for (const button of controls.querySelectorAll('button[type="submit"]')) {
+  for (const button of controls.querySelectorAll('button[type="submit"]:not([data-period-switch])')) {
     button.hidden = true;
   }
 }

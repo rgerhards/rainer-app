@@ -203,6 +203,37 @@ class PurchasesViewTests(TestCase):
                     self.assertEqual(response.context["period"].fields, {"monat": "2026-12"})
                     self.assertEqual(response.context["summary"]["amount"], Decimal("1.99"))
 
+    def test_return_to_current_month_clears_period_and_retains_merchant(self):
+        overview = reverse("purchases:overview")
+        link = f'<a class="button secondary" href="{overview}">Aktueller Monat</a>'
+        with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
+            for selection in ({"von": "2026-10", "bis": "2026-11"}, {"jahr": "2025"}, {"monat": "2026-10"}):
+                with self.subTest(selection=selection):
+                    response = self.client.get(overview, {**selection, "haendler": "netto"})
+                    self.assertContains(response, link, html=True)
+                    current = self.client.get(overview)
+                    self.assertEqual(current.context["period"].fields, {"monat": "2026-12"})
+                    self.assertEqual(current.context["merchant_filter"], "netto")
+                    self.assertNotContains(current, "Aktueller Monat")
+
+    def test_inactive_single_month_and_year_can_submit_prefilled_values(self):
+        overview = reverse("purchases:overview")
+        period = self.client.get(overview, {"von": "2025-11", "bis": "2025-12"})
+        self.assertContains(period, 'data-period-switch="month"')
+        self.assertContains(period, 'data-period-switch="year"')
+        self.assertContains(period, 'name="monat" value="2025-11"')
+        self.assertContains(period, 'name="jahr" value="2025"')
+
+        month = self.client.get(overview, {"monat": "2025-11"})
+        self.assertEqual(month.context["period"].mode, "month")
+        self.assertNotContains(month, 'data-period-switch="month"')
+        self.assertContains(month, 'data-period-switch="year"')
+
+        year = self.client.get(overview, {"jahr": "2025"})
+        self.assertEqual(year.context["period"].mode, "year")
+        self.assertContains(year, 'data-period-switch="month"')
+        self.assertNotContains(year, 'data-period-switch="year"')
+
     def test_pagination_keeps_the_year_and_totals(self):
         for offset in range(50):
             self.receipt(self.owner, date(2026, 1, 1), "0.01", str(6000 + offset))
