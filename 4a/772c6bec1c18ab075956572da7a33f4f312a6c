@@ -1,0 +1,20 @@
+purchases/test_views.py
+  h_95716f3de0caf5 206-236
+purchases/views.py
+  h_95716f3de0caf5 222
+static/js/purchase-periods.js
+  h_95716f3de0caf5 66
+templates/purchases/overview.html
+  h_95716f3de0caf5 26-28,37,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a772c6bec1c18ab075956572da7a33f4f312a6c",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
