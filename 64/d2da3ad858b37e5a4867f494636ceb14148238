@@ -1,0 +1,46 @@
+purchases/README.md
+  h_95716f3de0caf5 1,7-19
+purchases/management/commands/import_scanned.py
+  h_95716f3de0caf5 1-47
+purchases/merchant_filter.py
+  h_95716f3de0caf5 1-35
+purchases/migrations/0005_receipt_branch_scan_and_merchant_alias.py
+  h_95716f3de0caf5 1-66
+purchases/models.py
+  h_95716f3de0caf5 16,20,28,75,84-85
+purchases/parser.py
+  h_95716f3de0caf5 11,19-31,68-69,74-77,148-156,161,166-167,197-207,213-214,221,229-231,233,236-238,251-252,257-261,268,283-345
+purchases/price_index.py
+  h_95716f3de0caf5 9,36-43,47-48,55-57,60-61,63-66
+purchases/services.py
+  h_95716f3de0caf5 21,45,50-51,55,57-58,85-97,106-107,113-115,120,136,142,144-145,218,249,259-268,271-274,302-308,318,320-321,330-333,335-336,365,368
+purchases/test_views.py
+  h_95716f3de0caf5 14-15,29,36-37,40,91-146,210-212,223-228
+purchases/tests.py
+  h_95716f3de0caf5 12,20,59-82,186-219,234,293-341
+purchases/views.py
+  h_95716f3de0caf5 19,22,66,68,122,140-143,146,157-158,162,174,182,188,209,212-214,216,220-223,234-236,260,263-266,282-284
+static/css/app.css
+  h_95716f3de0caf5 300-301
+templates/purchases/dashboard_spending.html
+  h_95716f3de0caf5 3
+templates/purchases/merchant_filter.html
+  h_95716f3de0caf5 1-11
+templates/purchases/overview.html
+  h_95716f3de0caf5 15-16,54-55,70,88,119-120,153,163-169,181
+templates/purchases/prices.html
+  h_95716f3de0caf5 7,10,14
+templates/purchases/product.html
+  h_95716f3de0caf5 16-17,51,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64d2da3ad858b37e5a4867f494636ceb14148238",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
