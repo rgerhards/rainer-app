@@ -29,6 +29,10 @@
   width: 7em;
 }
 
+.purchase-period-controls button[hidden] {
+  display: none;
+}
+
 .receipt-pagination {
   align-items: center;
   padding: 12px 0 0;

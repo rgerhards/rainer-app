@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% load static l10n %}
 {% block title %}Einkäufe · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'css/purchase-periods.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/purchase-periods.css' %}">
+<script src="{% static 'js/purchase-periods.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <header class="page-heading">
   <div>
