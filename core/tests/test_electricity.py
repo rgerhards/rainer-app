@@ -1,10 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase, override_settings
 
-from core.electricity import _latest_rows, electricity_dashboard, parse_market_document
+from core.electricity import API_TIMEOUT_SECONDS, _fetch_dataset, _latest_rows, electricity_dashboard, parse_market_document
 
 
 def _document(*series):
@@ -62,3 +62,14 @@ class ElectricityTests(SimpleTestCase):
             data = electricity_dashboard()
         self.assertFalse(data["configured"])
         fetch.assert_not_called()
+
+    def test_fetch_allows_slow_transparency_response(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'<Acknowledgement_MarketDocument xmlns="urn:entsoe:example"/>'
+        opener = MagicMock()
+        opener.open.return_value = response
+        with patch("core.electricity.build_opener", return_value=opener):
+            self.assertEqual(_fetch_dataset("load", datetime.fromisoformat("2026-10-25T00:25:00+00:00"), "token"), [])
+        opener.open.assert_called_once()
+        self.assertEqual(opener.open.call_args.kwargs["timeout"], API_TIMEOUT_SECONDS)

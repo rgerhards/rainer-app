@@ -48,6 +48,10 @@ PRODUCTION_TYPES = {
     "B25": "Energiespeicher",
 }
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+# The Transparency Platform can take several seconds for a fresh query.  Keep
+# the page responsive through the cache, but allow a cold request enough time
+# to complete on the production network.
+API_TIMEOUT_SECONDS = 15
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -142,7 +146,7 @@ def _fetch_dataset(dataset, now, token):
         "securityToken": token,
     })
     request = Request(f"{API_URL}?{query}", headers={"User-Agent": "rainer-app/1.0"})
-    with build_opener(_NoRedirect()).open(request, timeout=4) as response:
+    with build_opener(_NoRedirect()).open(request, timeout=API_TIMEOUT_SECONDS) as response:
         document = response.read(MAX_RESPONSE_BYTES + 1)
     if len(document) > MAX_RESPONSE_BYTES:
         raise ValueError("ENTSO-E response exceeds the size limit")

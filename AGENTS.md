@@ -1,3 +1,7 @@
 # Agenteneinsatz
 
 Für die Implementierung geeignete Agenten einsetzen. Das kleinste ausreichend leistungsfähige Modell wählen, üblicherweise höchstens GPT-6.2 Sol mit mittlerem Reasoning. Für Reviews bevorzugt GPT-6.1 Luna oder GPT-6.2 Luna mit hohem Reasoning verwenden, sofern verfügbar. Andernfalls die verfügbare, ausreichend leistungsfähige und möglichst kostengünstige Alternative wählen und die Auswahl nennen.
+
+## Deployments auf grfcloud
+
+Jedes Deployment der Rainer-App muss auf grfcloud `/run/lock/rainerapp-bars-deploy.lock` mit `flock` exklusiv halten, vom Prüfen des laufenden Images über Umschalten, Gesundheitsprüfung und gegebenenfalls Rollback. Unter der Sperre den tatsächlichen Live-Stand erneut prüfen und keine laufenden Funktionen durch eine ältere oder unvollständige Version ersetzen. Derselbe Lock gilt für alle Chats und Deployment-Wege. Vor einem Deployment den aktuellen Stand von `main` und parallel laufende Änderungen berücksichtigen; eine lokale Änderung ist nicht schon deshalb auf GitHub, weil sie live ist.
