@@ -1,0 +1,3 @@
+<time datetime="{{ row.start|date:'c' }}">{{ row.start|date:'d.m.Y H:i T' }}</time> –
+<time datetime="{{ row.end|date:'c' }}">{% if row.start|date:'Y-m-d' != row.end|date:'Y-m-d' %}{{ row.end|date:'d.m.Y H:i T' }}{% else %}{{ row.end|date:'H:i T' }}{% endif %}</time>
+{% if row.stale %}<small>Älter als 3 Stunden</small>{% endif %}

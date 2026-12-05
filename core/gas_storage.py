@@ -10,8 +10,10 @@ from http.client import HTTPException
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from django.core.cache import cache
 from django.utils import timezone
+
+from .energy import snapshots
+from .models import EnergySnapshot
 
 SOURCE_URL = "https://www.bundesnetzagentur.de/870304"
 CSV_URL = "https://www.bundesnetzagentur.de/SiteGlobals/Functions/SVG/_functions/csv_export.html?id=870304&view=renderCSV"
@@ -19,9 +21,9 @@ AGSI_API_URL = "https://agsi.gie.eu/api"
 AGSI_SOURCE = {"source_name": "GIE AGSI", "source_url": "https://agsi.gie.eu/data-overview/DE"}
 CSV_SOURCE = {"source_name": "Bundesnetzagentur · GIE AGSI", "source_url": SOURCE_URL}
 MAX_RESPONSE_BYTES = 256 * 1024
-CURRENT_TTL = 60 * 60
-RETRY_TTL = 5 * 60
-LAST_SUCCESS_TTL = 30 * 24 * 60 * 60
+SNAPSHOT = "gas_storage"
+REFRESH_INTERVAL = timedelta(hours=1)
+MAX_AGE = timedelta(days=30)
 
 
 def _storage_series(points):
@@ -111,28 +113,51 @@ def _refresh_storage(today, api_key):
         except (OSError, HTTPException, ValueError, RecursionError):
             pass
         if preferred and today - preferred["latest"]["date"] <= timedelta(days=1):
-            return preferred, CURRENT_TTL
+            return preferred
 
     try:
         fallback = _read_bundesnetzagentur(today)
     except (OSError, HTTPException, ValueError, StopIteration, csv.Error):
         fallback = None
     if fallback and (not preferred or fallback["latest"]["date"] > preferred["latest"]["date"]):
-        return fallback, RETRY_TTL if api_key else CURRENT_TTL
-    return preferred, RETRY_TTL
+        return fallback
+    return preferred
+
+
+def _snapshot_latest(data):
+    try:
+        latest = data["latest"]
+        observed = date.fromisoformat(latest["date"])
+        value = latest["value"]
+    except (KeyError, ValueError, TypeError):
+        return None
+    if isinstance(value, (int, float)) and 0 <= value <= 110:
+        return {"date": observed, "value": value}
+    return None
+
+
+def refresh_gas_storage(now, *, force=False):
+    last = EnergySnapshot.objects.filter(source=SNAPSHOT).first()
+    last_latest = _snapshot_latest(last.data) if last else None
+    if last_latest and not force and now - last.updated_at < REFRESH_INTERVAL:
+        return True
+    new = _refresh_storage(timezone.localdate(now), os.environ.get("AGSI_API_KEY", "").strip())
+    if not new:
+        return False
+    if last_latest and last_latest["date"] > new["latest"]["date"]:
+        return False
+    EnergySnapshot.objects.update_or_create(source=SNAPSHOT, defaults={"data": new})
+    return True
 
 
 def storage_dashboard(today=None):
     today = today or timezone.localdate()
-    result = cache.get("gas_storage_current")
-    if result is None:
-        result, ttl = _refresh_storage(today, os.environ.get("AGSI_API_KEY", "").strip())
-        last_success = cache.get("gas_storage_last_success")
-        if last_success and (not result or last_success["latest"]["date"] > result["latest"]["date"]):
-            result, ttl = last_success, RETRY_TTL
-        elif result:
-            cache.set("gas_storage_last_success", result, LAST_SUCCESS_TTL)
-        result = result or {}
-        cache.set("gas_storage_current", result, ttl)
-    latest = result.get("latest")
-    return {**CSV_SOURCE, **result, "stale": bool(latest and today - latest["date"] > timedelta(days=3))}
+    result = snapshots([SNAPSHOT], since=timezone.now() - MAX_AGE).get(SNAPSHOT, {})
+    latest = _snapshot_latest(result)
+    source = AGSI_SOURCE if latest and result.get("source_name") == AGSI_SOURCE["source_name"] else CSV_SOURCE
+    series = result.get("series") if latest else []
+    return {
+        **source, "series": series if isinstance(series, list) else [],
+        "latest": latest, "pending": not latest,
+        "stale": bool(latest and today - latest["date"] > timedelta(days=3)),
+    }

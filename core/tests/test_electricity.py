@@ -1,10 +1,23 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
-from django.test import SimpleTestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.db import OperationalError
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
 
-from core.electricity import API_TIMEOUT_SECONDS, _fetch_dataset, _latest_rows, electricity_dashboard, parse_market_document
+from accounts.models import Account
+from core.electricity import (
+    API_TIMEOUT_SECONDS,
+    _fetch_dataset,
+    _latest_rows,
+    electricity_dashboard,
+    electricity_price_history,
+    parse_market_document,
+    refresh_electricity,
+)
+from core.models import EnergySnapshot
 
 
 def _document(*series):
@@ -73,3 +86,72 @@ class ElectricityTests(SimpleTestCase):
             self.assertEqual(_fetch_dataset("load", datetime.fromisoformat("2026-10-25T00:25:00+00:00"), "token"), [])
         opener.open.assert_called_once()
         self.assertEqual(opener.open.call_args.kwargs["timeout"], API_TIMEOUT_SECONDS)
+
+
+@override_settings(ENTSOE_API_TOKEN="test-token")
+class ElectricitySnapshotTests(TestCase):
+    def test_invalid_stored_intervals_are_ignored(self):
+        EnergySnapshot.objects.create(
+            source="entsoe:price",
+            data=[
+                [""], "malformed",
+                ["", "invalid-date", "2026-10-25T01:00Z", "8"],
+                ["", "2026-10-25T00:00Z", "2026-10-25T01:00Z", "NaN"],
+            ],
+        )
+        self.assertIsNone(electricity_dashboard()["price"])
+        self.assertEqual(electricity_price_history()["price_history"], [])
+
+    def test_price_route_requires_login_and_page_requests_do_not_fetch(self):
+        url = reverse("electricity_price_history")
+        self.assertEqual(self.client.get(url, secure=True).status_code, 302)
+        user = get_user_model().objects.create_user("energy-test")
+        account = Account.objects.create(user=user)
+        self.client.force_login(user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+        with patch("core.electricity._fetch_dataset") as electricity, patch("core.gas_storage.urlopen") as gas:
+            self.assertTemplateUsed(self.client.get(url, secure=True), "electricity/price_history.html")
+            self.assertTemplateUsed(self.client.get(reverse("home"), secure=True), "dashboard.html")
+        electricity.assert_not_called()
+        gas.assert_not_called()
+
+    def test_dashboard_does_not_fetch_on_missing_snapshot_or_database_error(self):
+        with patch("core.electricity._fetch_dataset") as fetch:
+            self.assertTrue(electricity_dashboard()["pending"])
+            with patch("core.energy.EnergySnapshot.objects.filter", side_effect=OperationalError):
+                self.assertTrue(electricity_dashboard()["pending"])
+        fetch.assert_not_called()
+
+    def test_uses_stored_intervals_and_preserves_values_when_refresh_fails(self):
+        now = datetime.fromisoformat("2026-10-25T00:40Z")
+        previous = now - timedelta(minutes=25)
+        current = now - timedelta(minutes=10)
+        future = now + timedelta(minutes=5)
+        unused = now - timedelta(days=2)
+        observations = [
+            ("", unused, unused + timedelta(minutes=15), Decimal("0.00")),
+            ("", previous, current, Decimal("20.55")),
+            ("", current, future, Decimal("-2.25")),
+            ("", future, future + timedelta(hours=1), Decimal("55.50")),
+        ]
+        with patch("django.utils.timezone.now", return_value=now), patch(
+            "core.electricity._fetch_dataset",
+            side_effect=lambda dataset, *_: observations if dataset == "price" else [],
+        ):
+            self.assertEqual(refresh_electricity(now), 1)
+
+        with patch("django.utils.timezone.now", return_value=now), patch(
+            "core.electricity._fetch_dataset", side_effect=TimeoutError,
+        ) as fetch:
+            self.assertEqual(refresh_electricity(now), 0)
+            fetch.reset_mock()
+            detail = electricity_price_history()
+            overview = electricity_dashboard()
+            fetch.assert_not_called()
+        self.assertEqual(overview["price"]["value"], Decimal("-2.25"))
+        self.assertEqual([row["start"] for row in detail["price_history"]], [previous, current, future])
+        self.assertEqual([row["future"] for row in detail["price_history"]], [False, False, True])
+        self.assertEqual(detail["chart_points"][0]["value"], 20.55)
+        self.assertEqual(detail["chart_points"][0]["start"], previous.isoformat())

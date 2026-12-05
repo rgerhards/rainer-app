@@ -57,6 +57,22 @@ Persönliche Konten können die Ersteinrichtung mit Passwort, bestätigtem TOTP 
 
 ### Stromdaten von ENTSO-E
 
+Die Webprozesse lesen ausschließlich die gespeicherten Energiesnapshots. Nach `manage.py migrate` muss ein separater Dienst mit derselben Anwendung und Datenbankverbindung `python manage.py refresh_energy --watch` ausführen; er aktualisiert Strom und Gas im Hintergrund. Für die Erstbefüllung kann `python manage.py refresh_energy` einmalig ausgeführt werden. Ohne laufenden Dienst erscheinen zunächst keine Werte und vorhandene Werte altern. Der Dienst benötigt Zugriff auf die Datenbank und HTTPS ins Internet; er benötigt weder eingehende Ports noch Proxy-Routen. Beispiel für den zusätzlichen Compose-Dienst auf grfcloud:
+
+```yaml
+energy-refresh:
+  image: local/rainer-app:${RAINER_APP_VERSION:?Set RAINER_APP_VERSION}
+  command: [python, manage.py, refresh_energy, --watch]
+  restart: unless-stopped
+  env_file: [/etc/rainerapp/app.env]
+  environment: {PGHOST: db}
+  depends_on:
+    db: {condition: service_healthy}
+  networks: [database, edge_proxy]
+  labels:
+    traefik.enable: "false"
+```
+
 Die Stromtabelle zeigt die zuletzt veröffentlichte Netzlast und Erzeugung je Energieträger für Deutschland in MW. Der für das aktuelle Lieferintervall geltende Day-ahead-Preis bezieht sich auf die gemeinsame Gebotszone Deutschland–Luxemburg und wird in €/MWh angezeigt. Die Tabelle nennt den Zeitraum jeder Kennzahl. Last- und Erzeugungswerte können nach Veröffentlichung korrigiert werden.
 
 Für den Abruf den [REST-API-Zugang bei ENTSO-E freischalten](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token) und das Token als `ENTSOE_API_TOKEN` in der geschützten Laufzeitumgebung des Webdiensts hinterlegen. Der HTTP-Abruf erfolgt serverseitig über HTTPS zu `web-api.tp.entsoe.eu`. Nach Änderung der Laufzeitumgebung den Dienst mit der neuen Konfiguration starten.

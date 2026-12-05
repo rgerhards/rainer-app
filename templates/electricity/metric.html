@@ -1,0 +1,13 @@
+<div>
+  <dt>{{ label }}</dt>
+  <dd>
+    {% if row %}
+      <strong class="electricity-value">{{ row.value|floatformat:2 }}&nbsp;{{ unit }}</strong>
+      <span class="electricity-period">{% include "electricity/period.html" with row=row only %}</span>
+    {% elif pending %}
+      <span class="electricity-period">Daten werden abgerufen</span>
+    {% else %}
+      <span class="electricity-period">Derzeit nicht verfügbar</span>
+    {% endif %}
+  </dd>
+</div>

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Börsenstrompreis · Rainer{% endblock %}
+{% block extra_head %}<script src="{% static 'js/electricity-price-chart.js' %}" defer></script>{% endblock %}
+{% block content %}
+<a href="{% url 'home' %}" class="back-link">← Zurück zur Startseite</a>
+<header class="page-heading product-heading">
+  <div>
+    <h1>Börsenstrompreis</h1>
+    <p>Day-ahead · Deutschland–Luxemburg</p>
+  </div>
+</header>
+
+{% if price_history %}
+  <figure class="card electricity-price-chart" hidden>
+    <figcaption>Börsenstrompreis in €/MWh</figcaption>
+    <p class="electricity-chart-legend"><span>Vergangene und laufende Intervalle</span><span class="electricity-chart-forecast">Kommende Intervalle</span></p>
+    {{ chart_points|json_script:"electricity-price-chart-data" }}
+    <canvas id="electricity-price-chart" aria-hidden="true"></canvas>
+  </figure>
+  <details class="card electricity-history-table">
+    <summary id="electricity-history-title">Preise als Tabelle</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="electricity-history-title">
+      <table class="electricity-table">
+        <thead><tr><th scope="col">Lieferintervall (deutsche Ortszeit)</th><th scope="col">Preis</th></tr></thead>
+        <tbody>
+          {% for row in price_history %}
+            <tr>
+              <th scope="row">{% include "electricity/period.html" with row=row only %}{% if row.future %}<small>Kommendes Lieferintervall</small>{% endif %}</th>
+              <td class="electricity-value">{{ row.value|floatformat:2 }}&nbsp;€/MWh</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{% elif not configured %}
+  <p>Für den Datenabruf ist ein ENTSO-E-Zugang erforderlich.</p>
+{% elif pending %}
+  <p>Die ersten Preisdaten werden abgerufen.</p>
+{% else %}
+  <p>Der Preisverlauf ist derzeit nicht verfügbar.</p>
+{% endif %}
+{% if source_url %}<p class="electricity-source">Quelle: <a href="{{ source_url }}">ENTSO-E Transparency Platform</a></p>{% endif %}
+
+{% if data.configured %}
+  <section class="card electricity electricity-other" aria-labelledby="electricity-other-title">
+    <h2 id="electricity-other-title">Verbrauch und Erzeugung</h2>
+    <dl class="electricity-overview">
+      {% include "electricity/metric.html" with label="Stromverbrauch (Netzlast)" row=data.load unit="MW" pending=data.pending only %}
+    </dl>
+    <details class="electricity-generation">
+      <summary id="electricity-generation-title">Stromerzeugung nach Energieträger</summary>
+      {% if data.generation %}
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="electricity-generation-title">
+          <table class="electricity-table">
+            <thead><tr><th scope="col">Energieträger</th><th scope="col">Leistung</th><th scope="col">Zeitraum</th></tr></thead>
+            <tbody>
+              {% for row in data.generation %}
+                <tr>
+                  <th scope="row">{{ row.label }}</th>
+                  {% include "electricity/value.html" with row=row unit="MW" only %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p>{% if data.pending %}Daten werden abgerufen.{% else %}Derzeit nicht verfügbar.{% endif %}</p>
+      {% endif %}
+    </details>
+  </section>
+{% endif %}
+{% endblock %}

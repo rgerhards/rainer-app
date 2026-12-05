@@ -202,13 +202,65 @@ ul, ol { margin: 0; }
 .gas-storage-source { margin-top: 6px; font-size: .82rem; }
 .gas-storage-history figcaption { color: var(--muted); font-size: .88rem; font-weight: 650; }
 .gas-storage-history canvas { display: block; width: 100%; height: 116px; }
-.electricity { margin-bottom: 29px; padding: 18px; }
+.electricity { max-width: 760px; margin-bottom: 29px; padding: 18px; }
 .electricity h2 { margin-bottom: 12px; }
+.electricity-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px 18px;
+  margin: 0;
+}
+.electricity-overview > div {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.electricity-overview dt { color: var(--muted); font-size: .88rem; font-weight: 650; }
+.electricity-overview dd { margin: 4px 0 0; }
+.electricity-overview .electricity-value {
+  display: block;
+  color: var(--green-deep);
+  font-size: 1.45rem;
+  line-height: 1.25;
+}
+.electricity-period { display: block; margin-top: 4px; color: var(--muted); font-size: .82rem; }
+.electricity-generation { margin-top: 10px; }
+.electricity-generation summary, .electricity-history-table summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--green-deep);
+  font-weight: 700;
+}
 .electricity-source { margin-top: 10px; font-size: .82rem; }
 .electricity-table th[scope="row"] { background: transparent; color: var(--ink); }
-.electricity-table td { text-align: left; }
-.electricity-table td small { display: block; color: var(--muted); }
+.electricity-table small, .electricity-period small { display: block; color: var(--muted); font-weight: normal; }
+.electricity-table time, .electricity-period time { white-space: nowrap; }
 .electricity-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.electricity-detail-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+  color: var(--green-deep);
+  font-weight: 700;
+}
+.electricity-detail-link + .electricity-source { margin-top: 0; }
+.electricity-other { margin-top: 22px; }
+.electricity-other .electricity-overview { max-width: 325px; }
+.electricity-price-chart { margin-bottom: 12px; padding: 18px; }
+.electricity-price-chart figcaption { font-weight: 700; }
+.electricity-price-chart canvas { display: block; width: 100%; height: clamp(185px, 42vw, 270px); }
+.electricity-chart-legend { display: flex; flex-wrap: wrap; gap: 3px 15px; font-size: .82rem; }
+.electricity-chart-legend span::before {
+  display: inline-block;
+  width: 17px;
+  margin-right: 6px;
+  border-top: 2px solid #216449;
+  vertical-align: middle;
+  content: "";
+}
+.electricity-chart-legend .electricity-chart-forecast::before { border-top: 2px dashed var(--muted); }
+.electricity-history-table { padding-inline: 18px; }
 .spending-chart { padding: 18px; }
 .spending-periods {
   display: grid;

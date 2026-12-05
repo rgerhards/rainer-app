@@ -4,13 +4,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone as datetime_timezone
 from decimal import Decimal, InvalidOperation
 from http.client import HTTPException
+from math import isfinite
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
+
+from .energy import snapshots
+from .models import EnergySnapshot
 
 API_URL = "https://web-api.tp.entsoe.eu/api"
 SOURCE_URL = "https://transparency.entsoe.eu/"
@@ -48,10 +51,9 @@ PRODUCTION_TYPES = {
     "B25": "Energiespeicher",
 }
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-# The Transparency Platform can take several seconds for a fresh query.  Keep
-# the page responsive through the cache, but allow a cold request enough time
-# to complete on the production network.
 API_TIMEOUT_SECONDS = 15
+MAX_AGE = timedelta(hours=48)
+PRICE_HISTORY = timedelta(hours=24)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -138,11 +140,19 @@ def parse_market_document(content, dataset):
 
 
 def _fetch_dataset(dataset, now, token):
-    rounded = now.astimezone(datetime_timezone.utc).replace(minute=0, second=0, microsecond=0)
+    utc_hour = now.astimezone(datetime_timezone.utc).replace(minute=0, second=0, microsecond=0)
+    if dataset == "price":
+        start = utc_hour - PRICE_HISTORY
+        # Published prices may cover the remainder of today and all of tomorrow.
+        local_midnight = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = (local_midnight + timedelta(days=2)).astimezone(datetime_timezone.utc)
+    else:
+        start = utc_hour - timedelta(hours=12)
+        end = utc_hour + timedelta(hours=3)
     query = urlencode({
         **DATASETS[dataset],
-        "periodStart": (rounded - timedelta(hours=12)).strftime("%Y%m%d%H%M"),
-        "periodEnd": (rounded + timedelta(hours=3)).strftime("%Y%m%d%H%M"),
+        "periodStart": start.strftime("%Y%m%d%H%M"),
+        "periodEnd": end.strftime("%Y%m%d%H%M"),
         "securityToken": token,
     })
     request = Request(f"{API_URL}?{query}", headers={"User-Agent": "rainer-app/1.0"})
@@ -153,22 +163,11 @@ def _fetch_dataset(dataset, now, token):
     return parse_market_document(document, dataset)
 
 
-def _cached_dataset(dataset, now, token):
-    key = f"entsoe:{dataset}"
-    observations = cache.get(key)
-    if observations is not None:
-        return observations
+def _read_dataset(dataset, now, token):
     try:
-        observations = _fetch_dataset(dataset, now, token)
-    except (OSError, HTTPException, ValueError, ElementTree.ParseError):
-        observations = []
-    if observations:
-        cache.set(f"{key}:last", observations, timeout=48 * 60 * 60)
-        cache.set(key, observations, timeout=5 * 60)
-    else:
-        observations = cache.get(f"{key}:last") or []
-        cache.set(key, observations, timeout=60)
-    return observations
+        return _fetch_dataset(dataset, now, token)
+    except (OSError, HTTPException, OverflowError, ValueError, ElementTree.ParseError):
+        return []
 
 
 def _latest_rows(observations, dataset, now):
@@ -185,21 +184,94 @@ def _latest_rows(observations, dataset, now):
     return rows
 
 
-def electricity_dashboard():
+def _retain_observations(observations, dataset, now):
+    if dataset == "price":
+        return [row for row in observations if row[2] > now - PRICE_HISTORY]
+    latest = _latest_rows(observations, dataset, now)
+    return [
+        (code, row["start"], row["end"], row["value"])
+        for code, row in latest.items()
+    ] + [row for row in observations if row[2] > now]
+
+
+def refresh_electricity(now):
     token = settings.ENTSOE_API_TOKEN
-    data = {"configured": bool(token), "source_url": SOURCE_URL}
     if not token:
+        return 0
+    updated = 0
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        requests = {dataset: executor.submit(_read_dataset, dataset, now, token) for dataset in DATASETS}
+        for dataset, request in requests.items():
+            observations = _retain_observations(request.result(), dataset, now)
+            if observations:
+                EnergySnapshot.objects.update_or_create(
+                    source=f"entsoe:{dataset}",
+                    defaults={"data": observations},
+                )
+                updated += 1
+    return updated
+
+
+def _decode_observations(rows):
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 4 or not isinstance(row[0], str):
+            continue
+        code, start, end, value = row
+        try:
+            start, end, value = _instant(start), _instant(end), Decimal(value)
+            finite = value.is_finite() and isfinite(float(value))
+        except (TypeError, ValueError, OverflowError, InvalidOperation):
+            continue
+        if start < end and finite:
+            yield code, start, end, value
+
+
+def electricity_dashboard():
+    data = {"configured": bool(settings.ENTSOE_API_TOKEN), "source_url": SOURCE_URL}
+    if not data["configured"]:
         return data
     now = timezone.now()
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        requests = {dataset: executor.submit(_cached_dataset, dataset, now, token) for dataset in DATASETS}
-        results = {dataset: _latest_rows(request.result(), dataset, now) for dataset, request in requests.items()}
+    stored = snapshots([f"entsoe:{dataset}" for dataset in DATASETS], since=now - MAX_AGE)
+    results = {}
+    for dataset in DATASETS:
+        observations = _decode_observations(stored.get(f"entsoe:{dataset}", []))
+        results[dataset] = _latest_rows(observations, dataset, now)
     return {
         **data,
+        "pending": not stored,
         "load": results["load"].get(""),
         "price": results["price"].get(""),
         "generation": [
             {"label": PRODUCTION_TYPES.get(code, code), **row}
             for code, row in sorted(results["generation"].items())
         ],
+    }
+
+
+def electricity_price_history():
+    data = {"configured": bool(settings.ENTSOE_API_TOKEN), "source_url": SOURCE_URL}
+    if not data["configured"]:
+        return data
+    now = timezone.now()
+    stored = snapshots(["entsoe:price"], since=now - MAX_AGE).get("entsoe:price", [])
+    intervals = {}
+    for _, start, end, value in _decode_observations(stored):
+        if end > now - PRICE_HISTORY:
+            intervals.setdefault((start, end), value)
+    history = [
+        {"start": start, "end": end, "value": value, "future": start > now}
+        for (start, end), value in sorted(intervals.items())
+    ]
+    return {
+        **data,
+        "pending": not stored,
+        "price_history": history,
+        "chart_points": [
+            {**row, "start": row["start"].isoformat(), "end": row["end"].isoformat(), "value": float(row["value"])}
+            for row in history
+        ],
+        "history_start": history[0]["start"] if history else None,
+        "history_end": history[-1]["end"] if history else None,
     }
