@@ -14,11 +14,17 @@ class Receipt(models.Model):
         PDF = "pdf", "Original-PDF"
         ASSISTED = "assisted", "Bereitgestellter Bontext"
 
+    class Merchant(models.TextChoices):
+        NETTO = "netto", "Netto Marken-Discount"
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     purchase_date = models.DateField(null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=9, choices=Status, default=Status.REVIEW)
     review_reason = models.TextField(blank=True)
+    merchant = models.CharField(max_length=32, blank=True, choices=Merchant, db_default="")
+    merchant_source = models.CharField(max_length=8, blank=True, choices=ParseSource, db_default="")
+    gmail_sender = models.EmailField(blank=True, db_default="")
     receipt_number = models.CharField(max_length=80, blank=True)
     filename = models.CharField(max_length=255)
     pdf = models.BinaryField()

@@ -6,13 +6,15 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-PARSER_VERSION = 1
+from .netto import has_netto_header_v1
+
+PARSER_VERSION = 2
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
 MONEY = r"-?(?:\d{1,3}(?:\.\d{3}){1,2}|\d{1,9}),\d{2}-?"
 QUANTITY = r"\d{1,8}(?:,\d{1,3})?"
-AMOUNT_LINE = re.compile(rf"^(?P<label>.+?)\s+(?P<amount>{MONEY})(?:\s+(?P<tax>[A-Z]))?$")
+AMOUNT_LINE = re.compile(rf"^(?P<label>.+?)\s+(?P<amount>{MONEY})(?:\*?\s+(?P<tax>[A-Z]))?$")
 TOTAL_LINE = re.compile(rf"^SUMME(?:\s*\[\d+\])?\s+(?P<amount>{MONEY})(?:\s+EUR)?$", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
 WEIGHT_LINE = re.compile(
@@ -50,6 +52,7 @@ class ParsedReceipt:
     purchase_date: date | None = None
     total: Decimal | None = None
     receipt_number: str = ""
+    is_netto: bool = False
     original_text: str = ""
     lines: list[ParsedLine] = field(default_factory=list)
     review_reasons: list[str] = field(default_factory=list)
@@ -214,7 +217,7 @@ def _parse_items(lines, result):
 
 
 def parse_netto(text):
-    result = ParsedReceipt(original_text=text)
+    result = ParsedReceipt(original_text=text, is_netto=has_netto_header_v1(text))
     lines = [
         (index, line.strip(), line)
         for index, line in enumerate(text.splitlines(), start=1)
@@ -229,9 +232,11 @@ def parse_netto(text):
     _date_and_identity(lines, result)
     if result.purchase_date is None:
         result.review_reasons.append("Einkaufsdatum fehlt.")
+    if not result.is_netto:
+        result.review_reasons.append("Händler im Belegkopf nicht eindeutig erkannt.")
     if (
         header is None
-        or not any("WWW.NETTO-ONLINE.DE" in line.upper() for _, line, _ in lines[:header])
+        or not result.is_netto
         or len(totals) != 1 or totals[0][0] <= header
     ):
         result.review_reasons.append("Netto-Positionsbereich oder Bonendbetrag nicht eindeutig.")

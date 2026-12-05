@@ -6,7 +6,7 @@ import re
 import time
 from collections import Counter
 from datetime import timedelta
-from email.utils import parseaddr
+from email.policy import default
 from urllib.parse import quote
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -19,7 +19,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from oauthlib.oauth2 import OAuth2Error
 from requests import RequestException
 
-from .models import GmailAttachment, GmailConnection, GmailProcessedMessage
+from .models import GmailAttachment, GmailConnection, GmailProcessedMessage, Receipt
 from .parser import MAX_PDF_BYTES
 from .services import (
     DIFFERENT_ORIGINAL,
@@ -172,15 +172,34 @@ def _read_attachment(session, url, body, deadline):
         raise ReceiptInputError("Gmail-Anhang ist nicht gültig kodiert.") from exc
 
 
+def _matches_sender(headers):
+    from_values = [header["value"] for header in headers if header["name"].casefold() == "from"]
+    if len(from_values) != 1:
+        return False
+    try:
+        header = default.header_factory("From", from_values[0])
+    except (IndexError, ValueError):
+        return False
+    return (
+        not header.defects
+        and len(header.groups) == 1
+        and header.groups[0].display_name is None
+        and len(header.addresses) == 1
+        and header.addresses[0].addr_spec.casefold() == SENDER
+    )
+
+
+def _record_sender(connection, receipt_id):
+    if receipt_id is not None:
+        Receipt.objects.filter(pk=receipt_id, owner=connection.owner).exclude(gmail_sender=SENDER).update(
+            gmail_sender=SENDER,
+        )
+
+
 def _check_message(session, connection, message_id, deadline):
     url = "messages/" + quote(message_id, safe="")
     payload = _api_get(session, url, deadline, {"format": "full"}).get("payload", {})
-    from_values = [
-        parseaddr(header["value"])[1].casefold()
-        for header in payload.get("headers", [])
-        if header["name"].casefold() == "from"
-    ]
-    if from_values != [SENDER]:
+    if not _matches_sender(payload.get("headers", [])):
         return 0, 0
     parts = list(_pdf_parts(payload))
     filenames = Counter(part["filename"] for part in parts)
@@ -207,6 +226,7 @@ def _check_message(session, connection, message_id, deadline):
         repeated = filename in duplicates
         retry = existing and repeated and existing.rejection == DIFFERENT_ORIGINAL
         if existing and not retry:
+            _record_sender(connection, existing.receipt_id)
             continue
         receipt, rejection, created = None, "", False
         try:
@@ -218,10 +238,14 @@ def _check_message(session, connection, message_id, deadline):
         except ReceiptInputError as exc:
             rejection = str(exc)
         values = {"attachment_id": body.get("attachmentId", ""), "receipt": receipt, "rejection": rejection}
-        if retry:
-            linked = GmailAttachment.objects.filter(pk=existing.pk, rejection=DIFFERENT_ORIGINAL).update(**values)
-        else:
-            _, linked = GmailAttachment.objects.get_or_create(**source, defaults=values)
+        with transaction.atomic():
+            if retry:
+                linked = GmailAttachment.objects.filter(pk=existing.pk, rejection=DIFFERENT_ORIGINAL).update(**values)
+                attached_receipt_id = receipt.pk if linked and receipt else None
+            else:
+                attachment, linked = GmailAttachment.objects.get_or_create(**source, defaults=values)
+                attached_receipt_id = attachment.receipt_id
+            _record_sender(connection, attached_receipt_id)
         imported += created
         rejected += bool(linked and rejection)
     return imported, rejected

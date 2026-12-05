@@ -53,3 +53,16 @@ class AssistedImportTests(TestCase):
             self.assertFalse(Receipt.objects.exists())
         self.submit([{**self.row, "part_id": part} for part in ("1", "2")])
         self.assertEqual(Receipt.objects.filter(owner=self.owner).count(), 2)
+
+    def test_only_mailbox_checked_command_records_the_sender(self):
+        sender = "info@kundenkonto.netto-online.de"
+        self.submit([{**self.row, "gmail_from": sender}])
+        self.assertEqual(Receipt.objects.get().gmail_sender, "")
+        call_command("import_assisted", "testperson", self.path, gmail_verified=True, stdout=StringIO())
+        self.assertEqual(Receipt.objects.get().gmail_sender, sender)
+        self.path.write_text(json.dumps({"format": "netto-chat-v1", "belege": [
+            {**self.row, "message_id": "untrusted", "gmail_from": "unknown@example.org"}
+        ]}))
+        with self.assertRaises(CommandError):
+            call_command("import_assisted", "testperson", self.path, gmail_verified=True, stdout=StringIO())
+        self.assertEqual(Receipt.objects.count(), 1)

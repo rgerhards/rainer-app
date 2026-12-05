@@ -63,7 +63,7 @@
             <span class="icon-tile" aria-hidden="true">▤</span>
             <div class="receipt-row-info">
               <strong>{% if row.receipt.purchase_date %}{{ row.receipt.purchase_date|date:"j. F Y" }}{% else %}Datum offen{% endif %}</strong>
-              <span>{% if row.receipt.status == 'confirmed' %}Bestätigt{% else %}Prüfung offen{% endif %}</span>
+              <span>{{ row.receipt.get_merchant_display|default:"Händler offen" }} · {{ row.receipt.get_status_display }}</span>
             </div>
             <strong class="row-price">{{ row.amount }}</strong>
           </a>
@@ -80,7 +80,8 @@
         <div>
           {% if selected.receipt_number %}<p class="eyebrow">Bon {{ selected.receipt_number }}</p>{% endif %}
           <h2 id="receipt-title">{% if selected.purchase_date %}{{ selected.purchase_date|date:"j. F Y" }}{% else %}Kassenbon zur Prüfung{% endif %}</h2>
-          {% if selected.assisted_source_id %}<p class="receipt-source">{{ selected.get_parse_source_display }}</p>{% endif %}
+          <p class="receipt-source">{{ selected.get_merchant_display|default:"Händler offen" }}{% if selected.merchant_source %} · {{ selected.get_merchant_source_display }}{% elif selected.assisted_source_id %} · {{ selected.get_parse_source_display }}{% endif %}</p>
+          {% if selected.gmail_sender %}<p class="receipt-source">Gmail-Absender laut From-Kopfzeile · {{ selected.gmail_sender }}</p>{% endif %}
         </div>
         <p class="detail-total">{{ selected_amount }}</p>
       </div>

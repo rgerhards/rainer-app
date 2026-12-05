@@ -71,6 +71,20 @@ class PurchasesViewTests(TestCase):
         self.assertEqual(response.context["month_total"], "—")
         self.assertContains(response, "Keine bestätigten Belege erfasst")
 
+    def test_receipt_list_and_detail_show_merchant_and_observed_sender(self):
+        sender = "info@kundenkonto.netto-online.de"
+        Receipt.objects.filter(pk=self.newer.pk).update(
+            merchant=Receipt.Merchant.NETTO,
+            merchant_source=Receipt.ParseSource.ASSISTED,
+            gmail_sender=sender,
+            has_pdf=False,
+        )
+        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "beleg": self.newer.pk})
+        self.assertContains(response, "Netto Marken-Discount · Bestätigt")
+        self.assertContains(response, "Netto Marken-Discount · Bereitgestellter Bontext")
+        self.assertContains(response, f"Gmail-Absender laut From-Kopfzeile · {sender}")
+        self.assertContains(response, "Händler offen · Zu prüfen")
+
     def test_shrinkflation_preserves_return_selection_and_receipt_links(self):
         response = self.client.get(
             reverse("purchases:product", args=[self.product.pk]),

@@ -12,6 +12,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("username")
         parser.add_argument("datei", type=Path)
+        parser.add_argument("--gmail-verified", action="store_true",
+                            help="Absender wurde für jede Nachrichten-ID direkt in Gmail geprüft.")
 
     def handle(self, *args, **options):
         owner = get_user_model().objects.filter(username=options["username"], is_active=True,
@@ -20,7 +22,7 @@ class Command(BaseCommand):
             raise CommandError("Aktives persönliches Zielkonto erforderlich.")
         try:
             with options["datei"].open("rb") as stream:
-                result = import_batch(owner, stream)
+                result = import_batch(owner, stream, verified_mailbox=options["gmail_verified"])
         except (OSError, ValueError) as exc:
             raise CommandError("Import abgebrochen. " + str(exc)) from exc
         self.stdout.write(result.summary())

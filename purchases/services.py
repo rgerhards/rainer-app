@@ -68,13 +68,14 @@ def _manual_mappings(receipt):
 
 
 def _identify_duplicate(receipt, parsed):
-    if not parsed.receipt_number or parsed.purchase_date is None:
+    if not parsed.is_netto or not parsed.receipt_number or parsed.purchase_date is None:
         return False
     ambiguous_ids = AmbiguousGmailSource.objects.filter(owner_id=receipt.owner_id).values("source_id")
     similar = Receipt.objects.filter(
         owner_id=receipt.owner_id,
         purchase_date=parsed.purchase_date,
         receipt_number=parsed.receipt_number,
+        merchant=Receipt.Merchant.NETTO,
     ).exclude(pk=receipt.pk).exclude(has_pdf=False, assisted_source_id__in=ambiguous_ids)
     return similar.filter(status=Receipt.Status.CONFIRMED).exists() or similar.filter(pk__lt=receipt.pk).exists()
 
@@ -92,11 +93,13 @@ def _store_parse(receipt, parsed):
     receipt.status = Receipt.Status.REVIEW if reasons else Receipt.Status.CONFIRMED
     receipt.review_reason = " ".join(reasons)
     receipt.receipt_number = parsed.receipt_number
+    receipt.merchant = Receipt.Merchant.NETTO if parsed.is_netto else ""
+    receipt.merchant_source = receipt.parse_source if parsed.is_netto else ""
     receipt.original_text = parsed.original_text
     receipt.parser_version = PARSER_VERSION
     receipt.save(update_fields=[
         "purchase_date", "total", "status", "review_reason", "receipt_number",
-        "original_text", "parser_version",
+        "merchant", "merchant_source", "original_text", "parser_version",
     ])
 
     mappings = _manual_mappings(receipt)

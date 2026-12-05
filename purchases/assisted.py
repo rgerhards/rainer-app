@@ -19,7 +19,7 @@ class BatchResult:
 
 
 @transaction.atomic
-def import_batch(owner, stream):
+def import_batch(owner, stream, *, verified_mailbox=False):
     raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise ValueError("Die Datei ist größer als 8 MiB.")
@@ -61,6 +61,13 @@ def import_batch(owner, stream):
             register_ambiguous_gmail_sources(owner, [gmail_source_id(source, filename)])
         identity = gmail_source_id(source, filename, part_id)
         receipt, created = import_assisted_receipt(owner, filename, text, identity)
+        if verified_mailbox:
+            from .gmail import SENDER
+            if row.get("gmail_from") != SENDER:
+                raise ValueError(f"Beleg {pos}: Der geprüfte Gmail-Absender fehlt oder weicht ab.")
+            if receipt.gmail_sender != SENDER:
+                receipt.gmail_sender = SENDER
+                receipt.save(update_fields=["gmail_sender"])
         result.imported += int(created)
         result.existing += int(not created)
         result.review += int(receipt.status == receipt.Status.REVIEW)

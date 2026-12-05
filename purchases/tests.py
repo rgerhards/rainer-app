@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
-from .gmail import GmailImportError, sync_mailbox
+from .gmail import SENDER, GmailImportError, _matches_sender, sync_mailbox
 from .models import GmailAttachment, GmailConnection, GmailProcessedMessage, Product, Receipt, ReceiptLine
 from .parser import extract_pdf_text, parse_netto
 from .services import (
@@ -83,6 +83,49 @@ def synthetic_pdf(text):
 
 
 class NettoParserTests(SimpleTestCase):
+    def test_gmail_extraction_notice_and_first_page_marker(self):
+        wrapped = (
+            "The inline attachment extraction is incomplete. Use extraction_file_uri for the complete "
+            "content and images as JSON, or file_uri for the original attachment.\n\n"
+            "<PARSED TEXT FOR PAGE: 1 / 1>\n\n" + BON_TEXT
+        )
+        self.assertTrue(parse_netto(wrapped).is_netto)
+        self.assertFalse(parse_netto(wrapped.replace("PAGE: 1 / 1", "PAGE: 2 / 2")).is_netto)
+        self.assertFalse(parse_netto("Arbitrary preamble\n" + BON_TEXT).is_netto)
+
+    def test_identifies_issuer_from_header_variants(self):
+        body = SECOND_TEXT.split("WWW.NETTO-ONLINE.DE\n", 1)[1]
+        for header in (
+            "*** eBon ***\nNETTO\nFiliale 3315\nWWW.NETTO-ONLINE.DE",
+            "*** eBon *** NETTO Filiale 3315 WWW.NETTO-ONLINE.DE",
+            "NETTO\nWWW.NETTO-ONLINE.DE",
+            "Netto Marken-Discount",
+        ):
+            with self.subTest(header=header):
+                parsed = parse_netto(header + "\n" + body)
+                self.assertTrue(parsed.is_netto)
+                self.assertEqual(parsed.review_reasons, [])
+
+    def test_product_and_footer_mentions_do_not_identify_issuer(self):
+        text = SECOND_TEXT.replace("\nNETTO\n", "\nAnderer Händler\n").replace(
+            "Naturjoghurt", "Netto Naturjoghurt",
+        )
+        parsed = parse_netto(text + "\nNETTO\nWWW.NETTO-ONLINE.DE\n")
+        self.assertFalse(parsed.is_netto)
+        self.assertIn("Händler im Belegkopf nicht eindeutig erkannt.", parsed.review_reasons)
+
+    def test_amount_asterisk_before_tax_letter_reconciles(self):
+        text = SECOND_TEXT.replace("Naturjoghurt 450g                   1,99 B", "\n".join((
+            "Traeg.voll 12x0,7/0,75l   6,60* A",
+            "Knotenbeutel             0,02* A",
+            "Meine Familie und ich    3,90* B",
+        ))).replace("SUMME [1]                          1,99", "SUMME [3]   10,52")
+        parsed = parse_netto(text)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.total, Decimal("10.52"))
+        self.assertEqual([line.amount for line in parsed.lines], [Decimal("6.60"), Decimal("0.02"), Decimal("3.90")])
+        self.assertIn("6,60* A", parsed.lines[0].source_text)
+
     def test_positions_reconcile_and_discount_attribution_has_provenance(self):
         parsed = parse_netto(BON_TEXT)
         self.assertEqual(parsed.review_reasons, [])
@@ -127,6 +170,9 @@ class ReceiptImportTests(TestCase):
         self.assertTrue(created)
         self.assertFalse(again)
         self.assertTrue(first.reconciled)
+        self.assertEqual(first.merchant, Receipt.Merchant.NETTO)
+        self.assertEqual(first.merchant_source, Receipt.ParseSource.PDF)
+        self.assertEqual(first.gmail_sender, "")
         self.assertEqual(extract.call_count, 1)
         possible, created = import_receipt(self.owner, "neuer-export.pdf", b"%PDF-1.4 second export")
         self.assertTrue(created)
@@ -137,6 +183,9 @@ class ReceiptImportTests(TestCase):
         first, created = import_assisted_receipt(self.owner, "tagesbon.pdf", BON_TEXT, "message-1/part-2")
         self.assertTrue(created)
         self.assertFalse(first.has_pdf)
+        self.assertEqual(first.merchant, Receipt.Merchant.NETTO)
+        self.assertEqual(first.merchant_source, Receipt.ParseSource.ASSISTED)
+        self.assertEqual(first.gmail_sender, "")
         replay, created = import_assisted_receipt(
             self.owner, "tagesbon.pdf", BON_TEXT, "message-1/part-2", data=b"%PDF-1.4 test document"
         )
@@ -144,6 +193,7 @@ class ReceiptImportTests(TestCase):
         self.assertFalse(created)
         self.assertTrue(replay.has_pdf)
         self.assertTrue(replay.reconciled)
+        self.assertEqual(replay.merchant_source, Receipt.ParseSource.ASSISTED)
         repeated_file, created = import_receipt(self.owner, "tagesbon.pdf", b"%PDF-1.4 test document")
         self.assertFalse(created)
         self.assertEqual(repeated_file.pk, first.pk)
@@ -161,6 +211,7 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(current.pk, stale.pk)
         reparsed = reparse_receipt(stale)
         self.assertEqual(reparsed.parse_source, Receipt.ParseSource.PDF)
+        self.assertEqual(reparsed.merchant_source, Receipt.ParseSource.PDF)
         self.assertEqual(reparsed.total, Decimal("1.99"))
         self.assertEqual(extract.call_count, 2)
         same, created = import_assisted_receipt(self.owner, "test.pdf", BON_TEXT, source_id)
@@ -168,6 +219,16 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(same.total, Decimal("1.99"))
         with self.assertRaises(ReceiptInputError):
             import_assisted_receipt(self.owner, "test.pdf", SECOND_TEXT, source_id)
+
+    @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT.replace("\nNETTO\n", "\nUnbekannt\n"))
+    def test_netto_filename_without_issuer_is_reviewable(self, extract):
+        filename = "Netto_Kassenbon_TEST.pdf"
+        receipt, _ = import_receipt(self.owner, filename, b"%PDF-1.4 example")
+        self.assertEqual(receipt.status, Receipt.Status.REVIEW)
+        self.assertIn("Händler im Belegkopf", receipt.review_reason)
+        self.assertEqual(receipt.merchant, "")
+        self.assertEqual(receipt.merchant_source, "")
+        self.assertEqual(receipt.gmail_sender, "")
 
     def test_pack_size_comparison_preserves_confirmed_manual_assignment(self):
         undiscounted = BON_TEXT.replace("Rabatt: Naturjoghurt 500g           -0,20\n", "").replace("4,11", "4,31")
@@ -202,6 +263,13 @@ class GmailImportTests(TestCase):
         self.connection = GmailConnection.objects.create(
             owner=owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder"
         )
+
+    def test_matches_only_a_single_exact_from_address(self):
+        self.assertTrue(_matches_sender([{"name": "From", "value": f"Netto <{SENDER.upper()}>"}]))
+        for sender in (f"{SENDER}, other@example.invalid", f"Netto <{SENDER}.example.invalid>"):
+            with self.subTest(sender=sender):
+                self.assertFalse(_matches_sender([{"name": "From", "value": sender}]))
+        self.assertFalse(_matches_sender([{"name": "From", "value": SENDER}] * 2))
 
     @patch("purchases.gmail._credentials")
     @patch("purchases.gmail.AuthorizedSession")
@@ -245,6 +313,10 @@ class GmailImportTests(TestCase):
         self.assertNotIn("messages/first", [path for path, _ in calls])
         self.assertEqual(GmailAttachment.objects.count(), 2)
         self.assertEqual(Receipt.objects.count(), 1)
+        receipt = Receipt.objects.get()
+        self.assertEqual(receipt.gmail_sender, SENDER)
+        self.assertEqual(receipt.merchant, Receipt.Merchant.NETTO)
+        self.assertEqual(receipt.merchant_source, Receipt.ParseSource.PDF)
         self.assertEqual(extractor.call_count, 1)
         self.connection.refresh_from_db()
         self.assertIsNotNone(self.connection.last_success)
@@ -325,6 +397,8 @@ class GmailImportTests(TestCase):
         )
         self.assertEqual(sync_mailbox(self.connection), (0, 0))
         self.assertEqual(sync_mailbox(self.connection, full=True), (1, 0))
+        first.refresh_from_db()
+        self.assertEqual(first.gmail_sender, SENDER)
         rejected.refresh_from_db()
         self.assertEqual(rejected.rejection, "")
         self.assertEqual(rejected.receipt.total, Decimal("1.99"))
