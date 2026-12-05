@@ -1,0 +1,32 @@
+.dockerignore
+  h_95716f3de0caf5 15-18
+Dockerfile
+  h_95716f3de0caf5 22-23,29
+core/settings.py
+  h_95716f3de0caf5 25
+core/tests/test_landing_modules.py
+  h_95716f3de0caf5 1-71
+deploy/README.md
+  h_95716f3de0caf5 52
+lunch/apps.py
+  h_95716f3de0caf5 1-8
+lunch/urls.py
+  h_95716f3de0caf5 1-14
+templates/module_landing.html
+  h_95716f3de0caf5 1-7
+vacations/apps.py
+  h_95716f3de0caf5 1-10
+vacations/urls.py
+  h_95716f3de0caf5 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b939615e3f29f50ec0ff21322e6d24deda5ca92",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
