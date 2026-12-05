@@ -70,14 +70,14 @@ def _manual_mappings(receipt):
 
 
 def _identify_duplicate(receipt, parsed):
-    if not parsed.is_netto or not parsed.receipt_number or parsed.purchase_date is None:
+    if not parsed.merchant or not parsed.receipt_number or parsed.purchase_date is None:
         return False
     ambiguous_ids = AmbiguousGmailSource.objects.filter(owner_id=receipt.owner_id).values("source_id")
     similar = Receipt.objects.filter(
         owner_id=receipt.owner_id,
         purchase_date=parsed.purchase_date,
         receipt_number=parsed.receipt_number,
-        merchant=Receipt.Merchant.NETTO,
+        merchant=parsed.merchant,
     ).exclude(pk=receipt.pk).exclude(has_pdf=False, assisted_source_id__in=ambiguous_ids)
     return similar.filter(status=Receipt.Status.CONFIRMED).exists() or similar.filter(pk__lt=receipt.pk).exists()
 
@@ -102,7 +102,8 @@ def _store_parse(receipt, parsed):
     ).exists():
         reasons.append(AMBIGUOUS_GMAIL_SOURCE)
     if _identify_duplicate(receipt, parsed):
-        reasons.append("Ein anderer Beleg hat am selben Tag dieselbe Netto-Bonkennung.")
+        merchant_label = Receipt.Merchant(parsed.merchant).label
+        reasons.append(f"Ein anderer Beleg hat am selben Tag dieselbe Bonkennung für {merchant_label}.")
     if _same_transcription(receipt, parsed):
         reasons.append("Ein bestätigter Beleg hat denselben Scantext.")
     receipt.purchase_date = parsed.purchase_date

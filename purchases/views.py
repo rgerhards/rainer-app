@@ -153,7 +153,7 @@ def dashboard_cards(request):
         "enabled_by_default": True,
         "type": "action",
         "title": "Kassenbon importieren",
-        "description": "Netto- und EDEKA-Kassenbons übernehmen und Einkäufe im Monatsverlauf ansehen.",
+        "description": "Kassenbons von Netto, EDEKA und REWE übernehmen und Einkäufe im Monatsverlauf ansehen.",
         "button": "PDF importieren",
         "url": reverse("purchases:overview") + "#import",
         "art": "receipt",

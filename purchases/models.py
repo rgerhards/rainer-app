@@ -18,6 +18,7 @@ class Receipt(models.Model):
     class Merchant(models.TextChoices):
         NETTO = "netto", "Netto Marken-Discount"
         EDEKA = "edeka", "EDEKA"
+        REWE = "rewe", "REWE"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     purchase_date = models.DateField(null=True, blank=True)

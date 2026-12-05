@@ -56,6 +56,35 @@ Filiale      Pos   Bed     Bon-Nr.
 """
 
 
+NETTO_PAPER_TEXT = """Netto Marken-Discount
+WWW.NETTO-ONLINE.DE
+EUR
+   2 x 2,10
+Joghurt 250g                    4,20 B
+Mopro_Rabatt                   -0,40
+SUMME [2]                       3,80
+Kartenzahlung                   3,80
+Datum 15.10.2026 10:11 Uhr
+SUMME € 3,80
+1234  002  0123  90123456  10:11  15.10.26
+"""
+
+REWE_TEXT = """REWE Markt GmbH
+Musterweg 99
+12345 Musterstadt
+EUR
+Naturjoghurt 500g              4,98 B
+  2 Stk x 2,49
+Kartoffeln 1kg                 3,69 A
+  3 Stk x 1,23
+-----------------------
+SUMME EUR                       8,67
+Kartenzahlung                   8,67
+06.10.2026 14:29 Bon-Nr.:0123
+Markt:2222 Kasse:8 Bed.:123456
+"""
+
+
 EDEKA_TEXT = """EDEKA
 E-Center Beispielmarkt
 Musterweg 99
@@ -175,6 +204,21 @@ class NettoParserTests(SimpleTestCase):
         self.assertTrue(mismatch.review_reasons)
         self.assertTrue(unknown.review_reasons)
 
+    def test_paper_bon_keeps_full_identity_and_validates_repeated_total(self):
+        parsed = parse_receipt(NETTO_PAPER_TEXT)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.branch, "Filiale 1234")
+        self.assertEqual(parsed.receipt_number, "1234/002/90123456")
+        self.assertEqual(parsed.purchase_date.isoformat(), "2026-10-15")
+        self.assertEqual(parsed.total, Decimal("3.80"))
+        dairy, discount = parsed.lines
+        self.assertEqual((dairy.quantity, dairy.unit_price), (2, Decimal("2.10")))
+        self.assertEqual(discount.kind, ReceiptLine.Kind.DISCOUNT)
+        mismatch = parse_receipt(NETTO_PAPER_TEXT.replace("SUMME € 3,80", "SUMME € 3,81"))
+        self.assertTrue(mismatch.review_reasons)
+        conflicting_date = parse_receipt(NETTO_PAPER_TEXT.replace("Datum 15.10.", "Datum 16.10."))
+        self.assertTrue(conflicting_date.review_reasons)
+
     @skipUnless(all(shutil.which(x) for x in ("prlimit", "bwrap", "pdftotext")), "PDF-Sandbox fehlt")
     def test_sandbox_extracts_real_pdf(self):
         text = extract_pdf_text(synthetic_pdf(BON_TEXT))
@@ -217,9 +261,60 @@ class EdekaParserTests(SimpleTestCase):
         self.assertTrue(parsed.review_reasons)
 
 
+class ReweParserTests(SimpleTestCase):
+    def test_paper_layout_preserves_line_amount_and_validates_trailing_quantity(self):
+        parsed = parse_receipt(REWE_TEXT)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.merchant, Receipt.Merchant.REWE)
+        self.assertEqual(parsed.branch, "Markt 2222, Musterweg 99, 12345 Musterstadt")
+        self.assertEqual(parsed.receipt_number, "2222/8/0123")
+        self.assertEqual(parsed.purchase_date.isoformat(), "2026-10-06")
+        self.assertEqual(parsed.total, Decimal("8.67"))
+        yogurt, potatoes = parsed.lines
+        self.assertEqual((yogurt.quantity, yogurt.unit_price, yogurt.amount), (2, Decimal("2.49"), Decimal("4.98")))
+        self.assertEqual((potatoes.quantity, potatoes.unit_price, potatoes.amount), (3, Decimal("1.23"), Decimal("3.69")))
+        self.assertEqual(
+            yogurt.source_text, "\n".join(REWE_TEXT.splitlines()[yogurt.source_start - 1:yogurt.source_end]),
+        )
+
+    def test_mismatch_and_unattached_quantities_require_review(self):
+        for malformed in (
+            REWE_TEXT.replace("2 Stk x 2,49", "3 Stk x 2,49"),
+            REWE_TEXT.replace("3 Stk x 1,23", "O Stk x 1,23"),
+            REWE_TEXT.replace("EUR\n", "EUR\n2 Stk x 2,49\n", 1),
+            REWE_TEXT.replace("SUMME EUR                       8,67", "SUMME EUR 8,68"),
+        ):
+            with self.subTest(malformed=malformed):
+                self.assertTrue(parse_receipt(malformed).review_reasons)
+
+    def test_other_issuer_or_ambiguous_register_does_not_confirm(self):
+        unknown = parse_receipt(REWE_TEXT.replace("REWE Markt GmbH", "Anderer Händler") + "REWE Markt GmbH\n")
+        self.assertEqual(unknown.merchant, "")
+        self.assertTrue(unknown.review_reasons)
+        conflicting = parse_receipt(REWE_TEXT + "Markt:2222 Kasse:9 Bed.:123456\n")
+        self.assertTrue(conflicting.review_reasons)
+        self.assertEqual(conflicting.receipt_number, "")
+
+
 class ReceiptImportTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("test-owner")
+
+    def test_rewe_scan_keeps_merchant_evidence_and_reviews_same_market_register_and_bon(self):
+        first, _ = import_scanned_receipt(self.owner, "scan.txt", REWE_TEXT, "rewe-1")
+        self.assertTrue(first.reconciled)
+        self.assertEqual(first.merchant, Receipt.Merchant.REWE)
+        self.assertEqual(first.merchant_source, Receipt.ParseSource.SCAN)
+        self.assertEqual(first.lines.first().product.aliases.first().merchant, Receipt.Merchant.REWE)
+        copy, _ = import_scanned_receipt(
+            self.owner, "copy.txt", REWE_TEXT.replace("Kartenzahlung", "EC-Zahlung"), "rewe-copy",
+        )
+        self.assertEqual(copy.status, Receipt.Status.REVIEW)
+        self.assertIn("dieselbe Bonkennung für REWE", copy.review_reason)
+        another_market, _ = import_scanned_receipt(
+            self.owner, "another.txt", REWE_TEXT.replace("Markt:2222", "Markt:3333"), "rewe-2",
+        )
+        self.assertTrue(another_market.reconciled)
 
     @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT)
     def test_file_duplicates_and_potential_duplicate_receipt_numbers(self, extract):

@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -23,10 +23,21 @@ EDEKA_COUNT = re.compile(
     rf"\s+(?P<amount>{MONEY}){EDEKA_TAX}$",
     re.I,
 )
-EDEKA_TOTAL = re.compile(rf"^SUMME\s+€\s+(?P<amount>{MONEY})$", re.I)
+EURO_SIGN_TOTAL = re.compile(rf"^SUMME\s+€\s+(?P<amount>{MONEY})$", re.I)
 EDEKA_POSTEN = re.compile(r"Posten:\s*[0-9]+", re.I)
-EDEKA_DATE = re.compile(r"Datum\s+(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+\d{2}:\d{2}\s+Uhr", re.I)
+INLINE_DATE = re.compile(r"Datum\s+(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+\d{2}:\d{2}\s+Uhr", re.I)
 EDEKA_MARKET = re.compile(r"E[- ]Center\s+\S.*", re.I)
+REWE_TOTAL = re.compile(rf"SUMME\s+EUR\s+(?P<amount>{MONEY})", re.I)
+REWE_COUNT = re.compile(rf"(?P<quantity>{QUANTITY})\s+Stk\s+x\s+(?P<price>{MONEY})", re.I)
+REWE_COUNT_PREFIX = re.compile(r"\S+\s+Stk\s+x\b", re.I)
+REWE_DATE = re.compile(
+    r"(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{4})\s+[0-9]{2}:[0-9]{2}\s+Bon-Nr\.:\s*(?P<bon>[0-9]{1,16})",
+    re.I,
+)
+REWE_MARKET = re.compile(
+    r"Markt:\s*(?P<market>[0-9]{1,7})\s+Kasse:\s*(?P<register>[0-9]{1,7})\s+Bed\.:\s*[0-9]+",
+    re.I,
+)
 POSTAL_ADDRESS = re.compile(r"[0-9]{5}\s+\S.*")
 STREET_ADDRESS = re.compile(r".+\s+[0-9]+[a-z]?", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
@@ -38,7 +49,11 @@ WEIGHT_LINE = re.compile(
 PACK = re.compile(rf"(?P<size>{QUANTITY})\s*(?P<unit>kg|ml|gr?|l|st(?:k)?)\b", re.I)
 DATE_LINE = re.compile(r"^(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+(\d{2}:\d{2})$")
 ID_ROW = re.compile(r"^(\d{1,7})\s+(\d{3})\s+\d+\s*(\d{4})$")
-DISCOUNT = re.compile(r"^(?:rabatt|coupon|gutschein|aktionsrabatt|sofortrabatt)\b", re.I)
+NETTO_PAPER_ID = re.compile(
+    r"(?P<store>[0-9]{1,7})\s+(?P<register>[0-9]{3})\s+[0-9]{1,8}\s+(?P<bon>[0-9]{5,16})"
+    r"\s+[0-9]{2}:[0-9]{2}\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)",
+)
+DISCOUNT = re.compile(r"^(?:rabatt|coupon|gutschein|aktionsrabatt|sofortrabatt|mopro_rabatt)\b", re.I)
 DEPOSIT = re.compile(r"pfand|leergut", re.I)
 CENT = Decimal(".01")
 
@@ -148,9 +163,14 @@ def _pack(description):
 def _set_purchase_date(result, value):
     date_format = "%d.%m.%Y" if len(value) == 10 else "%d.%m.%y"
     try:
-        result.purchase_date = datetime.strptime(value, date_format).date()
+        purchase_date = datetime.strptime(value, date_format).date()
     except ValueError:
         result.review_reasons.append("Ungültiges Einkaufsdatum.")
+    else:
+        if result.purchase_date is None:
+            result.purchase_date = purchase_date
+        elif result.purchase_date != purchase_date:
+            result.review_reasons.append("Der Beleg enthält unterschiedliche Einkaufsdaten.")
 
 
 def _netto_date_and_identity(lines, result):
@@ -165,6 +185,35 @@ def _netto_date_and_identity(lines, result):
                 result.receipt_number = f"{int(match[1])}/{match[2]}/{match[3]}"
                 if result.is_netto:
                     result.branch = f"Filiale {int(match[1])}"
+
+
+def _netto_paper_footer(footer, result):
+    identities = {
+        (match["store"], match["register"], match["bon"], match["date"])
+        for _, line, _ in footer
+        if (match := NETTO_PAPER_ID.fullmatch(line)) is not None
+    }
+    if len(identities) > 1:
+        result.review_reasons.append("Die Netto-Bonkennung im Belegfuß ist mehrdeutig.")
+    elif identities:
+        store, register, bon, purchase_date = identities.pop()
+        receipt_number = f"{int(store)}/{register}/{bon}"
+        if result.receipt_number and receipt_number != result.receipt_number:
+            result.review_reasons.append("Der Beleg enthält unterschiedliche Netto-Bonkennungen.")
+        else:
+            result.receipt_number = receipt_number
+            result.branch = f"Filiale {int(store)}"
+        _set_purchase_date(result, purchase_date)
+        for _, line, _ in footer:
+            if date_match := INLINE_DATE.fullmatch(line):
+                _set_purchase_date(result, date_match[1])
+
+    printed_totals = [
+        decimal_german(match["amount"]) for _, line, _ in footer
+        if (match := EURO_SIGN_TOTAL.fullmatch(line)) is not None
+    ]
+    if printed_totals and (len(printed_totals) != 1 or printed_totals[0] != result.total):
+        result.review_reasons.append("Die Netto-Summen auf dem Beleg stimmen nicht eindeutig überein.")
 
 
 def _set_weight(line, weight, raw, index, reasons):
@@ -204,15 +253,27 @@ def _set_count(item, count, index, reasons):
         reasons.append(f"Menge und Preis ergeben den Betrag in Zeile {index} nicht.")
 
 
-def _parse_items(lines, result, *, edeka=False):
+def _parse_items(lines, result, *, edeka=False, rewe=False):
     pending_count = None
     previous_item = None
     for index, normalized, raw in lines:
         count = COUNT_LINE.fullmatch(normalized)
         weight = WEIGHT_LINE.fullmatch(normalized)
         inline_count = EDEKA_COUNT.fullmatch(normalized) if edeka else None
+        trailing_count = REWE_COUNT.fullmatch(normalized) if rewe else None
         amount = inline_count or (EDEKA_AMOUNT if edeka else AMOUNT_LINE).fullmatch(normalized)
-        if count and pending_count is None:
+        if rewe and re.fullmatch(r"-{3,}", normalized):
+            previous_item = None
+        elif trailing_count and previous_item is not None and pending_count is None:
+            _set_count(previous_item, trailing_count, index, result.review_reasons)
+            previous_item.source_text += "\n" + raw
+            previous_item.source_end = index
+            previous_item = None
+        elif rewe and REWE_COUNT_PREFIX.match(normalized):
+            result.review_reasons.append(f"Unzugeordnete oder ungültige Mengenangabe in Zeile {index}.")
+            pending_count = None
+            previous_item = None
+        elif count and pending_count is None:
             pending_count = (count, index, raw)
             previous_item = None
         elif weight and previous_item is not None and pending_count is None:
@@ -266,8 +327,6 @@ def parse_netto(text):
         if TOTAL_LINE.fullmatch(line)
     ]
     _netto_date_and_identity(lines, result)
-    if result.purchase_date is None:
-        result.review_reasons.append("Einkaufsdatum fehlt.")
     if not result.is_netto:
         result.review_reasons.append("Händler im Belegkopf nicht eindeutig erkannt.")
     if (
@@ -275,10 +334,15 @@ def parse_netto(text):
         or not result.is_netto
         or len(totals) != 1 or totals[0][0] <= header
     ):
+        if result.purchase_date is None:
+            result.review_reasons.append("Einkaufsdatum fehlt.")
         result.review_reasons.append("Netto-Positionsbereich oder Bonendbetrag nicht eindeutig.")
         return result
     total_index, total = totals[0]
     result.total = decimal_german(total["amount"])
+    _netto_paper_footer(lines[total_index + 1:], result)
+    if result.purchase_date is None:
+        result.review_reasons.append("Einkaufsdatum fehlt.")
     _parse_items(lines[header + 1:total_index], result)
     _reconcile(result)
     return result
@@ -312,7 +376,7 @@ def parse_edeka(text):
     totals = [
         (index, match)
         for index, (_, label, _) in enumerate(lines)
-        if (match := EDEKA_TOTAL.fullmatch(label)) is not None
+        if (match := EURO_SIGN_TOTAL.fullmatch(label)) is not None
     ]
     if len(totals) != 1 or totals[0][0] <= header + 1:
         result.review_reasons.append("EDEKA-Positionsbereich oder Bonendbetrag nicht eindeutig.")
@@ -320,7 +384,7 @@ def parse_edeka(text):
     total_index, total = totals[0]
     dates = {
         match[1] for _, label, _ in lines[total_index + 1:]
-        if (match := EDEKA_DATE.fullmatch(label)) is not None
+        if (match := INLINE_DATE.fullmatch(label)) is not None
     }
     if len(dates) == 1:
         _set_purchase_date(result, dates.pop())
@@ -335,9 +399,71 @@ def parse_edeka(text):
     return result
 
 
+def _rewe_footer(footer, result):
+    identities = {
+        (match["date"], match["bon"])
+        for _, line, _ in footer
+        if (match := REWE_DATE.fullmatch(line)) is not None
+    }
+    branches = {
+        (match["market"], match["register"])
+        for _, line, _ in footer
+        if (match := REWE_MARKET.fullmatch(line)) is not None
+    }
+    bon = ""
+    if len(identities) == 1:
+        purchase_date, bon = identities.pop()
+        _set_purchase_date(result, purchase_date)
+    else:
+        result.review_reasons.append("REWE-Einkaufsdatum oder Bonnummer nicht eindeutig erkannt.")
+    if len(branches) != 1:
+        result.review_reasons.append("REWE-Marktnummer oder Kasse nicht eindeutig erkannt.")
+        return
+    market, register = branches.pop()
+    branch = f"Markt {market}, {result.branch}" if result.branch else f"Markt {market}"
+    if len(branch) <= 255:
+        result.branch = branch
+    if bon and result.purchase_date is not None:
+        result.receipt_number = f"{int(market)}/{int(register)}/{bon}"
+
+
+def parse_rewe(text):
+    result = ParsedReceipt(original_text=text)
+    lines = _lines(text)
+    if not lines or " ".join(lines[0][1].casefold().split()) != "rewe markt gmbh":
+        return result
+    result.merchant = "rewe"
+    headers = [index for index, (_, label, _) in enumerate(lines) if label == "EUR"]
+    totals = [
+        (index, match)
+        for index, (_, label, _) in enumerate(lines)
+        if (match := REWE_TOTAL.fullmatch(label)) is not None
+    ]
+    if len(headers) != 1 or len(totals) != 1 or totals[0][0] <= headers[0] + 1:
+        result.review_reasons.append("REWE-Positionsbereich oder Bonendbetrag nicht eindeutig.")
+        return result
+    header = headers[0]
+    if header >= 3:
+        street, city = (" ".join(line[1].split()) for line in lines[1:3])
+        address = f"{street}, {city}"
+        if STREET_ADDRESS.fullmatch(street) and POSTAL_ADDRESS.fullmatch(city) and len(address) <= 240:
+            result.branch = address
+    if not result.branch:
+        result.review_reasons.append("REWE-Marktadresse im Belegkopf nicht eindeutig erkannt.")
+    total_index, total = totals[0]
+    result.total = decimal_german(total["amount"])
+    _rewe_footer(lines[total_index + 1:], result)
+    _parse_items(lines[header + 1:total_index], result, rewe=True)
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
+    parsed = parse_rewe(text)
+    if parsed.merchant:
+        return parsed
     parsed = parse_edeka(text)
     return parsed if parsed.merchant else parse_netto(text)
 

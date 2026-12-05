@@ -221,7 +221,7 @@
 <section class="card import-card" id="import" aria-labelledby="import-title">
   <div>
     <h2 id="import-title">Kassenbon importieren</h2>
-    <p>Netto- oder EDEKA-Kassenbon als PDF mit Textschicht, maximal 10 MB.</p>
+    <p>Kassenbon von Netto, EDEKA oder REWE als PDF mit Textschicht, maximal 10 MB.</p>
   </div>
   <form method="post" action="{% url 'purchases:upload' %}" enctype="multipart/form-data" class="upload-form">
     {% csrf_token %}
