@@ -10,7 +10,21 @@
 .weight-sync > p { margin: 0 20px 10px; }
 .weight-sync .detail-actions { padding: 0 20px 18px; }
 
+.weight-measurements > summary {
+  display: list-item;
+  cursor: pointer;
+  font-size: 1.22rem;
+  font-weight: 700;
+}
+
+.weight-measurements-body { padding: 0 20px 16px; }
+.weight-measurements-body > p { margin: 0; }
+
 .weight-chart {
+  --measurement-color: #5580ba;
+  --measurement-width: 1;
+  --average-color: #bc3026;
+  --average-width: 3.5;
   margin: 0 0 14px;
   padding: 0 20px 16px;
 }
@@ -38,18 +52,21 @@
 .weight-chart-legend li::before {
   content: "";
   width: 18px;
-  height: 3px;
-  background: #4285f4;
+  height: calc(var(--measurement-width) * 1px);
+  background: var(--measurement-color);
   border-radius: 2px;
 }
 
-.weight-chart-legend .weight-chart-average::before { background: #ea4335; }
+.weight-chart-legend .weight-chart-average::before {
+  height: calc(var(--average-width) * 1px);
+  background: var(--average-color);
+}
 .weight-chart-legend .weight-chart-missing::before {
   box-sizing: border-box;
   width: 10px;
   height: 10px;
   margin-inline: 4px;
-  border: 2px solid #4285f4;
+  border: 2px solid var(--measurement-color);
   border-radius: 50%;
   background: var(--surface);
 }

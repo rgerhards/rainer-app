@@ -10,7 +10,9 @@ from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection as database
 from django.test import Client as DjangoClient, SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from oauthlib.oauth2.rfc6749.parameters import parse_token_response
 
@@ -163,9 +165,13 @@ class HealthTests(TestCase):
         self.login(browser, self.owner)
         for operation in ("connect", "sync", "remove"):
             self.assertEqual(browser.post(reverse(f"health:{operation}"), secure=True).status_code, 403)
+        measurements_url = reverse("health:measurements")
+        self.assertEqual(browser.post(measurements_url, secure=True).status_code, 403)
+        self.assertEqual(self.client.post(measurements_url, secure=True).status_code, 405)
         self.login(browser, self.emergency)
-        response = browser.get(reverse("health:overview"), secure=True)
-        self.assertRedirects(response, reverse("accounts:emergency"), fetch_redirect_response=False)
+        for url in (reverse("health:overview"), measurements_url):
+            response = browser.get(url, secure=True)
+            self.assertRedirects(response, reverse("accounts:emergency"), fetch_redirect_response=False)
 
     def test_account_not_linked_maps_to_actionable_error(self):
         session = Mock()
@@ -189,6 +195,19 @@ class HealthTests(TestCase):
         self.assertIsNone(response.context["connection"])
         self.assertNotContains(response, "88,147")
         self.assertIn("no-store", response.headers["Cache-Control"])
+        url = reverse("health:measurements")
+        response = self.client.get(url, {"fragment": "1"}, secure=True)
+        self.assertNotContains(response, "88,147")
+        self.assertContains(response, "Es sind noch keine Messungen gespeichert.")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("private", response.headers["Cache-Control"])
+        self.login(self.client, self.other)
+        response = self.client.get(url, {"fragment": "1"}, secure=True)
+        self.assertContains(response, "88,147 kg")
+        self.login(self.client, self.owner)
+        anonymous = DjangoClient().get(url, {"fragment": "1"}, secure=True)
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertNotIn(b"88,147", anonymous.content)
         self.client.post(reverse("health:remove"), secure=True)
         self.assertTrue(GoogleHealthConnection.objects.filter(pk=connection.pk).exists())
         self.assertTrue(WeightMeasurement.objects.filter(connection=connection).exists())
@@ -214,11 +233,17 @@ class HealthTests(TestCase):
                 encrypted_payload=point.encrypt(self.google.cipher), position=position, missing_once=missing,
             )
 
-        response = self.client.get(reverse("health:overview"), {"seite": "2"}, secure=True)
+        with CaptureQueriesContext(database) as queries, patch("health.views.Paginator") as paginator:
+            response = self.client.get(reverse("health:overview"), {"seite": "2"}, secure=True)
+        paginator.assert_not_called()
+        weight_queries = [query for query in queries if WeightMeasurement._meta.db_table in query["sql"]]
+        self.assertEqual(len(weight_queries), 1)
+        self.assertTemplateNotUsed(response, "health/measurement_results.html")
+        self.assertContains(response, '<details class="card weight-measurements" id="weight-measurements">')
+        self.assertNotContains(response, "<table")
         history = response.context["history"]
         series = history["series"]
         self.assertEqual(len(series), len(measurements))
-        self.assertEqual(len(response.context["page"]), len(measurements) - 50)
         self.assertEqual(history["latest"].kilograms, Decimal("90"))
         self.assertEqual(history["start"], date(2026, 11, 8))
         self.assertEqual(history["recent_count"], 3)
@@ -230,6 +255,18 @@ class HealthTests(TestCase):
         self.assertAlmostEqual(series[-1]["average"], (85 * 3 + 100 + 92 + 91 + 90) / 7)
         self.assertContains(response, 'id="weight-chart-data"')
         self.assertContains(response, "Gleitender Mittelwert aus 7 Messungen")
+
+        url = reverse("health:measurements")
+        first_page = self.client.get(url, secure=True)
+        self.assertTemplateUsed(first_page, "base.html")
+        self.assertEqual(len(first_page.context["page"]), 50)
+        self.assertContains(first_page, "Fehlte bei einem späteren Abruf")
+        self.assertContains(first_page, f'href="{url}?seite=2"')
+        second_page = self.client.get(url, {"seite": "2", "fragment": "1"}, secure=True)
+        self.assertTemplateNotUsed(second_page, "base.html")
+        self.assertEqual(len(second_page.context["page"]), len(measurements) - 50)
+        self.assertContains(second_page, f'href="{url}?seite=1"')
+        self.assertIn("no-store", second_page.headers["Cache-Control"])
 
     @patch("health.weight_history.timezone.localdate", return_value=date(2026, 12, 5))
     def test_outliers_are_preserved_in_table_and_excluded_from_all_aggregates(self, localdate):
@@ -253,14 +290,20 @@ class HealthTests(TestCase):
         self.assertEqual([point["weight"] for point in history["series"]], [69, 70, 69, 69, 68, 70, 70])
         self.assertEqual([point["average"] for point in history["series"][:-1]], [None] * 6)
         self.assertAlmostEqual(history["series"][-1]["average"], 485 / 7)
-        self.assertContains(overview, "Auffälliger Messwert", count=2)
-        self.assertContains(overview, "10,125 kg")
-        self.assertContains(overview, "9,875 kg")
+        self.assertContains(overview, "Auffällige Messwerte ansehen")
+        self.assertNotContains(overview, "10,125 kg")
+        self.assertNotContains(overview, "9,875 kg")
         self.assertEqual(WeightMeasurement.objects.filter(connection=connection).count(), len(weights))
 
-        review = self.client.get(url, {"auffaellig": "1"}, secure=True)
+        url = reverse("health:measurements")
+        table = self.client.get(url, secure=True)
+        self.assertContains(table, "Auffälliger Messwert", count=2)
+        self.assertEqual(len(table.context["page"]), len(weights))
+        review = self.client.get(url, {"auffaellig": "1", "fragment": "1"}, secure=True)
         self.assertEqual(len(review.context["page"]), 2)
         self.assertContains(review, "Alle Messwerte anzeigen")
+        self.assertContains(review, "10,125 kg")
+        self.assertContains(review, "9,875 kg")
 
     @patch("health.management.commands.sync_google_health.synchronize", return_value=(True, "Abgeglichen."))
     def test_scheduled_command_requires_active_personal_owner(self, synchronize_mock):

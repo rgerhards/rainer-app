@@ -26,6 +26,7 @@
 {% if history %}
   {% include "health/weight_dashboard.html" %}
 {% endif %}
+{% if error %}<p class="notice warning">{{ error }}</p>{% endif %}
 
 {% if connection %}
   <section class="card weight-sync" aria-labelledby="sync-title">
@@ -55,34 +56,13 @@
   </section>
 {% endif %}
 
-<section class="card" aria-labelledby="history-title">
-  <div class="card-heading"><h2 id="history-title">Messverlauf</h2></div>
-  {% if error %}
-    <p class="notice warning">{{ error }}</p>
-  {% elif page %}
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th scope="col">Messzeit</th><th scope="col">Gewicht</th><th scope="col">Google Health</th></tr></thead>
-        <tbody>
-          {% for measurement, missing_once, outlier in page %}
-            <tr>
-              <td><time datetime="{{ measurement.measured_at|date:'c' }}">{{ measurement.measured_at|date:"d.m.Y H:i" }}</time></td>
-              <td>{{ measurement.kilograms|floatformat:"-3" }} kg{% if outlier %} · Auffälliger Messwert{% endif %}</td>
-              <td>{% if missing_once %}Fehlte bei einem späteren Abruf{% else %}Importiert{% endif %}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% if page.has_other_pages %}
-      <nav class="detail-actions" aria-label="Messverlauf">
-        {% if page.has_previous %}<a class="button secondary" href="?{% if only_outliers %}auffaellig=1&amp;{% endif %}seite={{ page.previous_page_number }}">Neuere Messungen</a>{% endif %}
-        <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
-        {% if page.has_next %}<a class="button secondary" href="?{% if only_outliers %}auffaellig=1&amp;{% endif %}seite={{ page.next_page_number }}">Ältere Messungen</a>{% endif %}
-      </nav>
-    {% endif %}
-  {% else %}
-    <p>Es sind noch keine Messungen gespeichert.</p>
-  {% endif %}
-</section>
+<details class="card weight-measurements" id="weight-measurements">
+  <summary class="card-heading">Messverlauf</summary>
+  <div class="weight-measurements-body">
+    <p role="status" id="weight-measurements-status"></p>
+    <div id="weight-measurements-content"></div>
+    <p id="weight-measurements-fallback"><a href="{% url 'health:measurements' %}">Messverlauf öffnen</a></p>
+  </div>
+</details>
+<script src="{% static 'health/weight-measurements.js' %}" defer></script>
 {% endblock %}

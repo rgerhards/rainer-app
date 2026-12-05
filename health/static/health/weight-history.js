@@ -36,8 +36,11 @@
       month: "short", year: "numeric", timeZone: "UTC",
     });
     const number = new Intl.NumberFormat("de-DE", {maximumFractionDigits: 3});
-    const measurementColor = "#4285f4";
-    const averageColor = "#ea4335";
+    const style = getComputedStyle(chart);
+    const measurementColor = style.getPropertyValue("--measurement-color").trim();
+    const averageColor = style.getPropertyValue("--average-color").trim();
+    const measurementWidth = Number(style.getPropertyValue("--measurement-width"));
+    const averageWidth = Number(style.getPropertyValue("--average-width"));
     let period;
     let range;
     let visible;
@@ -137,7 +140,7 @@
       }
     }
 
-    function drawSeries(key, color) {
+    function drawSeries(key, color, width, radius) {
       let first = true;
       context.beginPath();
       for (const point of visible) {
@@ -149,13 +152,13 @@
         first = false;
       }
       context.strokeStyle = color;
-      context.lineWidth = 2;
+      context.lineWidth = width;
       context.stroke();
       for (const point of visible) {
         if (point[key] === null) continue;
         const missing = key === "weight" && point.missing;
         if (visible.length <= 95 || missing) {
-          mark(plot.x(point.day), plot.y(point[key]), color, missing ? 4 : 2.5, missing);
+          mark(plot.x(point.day), plot.y(point[key]), color, missing ? 4 : radius, missing);
         }
       }
     }
@@ -208,8 +211,8 @@
         context.fillText(formatter.format(date), plot.x(date), height - 9);
       }
 
-      drawSeries("average", averageColor);
-      drawSeries("weight", measurementColor);
+      drawSeries("weight", measurementColor, measurementWidth, 1.75);
+      drawSeries("average", averageColor, averageWidth, 2.5);
       if (focus !== null) {
         const x = plot.x(focus.day);
         context.strokeStyle = "#829288";

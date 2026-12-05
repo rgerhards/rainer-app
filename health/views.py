@@ -20,9 +20,20 @@ from .archive_sync import BLOCKED_ERRORS, archive_start
 from .google import Client, HealthError, WeightPoint, data_cipher, decrypt
 from .models import ArchiveMeasurement, ArchiveStream, GoogleHealthAuthorization, GoogleHealthConnection, WeightMeasurement
 from .sync import SYNC_LEASE, synchronize
-from .weight_history import describe_weights
+from .weight_history import describe_weights, find_outliers
 
 AUTHORIZATION_LIFETIME = timedelta(minutes=10)
+
+
+@sensitive_variables()
+def weight_observations(connection):
+    if connection is None:
+        return []
+    records = WeightMeasurement.objects.filter(connection=connection)
+    if not records:
+        return []
+    cipher = data_cipher()
+    return [(WeightPoint.from_record(record, cipher), record.missing_once) for record in records]
 
 
 @login_required
@@ -31,32 +42,43 @@ AUTHORIZATION_LIFETIME = timedelta(minutes=10)
 def overview(request):
     connection = GoogleHealthConnection.objects.filter(owner=request.user).first()
     history = None
-    page = None
     error = ""
-    only_outliers = False
-    if connection is not None:
-        records = WeightMeasurement.objects.filter(connection=connection)
-        try:
-            if records:
-                cipher = data_cipher()
-                observations = [(WeightPoint.from_record(record, cipher), record.missing_once) for record in records]
-                history = describe_weights(observations)
-                outliers = history["outliers"]
-                only_outliers = bool(outliers) and request.GET.get("auffaellig") == "1"
-                rows = [
-                    (measurement, missing, measurement.source_key in outliers)
-                    for measurement, missing in observations
-                    if not only_outliers or measurement.source_key in outliers
-                ]
-                page = Paginator(rows, 50).get_page(request.GET.get("seite"))
-        except HealthError as exc:
-            error = str(exc)
+    try:
+        observations = weight_observations(connection)
+        if observations:
+            history = describe_weights(observations)
+    except HealthError as exc:
+        error = str(exc)
     running = bool(
         connection and connection.sync_id and connection.last_started_at > timezone.now() - SYNC_LEASE
     )
     return render(request, "health/overview.html", {
-        "connection": connection, "history": history, "page": page, "running": running, "error": error,
-        "only_outliers": only_outliers,
+        "connection": connection, "history": history, "running": running, "error": error,
+    })
+
+
+@login_required
+@require_safe
+@sensitive_variables()
+def measurements(request):
+    connection = GoogleHealthConnection.objects.filter(owner=request.user).first()
+    page, outliers, error = None, set(), ""
+    only_outliers = request.GET.get("auffaellig") == "1"
+    try:
+        observations = weight_observations(connection)
+        outliers = find_outliers([measurement for measurement, _ in reversed(observations)])
+        rows = [
+            (measurement, missing, measurement.source_key in outliers)
+            for measurement, missing in observations
+            if not only_outliers or measurement.source_key in outliers
+        ]
+        if rows:
+            page = Paginator(rows, 50).get_page(request.GET.get("seite"))
+    except HealthError as exc:
+        error = str(exc)
+    template = "health/measurement_results.html" if request.GET.get("fragment") == "1" else "health/measurements.html"
+    return render(request, template, {
+        "page": page, "has_outliers": bool(outliers), "only_outliers": only_outliers, "error": error,
     })
 
 

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Messverlauf · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Messverlauf</h1>
+  <a class="button secondary" href="{% url 'health:overview' %}">Zum Gewicht</a>
+</header>
+
+{% include "health/measurement_results.html" %}
+{% endblock %}

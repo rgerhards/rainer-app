@@ -25,7 +25,7 @@
   <p class="notice">
     {% with count=history.outliers|length %}{% if count == 1 %}Ein auffälliger Messwert wurde{% else %}{{ count }} auffällige Messwerte wurden{% endif %}{% endwith %}
     im Diagramm und in den Kennzahlen ausgelassen. Die Werte bleiben im Messverlauf gespeichert.
-    {% if only_outliers %}<a href="?auffaellig=0#history-title">Alle Messwerte anzeigen</a>{% else %}<a href="?auffaellig=1#history-title">Auffällige Messwerte ansehen</a>{% endif %}
+    <a data-weight-measurements href="{% url 'health:measurements' %}?auffaellig=1">Auffällige Messwerte ansehen</a>
   </p>
 {% endif %}
 
@@ -56,7 +56,7 @@
     {% if history.has_missing %}<li class="weight-chart-missing">Fehlte bei einem späteren Google-Abruf</li>{% endif %}
   </ul>
   <p class="weight-chart-status" id="weight-chart-range" role="status"></p>
-  <canvas role="img" aria-label="Zeitreihe in Kilogramm. Die Messwerte stehen auch in der Tabelle unten."></canvas>
+  <canvas role="img" aria-label="Zeitreihe in Kilogramm. Die einzelnen Werte stehen im Messverlauf."></canvas>
   <p class="weight-chart-reading" id="weight-chart-reading"></p>
   <p class="weight-chart-hint" id="weight-chart-hint">Zum Vergrößern einen Zeitraum im Diagramm aufziehen.</p>
 </figure>
