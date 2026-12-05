@@ -1,0 +1,40 @@
+README.md
+  h_95716f3de0caf5 71-72
+core/dashboard.py
+  h_95716f3de0caf5 8-9,47-49
+core/electricity.py
+  h_95716f3de0caf5 1-201
+core/gas_storage.py
+  h_95716f3de0caf5 1-138
+core/settings.py
+  h_95716f3de0caf5 21
+core/tests/test_electricity.py
+  h_95716f3de0caf5 1-64
+core/tests/test_gas_storage.py
+  h_95716f3de0caf5 1-74
+deploy/README.md
+  h_95716f3de0caf5 53,58-67
+static/css/app.css
+  h_95716f3de0caf5 185-211
+static/js/gas-storage-chart.js
+  h_95716f3de0caf5 1-80
+templates/dashboard.html
+  h_95716f3de0caf5 4-7
+templates/electricity/dashboard.html
+  h_95716f3de0caf5 1-36
+templates/electricity/value.html
+  h_95716f3de0caf5 1-10
+templates/gas_storage/dashboard.html
+  h_95716f3de0caf5 1-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c6770383647045b716ae1967261a86fa2c1ecb42",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
