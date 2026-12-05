@@ -1,0 +1,28 @@
+purchases/README.md
+  h_95716f3de0caf5 9,16
+purchases/migrations/0006_rewe_merchant.py
+  h_95716f3de0caf5 1-20
+purchases/models.py
+  h_95716f3de0caf5 21
+purchases/parser.py
+  h_95716f3de0caf5 11,26,28,30-40,52-56,166,169-173,190-218,256,263,265-276,337-338,343-345,379,387,402-460,464-466
+purchases/services.py
+  h_95716f3de0caf5 73,80,105-106
+purchases/tests.py
+  h_95716f3de0caf5 59-87,207-221,264-298,303-318
+purchases/views.py
+  h_95716f3de0caf5 156
+templates/purchases/overview.html
+  h_95716f3de0caf5 224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "55897e14fbf84373abe4ed7d5914b6173e9551d7",
+  "prompts": {},
+  "humans": {
+    "h_95716f3de0caf5": {
+      "author": "Rainer Gerhards <rgerhards@adiscon.com>"
+    }
+  }
+}
