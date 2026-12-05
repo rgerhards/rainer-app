@@ -36,11 +36,11 @@
 <section>
   <h2>Sicherheitsschlüssel</h2>
   {% if enrollment.account.emergency %}
-  <p>Registriere zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene Sicherheitsschlüssel. Bewahre sie an verschiedenen Orten auf.</p>
+  <p>Registriere und prüfe zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene Sicherheitsschlüssel. Bewahre sie an verschiedenen Orten auf.</p>
   {% else %}
-  <p>Optional: Du kannst jetzt einen Sicherheitsschlüssel registrieren oder ihn später unter „Kontosicherheit“ hinzufügen.</p>
+  <p>Du kannst einen Sicherheitsschlüssel jetzt oder später unter „Kontosicherheit“ registrieren. Die separate Prüfung kannst du auch nach der Kontoaktivierung durchführen.</p>
   {% endif %}
-  {% include "accounts/keys.html" %}
+  {% include "accounts/keys.html" with can_test=True %}
   {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
 </section>
 {% endif %}

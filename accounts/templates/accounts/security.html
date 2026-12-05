@@ -5,7 +5,8 @@
 <h1>Kontosicherheit</h1>
 <section>
   <h2>Sicherheitsschlüssel</h2>
-  {% include "accounts/keys.html" %}
+  <p>Registriere einen Sicherheitsschlüssel und prüfe ihn anschließend. Erst nach erfolgreicher Prüfung kannst du ihn zur Anmeldung verwenden.</p>
+  {% include "accounts/keys.html" with can_test=fresh %}
   {% if fresh %}
     {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
   {% else %}

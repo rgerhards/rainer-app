@@ -6,7 +6,10 @@
     {% if key.tested_at %}
     <span>Bestätigt</span>
     {% else %}
-    {% include "accounts/key_form.html" with purpose="test" caption="Sicherheitsschlüssel prüfen" %}
+    <span>Registriert – Prüfung ausstehend</span>
+      {% if can_test %}
+      {% include "accounts/key_form.html" with purpose="test" caption="Sicherheitsschlüssel prüfen" %}
+      {% endif %}
     {% endif %}
     {% if fresh %}
     <form method="post">

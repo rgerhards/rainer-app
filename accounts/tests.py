@@ -405,6 +405,71 @@ class WebAuthnTests(TestCase):
         key.refresh_from_db()
         self.assertIsNotNone(key.tested_at)
 
+    def test_personal_enrollment_keeps_pending_key_until_verified_in_security(self):
+        enrollment = Enrollment.objects.get()
+        account = enrollment.account
+        old_device = VirtualAuthenticator()
+        old_key = SecurityKey.objects.create(
+            account=account, label="Alter Schlüssel", tested_at=timezone.now(),
+            credential=bytes(old_device.credential_data(uuid.uuid4().bytes)),
+            credential_hash=digest(old_device.raw_id),
+        )
+        self.setup_post("password", password=PASSWORD, confirmation=PASSWORD)
+        self.setup_post("totp_start")
+        enrollment.refresh_from_db()
+        previous_step = int(time.time()) // 30 - 1
+        with patch("accounts.services.time") as service_time:
+            service_time.time.return_value = previous_step * 30
+            self.setup_post("totp_verify", totp=otp(enrollment.totp, step=previous_step))
+
+        label = "Neuer Schlüssel"
+        options = self.begin("register", {"label": label})
+        self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 200)
+        key = SecurityKey.objects.get(enrollment=enrollment)
+        self.assertContains(self.client.get(reverse("accounts:setup"), secure=True),
+                            "Registriert – Prüfung ausstehend")
+
+        receipt = self.setup_post("issue_codes")
+        self.assertContains(receipt, "nach der Aktivierung mit Passwort und App-Code")
+        activation = self.setup_post("activate", confirmation=receipt.context["confirmation"])
+        self.assertRedirects(activation, reverse("accounts:login"), fetch_redirect_response=False)
+        self.assertFalse(Enrollment.objects.filter(pk=enrollment.pk).exists())
+        key.refresh_from_db()
+        old_key.refresh_from_db()
+        self.assertIsNone(key.enrollment_id)
+        self.assertIsNone(key.tested_at)
+        self.assertFalse(key.revoked)
+        self.assertTrue(old_key.revoked)
+
+        key_browser = https_client()
+        handle = websafe_encode(account.handle.bytes)
+        options = self.begin("login", browser=key_browser)
+        assertion = self.device.assertion(options, counter=1, user_handle=handle)
+        self.assertEqual(self.complete("login", assertion, browser=key_browser).status_code, 400)
+        self.assertNotIn("_auth_user_id", key_browser.session)
+
+        account.refresh_from_db()
+        self.assertRedirects(password_login(self.client, account), reverse("home"),
+                             fetch_redirect_response=False)
+        security = self.client.get(reverse("accounts:security"), secure=True)
+        self.assertContains(security, label)
+        self.assertContains(security, "Registriert – Prüfung ausstehend")
+        self.assertContains(security, 'data-webauthn="test"')
+        self.assertNotContains(security, old_key.label)
+        options = self.begin("test", {"key": key.pk})
+        checked = self.complete("test", self.device.assertion(options, counter=2))
+        self.assertEqual(checked.json(), {"redirect": reverse("accounts:login")})
+        key.refresh_from_db()
+        self.assertIsNotNone(key.tested_at)
+
+        options = self.begin("login", browser=key_browser)
+        assertion = self.device.assertion(options, counter=3, user_handle=handle)
+        login = self.complete("login", assertion, browser=key_browser)
+        self.assertEqual(login.json(), {"redirect": reverse("home")})
+        security = key_browser.get(reverse("accounts:security"), secure=True)
+        self.assertContains(security, "Bestätigt")
+        self.assertNotContains(security, "Prüfung ausstehend")
+
     def test_emergency_enrollment_requires_two_tested_keys(self):
         browser = https_client()
         self.claim_enrollment("not-admin", browser)

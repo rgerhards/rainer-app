@@ -199,9 +199,7 @@ def issue_recovery_codes(enrollment):
 
 def finish_enrollment(account, enrollment):
     account.securitykey_set.filter(enrollment__isnull=True).update(revoked=True)
-    account.securitykey_set.filter(enrollment=enrollment, tested_at__isnull=False).update(
-        enrollment=None
-    )
+    account.securitykey_set.filter(enrollment=enrollment).update(enrollment=None)
     RecoveryCode.objects.filter(account=account).delete()
     RecoveryCode.objects.bulk_create(
         RecoveryCode(account=account, code_hash=code_hash)

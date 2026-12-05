@@ -231,6 +231,9 @@ def setup(request):
         if codes:
             return render(request, "accounts/codes.html", {
                 "codes": codes, "confirmation": confirmation,
+                "pending_keys": SecurityKey.objects.filter(
+                    enrollment=enrollment, tested_at__isnull=True, revoked=False,
+                ).exists(),
             })
         if action in ("password", "totp_start", "totp_verify") and (
             not password_form.errors and not totp_form.errors
