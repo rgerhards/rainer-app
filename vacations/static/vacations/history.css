@@ -1,0 +1,70 @@
+.vacation-filters,
+.vacation-year {
+  margin-bottom: 16px;
+}
+
+.vacation-entries {
+  padding: 0;
+  list-style: none;
+}
+
+.vacation-entries li {
+  scroll-margin-block: 16px;
+}
+
+.vacation-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.vacation-entry:hover,
+.vacation-entries li:target .vacation-entry {
+  background: var(--mint);
+}
+
+.vacation-entry small {
+  display: block;
+  color: var(--muted);
+}
+
+.vacation-entry .tag {
+  flex: none;
+}
+
+.vacation-sources ul {
+  margin: 0 0 16px;
+}
+
+.vacation-review {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.vacation-review > section {
+  margin: 0;
+}
+
+.vacation-form {
+  display: grid;
+  gap: 12px;
+}
+
+.vacation-form input[type="text"],
+.vacation-form textarea {
+  width: 100%;
+}
+
+.vacation-excerpt {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -31,6 +31,17 @@ Der Textimport funktioniert ohne PDF-Konverter. PDF-Uploads und der direkte Gmai
 
 PostgreSQL-Daten und Laufzeitgeheimnisse gemeinsam sicherbar und getrennt vom Image aufbewahren. Für Wiederherstellungen gelten die Hinweise im nächsten Abschnitt.
 
+### Urlaubshistorie importieren
+
+Nach der Migration kann eine UTF-8-Urlaubschronik für ein persönliches Konto eingelesen werden. Die Vorschau gibt Prüfsumme, Bytezahl, abgedeckte Quellzeilen und Zahl der Vorschläge aus. Mit `--apply` werden der vollständige Originaltext und die zugeordneten Vorschläge gemeinsam gespeichert. Ein erneuter Import derselben Datei legt keine weiteren Einträge an und erhält manuelle Korrekturen.
+
+```sh
+docker compose run --rm -T app python manage.py import_vacation_history BENUTZER - < /privater/pfad/urlaubschronik.txt
+docker compose run --rm -T app python manage.py import_vacation_history BENUTZER - --apply < /privater/pfad/urlaubschronik.txt
+```
+
+Unter „Urlaubshistorie“ öffnet ein Klick auf einen Vorschlag seine Reiseangaben und den zugehörigen Quellabschnitt. Dort lassen sich die Angaben korrigieren und als bestätigt, Dublette oder reine Notiz speichern. Enthält der Abschnitt mehrere Reisen, kann man weitere Einträge mit demselben Quellbezug erfassen. Die vollständige Quelldatei bleibt im persönlichen Konto abrufbar. Private Quelldateien außerhalb des Repositories ablegen.
+
 ## Betrieb mit systemd auf einer Linux-VM
 
 Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenbank und einen Reverse Proxy. Der Proxy muss X-Forwarded-Proto selbst setzen, den Hostnamen weitergeben, die Uploadgröße begrenzen (z. B. 11 MiB) und ausschließlich auf den lokalen Webprozess weiterleiten. Alle Browser müssen der Zertifizierungsstelle vertrauen. Ein späterer Wechsel des WebAuthn-Domainnamens erfordert die erneute Registrierung der Schlüssel.

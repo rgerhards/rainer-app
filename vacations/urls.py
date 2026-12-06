@@ -1,14 +1,12 @@
-from django.contrib.auth.decorators import login_required
 from django.urls import path
-from django.views.decorators.http import require_safe
-from django.views.generic import TemplateView
 
-from .apps import VacationsConfig
+from . import views
 
 
 app_name = "vacations"
-overview = TemplateView.as_view(
-    template_name="module_landing.html",
-    extra_context={"module_title": VacationsConfig.assistant_module.title},
-)
-urlpatterns = [path("", login_required(require_safe(overview)), name="overview")]
+urlpatterns = [
+    path("", views.overview, name="overview"),
+    path("reisen/<int:pk>/", views.review, name="review"),
+    path("reisen/<int:pk>/weitere/", views.review, {"additional": True}, name="additional"),
+    path("quellen/<int:pk>/original/", views.original, name="original"),
+]
