@@ -29,19 +29,59 @@ function encodeCredential(credential) {
           type: credential.type, response};
 }
 
-async function postJson(form, url, data) {
-  const response = await fetch(url, {
-    method: "POST",
-    mode: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CSRFToken": form.elements.csrfmiddlewaretoken.value,
-    },
-    body: JSON.stringify(data),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+class SecurityKeyRequestError extends Error {}
+
+function requestFailureMessage(response, code, phase) {
+  if (response.status === 403) {
+    return "Die App hat die Anfrage abgelehnt. Lade die Seite neu und melde dich bei Bedarf erneut an.";
+  }
+  if (response.status === 429) return "Zu viele Anfragen. Bitte versuche es später erneut.";
+  if (code === "invalid_label") return "Gib dem Sicherheitsschlüssel einen Namen.";
+  if (code === "challenge_unavailable") return "Der Versuch ist nicht mehr gültig. Bitte starte ihn erneut.";
+  if (response.status >= 500) return "Die App ist gerade nicht verfügbar. Bitte versuche es später erneut.";
+  return phase === "begin"
+    ? "Die App konnte den Sicherheitsschlüssel-Vorgang nicht starten. Lade die Seite neu und versuche es erneut."
+    : "Die App hat die Antwort des Sicherheitsschlüssels nicht akzeptiert. Starte den Versuch erneut und wähle den vorgesehenen Schlüssel.";
+}
+
+async function postJson(form, phase, data) {
+  let response;
+  try {
+    response = await fetch(form.dataset[phase], {
+      method: "POST",
+      mode: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": form.elements.csrfmiddlewaretoken.value,
+      },
+      body: JSON.stringify(data),
+    });
+  } catch {
+    throw new SecurityKeyRequestError("Die App konnte nicht erreicht werden. Prüfe die Verbindung und starte den Versuch erneut.");
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new SecurityKeyRequestError(requestFailureMessage(response, result?.code, phase));
+  }
   return result;
+}
+
+function browserFailureMessage(error, registering) {
+  switch (error.name) {
+    case "NotAllowedError":
+      return "Der Browser hat den Vorgang nicht abgeschlossen. Er wurde möglicherweise abgebrochen, hat zu lange gedauert oder der Browser konnte keinen passenden Schlüssel verwenden.";
+    case "AbortError":
+      return "Der Browser hat den Sicherheitsschlüssel-Vorgang unterbrochen. Bitte starte ihn erneut.";
+    case "SecurityError":
+      return "Der Browser hat Sicherheitsschlüssel auf dieser Seite blockiert. Öffne die App direkt über ihre HTTPS-Adresse und versuche es erneut.";
+    case "InvalidStateError":
+      if (registering) return "Der Browser meldet, dass auf diesem Schlüssel bereits ein passender Eintrag vorhanden ist.";
+      break;
+    case "ConstraintError":
+    case "NotSupportedError":
+      return "Der Browser oder der gewählte Schlüssel erfüllt die Anforderungen nicht. Verwende einen FIDO2-Sicherheitsschlüssel mit PIN oder Biometrie.";
+  }
+  return "Der Browser konnte den Sicherheitsschlüssel nicht verwenden. Prüfe die Verbindung zum Schlüssel und versuche es erneut.";
 }
 
 for (const form of document.querySelectorAll("form[data-webauthn]")) {
@@ -50,28 +90,46 @@ for (const form of document.querySelectorAll("form[data-webauthn]")) {
     const status = form.querySelector("[data-webauthn-status]");
     const button = form.querySelector("button");
     button.disabled = true;
+    const registering = form.dataset.webauthn === "register";
+    const operation = registering ? "create" : "get";
+    let phase = "begin";
     try {
-      if (!window.isSecureContext || !window.PublicKeyCredential) {
-        status.textContent = "Dieser Browser unterstützt Sicherheitsschlüssel nur in einem sicheren Kontext.";
+      if (!window.isSecureContext) {
+        status.textContent = "Öffne die App über HTTPS, um einen Sicherheitsschlüssel zu verwenden.";
         return;
       }
-      status.textContent = "Folge den Hinweisen deines Browsers.";
-      const next = await postJson(form, form.dataset.begin, Object.fromEntries(new FormData(form)));
+      if (!window.PublicKeyCredential || typeof navigator.credentials?.[operation] !== "function") {
+        status.textContent = "Dieser Browser unterstützt hier keine Sicherheitsschlüssel. Versuche es mit einem anderen Browser.";
+        return;
+      }
+      status.textContent = "Der Sicherheitsschlüssel-Vorgang wird vorbereitet …";
+      const next = await postJson(form, "begin", Object.fromEntries(new FormData(form)));
       const publicKey = parseOptions(next.publicKey);
-      const credential = form.dataset.webauthn === "register"
-        ? await navigator.credentials.create({publicKey})
-        : await navigator.credentials.get({publicKey});
-      if (!credential) throw new Error();
-      const result = await postJson(form, form.dataset.complete, {
-        challenge_id: next.challenge_id,
-        credential: encodeCredential(credential),
+      publicKey.hints = ["security-key"];
+      phase = "browser";
+      status.textContent = form.dataset.webauthn === "test"
+        ? "Wähle im Browser den zuvor registrierten Schlüssel für diese Prüfung und bestätige den Vorgang."
+        : "Wähle im Browser deinen Sicherheitsschlüssel und folge den angezeigten Schritten.";
+      const credential = await navigator.credentials[operation]({publicKey});
+      if (!credential) {
+        status.textContent = "Der Browser hat den Vorgang ohne Schlüsselantwort beendet. Bitte starte ihn erneut.";
+        return;
+      }
+      phase = "encode";
+      const encoded = encodeCredential(credential);
+      phase = "complete";
+      status.textContent = "Die App prüft die Antwort des Sicherheitsschlüssels …";
+      const result = await postJson(form, "complete", {
+        challenge_id: next.challenge_id, credential: encoded,
       });
       if (result.redirect) window.location.assign(result.redirect);
       else if (result.reload) window.location.reload();
+      else throw new Error();
     } catch (error) {
-      status.textContent = error.name === "Error" && error.message
-        ? error.message
-        : "Sicherheitsschlüssel-Vorgang fehlgeschlagen. Prüfe den Schlüssel und versuche es erneut.";
+      if (error instanceof SecurityKeyRequestError) status.textContent = error.message;
+      else if (phase === "browser") status.textContent = browserFailureMessage(error, registering);
+      else if (phase === "encode") status.textContent = "Die Schlüsselantwort konnte im Browser nicht verarbeitet werden. Bitte starte den Versuch erneut.";
+      else status.textContent = "Die App hat eine unerwartete Antwort geliefert. Lade die Seite neu und versuche es erneut.";
     } finally {
       button.disabled = false;
     }

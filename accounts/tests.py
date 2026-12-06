@@ -24,7 +24,7 @@ from fido2.webauthn import (
     AttestationObject, AttestedCredentialData, AuthenticatorData, CollectedClientData,
 )
 
-from .models import Account, Enrollment, RecoveryCode, SecurityEvent, SecurityKey
+from .models import Account, Challenge, Enrollment, RecoveryCode, SecurityEvent, SecurityKey
 from .services import console_bootstrap, digest, new_totp, totp_seed
 
 HOST = "rainer.test"
@@ -260,9 +260,9 @@ class VirtualAuthenticator:
         return self.result(options, {"attestationObject": websafe_encode(attestation),
                                      "clientDataJSON": client_data.b64})
 
-    def assertion(self, options, *, counter, flags=UP_UV, rp_hash=None, user_handle=None):
+    def assertion(self, options, *, counter, flags=UP_UV, rp_hash=None, user_handle=None, origin=ORIGIN):
         client_data = CollectedClientData.create(
-            CollectedClientData.TYPE.GET, options["publicKey"]["challenge"], ORIGIN
+            CollectedClientData.TYPE.GET, options["publicKey"]["challenge"], origin
         )
         data = AuthenticatorData.create(rp_hash or self.rp_hash, flags, counter)
         signature = self.key.sign(data + client_data.hash, ec.ECDSA(hashes.SHA256()))
@@ -323,9 +323,13 @@ class WebAuthnTests(TestCase):
     def test_registration_rejects_wrong_origin_and_consumes_challenge(self):
         options = self.begin("register", {"label": "Schlüssel"})
         payload = self.device.registration(options, origin="https://other.example")
-        self.assertEqual(self.complete("register", payload).status_code, 400)
+        invalid = self.complete("register", payload)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(invalid.json()["code"], "rejected")
         self.assertEqual(SecurityKey.objects.count(), 0)
-        self.assertEqual(self.complete("register", self.device.registration(options)).status_code, 400)
+        repeated = self.complete("register", self.device.registration(options))
+        self.assertEqual(repeated.status_code, 400)
+        self.assertEqual(repeated.json()["code"], "challenge_unavailable")
 
     def test_registration_rejects_backup_eligibility_and_requires_user_verification(self):
         for flags in (UP_UV | AuthenticatorData.FLAG.BE, AuthenticatorData.FLAG.UP):
@@ -359,6 +363,74 @@ class WebAuthnTests(TestCase):
         self.assertEqual(self.complete("login", payload, browser=browser).status_code, 200)
         key.refresh_from_db()
         self.assertEqual(key.counter, 4)
+
+    def test_key_check_uses_discovery_and_still_requires_the_selected_key(self):
+        registration = self.begin("register", {"label": "Schlüssel"})
+        self.assertEqual(self.complete("register", self.device.registration(registration)).status_code, 200)
+        key = SecurityKey.objects.get()
+        handle = websafe_encode(key.account.handle.bytes)
+
+        other = VirtualAuthenticator()
+        other_registration = self.begin("register", {"label": "Anderer Schlüssel"})
+        self.assertEqual(self.complete("register", other.registration(other_registration)).status_code, 200)
+
+        for device, supplied_handle in ((self.device, None), (other, handle)):
+            with self.subTest(device=device, handle=supplied_handle):
+                options = self.begin("test", {"key": key.pk})
+                self.assertFalse(options["publicKey"].get("allowCredentials"))
+                self.assertEqual(options["publicKey"]["userVerification"], "required")
+                payload = device.assertion(options, counter=1, user_handle=supplied_handle)
+                response = self.complete("test", payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["code"], "rejected")
+                self.assertFalse(SecurityKey.objects.filter(tested_at__isnull=False).exists())
+                self.assertFalse(SecurityKey.objects.exclude(counter=0).exists())
+
+        options = self.begin("test", {"key": key.pk})
+        payload = self.device.assertion(options, counter=1, user_handle=handle)
+        self.assertEqual(self.complete("test", payload).status_code, 200)
+        self.assertEqual(list(SecurityKey.objects.filter(tested_at__isnull=False)), [key])
+
+    def test_key_only_login_rejects_invalid_assertions_without_identifying_the_cause(self):
+        account = account_fixture("existing-user")
+        key = SecurityKey.objects.create(
+            account=account, label="Bestehender Schlüssel",
+            credential=bytes(self.device.credential_data(uuid.uuid4().bytes)),
+            credential_hash=digest(self.device.raw_id), tested_at=timezone.now(),
+        )
+        handle = websafe_encode(account.handle.bytes)
+        browser = https_client()
+        attempts = [
+            (self.device, {"user_handle": None}),
+            (self.device, {"user_handle": websafe_encode(uuid.uuid4().bytes)}),
+            (self.device, {"flags": AuthenticatorData.FLAG.UP}),
+            (self.device, {"origin": "https://other.example"}),
+            (VirtualAuthenticator(), {}),
+        ]
+        for device, assertion_options in attempts:
+            with self.subTest(options=assertion_options):
+                options = self.begin("login", browser=browser)
+                arguments = {"user_handle": handle, **assertion_options}
+                payload = device.assertion(options, counter=1, **arguments)
+                response = self.complete("login", payload, browser=browser)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {
+                    "code": "rejected", "error": "Sicherheitsschlüssel-Vorgang fehlgeschlagen.",
+                })
+                self.assertNotIn("_auth_user_id", browser.session)
+                key.refresh_from_db()
+                self.assertEqual(key.counter, 0)
+
+        options = self.begin("login", browser=browser)
+        self.assertFalse(options["publicKey"].get("allowCredentials"))
+        self.assertEqual(options["publicKey"]["rpId"], HOST)
+        self.assertEqual(options["publicKey"]["timeout"], 90_000)
+        payload = self.device.assertion(options, counter=1, user_handle=handle)
+        Challenge.objects.filter(pk=options["challenge_id"]).update(expires_at=timezone.now())
+        response = self.complete("login", payload, browser=browser)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "challenge_unavailable")
+        self.assertNotIn("_auth_user_id", browser.session)
 
     def test_personal_enrollment_without_key_then_register_key(self):
         self.setup_post("totp_start")
@@ -400,7 +472,9 @@ class WebAuthnTests(TestCase):
         key = SecurityKey.objects.get()
         self.assertIsNone(key.enrollment_id)
         options = self.begin("test", {"key": key.pk})
-        response = self.complete("test", self.device.assertion(options, counter=1))
+        response = self.complete("test", self.device.assertion(
+            options, counter=1, user_handle=websafe_encode(account.handle.bytes),
+        ))
         self.assertEqual(response.status_code, 200, response.content)
         key.refresh_from_db()
         self.assertIsNotNone(key.tested_at)
@@ -457,7 +531,7 @@ class WebAuthnTests(TestCase):
         self.assertContains(security, 'data-webauthn="test"')
         self.assertNotContains(security, old_key.label)
         options = self.begin("test", {"key": key.pk})
-        checked = self.complete("test", self.device.assertion(options, counter=2))
+        checked = self.complete("test", self.device.assertion(options, counter=2, user_handle=handle))
         self.assertEqual(checked.json(), {"redirect": reverse("accounts:login")})
         key.refresh_from_db()
         self.assertIsNotNone(key.tested_at)
@@ -487,7 +561,9 @@ class WebAuthnTests(TestCase):
             self.assertIsNone(self.setup_post("issue_codes", browser).context.get("codes"))
             key = SecurityKey.objects.get(account=account, label=label)
             options = self.begin("test", {"key": key.pk}, browser)
-            response = self.complete("test", device.assertion(options, counter=1), browser)
+            response = self.complete("test", device.assertion(
+                options, counter=1, user_handle=websafe_encode(account.handle.bytes),
+            ), browser)
             self.assertEqual(response.status_code, 200, response.content)
 
         receipt = self.setup_post("issue_codes", browser)
@@ -512,14 +588,15 @@ class WebAuthnTests(TestCase):
         response = self.complete("register", self.device.registration(options))
         self.assertEqual(response.status_code, 200, response.content)
         key = SecurityKey.objects.get()
+        handle = websafe_encode(key.account.handle.bytes)
         self.assertIsNone(key.tested_at)
 
         options = self.begin("test", {"key": key.pk})
         self.assertEqual(self.complete("test", self.device.assertion(
-            options, counter=1, flags=AuthenticatorData.FLAG.UP,
+            options, counter=1, flags=AuthenticatorData.FLAG.UP, user_handle=handle,
         )).status_code, 400)
         options = self.begin("test", {"key": key.pk})
-        response = self.complete("test", self.device.assertion(options, counter=1))
+        response = self.complete("test", self.device.assertion(options, counter=1, user_handle=handle))
         self.assertEqual(response.status_code, 200, response.content)
 
         response = self.setup_post("issue_codes")
@@ -534,7 +611,6 @@ class WebAuthnTests(TestCase):
         self.assertTrue(Account.objects.get().user.is_active)
         self.assertTrue(Account.objects.get().user.password.startswith("argon2$"))
 
-        handle = websafe_encode(Account.objects.get().handle.bytes)
         options = self.begin("login")
         assertion = self.device.assertion(options, counter=2, rp_hash=bytes(32), user_handle=handle)
         self.assertEqual(self.complete("login", assertion).status_code, 400)

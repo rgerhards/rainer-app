@@ -39,6 +39,14 @@ from .services import (
 )
 
 UV_REQUIRED = UserVerificationRequirement.REQUIRED
+CHALLENGE_LIFETIME = timedelta(seconds=90)
+REJECTION_MESSAGES = {
+    "rejected": "Sicherheitsschlüssel-Vorgang fehlgeschlagen.",
+    "forbidden": "Dieser Sicherheitsschlüssel-Vorgang ist derzeit nicht verfügbar.",
+    "rate_limited": "Zu viele Anfragen. Bitte später erneut versuchen.",
+    "invalid_label": "Gib dem Sicherheitsschlüssel einen Namen.",
+    "challenge_unavailable": "Der Vorgang ist nicht mehr gültig. Bitte starte ihn erneut.",
+}
 BACKUP_FLAGS = AuthenticatorData.FLAG.BE | AuthenticatorData.FLAG.BS
 CEREMONY_ERRORS = (
     AssertionError, KeyError, TypeError, ValueError, IndexError,
@@ -63,12 +71,12 @@ def server():
         attestation=AttestationConveyancePreference.NONE,
         verify_origin=lambda supplied: supplied == origin,
     )
-    service.timeout = 90_000
+    service.timeout = int(CHALLENGE_LIFETIME.total_seconds() * 1000)
     return service
 
 
-def rejected(message="Sicherheitsschlüssel-Vorgang fehlgeschlagen.", status=400):
-    return JsonResponse({"error": message}, status=status)
+def rejected(code="rejected", status=400):
+    return JsonResponse({"error": REJECTION_MESSAGES[code], "code": code}, status=status)
 
 
 def session_scope(request):
@@ -108,18 +116,18 @@ def candidate_keys(account, enrollment):
 @sensitive_variables("body")
 def begin(request, purpose):
     if not request.is_secure():
-        return rejected(status=403)
+        return rejected("forbidden", 403)
     account = getattr(request, "account", None)
     enrollment = None
     if purpose in ("register", "test"):
         account, enrollment = registration_context(request)
         if account is None:
-            return rejected(status=403)
+            return rejected("forbidden", 403)
     elif purpose != "login" or (request.session.get("enrollment") and account is None):
-        return rejected(status=403)
+        return rejected("forbidden", 403)
 
     if rate_limited(request, "webauthn_begin", account):
-        return rejected("Zu viele Anfragen. Bitte später erneut versuchen.", 429)
+        return rejected("rate_limited", 429)
     try:
         body = ceremony_payload(request)
         service = server()
@@ -131,7 +139,7 @@ def begin(request, purpose):
         if purpose == "register":
             label = body.get("label", "").strip()
             if not 1 <= len(label) <= 80:
-                return rejected("Gib dem Sicherheitsschlüssel einen Namen.")
+                return rejected("invalid_label")
             keys = SecurityKey.objects.filter(revoked=False)
             if enrollment is not None:
                 keys = keys.exclude(account=account, enrollment__isnull=True)
@@ -146,17 +154,15 @@ def begin(request, purpose):
                 authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
             )
             details["label"] = label
-        elif purpose == "test":
-            key = candidate_keys(account, enrollment).filter(
-                pk=int(body["key"]), tested_at__isnull=True
-            ).first()
-            if not key:
-                return rejected()
-            details["key"] = key.pk
-            options, state = service.authenticate_begin(
-                [AttestedCredentialData(bytes(key.credential))], UV_REQUIRED
-            )
         else:
+            if purpose == "test":
+                key = candidate_keys(account, enrollment).filter(
+                    pk=int(body["key"]), tested_at__isnull=True
+                ).first()
+                if not key:
+                    return rejected()
+                details["key"] = key.pk
+            # Test the selected key using the same discoverable request as login.
             options, state = service.authenticate_begin(user_verification=UV_REQUIRED)
     except CEREMONY_ERRORS:
         return rejected()
@@ -166,7 +172,7 @@ def begin(request, purpose):
     Challenge.objects.filter(expires_at__lte=now).delete()
     challenge = Challenge.objects.create(
         purpose=purpose, session_hash=scope, details={**details, "state": state},
-        expires_at=now + timedelta(seconds=90),
+        expires_at=now + CHALLENGE_LIFETIME,
     )
     return JsonResponse({"challenge_id": str(challenge.pk), **dict(options)})
 
@@ -207,7 +213,7 @@ def register(account, enrollment, details, credential):
 
 
 def verified_assertion(response, state, account, key):
-    if response.response.user_handle not in (None, account.handle.bytes):
+    if response.response.user_handle != account.handle.bytes:
         raise ValueError("The user handle does not match.")
     check_client_data(response.response.client_data)
     server().authenticate_complete(
@@ -252,13 +258,13 @@ def resolve_login(request, details, response):
     if request.user.is_authenticated and key.account.user_id != request.user.pk:
         return rejected()
     if rate_limited(request, "webauthn_finish", key.account):
-        return rejected("Zu viele Anfragen. Bitte später erneut versuchen.", 429)
+        # A credential-specific throttle must not identify an eligible credential.
+        return rejected()
     with transaction.atomic():
         account = lock_account(key.account_id)
         key = candidate_keys(account, None).filter(pk=key.pk, tested_at__isnull=False).first()
         if (
             not key
-            or response.response.user_handle != account.handle.bytes
             or not account.user.is_active
             or (details["epoch"] is not None and details["epoch"] != account.epoch)
         ):
@@ -277,12 +283,12 @@ def resolve_login(request, details, response):
 @sensitive_variables("body")
 def complete(request, purpose):
     if not request.is_secure():
-        return rejected(status=403)
+        return rejected("forbidden", 403)
     try:
         body = ceremony_payload(request)
         challenge = consume_challenge(request, purpose, body["challenge_id"])
         if not challenge:
-            return rejected()
+            return rejected("challenge_unavailable")
         details = challenge.details
         if purpose == "login":
             response = AuthenticationResponse.from_dict(body["credential"])
@@ -290,7 +296,7 @@ def complete(request, purpose):
         with transaction.atomic():
             account, enrollment = locked_context(request, details)
             if account is None:
-                return rejected(status=403)
+                return rejected("forbidden", 403)
             if purpose == "register":
                 register(account, enrollment, details, body["credential"])
             elif purpose == "test":
