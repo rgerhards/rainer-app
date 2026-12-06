@@ -1,7 +1,8 @@
 import os
 import time
 from collections import deque
-from datetime import date, timedelta
+from datetime import date, datetime, time as wall_time, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 from django.db import transaction
@@ -18,9 +19,11 @@ PAGE_BUDGET = 26
 WINDOW_PAGE_LIMIT = 250
 WINDOW_RESTART_LIMIT = 3
 BLOCKED_ERRORS = {Error.PAGE_BLOCKED, Error.WINDOW_SIZE}
-REFRESH_INTERVAL = timedelta(hours=4)
 FIRST_SUPPORTED_DAY = date(2009, 1, 1)
 ACCESS_CHANGED = "Der Abruf wurde abgebrochen, weil sich der Zugang geändert hat."
+BERLIN = ZoneInfo("Europe/Berlin")
+FIRST_HOURLY_REFRESH = 8
+LAST_HOURLY_REFRESH = 22
 
 
 def archive_start():
@@ -33,36 +36,136 @@ def archive_start():
         raise HealthError(Error.CONFIG) from None
 
 
-def next_window(stream, spec, first_day, now):
+def morning_cutoff(now):
+    berlin_now = now.astimezone(BERLIN)
+    day = berlin_now.date()
+    if berlin_now.time() < wall_time(7, 30):
+        day -= timedelta(days=1)
+    while day.weekday() > 4:
+        day -= timedelta(days=1)
+    return datetime.combine(day, wall_time(7, 30), BERLIN)
+
+
+def fresh_cutoff(now):
+    berlin_now = now.astimezone(BERLIN)
+    day = berlin_now.date()
+    hour = min(berlin_now.hour, LAST_HOURLY_REFRESH)
+    if hour < FIRST_HOURLY_REFRESH:
+        day -= timedelta(days=1)
+        hour = LAST_HOURLY_REFRESH
+    return max(datetime.combine(day, wall_time(hour), BERLIN), morning_cutoff(now))
+
+
+def fresh_target(now):
+    return fresh_cutoff(now).date() + timedelta(days=1)
+
+
+def refresh_due(fresh_until, last_fresh_at, now):
+    return (
+        fresh_until is None or fresh_until < fresh_target(now) or last_fresh_at is None
+        or last_fresh_at < fresh_cutoff(now)
+    )
+
+
+def fresh_checkpoint(owner):
+    """Return pending fresh checkpoints without reading encrypted data."""
+    now = timezone.now()
+    streams = {
+        row[0]: row[1:] for row in ArchiveStream.objects.filter(
+            connection__owner=owner, connection__archive_authorized=True, kind__in=STREAMS,
+        ).values_list(
+            "kind", "fresh_until", "last_fresh_at", "window_backfill", "window_start", "window_end", "page_number",
+        )
+    }
+    pending = []
+    for kind in STREAMS:
+        fresh_until, last_fresh_at, historical, start, end, page = streams.get(
+            kind, (None, None, False, None, None, 0),
+        )
+        if refresh_due(fresh_until, last_fresh_at, now) or (start and not historical):
+            pending.append((kind, fresh_until, None if historical else (start, end, page)))
+    return pending
+
+
+def next_window(stream, spec, first_day, now, *, historical=False):
     if stream.last_error in BLOCKED_ERRORS:
         return None
     if stream.window_start is not None:
         return stream.window_start, stream.window_end, stream.window_backfill
 
-    next_day = now.date() + timedelta(days=1)
     span = timedelta(days=spec.days)
     overlap = timedelta(days=min(7, spec.days - 1))
+    if historical:
+        if stream.history_before is not None and stream.history_before > first_day:
+            return max(first_day, stream.history_before - span), stream.history_before, True
+        return None
     if stream.fresh_until is None:
+        next_day = now.date() + timedelta(days=1)
         return max(first_day, next_day - overlap), next_day, False
-    has_history = stream.history_before > first_day
-    if has_history and stream.prefer_history:
-        return max(first_day, stream.history_before - span), stream.history_before, True
-    if stream.fresh_until < next_day or now - stream.last_fresh_at >= REFRESH_INTERVAL:
+    if refresh_due(stream.fresh_until, stream.last_fresh_at, now):
         start = max(first_day, stream.fresh_until - overlap)
-        return start, min(next_day, start + span), False
-    if has_history:
-        return max(first_day, stream.history_before - span), stream.history_before, True
+        return start, min(fresh_target(now), start + span), False
     return None
+
+
+WINDOW_FIELDS = (
+    "window_start", "window_end", "window_backfill", "encrypted_page_token", "page_number", "window_restarts",
+    "last_error", "paused_backfill", "encrypted_paused_backfill_token",
+)
 
 
 @sensitive_variables()
 @transaction.atomic
-def ready_streams(connection, refresh_token, retry_blocked):
+def switch_to_fresh(connection, streams):
+    if current_connection(connection) is None:
+        return False
+    for stream in streams:
+        if not stream.window_backfill:
+            continue
+        stream.paused_backfill = {
+            "start": stream.window_start.isoformat(),
+            "end": stream.window_end.isoformat(),
+            "page_number": stream.page_number,
+            "restarts": stream.window_restarts,
+            "error": stream.last_error,
+        }
+        stream.encrypted_paused_backfill_token = stream.encrypted_page_token
+        stream.window_start = stream.window_end = stream.encrypted_page_token = None
+        stream.window_backfill = False
+        stream.page_number = stream.window_restarts = 0
+        stream.last_error = ""
+        stream.save(update_fields=WINDOW_FIELDS)
+    return True
+
+
+@sensitive_variables()
+@transaction.atomic
+def switch_to_history(connection, streams):
+    if current_connection(connection) is None:
+        return False
+    for stream in streams:
+        paused = stream.paused_backfill
+        if not paused:
+            continue
+        stream.window_start = date.fromisoformat(paused["start"])
+        stream.window_end = date.fromisoformat(paused["end"])
+        stream.window_backfill = True
+        stream.page_number = paused["page_number"]
+        stream.window_restarts = paused["restarts"]
+        stream.last_error = paused["error"]
+        stream.encrypted_page_token = stream.encrypted_paused_backfill_token
+        stream.paused_backfill = {}
+        stream.encrypted_paused_backfill_token = None
+        stream.save(update_fields=WINDOW_FIELDS)
+    return True
+
+
+@sensitive_variables()
+@transaction.atomic
+def ready_streams(connection, retry_blocked):
     current = current_connection(connection)
     if current is None:
         return None
-    current.encrypted_refresh_token = refresh_token
-    current.save(update_fields=["encrypted_refresh_token"])
     ArchiveStream.objects.bulk_create(
         [ArchiveStream(connection=current, kind=kind) for kind in STREAMS], ignore_conflicts=True,
     )
@@ -71,7 +174,22 @@ def ready_streams(connection, refresh_token, retry_blocked):
         streams.filter(last_error__in=BLOCKED_ERRORS).update(
             last_error="", page_number=0, window_restarts=0, encrypted_page_token=None, last_attempted_at=None,
         )
+        for stream in streams.filter(paused_backfill__error__in=BLOCKED_ERRORS):
+            stream.paused_backfill.update(error="", page_number=0, restarts=0)
+            stream.encrypted_paused_backfill_token = None
+            stream.save(update_fields=["paused_backfill", "encrypted_paused_backfill_token"])
     return deque(streams.order_by(F("last_attempted_at").asc(nulls_first=True), "pk"))
+
+
+@sensitive_variables()
+@transaction.atomic
+def save_refresh_token(connection, refresh_token):
+    current = current_connection(connection)
+    if current is None:
+        return False
+    current.encrypted_refresh_token = refresh_token
+    current.save(update_fields=["encrypted_refresh_token"])
+    return True
 
 
 @sensitive_variables()
@@ -110,7 +228,6 @@ def save_page(connection, stream, spec, window, points, next_token, cipher, inde
         stream.page_number = 0
         stream.window_restarts = 0
         stream.last_succeeded_at = now
-        stream.prefer_history = not backfill
         if backfill:
             stream.history_before = start
         else:
@@ -129,9 +246,9 @@ def save_failure(connection, stream, window, error):
         return False
     stream.last_attempted_at = timezone.now()
     stream.last_error = error.kind
+    stream.window_start, stream.window_end, stream.window_backfill = window
     if error.kind in {Error.PAGE_TOKEN, Error.WINDOW_SIZE}:
         start, end, backfill = window
-        stream.window_start, stream.window_end, stream.window_backfill = window
         stream.window_restarts += 1
         span = (end - start).days
         if span > 1 and (error.kind == Error.WINDOW_SIZE or stream.window_restarts >= 2):
@@ -182,27 +299,47 @@ def synchronize_archive(connection, client, retry_blocked=False):
         raise HealthError(Error.CONFIG)
     index_secret = decrypt(client.cipher, connection.encrypted_archive_key)
     deadline = time.monotonic() + SYNC_SECONDS
+    run_at = timezone.now()
     processed = 0
+    attempts = 0
     error = None
     missed_budget = False
     with requests.Session() as session:
-        access_token, refresh_token = client.refresh_access(session, connection.encrypted_refresh_token)
-        streams = ready_streams(connection, refresh_token, retry_blocked)
-        if streams is None:
+        access_token = None
+        streams = ready_streams(connection, retry_blocked)
+        if streams is None or not switch_to_fresh(connection, streams):
             return False, ACCESS_CHANGED
-        blocked = next((Error(stream.last_error) for stream in streams if stream.last_error in BLOCKED_ERRORS), None)
-        for _ in range(PAGE_BUDGET):
-            if not streams:
-                break
+        pending = deque(streams)
+        historical = False
+        while attempts < PAGE_BUDGET:
             if time.monotonic() >= deadline:
                 missed_budget = True
                 break
-            stream = streams.popleft()
+            if not pending:
+                if historical or error:
+                    break
+                # Every stream completed its fresh window as of run_at. Its checkpoint,
+                # rather than the command exit code or presence of pages, opens history.
+                if not switch_to_history(connection, streams):
+                    return False, ACCESS_CHANGED
+                pending = deque(streams)
+                historical = True
+            if not pending:
+                break
+            stream = pending.popleft()
             spec = STREAMS[stream.kind]
-            window = next_window(stream, spec, first_day, timezone.now())
+            if stream.last_error in BLOCKED_ERRORS:
+                error = error or HealthError(Error(stream.last_error))
+                continue
+            window = next_window(stream, spec, first_day, run_at, historical=historical)
             if window is None:
                 continue
+            if access_token is None:
+                access_token, refresh_token = client.refresh_access(session, connection.encrypted_refresh_token)
+                if not save_refresh_token(connection, refresh_token):
+                    return False, ACCESS_CHANGED
             start, end, _ = window
+            attempts += 1
             try:
                 page_token = decrypt(client.cipher, stream.encrypted_page_token) if stream.encrypted_page_token else ""
                 raw, next_token = request_page(session, access_token, google_id, spec, start, end, page_token, deadline)
@@ -233,12 +370,16 @@ def synchronize_archive(connection, client, retry_blocked=False):
                     break
             else:
                 processed += 1
-                streams.append(stream)
+                pending.append(stream)
 
     if not processed and missed_budget and error is None:
         error = HealthError(Error.LIMIT)
-    if error is None and blocked:
-        error = HealthError(blocked)
+    if error is None:
+        blocked = next((
+            stream.last_error for stream in streams if stream.last_error in BLOCKED_ERRORS
+        ), None)
+        if blocked:
+            error = HealthError(Error(blocked))
     if not finish(connection, processed, error):
         return False, ACCESS_CHANGED
     if error:

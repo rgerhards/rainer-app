@@ -315,7 +315,7 @@ class HealthTests(TestCase):
         synchronize_mock.assert_not_called()
         output = StringIO()
         call_command("sync_google_health", self.owner.username, stdout=output)
-        synchronize_mock.assert_called_once_with(self.owner, retry_blocked=False)
+        synchronize_mock.assert_called_once_with(self.owner, retry_blocked=False, archive_only=False)
         self.assertEqual(output.getvalue(), "Abgeglichen.\n")
 
     @patch("health.google.get_json")

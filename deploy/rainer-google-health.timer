@@ -1,0 +1,11 @@
+[Unit]
+Description=Google-Health-Abgleich alle dreißig Minuten prüfen
+
+[Timer]
+OnCalendar=*-*-* *:00,30:00 UTC
+OnCalendar=Mon..Fri *-*-* 07:30:00 Europe/Berlin
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

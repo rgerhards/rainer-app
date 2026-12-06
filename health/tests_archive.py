@@ -1,17 +1,20 @@
+import json
 import os
 from datetime import date, datetime, timedelta, timezone
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import Account
 
 from .archive_api import STREAMS, archive_key, civil_day, parse_point, request_page
-from .archive_sync import WINDOW_PAGE_LIMIT, next_window
+from .archive_sync import WINDOW_PAGE_LIMIT, fresh_cutoff, morning_cutoff, next_window, refresh_due
 from .google import Error, HealthError, data_cipher
 from .models import ArchiveMeasurement, ArchiveStream, GoogleHealthConnection
 from .sync import synchronize
@@ -67,20 +70,41 @@ class ArchiveAPITests(SimpleTestCase):
         self.assertEqual(parsed.payload["metrics"], {})
         self.assertEqual(parsed.payload["time"]["endUtcOffset"], "7200s")
 
-    def test_backfill_gets_a_turn_even_if_fresh_import_is_due_each_run(self):
-        now = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    def test_window_selection_reserves_history_for_the_historical_phase(self):
+        now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         stream = SimpleNamespace(
             window_start=None, fresh_until=now.date(), history_before=date(2026, 11, 1),
-            last_fresh_at=now - timedelta(days=1), prefer_history=True, last_error="",
+            last_fresh_at=now - timedelta(days=1), last_error="",
         )
         first = date(2026, 1, 1)
-        self.assertEqual(next_window(stream, STREAMS["heart-rate"], first, now), (
+        self.assertEqual(next_window(stream, STREAMS["heart-rate"], first, now, historical=True), (
             date(2026, 10, 29), date(2026, 11, 1), True,
         ))
-        stream.prefer_history = False
         self.assertEqual(next_window(stream, STREAMS["heart-rate"], first, now), (
             date(2026, 12, 3), date(2026, 12, 6), False,
         ))
+
+    def test_weekday_cutoff_uses_berlin_clock_in_summer_and_winter(self):
+        for month, day, utc_hour in ((1, 5, 6), (7, 6, 5)):
+            with self.subTest(month=month):
+                cutoff = datetime(2026, month, day, utc_hour, 30, tzinfo=timezone.utc)
+                latest = cutoff - timedelta(minutes=5)
+                tomorrow = cutoff.date() + timedelta(days=1)
+                self.assertFalse(refresh_due(tomorrow, latest, latest))
+                self.assertEqual(morning_cutoff(cutoff), cutoff)
+                self.assertTrue(refresh_due(tomorrow, latest, cutoff))
+                self.assertFalse(refresh_due(tomorrow, cutoff, cutoff))
+
+    def test_hourly_cutoff_includes_weekends_and_stops_at_22_berlin_time(self):
+        now = datetime(2026, 7, 5, 6, tzinfo=timezone.utc)
+        yesterday = now - timedelta(hours=10)
+        self.assertEqual(fresh_cutoff(now - timedelta(minutes=1)), yesterday)
+        self.assertEqual(fresh_cutoff(now), now)
+        tomorrow = now + timedelta(days=1, hours=-4)
+        final = now + timedelta(hours=14)
+        self.assertEqual(fresh_cutoff(tomorrow), final)
+        self.assertFalse(refresh_due(tomorrow.date(), final, tomorrow))
+        self.assertTrue(refresh_due(tomorrow.date(), final, tomorrow + timedelta(hours=4)))
 
 
 @override_settings(WEBAUTHN_ORIGIN="https://app.example.com")
@@ -110,6 +134,118 @@ class ArchiveSyncTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+
+    @patch("health.google.Client.refresh_access")
+    def test_scheduled_archive_sync_does_not_use_weight_only_grant(self, refresh_access):
+        self.connection.archive_authorized = False
+        self.connection.save(update_fields=["archive_authorized"])
+        with self.assertRaisesMessage(CommandError, "keine Archivfreigabe"):
+            call_command("sync_google_health", self.owner.username, archive_only=True)
+        refresh_access.assert_not_called()
+        self.connection.refresh_from_db()
+        self.assertIsNone(self.connection.last_started_at)
+
+    @patch("health.management.commands.google_health_sync_status.timezone.now")
+    @patch("health.google.Client.refresh_access")
+    def test_status_distinguishes_incomplete_and_blocked_from_completed_history(self, refresh_access, now):
+        now.return_value = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+        last_day = now.return_value.date()
+        first_day = date(2020, 1, 1)
+        weight = ArchiveStream.objects.create(
+            connection=self.connection, kind="weight", history_before=first_day,
+            fresh_until=last_day + timedelta(days=1), last_fresh_at=now.return_value,
+        )
+        pulse = ArchiveStream.objects.create(
+            connection=self.connection, kind="heart-rate", history_before=last_day, fresh_until=last_day,
+            window_start=last_day - timedelta(days=1), window_end=last_day, window_backfill=True,
+            page_number=3, last_error=Error.PAGE_BLOCKED,
+            encrypted_page_token=self.cipher.encrypt(b"synthetic-private-cursor"),
+        )
+
+        def read_status():
+            output = StringIO()
+            call_command("google_health_sync_status", self.owner.username, stdout=output)
+            self.assertNotIn("token", output.getvalue())
+            self.assertNotIn(self.owner.username, output.getvalue())
+            return json.loads(output.getvalue())
+
+        status = read_status()
+        streams = {stream["kind"]: stream for stream in status["streams"]}
+        self.assertFalse(status["history_complete"])
+        self.assertTrue(status["any_blocked"])
+        self.assertTrue(status["any_refresh_due"])
+        self.assertEqual(len(streams), len(STREAMS))
+        self.assertTrue(streams["weight"]["history_complete"])
+        self.assertFalse(streams["weight"]["refresh_due"])
+        self.assertEqual(streams["heart-rate"]["last_error"], Error.PAGE_BLOCKED)
+        self.assertEqual(streams["heart-rate"]["window_pages_saved"], 3)
+        self.assertIsNone(streams["sleep"]["history_before"])
+
+        pulse.delete()
+        with patch.dict(STREAMS, {"weight": STREAMS["weight"]}, clear=True):
+            weight.last_fresh_at -= timedelta(hours=5)
+            weight.save(update_fields=["last_fresh_at"])
+            status = read_status()
+            self.assertTrue(status["history_complete"])
+            self.assertFalse(status["any_blocked"])
+            self.assertTrue(status["any_refresh_due"])
+        refresh_access.assert_not_called()
+
+    @patch.dict(STREAMS, {"weight": STREAMS["weight"], "heart-rate": STREAMS["heart-rate"]}, clear=True)
+    @patch("health.archive_sync.PAGE_BUDGET", 2)
+    @patch("health.archive_sync.request_page")
+    @patch("health.google.Client.refresh_access")
+    def test_scheduled_run_puts_all_fresh_pages_before_existing_history(self, refresh_access, request_page_mock):
+        refresh_access.return_value = ("synthetic", self.connection.encrypted_refresh_token)
+        history_end = self.day - timedelta(days=10)
+        history_start = history_end - timedelta(days=3)
+        pulse_stream = ArchiveStream.objects.create(
+            connection=self.connection, kind="heart-rate", history_before=history_end,
+            fresh_until=self.day + timedelta(days=1),
+            window_start=history_start, window_end=history_end, window_backfill=True, page_number=3,
+            encrypted_page_token=self.cipher.encrypt(b"historical-cursor"),
+        )
+        request_page_mock.side_effect = (([], "fresh-cursor"), ([], ""), ([], ""), ([], "more-history"))
+
+        call_command("sync_google_health", self.owner.username, scheduled=True, stdout=StringIO())
+        self.assertEqual([call.args[6] for call in request_page_mock.call_args_list], [
+            "", "", "fresh-cursor", "historical-cursor",
+        ])
+        self.assertEqual(request_page_mock.call_args.args[4:6], (history_start, history_end))
+        pulse_stream.refresh_from_db()
+        self.assertEqual(pulse_stream.page_number, 4)
+        self.assertEqual(pulse_stream.paused_backfill, {})
+
+    @patch.dict(STREAMS, {"heart-rate": STREAMS["heart-rate"]}, clear=True)
+    @patch("health.archive_sync.request_page")
+    @patch("health.google.Client.refresh_access")
+    def test_fresh_rate_limit_persists_both_checkpoints_without_resuming_history(self, refresh_access, request_page_mock):
+        refresh_access.return_value = ("synthetic", self.connection.encrypted_refresh_token)
+        stream = ArchiveStream.objects.create(
+            connection=self.connection, kind="heart-rate", history_before=self.day, fresh_until=self.day,
+            window_start=self.day - timedelta(days=3), window_end=self.day, window_backfill=True, page_number=2,
+            encrypted_page_token=self.cipher.encrypt(b"historical-cursor"),
+        )
+        request_page_mock.side_effect = ([], "current-cursor"), HealthError(Error.RATE_LIMIT, 60)
+        with self.assertRaisesMessage(CommandError, str(HealthError(Error.RATE_LIMIT))):
+            call_command("sync_google_health", self.owner.username, scheduled=True, stdout=StringIO())
+        stream.refresh_from_db()
+        self.assertEqual(request_page_mock.call_count, 2)
+        self.assertFalse(stream.window_backfill)
+        self.assertEqual(self.cipher.decrypt(bytes(stream.encrypted_page_token)), b"current-cursor")
+        self.assertEqual(self.cipher.decrypt(bytes(stream.encrypted_paused_backfill_token)), b"historical-cursor")
+        self.assertEqual(stream.paused_backfill["page_number"], 2)
+
+    @patch.dict(STREAMS, {"weight": STREAMS["weight"]}, clear=True)
+    @patch("health.archive_sync.timezone.now", return_value=datetime(2026, 7, 5, 6, 30, tzinfo=timezone.utc))
+    @patch("health.google.Client.refresh_access")
+    def test_idle_maintenance_tick_does_not_make_an_oauth_request(self, refresh_access, now):
+        ArchiveStream.objects.create(
+            connection=self.connection, kind="weight", history_before=date(2020, 1, 1),
+            fresh_until=now.return_value.date() + timedelta(days=1), last_fresh_at=now.return_value,
+        )
+        call_command("sync_google_health", self.owner.username, scheduled=True, stdout=StringIO())
+        refresh_access.assert_not_called()
 
     @patch.dict(STREAMS, {"heart-rate": STREAMS["heart-rate"]}, clear=True)
     @patch("health.archive_sync.PAGE_BUDGET", 1)

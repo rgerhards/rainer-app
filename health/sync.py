@@ -12,8 +12,11 @@ SYNC_LEASE = timedelta(minutes=2)
 
 
 @transaction.atomic
-def start(owner):
-    connection = GoogleHealthConnection.objects.select_for_update().filter(owner=owner).first()
+def start(owner, *, archive_only=False):
+    connections = GoogleHealthConnection.objects.select_for_update().filter(owner=owner)
+    if archive_only:
+        connections = connections.filter(archive_authorized=True)
+    connection = connections.first()
     if connection is None:
         return None
     now = timezone.now()
@@ -83,9 +86,11 @@ def complete(connection, weights, refresh_token, cipher):
 
 
 @sensitive_variables()
-def synchronize(owner, *, retry_blocked=False):
-    connection = start(owner)
+def synchronize(owner, *, retry_blocked=False, archive_only=False):
+    connection = start(owner, archive_only=archive_only)
     if connection is None:
+        if archive_only:
+            return False, "Es besteht keine Archivfreigabe, ein Abruf läuft bereits oder Google bittet um eine Pause."
         return False, "Es besteht keine Verbindung, ein Abruf läuft bereits oder Google bittet um eine Pause."
     try:
         client = Client.from_env(legacy=not connection.archive_authorized)

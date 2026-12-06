@@ -69,6 +69,8 @@ class ArchiveStream(models.Model):
     encrypted_page_token = models.BinaryField(null=True)
     page_number = models.PositiveIntegerField(default=0)
     window_restarts = models.PositiveIntegerField(default=0)
+    paused_backfill = models.JSONField(default=dict, blank=True)
+    encrypted_paused_backfill_token = models.BinaryField(null=True)
     last_attempted_at = models.DateTimeField(null=True)
     last_succeeded_at = models.DateTimeField(null=True)
     last_fresh_at = models.DateTimeField(null=True)

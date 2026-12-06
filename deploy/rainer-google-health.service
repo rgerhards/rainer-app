@@ -1,0 +1,15 @@
+[Unit]
+Description=Google-Health-Archiv der Rainer-App abgleichen
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/homeserver-core/system/compose/rainerapp
+EnvironmentFile=/etc/rainerapp/google-health-sync.env
+ExecStart=/usr/bin/flock --shared --nonblock --conflict-exit-code 75 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker compose exec -T app python manage.py sync_google_health --scheduled -- ${RAINER_HEALTH_USERNAME}
+SuccessExitStatus=75
+TimeoutStartSec=120s
+StandardOutput=null
+StandardError=null

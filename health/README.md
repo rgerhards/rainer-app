@@ -14,7 +14,7 @@ Das optionale Django-Modul „Gesundheit“ archiviert Körpergewicht, Schlafsit
    | `GOOGLE_HEALTH_CLIENT_ID` | Client-ID der Webanwendung |
    | `GOOGLE_HEALTH_CLIENT_SECRET` | Zugehöriges OAuth-Clientgeheimnis |
    | `GOOGLE_HEALTH_FERNET_KEYS` | Eigene mit `cryptography.fernet.Fernet.generate_key()` erzeugte Schlüssel, bei Rotation aktueller zuerst |
-   | `GOOGLE_HEALTH_ARCHIVE_START` | Optionales ältestes Archivdatum im Format `JJJJ-MM-TT`. Standard ist `2009-01-01`. Ein Datum nahe der ersten Nutzung verkürzt den historischen Abruf. |
+| `GOOGLE_HEALTH_ARCHIVE_START` | Optionales ältestes Archivdatum im Format `JJJJ-MM-TT`. Standard und frühestes unterstütztes Datum ist `2009-01-01`. |
    | `GOOGLE_HEALTH_LEGACY_CLIENT_ID` und `GOOGLE_HEALTH_LEGACY_CLIENT_SECRET` | Beim Wechsel zu Personal die bisherigen Zugangsdaten zusätzlich eintragen, solange die alte Nur-Gewicht-Freigabe in Betrieb bleiben soll. Beide Werte gemeinsam setzen. |
 
 4. Im Modul „Gesundheit“ die Hinweise zur Datennutzung lesen, Google Health verbinden und den ersten Abruf auslösen.
@@ -28,7 +28,7 @@ Die Anwendung verschlüsselt Messzeit, Quelle, Messwert, Google-Health-ID, Refre
 1. Das freigegebene Anwendungsimage auf einer separaten Test-VM mit eigener PostgreSQL-Datenbank und aktivem Modul prüfen. Den Testlauf mit den simulierten Google-Antworten und einen HTTPS-Aufruf des Moduls mit einem Testkonto durchführen.
 2. Vor dem Update PostgreSQL sichern und die bisherige Image-Version und Laufzeitkonfiguration für einen Rückwechsel festhalten. Im Compose-Verzeichnis das getestete Image für `app` konfigurieren. Die Module und Google-Einstellungen in der geschützten `/etc/rainerapp/app.env` setzen. Der Container benötigt ausgehenden HTTPS-Zugriff auf `oauth2.googleapis.com` und `health.googleapis.com`.
 3. Migration und Deployment-Check mit dem aktualisierten Image ausführen und danach `app` neu erstellen. Anschließend die Anmeldung und den Einstieg „Gesundheit“ über den regulären HTTPS-Namen prüfen. [Betriebsanleitung](../deploy/README.md)
-4. Nach Einwilligung den ersten Abruf im Modul auslösen. Nach einem erfolgreichen Wiederholungsabruf kann der tägliche Abruf eingerichtet werden.
+4. Nach Einwilligung den ersten Abruf im Modul auslösen. Nach einem erfolgreichen Wiederholungsabruf kann der regelmäßige Abruf eingerichtet werden.
 
 ## Abgleich und Löschung
 
@@ -40,17 +40,30 @@ Schritte werden als separate Google-Summen pro Ortsdatum und UTC-Stunde gespeich
 
 Über „Verbindung und Daten entfernen“ lassen sich der lokale Zugang und alle dazu gespeicherten Messwerte löschen. Originale bei Google bleiben erhalten. Die Google-Freigabe kann zusätzlich unter den [Drittanbieter-Verbindungen des Google-Kontos](https://myaccount.google.com/connections) widerrufen werden. Bei einem Wechsel des Google-Kontos muss die bestehende Zuordnung zuerst über diesen Löschdialog entfernt werden.
 
-## Regelmäßiger Abruf
+## Regelmäßiger Abruf mit Compose
 
-Nach erfolgreichem ersten Abruf kann der Betreiber den folgenden Befehl für genau die angegebene User-ID regelmäßig ausführen. Er verwendet die bereits erteilte Freigabe und schreibt nur einen technischen Status. Jeder Lauf ist begrenzt. Mehrjährige Historien können viele Läufe benötigen, vor allem bei der Herzfrequenz. Ein Fehler erzeugt einen von null verschiedenen Exitcode. Zugangsdaten kommen aus der geschützten Laufzeitkonfiguration.
+Für grfcloud liegen [Service](../deploy/rainer-google-health.service) und [Timer](../deploy/rainer-google-health.timer) bei. In `/etc/rainerapp/google-health-sync.env` die Zeile `RAINER_HEALTH_USERNAME=BENUTZER` mit der persönlichen Rainer-User-ID hinterlegen und die Datei auf root und Modus 0600 beschränken. Die Unit benötigt Zugriff auf Docker und verwendet die bestehende Konfiguration im laufenden App-Container. OAuth-Zugangsdaten bleiben in der geschützten App-Umgebung. Auf anderen Compose-Installationen das Arbeitsverzeichnis und bei Bedarf den Lockpfad an die Deployment-Konfiguration anpassen.
+
+Der Importpfad besteht aus systemd, Docker Compose, dem Django-Befehl `sync_google_health`, der Google-OAuth- und Health-API sowie PostgreSQL. Feste Programmregeln bestimmen Datentypen, Zeitfenster und Wiederanlauf. Der Dienst arbeitet ohne KI, Codex oder Sprachmodell.
+
+Nach bestätigter Archivfreigabe, angewandten Migrationen und erfolgreichem manuellem Wiederholungsabruf beide Dateien nach `/etc/systemd/system/` installieren, `systemctl daemon-reload` ausführen und `systemctl enable --now rainer-google-health.timer` aufrufen. Der Timer startet zur vollen und halben Stunde in UTC. Die App plant die Aktualisierung täglich stündlich von 08:00 bis einschließlich 22:00 Uhr und zusätzlich montags bis freitags um 07:30 Uhr, jeweils in `Europe/Berlin`. Der Termin bestimmt den Start des Abrufs. Wann Google die aktuellen Daten liefert, hängt von Google und den Geräten ab. Nach ausgeschaltetem Host holt systemd einen verpassten Termin einmal nach. Der Dienst hält während des Abrufs eine geteilte Sperre auf derselben Datei, die Deployments exklusiv verwenden. Ist die Datei exklusiv gesperrt, wartet der Abruf bis zum nächsten Termin. systemd startet dieselbe Unit nicht parallel. Die Anwendung schützt dieselbe Verbindung zusätzlich gegen einen gleichzeitigen manuellen Abruf.
+
+Status ohne Google-Anfrage im Compose-Verzeichnis abrufen. Für einen außerplanmäßigen Abruf den Service starten, damit auch dieser Lauf die Deployment-Sperre verwendet.
 
 ```sh
-docker compose run --rm -T app python manage.py sync_google_health BENUTZER
+docker compose exec -T app python manage.py google_health_sync_status -- BENUTZER
+systemctl start rainer-google-health.service
 ```
 
-Wiederholt abgebrochene Eintagesfenster bleiben mit sichtbarem Fehler stehen. Andere Datentypen laufen weiter. „Messwerte abrufen“ oder ein einmaliger Aufruf mit `--retry-blocked` startet einen erneuten Versuch für blockierte Fenster.
+Ein Paket verarbeitet höchstens 26 Seiten innerhalb eines Abrufbudgets von 35 Sekunden. Jede abgeschlossene Seite und ihr Cursor werden gemeinsam gespeichert. Falls ein erfolgreiches Paket frische Fenster teilweise vorangebracht hat, setzt der Dienst einmal sofort mit einem zweiten begrenzten Paket fort. Ein Fehler in der aktuellen Phase hält die historische Phase für diesen Termin geschlossen. Bei einem Google-Ratenlimit endet das Paket unmittelbar. Weitere Pakete folgen im festen Halbstundentakt.
 
-In einer Installation mit systemd kann eine `Type=oneshot`-Unit unter dem bestehenden, unprivilegierten Anwendungsbenutzer laufen. Sie verwendet dieselbe geschützte Umgebung und dasselbe Arbeitsverzeichnis wie die Web-App. Als `ExecStart` den vollständigen Pfad zum Python der Anwendung mit `manage.py sync_google_health BENUTZER` eintragen. Im zugehörigen Timer `OnCalendar=daily` und `Persistent=true` setzen. Bei einer Compose-Installation den gezeigten Befehl über die vorhandene Docker-Betriebsidentität im Compose-Verzeichnis planen. Den Timer erst nach Prüfung des manuellen Ablaufs und für das dafür freigegebene Konto einschalten.
+Die App zieht zuerst alle zum jüngsten Aktualisierungstermin fälligen Fenster nach. Dazu zählen auch offene Seiten aus einem früheren Lauf. Erst wenn die Checkpoints aller Datentypen vollständig aktuell sind, setzt die App historische Fenster fort. Die geschützten historischen Cursor bleiben beim Wechsel zur aktuellen Phase gespeichert. Sobald für beide Phasen keine Arbeit ansteht, endet der halbstündliche Dienstlauf ohne OAuth- oder Health-API-Aufruf. Bei einem Google-Ratenlimit speichert die App einen Wiederanlaufzeitpunkt zwischen einer Minute und einer Stunde. Termine in dieser Pause starten keine weitere Google-Anfrage. Bei vorübergehenden Fehlern setzt der nächste berechtigte Termin am gespeicherten Stand fort. Die Dauer der Aufholung hängt vor allem von der Anzahl verfügbarer Pulsseiten, der Antwortzeit und den Google-Limits ab.
+
+Wiederholt abgebrochene Eintagesfenster bleiben blockiert. Andere Datentypen laufen weiter. Nach Prüfung des Status kann „Messwerte abrufen“ ein blockiertes Fenster einmal erneut versuchen. Für einen manuellen CLI-Versuch im Compose-Verzeichnis unter der geteilten Deployment-Sperre `docker compose exec -T app python manage.py sync_google_health --archive-only --retry-blocked -- BENUTZER` ausführen. Der Timer setzt diese Blockaden nicht zurück. Der Dienst protokolliert nur den systemd-Laufstatus. Ein Fehler des Befehls führt zu einem fehlgeschlagenen Lauf. Der Dienst unterdrückt die Befehlsausgabe einschließlich möglicher Tracebacks.
+
+Der Statusbefehl liefert JSON mit Startdatum, Abrufzeitpunkten, Fehlercodes und Abfragefenstern pro Datentyp. Zugangsdaten, Seitencursor und Messwerte fehlen in der Ausgabe. `history_complete` ist wahr, wenn jeder unterstützte Datentyp ein erstes aktuelles Fenster abgeschlossen hat, seine historische Abdeckung das konfigurierte Startdatum erreicht und kein historisches Fenster offen ist. `any_blocked`, die Fehlercodes und `any_refresh_due` zeigen getrennt, ob ein Fenster blockiert ist und ob neuere Daten zur Aktualisierung anstehen. Ein pausiertes historisches Fenster erscheint unter `paused_backfill`. Fensterenden sind exklusiv. Google-Zeitstempelreihen verwenden UTC, während Google für lokale Tagesreihen und Sitzungen lokale Kalendertage liefert.
+
+Die Abdeckung beginnt standardmäßig am 1. Januar 2009 und beschreibt die bei Google abgefragten Fenster. Google und die Geräte bestimmen, welche älteren Messwerte verfügbar sind. Der Folgeabruf erfasst späte Korrekturen innerhalb der je nach Datentyp bis zu sieben Tage zurückreichenden Überlappung. Änderungen in älteren, bereits abgeschlossenen Fenstern benötigen einen gesonderten Abgleich.
 
 ## Prüfung
 
