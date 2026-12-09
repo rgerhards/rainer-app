@@ -21,5 +21,5 @@
 .lunch-entries li + li { border-top: 1px solid var(--line); }
 .lunch-entries li div { flex: 1 1 230px; min-width: 0; }
 .lunch-entries time { font-weight: 650; }
-.lunch-meal { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lunch-meal, .lunch-comment { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lunch-pagination { align-items: center; margin-top: 12px; }

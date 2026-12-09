@@ -6,6 +6,7 @@ class LunchEntry(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     date = models.DateField()
     meal = models.TextField(max_length=2000)
+    comment = models.TextField(max_length=2000, blank=True)
 
     class Meta:
         ordering = ["-date"]

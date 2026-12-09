@@ -35,8 +35,8 @@ class LunchEntryTests(TestCase):
         session["account_epoch"] = account.epoch
         session.save()
 
-    def add_entry(self, day, meal, account=None):
-        return LunchEntry.objects.create(owner=(account or self.owner).user, date=day, meal=meal)
+    def add_entry(self, day, meal, account=None, *, comment=""):
+        return LunchEntry.objects.create(owner=(account or self.owner).user, date=day, meal=meal, comment=comment)
 
     def test_reminder_and_historical_entry(self):
         overview = self.client.get(self.overview_url)
@@ -48,12 +48,36 @@ class LunchEntryTests(TestCase):
         )
         self.assertEqual(LunchEntry.objects.get().date, date(2026, 11, 18))
         self.assertEqual(LunchEntry.objects.get().meal, "Suppe\nmit Brot")
+        self.assertEqual(LunchEntry.objects.get().comment, "")
         self.assertContains(self.client.get(self.overview_url), "Für heute fehlt noch ein Eintrag.")
         self.add_entry(self.today, "Pasta")
         overview = self.client.get(self.overview_url)
         self.assertNotContains(overview, "Für heute fehlt noch ein Eintrag.")
         self.assertContains(overview, "Heutigen Eintrag bearbeiten")
         self.assertEqual([entry.meal for entry in overview.context["page"]], ["Pasta", "Suppe\nmit Brot"])
+
+    def test_create_edit_and_clear_optional_comment(self):
+        comment = "Mit Brot\n<em>Vom Vortag</em>"
+        data = {"date": self.today.isoformat(), "meal": "Suppe", "comment": comment}
+        self.assertContains(self.client.get(self.overview_url), "Kommentar (optional)")
+        self.assertRedirects(self.client.post(self.create_url, data), self.overview_url)
+        entry = LunchEntry.objects.get()
+        self.assertEqual(entry.comment, comment)
+        overview = self.client.get(self.overview_url)
+        self.assertContains(overview, 'class="lunch-comment">Mit Brot\n&lt;em&gt;Vom Vortag&lt;/em&gt;')
+        self.assertNotContains(overview, "<em>Vom Vortag</em>")
+
+        edit_url = reverse("lunch:edit", args=[entry.pk])
+        self.assertEqual(self.client.get(edit_url).context["form"]["comment"].value(), comment)
+        self.assertRedirects(self.client.post(edit_url, {**data, "comment": "Mit Reis"}), self.overview_url)
+        entry.refresh_from_db()
+        self.assertEqual((entry.meal, entry.comment), ("Suppe", "Mit Reis"))
+        self.assertContains(self.client.get(self.overview_url), 'class="lunch-comment">Mit Reis')
+
+        self.assertRedirects(self.client.post(edit_url, {**data, "comment": ""}), self.overview_url)
+        entry.refresh_from_db()
+        self.assertEqual(entry.comment, "")
+        self.assertNotContains(self.client.get(self.overview_url), 'class="lunch-comment"')
 
     def test_duplicate_day_and_correction(self):
         existing = self.add_entry(self.today, "Pasta")
@@ -86,10 +110,11 @@ class LunchEntryTests(TestCase):
         self.assertFalse(LunchEntry.objects.exists())
 
     def test_other_accounts_cannot_view_or_edit_entries(self):
-        other_entry = self.add_entry(self.today, "Geheimes Gericht", self.other)
+        other_entry = self.add_entry(self.today, "Geheimes Gericht", self.other, comment="Privater Kommentar")
         self.add_entry(date(2026, 12, 6), "Geheimes Gericht", self.other)
         edit_url = reverse("lunch:edit", args=[other_entry.pk])
         self.assertNotContains(self.client.get(self.overview_url), "Geheimes Gericht")
+        self.assertNotContains(self.client.get(self.overview_url), "Privater Kommentar")
         self.assertNotContains(self.client.get(self.overview_url, {"ansicht": "lange-nicht"}), "Geheimes Gericht")
         self.assertContains(self.client.get(self.overview_url), "Für heute fehlt noch ein Eintrag.")
         self.assertEqual(self.client.get(edit_url).status_code, 404)
@@ -121,9 +146,9 @@ class LunchEntryTests(TestCase):
         self.assertEqual(self.client.post(edit_url).status_code, 403)
 
     def test_history_filters_compare_complete_text_without_changing_originals(self):
-        self.add_entry(date(2026, 11, 22), "Pizza")
-        self.add_entry(date(2026, 11, 28), "  PIZZA  ")
-        self.add_entry(date(2026, 11, 29), "Pizza mit Pilzen")
+        self.add_entry(date(2026, 11, 22), "Pizza", comment="Mit Freunden")
+        self.add_entry(date(2026, 11, 28), "  PIZZA  ", comment="Beim Italiener")
+        self.add_entry(date(2026, 11, 29), "Pizza mit Pilzen", comment="Beim Italiener")
         self.add_entry(date(2026, 11, 30), "Suppe")
         self.add_entry(date(2026, 12, 2), "Suppe")
         self.add_entry(date(2026, 12, 5), "Suppe")
@@ -138,6 +163,8 @@ class LunchEntryTests(TestCase):
             [("Suppe", date(2026, 12, 5), 3), ("PIZZA", date(2026, 12, 7), 3)],
         )
         self.assertNotContains(longest, "Pizza mit Pilzen")
+        self.assertNotContains(longest, "Mit Freunden")
+        self.assertNotContains(longest, "Beim Italiener")
         self.assertContains(longest, "Die Auswertung berücksichtigt nur erfasste Tage.")
         weekend = history("wochenende")
         self.assertEqual([(item.meal, item.weekend) for item in weekend.context["page"]], [("PIZZA", 2)])

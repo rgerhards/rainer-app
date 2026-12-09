@@ -34,7 +34,7 @@
       {% else %}
         <p>Mindestens zweimal Montag bis Freitag und an diesen Tagen öfter erfasst als Samstag oder Sonntag.</p>
       {% endif %}
-      <p>Die Auswertung berücksichtigt nur erfasste Tage. Sie zählt vollständige Texte mit gleichem Wortlaut zusammen und ignoriert Großschreibung und Leerraum am Rand.</p>
+      <p>Die Auswertung berücksichtigt nur erfasste Tage. Sie zählt vollständige Mahlzeitbezeichnungen mit gleichem Wortlaut zusammen und ignoriert Großschreibung und Leerraum am Rand.</p>
     </div>
   {% endif %}
 
@@ -49,7 +49,11 @@
               <p>Zuletzt am <time datetime="{{ entry.last_date|date:'Y-m-d' }}">{{ entry.last_date|date:"d.m.Y" }}</time></p>
             {% endif %}
             <p class="lunch-meal">{{ entry.meal }}</p>
-            {% if active_filter != "alle" %}
+            {% if active_filter == "alle" %}
+              {% if entry.comment %}
+                <p class="lunch-comment">{{ entry.comment }}</p>
+              {% endif %}
+            {% else %}
               <p>{{ entry.count }} Einträge · {{ entry.weekend }} am Wochenende · {{ entry.weekday }} unter der Woche</p>
             {% endif %}
           </div>

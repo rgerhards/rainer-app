@@ -10,11 +10,16 @@ class LunchEntryForm(forms.ModelForm):
 
     class Meta:
         model = LunchEntry
-        fields = ["date", "meal"]
-        labels = {"date": "Datum", "meal": "Was gab es zum Mittagessen?"}
+        fields = ["date", "meal", "comment"]
+        labels = {
+            "date": "Datum",
+            "meal": "Was gab es zum Mittagessen?",
+            "comment": "Kommentar (optional)",
+        }
         widgets = {
             "date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "meal": forms.Textarea(attrs={"rows": 3}),
+            "comment": forms.Textarea(attrs={"rows": 2}),
         }
 
     def __init__(self, *args, **kwargs):
