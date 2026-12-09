@@ -1,0 +1,13 @@
+.timeline-map {
+  height: clamp(17rem, 55vh, 30rem);
+  border: 1px solid #d5dad4;
+  border-radius: 0.75rem;
+  background: #e9eee9;
+}
+
+.timeline-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

@@ -52,3 +52,37 @@ class Vacation(models.Model):
                 name="vacation_valid_date_range",
             ),
         ]
+
+
+class VacationPhoto(models.Model):
+    MAX_PHOTOS = 3
+
+    vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="photos")
+    slot = models.PositiveSmallIntegerField()
+    image = models.BinaryField()
+    original_image = models.BinaryField()
+    checksum = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["slot"]
+        constraints = [
+            models.CheckConstraint(condition=Q(slot__range=(1, 3)), name="vacation_photo_valid_slot"),
+            models.UniqueConstraint(fields=["vacation", "slot"], name="vacation_photo_unique_slot"),
+            models.UniqueConstraint(fields=["vacation", "checksum"], name="vacation_photo_unique_checksum"),
+        ]
+
+
+class VacationStop(models.Model):
+    vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="stops")
+    name = models.CharField(max_length=160)
+    latitude = models.DecimalField(max_digits=8, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(latitude__range=(-90, 90), longitude__range=(-180, 180)),
+                name="vacation_stop_valid_coordinates",
+            ),
+        ]

@@ -1,0 +1,10 @@
+<li class="track-row{% if standalone %} card{% endif %}">
+  <div>
+    <a href="{% url 'tracks:detail' track.pk %}"><strong>{{ track.title|default:track.source_id }}</strong></a>
+    <div class="track-muted">
+      {% if track.started_at %}{{ track.started_at|date:"j. F Y" }}{% else %}Datum unbekannt{% endif %}
+      · {{ track.point_count }} GPS-Punkte
+    </div>
+  </div>
+  {% if track.quality_issues %}<span class="track-review-label">Prüfhinweise</span>{% endif %}
+</li>

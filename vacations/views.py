@@ -5,6 +5,7 @@ from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Count, Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,12 +13,18 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import VacationReviewForm
 from .models import Vacation, VacationSource
+from .places import linked_tracks
 
 
 @login_required
 @require_safe
 def overview(request):
-    entries = list(Vacation.objects.filter(source__owner=request.user))
+    owned = Vacation.objects.filter(source__owner=request.user)
+    if apps.is_installed("tracks"):
+        owned = owned.annotate(
+            track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),
+        )
+    entries = list(owned)
     counts = Counter(entry.status for entry in entries)
     filters = [
         ("all", "Alle", len(entries)),
@@ -57,13 +64,7 @@ def review(request, pk, additional=False):
             form.save()
             messages.success(request, "Reisevorschlag gespeichert.")
         return redirect(f"{reverse('vacations:overview')}#reise-{entry.pk}")
-    track_assignments = []
-    if not additional and apps.is_installed("tracks"):
-        track_assignments = entry.track_assignments.filter(
-            track__owner=request.user,
-        ).select_related("track").only("track_id", "track__title", "track__started_at").order_by(
-            "-track__started_at", "track_id",
-        )
+    track_assignments = [] if additional else linked_tracks(entry, request.user)
     return render(request, "vacations/review.html", {
         "entry": entry,
         "original_entry": original_entry,

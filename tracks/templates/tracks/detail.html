@@ -4,8 +4,9 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">
 {% if track.valid_point_count %}
-  <link rel="stylesheet" href="{% static 'tracks/vendor/leaflet/leaflet.css' %}">
-  <script src="{% static 'tracks/vendor/leaflet/leaflet.js' %}" defer></script>
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'js/map-background.js' %}" defer></script>
   <script src="{% static 'tracks/track-map.js' %}" defer></script>
 {% endif %}
 {% endblock %}

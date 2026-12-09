@@ -1,0 +1,226 @@
+import json
+import re
+from datetime import date, datetime, time, timezone
+from hashlib import sha256
+from io import BytesIO
+from unittest import SkipTest, skipUnless
+from unittest.mock import patch
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.urls import reverse
+from PIL import Image
+
+from accounts.models import Account
+
+if not apps.is_installed("vacations"):
+    raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
+
+from .models import Vacation, VacationSource
+
+
+def image_upload(color, image_format="PNG"):
+    raw = BytesIO()
+    image = Image.new("RGB", (4, 3), color)
+    exif = image.getexif()
+    exif[274] = 6  # Rotate 90° clockwise.
+    exif[270] = "Private EXIF"
+    image.save(raw, format=image_format, exif=exif)
+    # Treat bytes as authoritative, regardless of browser-supplied filename and MIME type.
+    return SimpleUploadedFile("upload.data", raw.getvalue(), content_type="application/octet-stream")
+
+
+class VacationDetailTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = Account.objects.create(user=users.create_user("reisen"))
+        cls.other = Account.objects.create(user=users.create_user("andere-reisen"))
+        source = VacationSource.objects.create(
+            owner=cls.owner.user, title="Quelle", text="Reise", checksum="a" * 64,
+        )
+        cls.vacation = Vacation.objects.create(source=source, first_line=1, last_line=1, destination="Rundreise")
+        cls.detail_url = reverse("vacations:detail", args=[cls.vacation.pk])
+
+    def login(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def upload(self, photo):
+        return self.client.post(self.detail_url, {"action": "upload-photo", "photo": photo})
+
+    def test_upload_display_remove_and_retry(self):
+        self.login(self.owner)
+        self.assertContains(self.client.get(reverse("vacations:overview")), self.detail_url)
+        upload = image_upload("red")
+        original = upload.read()
+        upload.seek(0)
+        self.assertRedirects(self.upload(upload), f"{self.detail_url}#reisebilder")
+        self.assertRedirects(self.upload(image_upload("red")), f"{self.detail_url}#reisebilder")
+        image = self.vacation.photos.get()
+        self.assertEqual(bytes(image.original_image), original)
+        self.assertEqual(image.checksum, sha256(original).hexdigest())
+        photo_url = reverse("vacations:photo", args=[self.vacation.pk, image.pk])
+        self.assertContains(self.client.get(self.detail_url), f'src="{photo_url}"')
+        response = self.client.get(photo_url)
+        self.assertEqual(response.headers["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertNotEqual(response.content, original)
+        with Image.open(BytesIO(response.content)) as rendered:
+            self.assertEqual(rendered.format, "JPEG")
+            self.assertEqual(rendered.size, (3, 4))
+            self.assertFalse(rendered.getexif())
+
+        self.login(self.other)
+        self.assertEqual(self.client.get(self.detail_url).status_code, 404)
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+        self.assertEqual(self.upload(image_upload("red")).status_code, 404)
+        remove = {"action": "remove-photo", "photo_id": image.pk}
+        self.assertEqual(self.client.post(self.detail_url, remove).status_code, 404)
+        self.login(self.owner)
+        self.assertRedirects(self.client.post(self.detail_url, remove), f"{self.detail_url}#reisebilder")
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+
+    def test_upload_rejects_wrong_format_size_or_more_than_three(self):
+        self.login(self.owner)
+        invalid = SimpleUploadedFile("fake.png", b"<svg></svg>", content_type="image/png")
+        self.assertContains(self.upload(invalid), "lesbare JPEG")
+        with patch("vacations.forms.VacationPhotoForm.MAX_UPLOAD_BYTES", 1):
+            self.assertContains(self.upload(image_upload("red")), "höchstens 12 MB")
+        with patch("vacations.forms.VacationPhotoForm.MAX_PIXELS", 8):
+            self.assertContains(self.upload(image_upload("red")), "höchstens 50 Megapixel")
+        self.assertEqual(self.vacation.photos.count(), 0)
+        for color, image_format in [("red", "PNG"), ("blue", "JPEG"), ("green", "WEBP")]:
+            self.assertEqual(self.upload(image_upload(color, image_format)).status_code, 302)
+        self.assertContains(self.upload(image_upload("yellow")), "bereits drei Bilder")
+        self.assertEqual(list(self.vacation.photos.values_list("slot", flat=True)), [1, 2, 3])
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.vacation.photos.create(slot=4, image=b"test", checksum="b" * 64)
+
+    def test_manual_stops_validate_coordinates_and_render_without_tracks(self):
+        self.login(self.owner)
+        self.assertNotContains(self.client.get(self.detail_url), 'id="vacation-map"')
+        data = {"action": "add-stop", "name": "Ort <A>", "latitude": 48.1234, "longitude": 11.4321}
+        self.assertContains(self.client.post(self.detail_url, data | {"latitude": 91}), "kleiner oder gleich")
+        self.assertFalse(self.vacation.stops.exists())
+        self.assertRedirects(self.client.post(self.detail_url, data), f"{self.detail_url}#reiseorte")
+        self.assertRedirects(
+            self.client.post(self.detail_url, data | {"name": "Ort B", "latitude": 37.2, "longitude": 15.1}),
+            f"{self.detail_url}#reiseorte",
+        )
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Ort &lt;A&gt;")
+        self.assertContains(response, 'aria-pressed="false"')
+        self.assertContains(response, "vendor/leaflet/leaflet.js")
+        self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
+        self.assertEqual(self.markers(response), [
+            {"label": "Ort <A>", "point": [48.1234, 11.4321], "inferred": False},
+            {"label": "Ort B", "point": [37.2, 15.1], "inferred": False},
+        ])
+        self.assertContains(
+            self.client.get(reverse("vacations:review", args=[self.vacation.pk])), self.detail_url,
+        )
+        remove = {"action": "remove-stop", "stop_id": self.vacation.stops.first().pk}
+        self.login(self.other)
+        self.assertEqual(self.client.post(self.detail_url, remove).status_code, 404)
+        self.login(self.owner)
+        self.assertRedirects(self.client.post(self.detail_url, remove), f"{self.detail_url}#reiseorte")
+        self.assertEqual(self.vacation.stops.get().name, "Ort B")
+
+    @skipUnless(apps.is_installed("tracks"), "Tracks sind in diesem Lauf deaktiviert.")
+    def test_linked_track_endpoints_show_separate_areas_with_provenance(self):
+        from tracks.models import Track, TrackVacationAssignment
+
+        def link(owner, title, points, automatic=False):
+            track = Track.objects.create(
+                owner=owner, source_id=title, title=title, original_gpx=b"", source_sha256="b" * 64,
+                started_at=datetime(2023, 5, 1, tzinfo=timezone.utc),
+                point_count=len(points), valid_point_count=len(points), distance_m=1, segments=[points] if points else [],
+                quality_issues={"position_jump": {"count": 1}} if automatic else {}, analysis_version=1,
+            )
+            TrackVacationAssignment.objects.create(track=track, vacation=self.vacation, automatic=automatic)
+            return track
+
+        link(self.owner.user, "Rundfahrt", [[48.0, 11.0], [45.0, 8.0]], automatic=True)
+        link(self.owner.user, "Spaziergang", [[45.01, 8.01], [45.02, 8.02]])
+        without_location = link(self.owner.user, "Track ohne Koordinaten", [])
+        link(self.other.user, "Fremder Track", [[1.0, 1.0], [2.0, 2.0]])
+        self.login(self.owner)
+        response = self.client.get(self.detail_url)
+        self.assertEqual([marker["point"] for marker in self.markers(response)], [[48.0, 11.0], [45.0, 8.0]])
+        self.assertTrue(all(marker["inferred"] for marker in self.markers(response)))
+        self.assertContains(response, "Spaziergang")
+        self.assertContains(response, "Automatisch zugeordnet")
+        self.assertContains(response, "Automatisch nach Datum zugeordnet")
+        self.assertContains(response, "Manuell zugeordnet")
+        self.assertContains(response, "01.05.2023")
+        self.assertContains(response, f'href="{reverse("tracks:detail", args=[without_location.pk])}"', count=1)
+        self.assertContains(response, "GPS-Prüfhinweis")
+        self.assertNotContains(response, "Fremder Track")
+
+    @skipUnless(apps.is_installed("timeline"), "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_timeline_only_maps_owner_within_known_vacation_period_and_bounds_payload(self):
+        from timeline.models import TimelinePoint, TimelineRecord
+
+        start, end = date(2026, 9, 3), date(2026, 9, 5)
+        day_before = date(2026, 9, 2)
+
+        def timeline_record(owner, kind, digest, first, last, coordinates):
+            began = datetime.combine(first, time(10), tzinfo=timezone.utc)
+            ended = datetime.combine(last, time(16), tzinfo=timezone.utc)
+            record = TimelineRecord.objects.create(
+                owner=owner, sha256=digest * 64, kind=kind, payload={},
+                local_start=first, local_end=last, started_at=began, ended_at=ended,
+            )
+            TimelinePoint.objects.bulk_create([
+                TimelinePoint(record=record, ordinal=index, latitude=latitude, longitude=longitude, observed_at=began)
+                for index, (latitude, longitude) in enumerate(coordinates)
+            ])
+            return record
+
+        visit = timeline_record(self.owner.user, "visit", "1", day_before, start, [(10, 11)])
+        path = timeline_record(self.owner.user, "timelinePath", "2", start, end, [(20, 21), (22, 23), (24, 25)])
+        activity = timeline_record(self.owner.user, "activity", "3", start, end, [(30, 31), (32, 33)])
+        boundary = timeline_record(self.owner.user, "timelinePath", "4", day_before, start, [(40, 41), (42, 43)])
+        private_other = timeline_record(self.other.user, "visit", "5", start, end, [(50, 51)])
+        outside = timeline_record(self.owner.user, "visit", "6", day_before, day_before, [(60, 61)])
+        after_map_limit = timeline_record(self.owner.user, "visit", "7", start, end, [(70, 71)])
+        self.login(self.owner)
+        self.assertNotContains(self.client.get(self.detail_url), "vacation-map-timeline")
+        self.vacation.start_date, self.vacation.end_date = start, end
+        self.vacation.save(update_fields=["start_date", "end_date"])
+        with (
+            patch("vacations.places.TIMELINE_POINTS_PER_RECORD", 2),
+            patch("vacations.places.TIMELINE_RECORDS_PER_KIND", 1),
+        ):
+            response = self.client.get(self.detail_url)
+        self.assertContains(response, "Google-Maps-Zeitachse")
+        self.assertContains(response, "Die Karte zeigt einen Ausschnitt")
+        self.assertContains(response, "vor der Reise beginnen oder danach enden")
+        self.assertContains(response, 'aria-pressed="false"')
+        self.assertEqual(self.markers(response), [])
+        by_url = {entry["url"]: entry for entry in self.markers(response, "vacation-map-timeline")}
+        expected = {
+            visit.pk: [[[10.0, 11.0]]],
+            path.pk: [[[20.0, 21.0], [22.0, 23.0]]],
+            activity.pk: [[[30.0, 31.0]], [[32.0, 33.0]]],
+        }
+        for pk, segments in expected.items():
+            url = reverse("timeline:detail", args=[pk])
+            self.assertContains(response, url)
+            self.assertEqual(by_url[url]["segments"], segments)
+        for omitted in (private_other, outside, boundary, after_map_limit):
+            self.assertNotContains(response, reverse("timeline:detail", args=[omitted.pk]))
+        self.assertEqual(path.points.count(), 3)
+
+    def markers(self, response, script_id="vacation-map-places"):
+        return json.loads(re.search(
+            rf'<script id="{script_id}" type="application/json">(.*?)</script>',
+            response.content.decode(),
+        ).group(1))

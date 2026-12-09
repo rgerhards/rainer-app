@@ -1,0 +1,109 @@
+from hashlib import sha256
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_safe
+
+from .forms import VacationPhotoForm, VacationStopForm
+from .models import Vacation, VacationPhoto
+from .places import linked_tracks, timeline_places, track_places
+
+
+def _detail_section(vacation, section):
+    return redirect(f"{reverse('vacations:detail', args=[vacation.pk])}#{section}")
+
+
+@transaction.atomic
+def _save_photo(vacation, form):
+    # Lock the parent so concurrent uploads cannot choose the same slot.
+    Vacation.objects.select_for_update().only("id").get(pk=vacation.pk)
+    current = dict(vacation.photos.values_list("slot", "checksum"))
+    original, image = form.cleaned_data["photo"]
+    checksum = sha256(original).hexdigest()
+    if checksum in current.values():
+        return True
+    slot = next((slot for slot in range(1, VacationPhoto.MAX_PHOTOS + 1) if slot not in current), None)
+    if slot is None:
+        form.add_error("photo", "Für diese Reise sind bereits drei Bilder gespeichert.")
+        return False
+    vacation.photos.create(slot=slot, checksum=checksum, original_image=original, image=image)
+    return True
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+def detail(request, pk):
+    vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
+    photo_form = VacationPhotoForm()
+    stop_form = VacationStopForm()
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "upload-photo":
+            photo_form = VacationPhotoForm(request.POST, request.FILES)
+            if photo_form.is_valid() and _save_photo(vacation, photo_form):
+                messages.success(request, "Bild gespeichert.")
+                return _detail_section(vacation, "reisebilder")
+        elif action == "remove-photo":
+            photo_id = request.POST.get("photo_id", "")
+            if not photo_id.isascii() or not photo_id.isdecimal() or len(photo_id) > 18:
+                return HttpResponseBadRequest()
+            get_object_or_404(vacation.photos.only("pk"), pk=photo_id).delete()
+            messages.success(request, "Bild entfernt.")
+            return _detail_section(vacation, "reisebilder")
+        elif action == "add-stop":
+            stop_form = VacationStopForm(request.POST)
+            if stop_form.is_valid():
+                stop = stop_form.save(commit=False)
+                stop.vacation = vacation
+                stop.save()
+                messages.success(request, "Ort hinzugefügt.")
+                return _detail_section(vacation, "reiseorte")
+        elif action == "remove-stop":
+            stop_id = request.POST.get("stop_id", "")
+            if not stop_id.isascii() or not stop_id.isdecimal() or len(stop_id) > 18:
+                return HttpResponseBadRequest()
+            get_object_or_404(vacation.stops, pk=stop_id).delete()
+            messages.success(request, "Ort entfernt.")
+            return _detail_section(vacation, "reiseorte")
+        else:
+            return HttpResponseBadRequest()
+
+    photos = list(vacation.photos.only("slot"))
+    stops = list(vacation.stops.all())
+    inferred = track_places(vacation, request.user)
+    timeline, timeline_limited, timeline_boundary_paths = timeline_places(vacation, request.user)
+    markers = [
+        {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
+        for stop in stops
+    ] + [{"label": place["label"], "point": place["point"], "inferred": True} for place in inferred]
+    return render(request, "vacations/detail.html", {
+        "vacation": vacation,
+        "photo_form": photo_form,
+        "photos": photos,
+        "can_upload_photo": len(photos) < VacationPhoto.MAX_PHOTOS,
+        "stop_form": stop_form,
+        "stops": stops,
+        "inferred": inferred,
+        "markers": markers,
+        "track_assignments": linked_tracks(vacation, request.user),
+        "timeline": timeline,
+        "timeline_limited": timeline_limited,
+        "timeline_boundary_paths": timeline_boundary_paths,
+    })
+
+
+@login_required
+@require_safe
+@never_cache
+def photo(request, pk, photo_pk):
+    item = get_object_or_404(
+        VacationPhoto.objects.only("image"),
+        vacation_id=pk, pk=photo_pk, vacation__source__owner=request.user,
+    )
+    return HttpResponse(bytes(item.image), content_type="image/jpeg")

@@ -6,23 +6,33 @@
 <header class="page-heading">
   <div>
     <h1>Tracks</h1>
-    <p>{{ page.paginator.count }} importierte Aufzeichnungen</p>
+    <p>{{ track_count }} importierte Aufzeichnungen</p>
   </div>
 </header>
 
 {% if page.object_list %}
   <ul class="track-list">
-    {% for track in page %}
-      <li class="card track-row">
-        <div>
-          <a href="{% url 'tracks:detail' track.pk %}"><strong>{{ track.title|default:track.source_id }}</strong></a>
-          <div class="track-muted">
-            {% if track.started_at %}{{ track.started_at|date:"j. F Y" }}{% else %}Datum unbekannt{% endif %}
-            · {{ track.point_count }} GPS-Punkte
-          </div>
-        </div>
-        {% if track.quality_issues %}<span class="track-review-label">Prüfhinweise</span>{% endif %}
-      </li>
+    {% for group in page %}
+      {% if group|length == 1 %}
+        {% include "tracks/list_item.html" with track=group.0 standalone=True only %}
+      {% else %}
+        <li class="card">
+          <details class="track-group">
+            <summary>
+              <strong>{{ group.0.title|default:group.0.source_id }}</strong>
+              <span class="track-muted">
+                · {{ group|length }} ähnliche Aufzeichnungen{% if group.0.started_at %}
+                · zuletzt am {{ group.0.started_at|date:"j. F Y" }}{% endif %}
+              </span>
+            </summary>
+            <ul class="track-group-list">
+              {% for track in group %}
+                {% include "tracks/list_item.html" with track=track only %}
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+      {% endif %}
     {% endfor %}
   </ul>
   {% if page.has_other_pages %}

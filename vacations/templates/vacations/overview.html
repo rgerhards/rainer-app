@@ -23,7 +23,7 @@
       <ul class="vacation-entries">
         {% for vacation in group.list %}
           <li id="reise-{{ vacation.pk }}">
-            <a class="vacation-entry" href="{% url 'vacations:review' vacation.pk %}">
+            <a class="vacation-entry" href="{% url 'vacations:detail' vacation.pk %}">
               <span>
                 <strong>{{ vacation.destination|default:"Quellabschnitt ohne Titel" }}</strong>
                 {% if vacation.start_date and vacation.end_date %}
@@ -32,10 +32,14 @@
                     –
                     <time datetime="{{ vacation.end_date|date:'Y-m-d' }}">{{ vacation.end_date|date:"d.m.Y" }}</time>
                   </small>
+                {% elif vacation.start_date %}
+                  <small>Beginn <time datetime="{{ vacation.start_date|date:'Y-m-d' }}">{{ vacation.start_date|date:"d.m.Y" }}</time> · Ende unbekannt</small>
+                  {% if vacation.period %}<small>{{ vacation.period }}</small>{% endif %}
                 {% elif vacation.period %}
                   <small>{{ vacation.period }}</small>
-                {% elif vacation.start_date %}
-                  <small>Ab <time datetime="{{ vacation.start_date|date:'Y-m-d' }}">{{ vacation.start_date|date:"d.m.Y" }}</time></small>
+                {% endif %}
+                {% if vacation.track_count %}
+                  <small>{{ vacation.track_count }} {% if vacation.track_count == 1 %}Track{% else %}Tracks{% endif %}</small>
                 {% endif %}
               </span>
               <span class="tag">{{ vacation.get_status_display }}</span>

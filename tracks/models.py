@@ -16,6 +16,7 @@ class Track(models.Model):
     valid_point_count = models.PositiveIntegerField()
     segments = models.JSONField()
     geometry_sha256 = models.CharField(max_length=64, blank=True)
+    route_sample = models.JSONField(default=list, blank=True)
     distance_m = models.PositiveBigIntegerField()
     duration_s = models.PositiveBigIntegerField(null=True, blank=True)
     ascent_m = models.PositiveIntegerField(null=True, blank=True)
@@ -41,4 +42,5 @@ class TrackVacationAssignment(models.Model):
     vacation = models.ForeignKey(
         "vacations.Vacation", on_delete=models.CASCADE, related_name="track_assignments", blank=True, null=True,
     )
+    automatic = models.BooleanField(default=False)
     reviewed_at = models.DateTimeField(auto_now=True)

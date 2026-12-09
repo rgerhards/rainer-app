@@ -1,9 +1,11 @@
 from datetime import UTC, date, datetime
+from io import StringIO
 from unittest import SkipTest
 from zoneinfo import ZoneInfo
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -76,10 +78,33 @@ class TrackVacationReviewTests(TestCase):
         with timezone.override(ZoneInfo("Europe/Berlin")):
             response = self.client.get(url)
         self.assertContains(response, "Vorschläge nach Datum")
+        self.assertContains(response, "Ende unbekannt")
         self.assertCountEqual(response.context["suggestions"], [self.first, self.second])
         self.assertNotContains(response, self.duplicate.destination)
         self.assertNotContains(response, self.private.destination)
         self.assertFalse(TrackVacationAssignment.objects.exists())
+
+    def test_unknown_vacation_end_only_uses_known_start_day(self):
+        self.first.status = Vacation.Status.NOTE
+        self.first.save(update_fields=["status"])
+        self.second.start_date = date(2024, 6, 12)
+        self.second.save(update_fields=["start_date"])
+        self.login(self.owner)
+        overview = self.client.get(reverse("vacations:overview"))
+        self.assertContains(overview, "Ende unbekannt")
+
+        with timezone.override(ZoneInfo("Europe/Berlin")):
+            output = StringIO()
+            call_command("assign_track_vacations", self.owner.user.username, "--apply", stdout=output)
+            self.assertIn("0 neu", output.getvalue())
+            self.assertFalse(TrackVacationAssignment.objects.exists())
+
+            self.second.start_date = date(2024, 6, 13)
+            self.second.save(update_fields=["start_date"])
+            self.track.started_at = self.track.ended_at
+            self.track.save(update_fields=["started_at"])
+            call_command("assign_track_vacations", self.owner.user.username, "--apply", stdout=StringIO())
+            self.assertEqual(TrackVacationAssignment.objects.get(track=self.track).vacation, self.second)
 
     def test_confirm_correct_and_record_no_vacation(self):
         self.login(self.owner)
@@ -111,3 +136,50 @@ class TrackVacationReviewTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertIn("vacation", response.context["form"].errors)
         self.assertFalse(TrackVacationAssignment.objects.exists())
+
+    def test_automatic_assignment_preview_apply_review_and_reconciliation(self):
+        self.second.start_date = date(2024, 6, 14)
+        self.second.save(update_fields=["start_date"])
+        self.first.end_date = date(2024, 6, 13)
+        self.first.save(update_fields=["end_date"])
+        self.login(self.owner)
+        url = reverse("tracks:vacation-link", args=[self.track.pk])
+        review = reverse("vacations:review", args=[self.first.pk])
+
+        def run(*options):
+            output = StringIO()
+            with timezone.override(ZoneInfo("Europe/Berlin")):
+                call_command("assign_track_vacations", self.owner.user.username, *options, stdout=output)
+            return output.getvalue()
+
+        self.assertIn("Vorschau · 1 neu", run())
+        self.assertFalse(TrackVacationAssignment.objects.exists())
+        self.assertIn("Gespeichert · 1 neu", run("--apply"))
+        assignment = TrackVacationAssignment.objects.get(track=self.track, automatic=True)
+        self.assertEqual(assignment.vacation, self.first)
+        self.assertIn("1 unverändert", run("--apply"))
+        self.assertEqual(TrackVacationAssignment.objects.get(track=self.track).reviewed_at, assignment.reviewed_at)
+        self.assertContains(self.client.get(url), "Automatisch nach Datum zugeordnet")
+        response = self.client.get(review)
+        self.assertContains(response, self.track.title)
+        self.assertContains(response, "noch zu bestätigen")
+        self.assertContains(self.client.get(reverse("vacations:overview")), "1 Track")
+
+        self.second.start_date = date(2024, 6, 13)
+        self.second.save(update_fields=["start_date"])
+        result = run("--apply")
+        self.assertIn("1 mit mehreren Treffern", result)
+        self.assertIn("1 aufgehoben", result)
+        self.assertFalse(TrackVacationAssignment.objects.exists())
+
+        self.second.start_date = date(2024, 6, 14)
+        self.second.save(update_fields=["start_date"])
+        self.assertIn("1 neu", run("--apply"))
+        self.assertRedirects(self.client.post(url, {"decision": "assign", "vacation": self.first.pk}), url)
+        self.assertFalse(TrackVacationAssignment.objects.get(track=self.track).automatic)
+        self.assertNotContains(self.client.get(review), "noch zu bestätigen")
+        self.assertIn("1 manuell entschieden", run("--apply"))
+        self.assertRedirects(self.client.post(url, {"decision": "none"}), url)
+        self.assertIn("1 manuell entschieden", run("--apply"))
+        self.assertIsNone(TrackVacationAssignment.objects.get(track=self.track).vacation_id)
+        self.assertNotContains(self.client.get(review), self.track.title)

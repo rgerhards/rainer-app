@@ -9,6 +9,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from .gpx import ISSUE_LABELS
+from .groups import route_groups
 from .models import Track
 
 
@@ -16,9 +17,12 @@ from .models import Track
 @require_safe
 @never_cache
 def overview(request):
-    tracks = Track.objects.filter(owner=request.user).defer("original_gpx", "segments")
-    page = Paginator(tracks, 30).get_page(request.GET.get("seite"))
-    return render(request, "tracks/overview.html", {"page": page})
+    tracks = list(Track.objects.filter(owner=request.user).only(
+        "title", "source_id", "started_at", "point_count", "quality_issues",
+        "valid_point_count", "geometry_sha256", "route_sample", "distance_m",
+    ))
+    page = Paginator(route_groups(tracks), 30).get_page(request.GET.get("seite"))
+    return render(request, "tracks/overview.html", {"page": page, "track_count": len(tracks)})
 
 
 @login_required

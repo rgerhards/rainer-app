@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load static timeline_labels tz %}
+{% block title %}{{ record.kind|timeline_kind }} · Zeitachse{% endblock %}
+{% block extra_head %}
+{% if map_segments %}
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <link rel="stylesheet" href="{% static 'timeline/detail.css' %}">
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'js/map-background.js' %}" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<header class="page-header">
+  <p><a href="{% url 'timeline:overview' %}">Zeitachse</a></p>
+  <h1>{{ record.kind|timeline_kind }}</h1>
+</header>
+<section class="card">
+  {% if record.local_start %}<p>{{ record.local_start|date:"d.m.Y" }}{% if record.local_end != record.local_start %} bis {{ record.local_end|date:"d.m.Y" }}{% endif %}</p>{% endif %}
+  {% if record.payload.startTime %}<p>{{ record.payload.startTime }} bis {{ record.payload.endTime }}</p>{% endif %}
+  {% if record.kind == "visit" %}<p>Google-Ortslabel {{ record.payload.visit.topCandidate.semanticType }}</p>{% endif %}
+  {% if record.kind == "activity" %}<p>Google-Aktivität {{ record.payload.activity.topCandidate.type }}</p>{% endif %}
+  {% if map_segments %}
+    <h2>Karte</h2>
+    {% if map_is_paginated %}<p>Die Karte zeigt die Punkte der aktuellen Tabellenseite.</p>{% endif %}
+    <div id="timeline-map" class="timeline-map" role="region" aria-label="Karte der Standortpunkte"></div>
+    <div class="timeline-map-actions">
+      <button id="timeline-map-reset" type="button" hidden>Ansicht zurücksetzen</button>
+      <button id="timeline-map-tiles" type="button" aria-pressed="false" aria-describedby="timeline-map-privacy" hidden>Kartenhintergrund (OpenStreetMap)</button>
+    </div>
+    <p id="timeline-map-privacy">Beim Einschalten lädt der Browser Kartenkacheln für den sichtbaren Ausschnitt von OpenStreetMap.</p>
+    <p id="timeline-map-status" role="status" hidden></p>
+    {{ map_segments|json_script:"timeline-map-points" }}
+  {% endif %}
+  {% if points %}
+    <h2>Standortpunkte</h2>
+    <table>
+      <thead><tr><th>Breitengrad</th><th>Längengrad</th><th>Zeit (UTC)</th></tr></thead>
+      <tbody>
+      {% for point in points %}
+        <tr><td>{{ point.latitude }}</td><td>{{ point.longitude }}</td><td>{{ point.observed_at|utc|date:"Y-m-d H:i:s" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if points.has_other_pages %}
+      <nav aria-label="Standortpunktseiten">
+        {% if points.has_previous %}<a href="?punkte={{ points.previous_page_number }}">Zurück</a>{% endif %}
+        Seite {{ points.number }} von {{ points.paginator.num_pages }}
+        {% if points.has_next %}<a href="?punkte={{ points.next_page_number }}">Weiter</a>{% endif %}
+      </nav>
+    {% endif %}
+  {% endif %}
+  <details>
+    <summary>Quellangaben als JSON</summary>
+    <pre>{{ payload }}</pre>
+  </details>
+</section>
+{% if candidates %}
+<section class="card">
+  <h2>Weitere Einträge mit demselben Zeitintervall</h2>
+  <ul>
+  {% for candidate in candidates %}<li><a href="{% url 'timeline:detail' candidate.pk %}">{{ candidate.kind|timeline_kind }} {{ candidate.pk }}</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Herkunft</h2>
+  <ul>
+  {% for occurrence in occurrence_page %}
+    <li><a href="{% url 'timeline:original' occurrence.source_id %}">Export {{ occurrence.source_id }}</a> · {{ occurrence.section }}[{{ occurrence.ordinal }}]</li>
+  {% endfor %}
+  </ul>
+  {% if occurrence_page.has_other_pages %}
+    <nav aria-label="Herkunftsseiten">
+      {% if occurrence_page.has_previous %}<a href="?quelle={{ occurrence_page.previous_page_number }}">Zurück</a>{% endif %}
+      Seite {{ occurrence_page.number }} von {{ occurrence_page.paginator.num_pages }}
+      {% if occurrence_page.has_next %}<a href="?quelle={{ occurrence_page.next_page_number }}">Weiter</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

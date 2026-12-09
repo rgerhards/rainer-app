@@ -12,6 +12,7 @@ from django.db import transaction
 
 from .gpx import MAX_GPX_BYTES, MAX_POINTS, analyze
 from .models import Track
+from .route_sample_v1 import route_geometry
 
 
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
@@ -167,6 +168,7 @@ def import_export(owner, names, read, *, apply):
             if apply:
                 Track.objects.create(
                     owner=owner, source_id=entry.source_id, source_sha256=entry.checksum, original_gpx=raw, **derived,
+                    route_sample=route_geometry(derived["segments"], derived["quality_issues"]),
                 )
         flagged += bool(derived["quality_issues"])
         point_count += entry.points

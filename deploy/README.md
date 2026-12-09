@@ -53,6 +53,13 @@ docker compose run --rm -T app python manage.py import_outdooractive_tracks BENU
 
 Die Vorschau prüft die vollständige Zuordnung, Dateigrößen, Prüfsummen, Punktzahlen und Konflikte mit vorhandenen Quellen. `--apply` speichert einen kompletten Import in einer Transaktion. Derselbe Export lässt sich erneut einlesen und erhält vorhandene Daten und Urlaubszuordnungen. Eine geänderte Datei unter einer bestehenden Quell-ID bricht den Import mit einem Konflikt ab.
 
+Nach einem Track- oder Reiseimport kann ein Datumsabgleich für das Konto ausgeführt werden. Die Vorschau zählt die geplanten Änderungen. `--apply` speichert eindeutige Treffer als vorläufige Zuordnungen. Ist nur der Reisebeginn bekannt, berücksichtigt der Abgleich diesen Kalendertag. Die Aufzeichnungen erscheinen einzeln unter „Reise prüfen“. Dort lässt sich ihre Zuordnung bestätigen oder ändern. Bei erneutem Abgleich haben manuelle Entscheidungen Vorrang.
+
+```sh
+docker compose run --rm -T app python manage.py assign_track_vacations BENUTZER
+docker compose run --rm -T app python manage.py assign_track_vacations BENUTZER --apply
+```
+
 Die PostgreSQL-Datenbank enthält die GPX-Originale und die abgeleiteten Koordinaten und Kennzahlen. Für Import und Sicherungen den privaten Charakter der Bewegungsdaten berücksichtigen. Beim ersten Bestand von rund 150 MB GPX kommen Auswertungen und PostgreSQL-Transaktionsprotokolle hinzu. Für TAR über Standardeingabe benötigt der Container zudem temporären Speicher in TAR-Größe. Datenbank und verschlüsselte Sicherungen entsprechend dimensionieren und den Wiederherstellungstest um den Download eines GPX-Originals mit Prüfsummenvergleich ergänzen.
 
 Die Strecke wird mit lokal ausgeliefertem Leaflet angezeigt. Erst beim Einschalten des Kartenhintergrunds lädt der Browser sichtbare Kacheln von OpenStreetMap. [Leaflet 1.9.4](https://leafletjs.com/download.html), [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/)
@@ -75,7 +82,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
-| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks`. Bei einer expliziten Liste die gewünschten Module eintragen. `tracks` setzt `vacations` voraus. |
+| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks timeline`. Bei einer expliziten Liste `timeline` für die [Google-Maps-Zeitachse](../docs/google-maps-zeitachse.md) hinzufügen. `tracks` setzt `vacations` voraus. |
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 

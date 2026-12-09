@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ vacation.destination|default:"Reise" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+{% if markers or timeline %}
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'js/map-background.js' %}" defer></script>
+  <script src="{% static 'vacations/place-map.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:overview' %}#reise-{{ vacation.pk }}">Zur Urlaubshistorie</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ vacation.destination|default:"Reise ohne Titel" }}</h1>
+    {% if vacation.start_date or vacation.period or vacation.year %}
+      <p>
+        {% if vacation.end_date %}
+          {{ vacation.start_date|date:"d.m.Y" }} – {{ vacation.end_date|date:"d.m.Y" }}
+        {% elif vacation.start_date %}
+          Beginn {{ vacation.start_date|date:"d.m.Y" }} · Ende unbekannt{% if vacation.period %} · {{ vacation.period }}{% endif %}
+        {% else %}
+          {{ vacation.period|default:vacation.year }}
+        {% endif %}
+      </p>
+    {% endif %}
+  </div>
+  <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
+</header>
+
+<section class="card import-card vacation-detail-section" id="reiseorte" aria-labelledby="vacation-places-heading">
+  <h2 id="vacation-places-heading">Reiseorte</h2>
+  {% if markers or timeline %}
+    <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>
+    <div class="page-actions vacation-map-actions">
+      <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
+      <button id="vacation-map-tiles" class="button secondary" type="button" aria-pressed="false"
+              aria-describedby="vacation-map-privacy" hidden>OpenStreetMap-Hintergrund</button>
+    </div>
+    <p id="vacation-map-privacy">Beim Einschalten erhält OpenStreetMap deine IP-Adresse und das sichtbare Kartengebiet.</p>
+    <p id="vacation-map-status" role="status" hidden></p>
+    {{ markers|json_script:"vacation-map-places" }}
+    {{ timeline|json_script:"vacation-map-timeline" }}
+    <noscript><p>Die interaktive Karte benötigt JavaScript.</p></noscript>
+  {% else %}
+    <p>Für diese Reise liegen noch keine Ortskoordinaten vor.</p>
+  {% endif %}
+  {% if stops %}
+    <ul class="vacation-entries">
+    {% for stop in stops %}
+      <li class="vacation-entry vacation-track-entry">
+        <span><strong>{{ stop.name }}</strong><small>{{ stop.latitude|floatformat:6 }}° / {{ stop.longitude|floatformat:6 }}°</small></span>
+        <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="remove-stop">
+          <input type="hidden" name="stop_id" value="{{ stop.pk }}">
+          <button class="button secondary" type="submit" aria-label="{{ stop.name }} entfernen">Entfernen</button>
+        </form>
+      </li>
+    {% endfor %}
+    </ul>
+  {% endif %}
+  {% if inferred %}
+    <h3>Ungefähre Orte aus Tracks</h3>
+    <p>Die Markierungen zeigen aufgezeichnete Start- oder Endpunkte. Nahe Punkte werden im Umkreis von 20 km gebündelt. Die Zuordnung zu einem tatsächlichen Reiseziel bleibt offen.</p>
+    <ul class="vacation-entries">
+      {% for place in inferred %}
+        <li class="vacation-inferred-place">
+          <details>
+            <summary>{{ place.label }} · {{ place.point.0|floatformat:4 }}° / {{ place.point.1|floatformat:4 }}°</summary>
+            <ul>
+              {% for track_id, source in place.sources.items %}
+                <li>
+                  <a href="{% url 'tracks:detail' track_id %}">{{ source.title }}</a>
+                  · {{ source.endpoints|join:" und " }}{% if source.automatic %} · Automatisch zugeordnet{% endif %}{% if source.quality %} · GPS-Prüfhinweis{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if timeline or timeline_boundary_paths %}
+    <h3>Google-Maps-Zeitachse</h3>
+    <p>Die Zeitachse ordnet Aufzeichnungen anhand des Reisezeitraums zu. Aufenthalte sind Schätzungen von Google. Aktivitäten zeigen einzelne Punkte. Blaue Linien verbinden aufgezeichnete Wegpunkte.</p>
+    {% if timeline_boundary_paths %}
+      <p>Aktivitäten und Wege, die vor der Reise beginnen oder danach enden, sind in der Zeitachse verfügbar.</p>
+    {% endif %}
+    {% if timeline_limited %}
+      <p>Die Karte zeigt einen Ausschnitt. Die Zeitachse enthält alle Aufzeichnungen.</p>
+    {% endif %}
+    <form method="post" action="{% url 'timeline:overview' %}">
+      {% csrf_token %}
+      <input type="hidden" name="from_day" value="{{ vacation.start_date|date:'Y-m-d' }}">
+      <input type="hidden" name="to_day" value="{{ vacation.end_date|date:'Y-m-d' }}">
+      <button class="button secondary" type="submit">Reisezeitraum in der Zeitachse öffnen</button>
+    </form>
+    {% if timeline %}
+      <details>
+        <summary>Aufzeichnungen mit Quellen ({{ timeline|length }})</summary>
+        <ul>
+          {% for item in timeline %}
+            <li>
+              <a href="{{ item.url }}">{{ item.label }}</a>
+              · {{ item.start|date:"d.m.Y" }}{% if item.end != item.start %} – {{ item.end|date:"d.m.Y" }}{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  {% endif %}
+  <details{% if stop_form.errors %} open{% endif %}>
+    <summary>Ort mit Koordinaten hinzufügen</summary>
+    <form method="post" class="vacation-form" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add-stop">
+      {{ stop_form.as_div }}
+      <button class="button primary" type="submit">Ort hinzufügen</button>
+    </form>
+  </details>
+</section>
+
+{% include "vacations/linked_tracks.html" %}
+
+<section class="card import-card vacation-detail-section" id="reisebilder" aria-labelledby="vacation-photos-heading">
+  <h2 id="vacation-photos-heading">Reisebilder</h2>
+  {% if photos %}
+    <ul class="vacation-photos">
+      {% for photo in photos %}
+        <li>
+          {% url 'vacations:photo' vacation.pk photo.pk as photo_url %}
+          <a href="{{ photo_url }}"><img src="{{ photo_url }}" alt="Reisefoto {{ forloop.counter }}" loading="lazy"></a>
+          <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reisebilder">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove-photo">
+            <input type="hidden" name="photo_id" value="{{ photo.pk }}">
+            <button class="button secondary" type="submit" aria-label="Reisefoto {{ forloop.counter }} entfernen">Entfernen</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if can_upload_photo or photo_form.errors %}
+    <p>Bis zu drei Bilder pro Reise. JPEG, PNG oder WebP mit höchstens 12 MB und 50 Megapixeln pro Bild.</p>
+    <p>Die Originaldatei bleibt gespeichert. Die Galerie zeigt ein verkleinertes Bild ohne Metadaten.</p>
+    <form method="post" enctype="multipart/form-data" class="vacation-form" action="{% url 'vacations:detail' vacation.pk %}#reisebilder">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="upload-photo">
+      {{ photo_form.as_div }}
+      <button class="button primary" type="submit">Bild hochladen</button>
+    </form>
+  {% else %}
+    <p>Drei Bilder gespeichert. Entferne ein Bild, um Platz für ein weiteres zu schaffen.</p>
+  {% endif %}
+</section>
+{% endblock %}

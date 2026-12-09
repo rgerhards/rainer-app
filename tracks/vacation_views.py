@@ -30,7 +30,9 @@ def _save_decision(tracks, vacations, pk, decision, vacation_id):
         vacation = vacations.filter(pk=vacation_id).select_for_update(of=("self",)).first()
         if vacation is None:
             return False
-    TrackVacationAssignment.objects.update_or_create(track=track, defaults={"vacation": vacation})
+    TrackVacationAssignment.objects.update_or_create(
+        track=track, defaults={"vacation": vacation, "automatic": False},
+    )
     return True
 
 

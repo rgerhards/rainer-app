@@ -76,3 +76,55 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.vacation-detail-section {
+  margin-block-end: 1rem;
+  scroll-margin-block: 1rem;
+}
+
+.vacation-detail-section .vacation-form {
+  max-width: 32rem;
+  margin-block-start: .75rem;
+}
+
+.vacation-map {
+  height: clamp(17rem, 55vh, 36rem);
+  isolation: isolate;
+  border-radius: .55rem;
+  background-color: #e9eee8;
+  background-image:
+    linear-gradient(#dce4da 1px, transparent 1px),
+    linear-gradient(90deg, #dce4da 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.vacation-map-actions {
+  margin-block-start: .75rem;
+}
+
+.vacation-map-actions [hidden] {
+  display: none;
+}
+
+.vacation-inferred-place {
+  padding: .5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.vacation-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.vacation-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border-radius: .5rem;
+  background: var(--mint);
+  margin-block-end: .5rem;
+}

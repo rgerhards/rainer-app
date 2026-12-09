@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load timeline_labels %}
+{% block title %}Zeitachse · Rainer{% endblock %}
+{% block content %}
+<header class="page-header"><h1>Zeitachse</h1></header>
+<form method="post" class="card" id="timeline-search">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Suchen</button>
+</form>
+<section class="card" aria-label="Zeitachseneinträge">
+  <p>{{ page.paginator.count }} Einträge</p>
+  <ul>
+  {% for record in page %}
+    <li><a href="{% url 'timeline:detail' record.pk %}">{{ record.kind|timeline_kind }}{% if record.local_start %} · {{ record.local_start|date:"d.m.Y" }}{% endif %}</a>
+      {% if record.kind == "visit" %} · {{ record.payload.visit.topCandidate.semanticType }}{% endif %}
+      {% if record.kind == "activity" %} · {{ record.payload.activity.topCandidate.type }}{% endif %}
+    </li>
+  {% empty %}
+    <li>Keine Einträge für diese Auswahl.</li>
+  {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+    <nav aria-label="Ergebnisseiten">
+      {% if page.has_previous %}<button type="submit" form="timeline-search" name="seite" value="{{ page.previous_page_number }}">Zurück</button>{% endif %}
+      Seite {{ page.number }} von {{ page.paginator.num_pages }}
+      {% if page.has_next %}<button type="submit" form="timeline-search" name="seite" value="{{ page.next_page_number }}">Weiter</button>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% if sources %}
+<section class="card" aria-label="Neueste Exporte">
+  <h2>Neueste Originalexporte</h2>
+  <ul>
+  {% for source in sources %}
+    <li><a href="{% url 'timeline:original' source.pk %}">Export vom {{ source.imported_at|date:"d.m.Y, H:i" }}</a></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

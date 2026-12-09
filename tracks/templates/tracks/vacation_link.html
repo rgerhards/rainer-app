@@ -18,17 +18,25 @@
 
 {% if assignment %}
   <section class="card import-card" aria-labelledby="track-assignment-heading">
-    <h2 id="track-assignment-heading">Gespeicherte Entscheidung</h2>
+    <h2 id="track-assignment-heading">{% if assignment.automatic %}Automatisch nach Datum zugeordnet{% else %}Gespeicherte Entscheidung{% endif %}</h2>
     {% if assignment.vacation %}
       <p>Verknüpft mit <a href="{% url 'vacations:review' assignment.vacation_id %}">{{ assignment.vacation.destination|default:"Reise ohne Titel" }}</a>
         · {{ assignment.vacation.get_status_display }}</p>
     {% else %}
       <p>Keinem Urlaub zugeordnet.</p>
     {% endif %}
-    <p>Geprüft am {{ assignment.reviewed_at|date:"d.m.Y" }}.</p>
+    {% if assignment.automatic %}
+      <p>Diese Zuordnung ist noch nicht bestätigt.</p>
+    {% else %}
+      <p>Geprüft am {{ assignment.reviewed_at|date:"d.m.Y" }}.</p>
+    {% endif %}
     <form method="post">
       {% csrf_token %}
-      <button class="button secondary" type="submit" name="decision" value="reset">Entscheidung zurücksetzen</button>
+      {% if assignment.automatic %}
+        <input type="hidden" name="vacation" value="{{ assignment.vacation_id }}">
+        <button class="button primary" type="submit" name="decision" value="assign">Zuordnung bestätigen</button>
+      {% endif %}
+      <button class="button secondary" type="submit" name="decision" value="reset">Zuordnung zurücksetzen</button>
     </form>
   </section>
 {% else %}
@@ -42,8 +50,9 @@
             <span>
               <a href="{% url 'vacations:review' vacation.pk %}">{{ vacation.destination|default:"Reise ohne Titel" }}</a>
               <small>
-                {% if not vacation.end_date %}Reisebeginn {% endif %}{{ vacation.start_date|date:"d.m.Y" }}
+                {% if not vacation.end_date %}Beginn {% endif %}{{ vacation.start_date|date:"d.m.Y" }}
                 {% if vacation.end_date and vacation.end_date != vacation.start_date %}– {{ vacation.end_date|date:"d.m.Y" }}{% endif %}
+                {% if not vacation.end_date %} · Ende unbekannt{% endif %}
                 · {{ vacation.get_status_display }}
               </small>
               {% if vacation.import_note %}<small>{{ vacation.import_note }}</small>{% endif %}

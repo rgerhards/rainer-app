@@ -11,6 +11,7 @@ from defusedxml.common import DefusedXmlException
 ANALYSIS_VERSION = 1
 MAX_GPX_BYTES = 8 * 1024 * 1024
 MAX_POINTS = 100_000
+EARTH_RADIUS_M = 6_371_008.8
 GPX_NAMESPACES = ("http://www.topografix.com/GPX/1/0", "http://www.topografix.com/GPX/1/1", "")
 GPX_PREFIXES = {f"{{{ns}}}gpx": f"{{{ns}}}" for ns in GPX_NAMESPACES if ns} | {"gpx": ""}
 ISSUE_LABELS = {
@@ -46,11 +47,11 @@ def _instant(text):
         return None
 
 
-def _distance(previous, current):
+def distance_between(previous, current):
     lat1, lon1 = map(radians, previous)
     lat2, lon2 = map(radians, current)
     a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
-    return 2 * 6_371_008.8 * asin(sqrt(min(1, a)))
+    return 2 * EARTH_RADIUS_M * asin(sqrt(min(1, a)))
 
 
 def analyze(raw):
@@ -126,7 +127,7 @@ def analyze(raw):
 
             step = 0.0
             if previous_position is not None and position is not None:
-                step = _distance(previous_position, position)
+                step = distance_between(previous_position, position)
                 distance += step
                 if step > 2_000:
                     flag("position_jump", point_count)
