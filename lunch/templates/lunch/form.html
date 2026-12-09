@@ -1,0 +1,15 @@
+<form method="post" action="{{ form_action }}" class="lunch-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    <div>
+      {{ field.label_tag }}
+      {{ field }}
+      {{ field.errors }}
+    </div>
+  {% endfor %}
+  {% if form.duplicate_entry %}
+    <p><a class="text-link" href="{% url 'lunch:edit' form.duplicate_entry.pk %}">Vorhandenen Eintrag bearbeiten</a></p>
+  {% endif %}
+  <button class="button primary" type="submit">Speichern</button>
+</form>

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ track.title|default:"Track" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">
+{% if track.valid_point_count %}
+  <link rel="stylesheet" href="{% static 'tracks/vendor/leaflet/leaflet.css' %}">
+  <script src="{% static 'tracks/vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'tracks/track-map.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p><a href="{% url 'tracks:overview' %}">Alle Tracks</a></p>
+    <h1>{{ track.title|default:"Unbenannter Track" }}</h1>
+    <p>{% if track.started_at %}{{ track.started_at|date:"j. F Y, H:i" }} Uhr{% else %}Datum unbekannt{% endif %}</p>
+  </div>
+  <div class="track-actions">
+    <a class="button secondary" href="{% url 'tracks:vacation-link' track.pk %}">Urlaubszuordnung prüfen</a>
+    <a class="button secondary" href="{% url 'tracks:original' track.pk %}">Original-GPX</a>
+  </div>
+</header>
+
+<section class="card track-section" aria-labelledby="track-map-heading">
+  <h2 id="track-map-heading">Streckenkarte</h2>
+  {% if track.valid_point_count %}
+    <div id="track-map" class="track-map" role="region" aria-label="GPS-Strecke"></div>
+    <div class="track-actions track-map-actions">
+      <button id="track-map-reset" class="button secondary" type="button" hidden>Strecke einpassen</button>
+      <button id="track-map-tiles" class="button secondary" type="button"
+              aria-describedby="track-map-privacy" aria-pressed="false" hidden>OpenStreetMap-Hintergrund</button>
+    </div>
+    <p id="track-map-privacy" class="track-muted">Beim Einschalten erhält OpenStreetMap deine IP-Adresse und das sichtbare Kartengebiet.</p>
+    <p id="track-map-status" role="status" hidden></p>
+    {{ track.segments|json_script:"track-geometry" }}
+    <noscript><p>Die interaktive Streckenkarte benötigt JavaScript.</p></noscript>
+  {% else %}
+    <p>Die GPX-Datei enthält keine darstellbaren Koordinaten.</p>
+  {% endif %}
+</section>
+
+<section class="card track-section" aria-labelledby="track-metrics-heading">
+  <h2 id="track-metrics-heading">Aus der Aufzeichnung berechnet</h2>
+  <dl class="track-metrics">
+    <div><dt>Streckenlänge</dt><dd>{% if track.valid_point_count >= 2 %}{{ distance_km|floatformat:2 }} km{% else %}—{% endif %}</dd></div>
+    <div><dt>Zeitspanne</dt><dd>{% if duration %}{{ duration.0 }} h {{ duration.1 }} min{% else %}—{% endif %}</dd></div>
+    <div><dt>Aufstieg / Abstieg</dt><dd>{% if track.ascent_m is not None %}{{ track.ascent_m }} / {{ track.descent_m }} m{% else %}—{% endif %}</dd></div>
+    <div><dt>Höchste berechnete Geschwindigkeit</dt><dd>{% if track.max_speed_kmh is not None %}{{ track.max_speed_kmh|floatformat:1 }} km/h{% else %}—{% endif %}</dd></div>
+    <div><dt>Gültige Koordinaten</dt><dd>{{ track.valid_point_count }} von {{ track.point_count }} Punkten</dd></div>
+  </dl>
+</section>
+
+<section class="card track-section" aria-labelledby="track-quality-heading">
+  <h2 id="track-quality-heading">Qualitätsprüfung</h2>
+  {% if issues %}
+    <ul class="track-issues">
+      {% for label, issue in issues %}
+        <li>
+          {{ label }}{% if issue.points %} ({{ issue.count }}×)
+          <br><small>Beispiele nach GPS-Punktnummer: {{ issue.points|join:", " }}</small>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if same_track %}
+    <h3>Mögliche Dubletten</h3>
+    <p>Identische GPX-Datei oder identischer Koordinatenverlauf.</p>
+    <ul class="track-issues">
+      {% for other in same_track %}
+        <li><a href="{% url 'tracks:detail' other.pk %}">{{ other.title|default:other.source_id }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if overlaps %}
+    <h3>Zeitlich überlappende Aufzeichnungen</h3>
+    <ul class="track-issues">
+      {% for other in overlaps %}
+        <li><a href="{% url 'tracks:detail' other.pk %}">{{ other.title|default:other.source_id }}</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if not issues and not same_track and not overlaps %}<p>Keine Auffälligkeiten festgestellt.</p>{% endif %}
+  <p class="track-muted">Prüfstand {{ track.analysis_version }}. GPS-Sprünge bleiben sichtbar und fließen in die berechneten Werte ein.</p>
+</section>
+
+<details class="card track-section">
+  <summary>Quelle</summary>
+  <dl class="track-metrics">
+    <div><dt>Outdooractive-ID</dt><dd>{{ track.source_id }}</dd></div>
+    <div><dt>Importiert am</dt><dd>{{ track.imported_at|date:"j. F Y" }}</dd></div>
+    <div><dt>SHA-256 der Originaldatei</dt><dd class="track-hash">{{ track.source_sha256 }}</dd></div>
+  </dl>
+</details>
+{% endblock %}

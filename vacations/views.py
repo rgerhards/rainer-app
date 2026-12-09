@@ -1,6 +1,7 @@
 from collections import Counter
 from io import BytesIO
 
+from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -56,11 +57,19 @@ def review(request, pk, additional=False):
             form.save()
             messages.success(request, "Reisevorschlag gespeichert.")
         return redirect(f"{reverse('vacations:overview')}#reise-{entry.pk}")
+    track_assignments = []
+    if not additional and apps.is_installed("tracks"):
+        track_assignments = entry.track_assignments.filter(
+            track__owner=request.user,
+        ).select_related("track").only("track_id", "track__title", "track__started_at").order_by(
+            "-track__started_at", "track_id",
+        )
     return render(request, "vacations/review.html", {
         "entry": entry,
         "original_entry": original_entry,
         "additional": additional,
         "form": form,
+        "track_assignments": track_assignments,
         "excerpt": "".join(entry.source.text.splitlines(keepends=True)[entry.first_line - 1:entry.last_line]),
     })
 

@@ -1,0 +1,137 @@
+from hashlib import sha256
+from io import BytesIO, StringIO
+import json
+from pathlib import Path
+import tarfile
+from tempfile import TemporaryDirectory
+from unittest import SkipTest
+from unittest.mock import patch
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+if not apps.is_installed("tracks"):
+    raise SkipTest("Tracks sind in diesem Lauf deaktiviert.")
+
+from .gpx import analyze
+from .models import Track, TrackVacationAssignment
+
+
+GPS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Teststrecke &lt;script&gt;</name><trkseg>
+    <trkpt lat="47" lon="11"><time>2026-01-01T10:00:00Z</time><ele>100</ele></trkpt>
+    <trkpt lat="47.01" lon="11"><time>2026-01-01T09:59:00Z</time><ele>500</ele></trkpt>
+    <trkpt lat="NaN" lon="11"/>
+    <trkpt lat="48" lon="11"><time>2026-01-01T10:30:00Z</time><ele>100</ele></trkpt>
+    <trkpt lat="49" lon="11"><time>2026-01-01T10:30:01Z</time><ele>101</ele></trkpt>
+  </trkseg><trkseg><trkpt lat="50" lon="11"><time>2026-01-01T11:00:00</time></trkpt></trkseg></trk>
+</gpx>
+"""
+EMPTY = b"<gpx><trk><name>Punktloser Track</name></trk></gpx>"
+
+
+def _export(*files):
+    rows = [
+        {"id": source_id, "sha256": sha256(raw).hexdigest(), "trackpoints": count, "bytes": len(raw)}
+        for source_id, raw, count in files
+    ]
+    return {
+        "manifest.json": json.dumps({"count": len(rows), "tracks": rows}).encode(),
+        **{f"{source_id}.gpx": raw for source_id, raw, _ in files},
+    }
+
+
+class AnalysisTests(SimpleTestCase):
+    def test_quality_keeps_jumps_and_marks_invalid_points(self):
+        track = analyze(GPS)
+        self.assertEqual(track["point_count"], 6)
+        self.assertEqual(track["valid_point_count"], 5)
+        self.assertEqual([len(segment) for segment in track["segments"]], [2, 2, 1])
+        self.assertEqual(track["ascent_m"], 401)
+        self.assertEqual(track["duration_s"], 1861)
+        self.assertEqual(track["quality_issues"]["time_reversal"]["points"], [2])
+        self.assertEqual(track["quality_issues"]["invalid_position"]["points"], [3])
+        self.assertEqual(track["quality_issues"]["high_speed"]["points"], [5])
+        self.assertEqual(track["quality_issues"]["invalid_time"]["points"], [6])
+
+    def test_retains_pointless_track_and_rejects_doctype(self):
+        self.assertIn("few_points", analyze(EMPTY)["quality_issues"])
+        self.assertEqual(analyze(EMPTY)["segments"], [])
+        with self.assertRaises(ValueError):
+            analyze(b"<!DOCTYPE gpx><gpx/>")
+
+
+class ImportAndAccessTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = Account.objects.create(user=users.create_user("track-owner"))
+        cls.other = Account.objects.create(user=users.create_user("track-other"))
+
+    def login(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def test_preview_tar_retry_and_account_boundary(self):
+        tar_bytes = BytesIO()
+        with tarfile.open(fileobj=tar_bytes, mode="w") as archive:
+            for name, raw in _export((1, GPS, 6), (2, EMPTY, 0)).items():
+                member = tarfile.TarInfo(f"./{name}")
+                member.size = len(raw)
+                archive.addfile(member, BytesIO(raw))
+
+        def run(*options):
+            with patch("sys.stdin") as stdin:
+                stdin.buffer = BytesIO(tar_bytes.getvalue())
+                call_command(
+                    "import_outdooractive_tracks", self.owner.user.username, "-", *options, stdout=StringIO(),
+                )
+
+        run()
+        self.assertFalse(Track.objects.exists())
+        run("--apply")
+        track = Track.objects.get(source_id="1")
+        TrackVacationAssignment.objects.create(track=track)
+        run("--apply")
+        self.assertEqual(Track.objects.count(), 2)
+        self.assertEqual(TrackVacationAssignment.objects.count(), 1)
+
+        overview = reverse("tracks:overview")
+        detail = reverse("tracks:detail", args=[track.pk])
+        original = reverse("tracks:original", args=[track.pk])
+        self.assertEqual(self.client.get(detail).status_code, 302)
+        self.login(self.other)
+        self.assertNotContains(self.client.get(overview), "Teststrecke")
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.get(original).status_code, 404)
+
+        self.login(self.owner)
+        response = self.client.get(detail)
+        self.assertContains(response, "Teststrecke &lt;script&gt;")
+        self.assertContains(response, 'id="track-geometry"')
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
+        self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
+        self.assertNotIn("https://tile.openstreetmap.org", self.client.get(overview).headers["Content-Security-Policy"])
+        download = self.client.get(original)
+        self.assertIn("attachment", download.headers["Content-Disposition"])
+        self.assertEqual(b"".join(download.streaming_content), GPS)
+
+    def test_late_checksum_mismatch_rolls_back_whole_import(self):
+        files = _export((1, GPS, 6), (2, EMPTY, 0))
+        files["2.gpx"] = EMPTY.replace(b"Punktloser", b"Anderer   ")
+        with TemporaryDirectory() as directory:
+            for name, raw in files.items():
+                (Path(directory) / name).write_bytes(raw)
+            with self.assertRaisesMessage(CommandError, "SHA-256"):
+                call_command("import_outdooractive_tracks", self.owner.user.username, directory, "--apply")
+        self.assertFalse(Track.objects.exists())

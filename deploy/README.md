@@ -42,6 +42,21 @@ docker compose run --rm -T app python manage.py import_vacation_history BENUTZER
 
 Unter „Urlaubshistorie“ öffnet ein Klick auf einen Vorschlag seine Reiseangaben und den zugehörigen Quellabschnitt. Dort lassen sich die Angaben korrigieren und als bestätigt, Dublette oder reine Notiz speichern. Enthält der Abschnitt mehrere Reisen, kann man weitere Einträge mit demselben Quellbezug erfassen. Die vollständige Quelldatei bleibt im persönlichen Konto abrufbar. Private Quelldateien außerhalb des Repositories ablegen.
 
+### Outdooractive-Tracks importieren
+
+Für den Produktivbetrieb `tracks` zur bestehenden Liste in `APP_MODULES` hinzufügen und darauf achten, dass auch `vacations` enthalten ist. Anschließend die Migrationen anwenden. Das Importkommando prüft ein Verzeichnis oder ein unkomprimiertes TAR mit `manifest.json` und allen `<id>.gpx` direkt auf der obersten Ebene. Das JSON enthält `count` und eine Liste `tracks` mit `id`, `sha256`, `bytes` und `trackpoints` pro Datei.
+
+```sh
+docker compose run --rm -T app python manage.py import_outdooractive_tracks BENUTZER - < /privater/pfad/outdooractive.tar
+docker compose run --rm -T app python manage.py import_outdooractive_tracks BENUTZER - --apply < /privater/pfad/outdooractive.tar
+```
+
+Die Vorschau prüft die vollständige Zuordnung, Dateigrößen, Prüfsummen, Punktzahlen und Konflikte mit vorhandenen Quellen. `--apply` speichert einen kompletten Import in einer Transaktion. Derselbe Export lässt sich erneut einlesen und erhält vorhandene Daten und Urlaubszuordnungen. Eine geänderte Datei unter einer bestehenden Quell-ID bricht den Import mit einem Konflikt ab.
+
+Die PostgreSQL-Datenbank enthält die GPX-Originale und die abgeleiteten Koordinaten und Kennzahlen. Für Import und Sicherungen den privaten Charakter der Bewegungsdaten berücksichtigen. Beim ersten Bestand von rund 150 MB GPX kommen Auswertungen und PostgreSQL-Transaktionsprotokolle hinzu. Für TAR über Standardeingabe benötigt der Container zudem temporären Speicher in TAR-Größe. Datenbank und verschlüsselte Sicherungen entsprechend dimensionieren und den Wiederherstellungstest um den Download eines GPX-Originals mit Prüfsummenvergleich ergänzen.
+
+Die Strecke wird mit lokal ausgeliefertem Leaflet angezeigt. Erst beim Einschalten des Kartenhintergrunds lädt der Browser sichtbare Kacheln von OpenStreetMap. [Leaflet 1.9.4](https://leafletjs.com/download.html), [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/)
+
 ## Betrieb mit systemd auf einer Linux-VM
 
 Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenbank und einen Reverse Proxy. Der Proxy muss X-Forwarded-Proto selbst setzen, den Hostnamen weitergeben, die Uploadgröße begrenzen (z. B. 11 MiB) und ausschließlich auf den lokalen Webprozess weiterleiten. Alle Browser müssen der Zertifizierungsstelle vertrauen. Ein späterer Wechsel des WebAuthn-Domainnamens erfordert die erneute Registrierung der Schlüssel.
@@ -60,7 +75,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
-| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations`. Bei einem gesetzten Wert die Schlüssel `lunch` und `vacations` für die beiden Module ergänzen. |
+| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks`. Bei einer expliziten Liste die gewünschten Module eintragen. `tracks` setzt `vacations` voraus. |
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 

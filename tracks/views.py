@@ -1,0 +1,62 @@
+from io import BytesIO
+
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
+
+from .gpx import ISSUE_LABELS
+from .models import Track
+
+
+@login_required
+@require_safe
+@never_cache
+def overview(request):
+    tracks = Track.objects.filter(owner=request.user).defer("original_gpx", "segments")
+    page = Paginator(tracks, 30).get_page(request.GET.get("seite"))
+    return render(request, "tracks/overview.html", {"page": page})
+
+
+@login_required
+@require_safe
+@never_cache
+def detail(request, pk):
+    owned = Track.objects.filter(owner=request.user)
+    track = get_object_or_404(owned.defer("original_gpx"), pk=pk)
+    duplicates = Q(source_sha256=track.source_sha256)
+    if track.geometry_sha256:
+        duplicates |= Q(geometry_sha256=track.geometry_sha256)
+    similar = owned.exclude(pk=pk).only("title", "source_id", "started_at")
+    same_track = similar.filter(duplicates)
+    overlaps = ()
+    if track.started_at is not None and track.ended_at is not None:
+        overlaps = similar.exclude(duplicates).filter(
+            started_at__lte=track.ended_at, ended_at__gte=track.started_at,
+        )[:10]
+    return render(request, "tracks/detail.html", {
+        "track": track,
+        "distance_km": track.distance_m / 1000,
+        "duration": divmod(track.duration_s // 60, 60) if track.duration_s is not None else None,
+        "issues": [(ISSUE_LABELS.get(code, code), issue) for code, issue in track.quality_issues.items()],
+        "same_track": same_track[:10],
+        "overlaps": overlaps,
+    })
+
+
+@login_required
+@require_safe
+@never_cache
+def original(request, pk):
+    track = get_object_or_404(
+        Track.objects.only("source_id", "original_gpx"), owner=request.user, pk=pk,
+    )
+    return FileResponse(
+        BytesIO(track.original_gpx),
+        as_attachment=True,
+        filename=f"outdooractive-{track.source_id}.gpx",
+        content_type="application/gpx+xml",
+    )

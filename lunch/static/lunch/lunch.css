@@ -1,0 +1,25 @@
+.lunch-card { max-width: 720px; padding: 18px; }
+.lunch-card h2 { margin-bottom: 8px; }
+.lunch-card > p { margin-bottom: 12px; }
+.lunch-form { display: grid; gap: 12px; }
+.lunch-form label { display: block; margin-bottom: 4px; }
+.lunch-form input { max-width: 100%; }
+.lunch-form textarea { width: 100%; resize: vertical; }
+.lunch-history { max-width: 900px; margin-top: 28px; }
+.lunch-history h2 { margin-bottom: 10px; }
+.lunch-history .page-actions, .lunch-history-note { margin-bottom: 12px; }
+.lunch-history-note p { margin-bottom: 4px; }
+.lunch-entries { list-style: none; margin: 0; padding: 0; }
+.lunch-entries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 14px 18px;
+}
+.lunch-entries li + li { border-top: 1px solid var(--line); }
+.lunch-entries li div { flex: 1 1 230px; min-width: 0; }
+.lunch-entries time { font-weight: 650; }
+.lunch-meal { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lunch-pagination { align-items: center; margin-top: 12px; }

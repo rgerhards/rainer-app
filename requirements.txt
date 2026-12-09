@@ -2,6 +2,7 @@ Django>=5.2.9,<5.3
 psycopg[binary]>=3.2,<4
 gunicorn>=23,<27
 whitenoise>=6.8,<7
+defusedxml>=0.7.1,<1
 -r requirements-auth.txt
 -r requirements-purchases.txt
 -r requirements-health.txt

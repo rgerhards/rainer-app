@@ -16,6 +16,8 @@
 !lunch/**
 !vacations/
 !vacations/**
+!tracks/
+!tracks/**
 !static/
 !static/**
 !templates/

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Mittagessen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Mittagessen</h1></header>
+
+<section class="card lunch-card" aria-labelledby="lunch-new">
+  <h2 id="lunch-new">Mittagessen eintragen</h2>
+  {% if today_entry %}
+    <p><a class="text-link" href="{% url 'lunch:edit' today_entry.pk %}">Heutigen Eintrag bearbeiten</a></p>
+  {% else %}
+    <p>Für heute fehlt noch ein Eintrag.</p>
+  {% endif %}
+  {% url 'lunch:create' as create_url %}
+  {% include "lunch/form.html" with form_action=create_url %}
+</section>
+
+<section class="lunch-history" aria-labelledby="lunch-history">
+  <h2 id="lunch-history">Verlauf</h2>
+  {% url 'lunch:overview' as overview_url %}
+  <nav class="page-actions" aria-label="Ansicht des Verlaufs">
+    {% for key, label in filters.items %}
+      <a class="button {% if key == active_filter %}primary{% else %}secondary{% endif %}" href="{{ overview_url }}?ansicht={{ key }}#lunch-history"{% if key == active_filter %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if active_filter != "alle" %}
+    <div class="lunch-history-note">
+      {% if active_filter == "lange-nicht" %}
+        <p>Gerichte ab zwei Einträgen, sortiert nach dem ältesten letzten Eintrag.</p>
+      {% elif active_filter == "wochenende" %}
+        <p>Mindestens zweimal Samstag oder Sonntag und an diesen Tagen öfter erfasst als Montag bis Freitag.</p>
+      {% else %}
+        <p>Mindestens zweimal Montag bis Freitag und an diesen Tagen öfter erfasst als Samstag oder Sonntag.</p>
+      {% endif %}
+      <p>Die Auswertung berücksichtigt nur erfasste Tage. Sie zählt vollständige Texte mit gleichem Wortlaut zusammen und ignoriert Großschreibung und Leerraum am Rand.</p>
+    </div>
+  {% endif %}
+
+  {% if page %}
+    <ul class="card lunch-entries">
+      {% for entry in page %}
+        <li>
+          <div>
+            {% if active_filter == "alle" %}
+              <time datetime="{{ entry.date|date:'Y-m-d' }}">{{ entry.date|date:"l, d.m.Y" }}</time>
+            {% else %}
+              <p>Zuletzt am <time datetime="{{ entry.last_date|date:'Y-m-d' }}">{{ entry.last_date|date:"d.m.Y" }}</time></p>
+            {% endif %}
+            <p class="lunch-meal">{{ entry.meal }}</p>
+            {% if active_filter != "alle" %}
+              <p>{{ entry.count }} Einträge · {{ entry.weekend }} am Wochenende · {{ entry.weekday }} unter der Woche</p>
+            {% endif %}
+          </div>
+          {% if active_filter == "alle" %}
+            <a class="button secondary" href="{% url 'lunch:edit' entry.pk %}" aria-label="Eintrag vom {{ entry.date|date:'d.m.Y' }} bearbeiten">Bearbeiten</a>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% elif active_filter == "alle" %}
+    <p>Noch kein Mittagessen eingetragen.</p>
+  {% else %}
+    <p>Für diese Ansicht gibt es noch keine passenden Einträge.</p>
+  {% endif %}
+
+  {% if page.has_other_pages %}
+    <nav class="page-actions lunch-pagination" aria-label="Verlaufsseiten">
+      {% if page.has_previous %}
+        <a class="button secondary" href="{{ overview_url }}?ansicht={{ active_filter }}&amp;seite={{ page.previous_page_number }}#lunch-history">Vorherige Seite</a>
+      {% endif %}
+      <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}
+        <a class="button secondary" href="{{ overview_url }}?ansicht={{ active_filter }}&amp;seite={{ page.next_page_number }}#lunch-history">Nächste Seite</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,81 @@
+.track-list {
+  display: grid;
+  gap: .65rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.track-row, .track-actions {
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.track-row {
+  justify-content: space-between;
+  padding: .8rem 1rem;
+}
+
+.track-section {
+  margin-block: 0 1rem;
+  padding: 1rem;
+}
+
+.track-section h2 {
+  margin-top: 0;
+}
+
+.track-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .8rem 1.1rem;
+}
+
+.track-metrics dd {
+  margin: .25rem 0 0;
+  font-weight: 650;
+}
+
+.track-muted {
+  color: #53615a;
+}
+
+.track-review-label {
+  color: #694827;
+  background: #faecd8;
+  border-radius: .4rem;
+  padding: .15rem .5rem;
+}
+
+.track-hash {
+  overflow-wrap: anywhere;
+}
+
+.track-issues {
+  padding-inline-start: 1.3rem;
+}
+
+.track-issues li + li {
+  margin-block-start: .45rem;
+}
+
+.track-map {
+  height: clamp(17rem, 55vh, 36rem);
+  isolation: isolate;
+  border-radius: .55rem;
+  background: #e9eee8;
+  background-image:
+    linear-gradient(#dce4da 1px, transparent 1px),
+    linear-gradient(90deg, #dce4da 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.track-map-actions {
+  margin-block-start: .75rem;
+}
+
+.track-map-actions [hidden] {
+  display: none;
+}

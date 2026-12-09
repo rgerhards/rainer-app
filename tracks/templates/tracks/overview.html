@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Tracks · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Tracks</h1>
+    <p>{{ page.paginator.count }} importierte Aufzeichnungen</p>
+  </div>
+</header>
+
+{% if page.object_list %}
+  <ul class="track-list">
+    {% for track in page %}
+      <li class="card track-row">
+        <div>
+          <a href="{% url 'tracks:detail' track.pk %}"><strong>{{ track.title|default:track.source_id }}</strong></a>
+          <div class="track-muted">
+            {% if track.started_at %}{{ track.started_at|date:"j. F Y" }}{% else %}Datum unbekannt{% endif %}
+            · {{ track.point_count }} GPS-Punkte
+          </div>
+        </div>
+        {% if track.quality_issues %}<span class="track-review-label">Prüfhinweise</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+    <nav class="track-actions" aria-label="Seiten der Trackliste">
+      {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number }}">Zurück</a>{% endif %}
+      <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number }}">Weiter</a>{% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p class="card empty">Für dein Konto sind noch keine Tracks importiert.</p>
+{% endif %}
+{% endblock %}

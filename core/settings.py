@@ -19,10 +19,13 @@ ALLOWED_HOSTS = [origin.hostname]
 CSRF_TRUSTED_ORIGINS = [WEBAUTHN_ORIGIN]
 AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
 ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
+APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks").split()
+if "tracks" in APP_MODULES and "vacations" not in APP_MODULES:
+    raise ImproperlyConfigured("APP_MODULES must include vacations when tracks is enabled.")
 INSTALLED_APPS = [
     "core", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",
-    *os.environ.get("APP_MODULES", "purchases lunch vacations").split(),
+    *APP_MODULES,
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "core.middleware.BrowserPolicy",

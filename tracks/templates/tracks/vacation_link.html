@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Urlaubszuordnung · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'tracks:detail' track.pk %}">Zum Track</a>
+<header class="page-heading">
+  <h1>Urlaubszuordnung</h1>
+  <p>{{ track.title|default:"Track ohne Titel" }}
+    {% if track.started_at %}
+      · {{ track.started_at|date:"d.m.Y" }}
+      {% if track.ended_at > track.started_at and track.started_at|date:"Y-m-d" != track.ended_at|date:"Y-m-d" %}
+        – {{ track.ended_at|date:"d.m.Y" }}
+      {% endif %}
+    {% endif %}
+  </p>
+</header>
+
+{% if assignment %}
+  <section class="card import-card" aria-labelledby="track-assignment-heading">
+    <h2 id="track-assignment-heading">Gespeicherte Entscheidung</h2>
+    {% if assignment.vacation %}
+      <p>Verknüpft mit <a href="{% url 'vacations:review' assignment.vacation_id %}">{{ assignment.vacation.destination|default:"Reise ohne Titel" }}</a>
+        · {{ assignment.vacation.get_status_display }}</p>
+    {% else %}
+      <p>Keinem Urlaub zugeordnet.</p>
+    {% endif %}
+    <p>Geprüft am {{ assignment.reviewed_at|date:"d.m.Y" }}.</p>
+    <form method="post">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="decision" value="reset">Entscheidung zurücksetzen</button>
+    </form>
+  </section>
+{% else %}
+  <section class="card import-card" aria-labelledby="track-suggestions-heading">
+    <h2 id="track-suggestions-heading">Vorschläge nach Datum</h2>
+    {% if suggestions %}
+      <p>Die Aufzeichnung überschneidet sich zeitlich mit diesen Reisen. Prüfe, welche Reise zum Track passt.</p>
+      <ul class="vacation-entries">
+        {% for vacation in suggestions %}
+          <li class="vacation-entry vacation-track-entry">
+            <span>
+              <a href="{% url 'vacations:review' vacation.pk %}">{{ vacation.destination|default:"Reise ohne Titel" }}</a>
+              <small>
+                {% if not vacation.end_date %}Reisebeginn {% endif %}{{ vacation.start_date|date:"d.m.Y" }}
+                {% if vacation.end_date and vacation.end_date != vacation.start_date %}– {{ vacation.end_date|date:"d.m.Y" }}{% endif %}
+                · {{ vacation.get_status_display }}
+              </small>
+              {% if vacation.import_note %}<small>{{ vacation.import_note }}</small>{% endif %}
+            </span>
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="vacation" value="{{ vacation.pk }}">
+              <button class="button secondary" type="submit" name="decision" value="assign">Zuordnung bestätigen</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% elif track.started_at %}
+      <p>Für das Aufzeichnungsdatum gibt es keinen Reisevorschlag.</p>
+    {% else %}
+      <p>Für einen Datumsvergleich fehlt das Aufzeichnungsdatum.</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+<section class="card import-card" aria-labelledby="track-manual-assignment-heading">
+  <h2 id="track-manual-assignment-heading">Reise manuell zuordnen</h2>
+  <form method="post" class="vacation-form">
+    {% csrf_token %}
+    <div>{{ form.vacation.label_tag }} {{ form.vacation }} {{ form.vacation.errors }}</div>
+    <button class="button primary" type="submit" name="decision" value="assign">Auswahl bestätigen</button>
+  </form>
+  {% if not assignment or assignment.vacation %}
+    <form method="post" class="page-actions">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="decision" value="none">Gehört zu keinem Urlaub</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}
