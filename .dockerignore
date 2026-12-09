@@ -18,6 +18,8 @@
 !vacations/**
 !tracks/
 !tracks/**
+!timeline/
+!timeline/**
 !static/
 !static/**
 !templates/
