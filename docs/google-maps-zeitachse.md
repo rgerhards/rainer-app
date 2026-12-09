@@ -53,6 +53,14 @@ in den Arbeitsspeicher. Datenbank, WAL und Sicherungen brauchen Platz für
 Original, Indizes und Auswertungen. Beim Wiederherstellungstest das
 gespeicherte Original per SHA-256 prüfen.
 
+Für den getesteten Export mit rund 65 MB reichte das reguläre Limit von
+512 MiB weder für den Importprozess noch für den PostgreSQL-Backendprozess.
+Der erfolgreiche Produktivlauf nutzte einen kurzlebigen Compose-App-Container
+mit 2 GiB Speicherlimit und ausgeschaltetem Traefik-Routing sowie vorübergehend
+1,5 GiB für den Datenbankcontainer. Dessen ursprüngliche Grenzen wurden danach
+wiederhergestellt. Vor einem erneuten Import verfügbare Ressourcen und Backup
+prüfen; insbesondere größere Dateien können andere Grenzen benötigen.
+
 Der vorliegende Export enthält keine eindeutige Kennung für einzelne
 Zeitachsenereignisse. `placeId` identifiziert einen Ort, an dem mehrere
 Aufenthalte möglich sind. Der Import erkennt daher identische Inhalte
