@@ -1,0 +1,17 @@
+{% if world_map.trip_count %}
+<section class="card import-card vacation-world-map" aria-labelledby="vacation-world-map-heading">
+  <h2 id="vacation-world-map-heading">Weltkarte</h2>
+  <figure>
+    <img src="{% url 'vacations:world_map_image' world_map.revision %}" width="960" height="500"
+         alt="Weltkarte mit den belegten Orten deiner Reisen">
+    <figcaption>
+      <strong>{{ world_map.manual_count|add:world_map.track_count }} von {{ world_map.trip_count }} Reisen mit Ortsbeleg</strong>
+      <span class="vacation-map-legend">
+        <span class="vacation-map-key vacation-map-key-manual">{{ world_map.manual_count }} mit manuellem Reiseort</span>
+        <span class="vacation-map-key vacation-map-key-track">{{ world_map.track_count }} aus zugeordneten Tracks</span>
+      </span>
+      <span>Fehlende oder mehrdeutige Ortsangaben bleiben ausgespart. Kartengrundlage von Natural Earth.</span>
+    </figcaption>
+  </figure>
+</section>
+{% endif %}

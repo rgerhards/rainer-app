@@ -26,9 +26,12 @@
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Karte der Standortpunkte"></div>
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" type="button" hidden>Ansicht zurücksetzen</button>
-      <button id="timeline-map-tiles" type="button" aria-pressed="false" aria-describedby="timeline-map-privacy" hidden>Kartenhintergrund (OpenStreetMap)</button>
+      <label class="checkbox" hidden>
+        <input id="timeline-map-tiles" type="checkbox" checked autocomplete="off" aria-describedby="timeline-map-privacy">
+        OpenStreetMap-Hintergrund
+      </label>
     </div>
-    <p id="timeline-map-privacy">Beim Einschalten lädt der Browser Kartenkacheln für den sichtbaren Ausschnitt von OpenStreetMap.</p>
+    <p id="timeline-map-privacy">Der Kartenhintergrund ist standardmäßig eingeschaltet. Beim Laden der Kacheln erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="timeline-map-status" role="status" hidden></p>
     {{ map_segments|json_script:"timeline-map-points" }}
   {% endif %}

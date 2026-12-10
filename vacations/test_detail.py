@@ -105,7 +105,7 @@ class VacationDetailTests(TestCase):
 
     def test_manual_stops_validate_coordinates_and_render_without_tracks(self):
         self.login(self.owner)
-        self.assertNotContains(self.client.get(self.detail_url), 'id="vacation-map"')
+        self.assertContains(self.client.get(self.detail_url), 'id="vacation-map-pick"')
         data = {"action": "add-stop", "name": "Ort <A>", "latitude": 48.1234, "longitude": 11.4321}
         self.assertContains(self.client.post(self.detail_url, data | {"latitude": 91}), "kleiner oder gleich")
         self.assertFalse(self.vacation.stops.exists())
@@ -116,7 +116,8 @@ class VacationDetailTests(TestCase):
         )
         response = self.client.get(self.detail_url)
         self.assertContains(response, "Ort &lt;A&gt;")
-        self.assertContains(response, 'aria-pressed="false"')
+        self.assertContains(response, 'id="vacation-map-tiles" type="checkbox" checked')
+        self.assertContains(response, "Der Kartenhintergrund ist standardmäßig eingeschaltet.")
         self.assertContains(response, "vendor/leaflet/leaflet.js")
         self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
         self.assertEqual(self.markers(response), [
@@ -192,7 +193,7 @@ class VacationDetailTests(TestCase):
         outside = timeline_record(self.owner.user, "visit", "6", day_before, day_before, [(60, 61)])
         after_map_limit = timeline_record(self.owner.user, "visit", "7", start, end, [(70, 71)])
         self.login(self.owner)
-        self.assertNotContains(self.client.get(self.detail_url), "vacation-map-timeline")
+        self.assertEqual(self.markers(self.client.get(self.detail_url), "vacation-map-timeline"), [])
         self.vacation.start_date, self.vacation.end_date = start, end
         self.vacation.save(update_fields=["start_date", "end_date"])
         with (
@@ -203,7 +204,7 @@ class VacationDetailTests(TestCase):
         self.assertContains(response, "Google-Maps-Zeitachse")
         self.assertContains(response, "Die Karte zeigt einen Ausschnitt")
         self.assertContains(response, "vor der Reise beginnen oder danach enden")
-        self.assertContains(response, 'aria-pressed="false"')
+        self.assertContains(response, 'id="vacation-map-tiles" type="checkbox" checked')
         self.assertEqual(self.markers(response), [])
         by_url = {entry["url"]: entry for entry in self.markers(response, "vacation-map-timeline")}
         expected = {

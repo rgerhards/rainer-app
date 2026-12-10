@@ -118,6 +118,8 @@ class ImportAndAccessTests(TestCase):
         response = self.client.get(detail)
         self.assertContains(response, "Teststrecke &lt;script&gt;")
         self.assertContains(response, 'id="track-geometry"')
+        self.assertContains(response, 'id="track-map-tiles" type="checkbox" checked')
+        self.assertContains(response, "Der Kartenhintergrund ist standardmäßig eingeschaltet.")
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
         self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")

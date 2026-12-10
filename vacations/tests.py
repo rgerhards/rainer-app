@@ -72,6 +72,34 @@ class VacationImportTests(TestCase):
         session["account_epoch"] = account.epoch
         session.save()
 
+    def test_overview_sorts_trips_and_preserves_the_status_filter(self):
+        source = VacationSource.objects.create(
+            owner=self.owner.user, title="Testquelle", text="", checksum="a" * 64,
+        )
+        undated, recent, earlier, oldest, year_only = Vacation.objects.bulk_create([
+            Vacation(source=source, first_line=1, last_line=1),
+            Vacation(source=source, first_line=2, last_line=2, year=2025, start_date=date(2025, 6, 1)),
+            Vacation(source=source, first_line=3, last_line=3, year=2025, start_date=date(2025, 2, 1)),
+            Vacation(source=source, first_line=4, last_line=4, year=2005, status=Vacation.Status.CONFIRMED),
+            Vacation(source=source, first_line=5, last_line=5, year=2025),
+        ])
+        self.login(self.owner)
+        overview = reverse("vacations:overview")
+
+        for query in ({}, {"sort": "invalid"}):
+            response = self.client.get(overview, query)
+            self.assertEqual(response.context["entries"], [recent, earlier, year_only, oldest, undated])
+            self.assertEqual(response.context["active_sort"], "newest")
+
+        response = self.client.get(overview, {"sort": "oldest"})
+        self.assertEqual(response.context["entries"], [oldest, earlier, recent, year_only, undated])
+
+        response = self.client.get(overview, {"sort": "oldest", "status": "pending"})
+        self.assertEqual(response.context["entries"], [earlier, recent, year_only, undated])
+        self.assertContains(response, f'href="{overview}?sort=newest&amp;status=pending"')
+        self.assertContains(response, f'href="{overview}?sort=oldest&amp;status=confirmed"')
+        self.assertContains(response, f'href="{overview}?sort=oldest"')
+
     def test_preview_repeat_review_and_private_original_download(self):
         raw = (
             "2005-04-03 bis 2005-04-04 Beispielreise\r\n"

@@ -1,0 +1,111 @@
+from datetime import date, datetime, timezone
+from io import BytesIO, StringIO
+from unittest import SkipTest, skipUnless
+from unittest.mock import patch
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from PIL import Image
+
+from accounts.models import Account
+
+if not apps.is_installed("vacations"):
+    raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
+
+from .models import Vacation, VacationSource
+from .world_map import map_for_owner
+
+
+class VacationWorldMapTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = Account.objects.create(user=users.create_user("weltkarte"))
+        cls.other = Account.objects.create(user=users.create_user("andere-weltkarte"))
+        source = VacationSource.objects.create(owner=cls.owner.user, title="Quelle", checksum="a" * 64)
+        cls.trip = Vacation.objects.create(source=source, first_line=1, last_line=1, year=1980)
+        cls.detail = reverse("vacations:detail", args=[cls.trip.pk])
+        cls.overview = reverse("vacations:overview")
+
+    def login(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def test_private_image_refreshes_for_added_edited_and_removed_manual_locations(self):
+        self.login(self.owner)
+        overview = self.client.get(self.overview)
+        original = overview.context["world_map"]
+        self.assertEqual(original.manual_count, 0)
+        data = {"action": "add-stop", "name": "Testort", "latitude": 51.4, "longitude": 7.1}
+        self.assertEqual(self.client.post(self.detail, data).status_code, 302)
+        manually_located = self.client.get(self.overview).context["world_map"]
+        self.assertEqual(manually_located.manual_count, 1)
+        self.assertNotEqual(manually_located.revision, original.revision)
+
+        url = reverse("vacations:world_map_image", args=[manually_located.revision])
+        response = self.client.get(url)
+        self.assertEqual(response.headers["Content-Type"], "image/png")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        with Image.open(BytesIO(response.content)) as image:
+            self.assertEqual(image.size, (960, 500))
+        with patch("vacations.world_map._render") as renderer:
+            self.assertContains(self.client.get(self.overview), url)
+            renderer.assert_not_called()
+        self.login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertIsNone(self.client.get(self.overview).context["world_map"])
+
+        self.login(self.owner)
+        stop = self.trip.stops.get()
+        edit = f"{self.detail}?ort={stop.pk}"
+        self.assertContains(self.client.get(edit), "Reiseort bearbeiten")
+        self.client.post(edit, data | {"longitude": 16.4})
+        self.assertEqual(self.trip.stops.count(), 1)
+        edited = self.client.get(self.overview).context["world_map"]
+        self.assertNotEqual(edited.revision, manually_located.revision)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.post(self.detail, {"action": "remove-stop", "stop_id": stop.pk})
+        self.assertEqual(self.client.get(self.overview).context["world_map"].revision, original.revision)
+        self.trip.source.delete()
+        self.assertEqual(map_for_owner(self.owner.user).trip_count, 0)
+
+    @skipUnless(apps.is_installed("tracks"), "Tracks sind in diesem Lauf deaktiviert.")
+    def test_manual_location_overrides_track_and_ambiguous_automatic_assignment_is_omitted(self):
+        from tracks.models import Track, TrackVacationAssignment
+
+        trip_day = date(2025, 6, 8)
+        self.trip.start_date = self.trip.end_date = trip_day
+        self.trip.save(update_fields=["start_date", "end_date"])
+        coords = [[51.2, 7.4], [51.3, 7.5]]
+        track = Track.objects.create(
+            owner=self.owner.user, source_id="test", source_sha256="b" * 64,
+            started_at=datetime(2025, 6, 8, 12, tzinfo=timezone.utc), point_count=2, valid_point_count=2,
+            original_gpx=b"", route_sample=coords, segments=[coords], distance_m=1,
+            analysis_version=1, quality_issues={},
+        )
+        TrackVacationAssignment.objects.create(track=track, vacation=self.trip, automatic=True)
+        out = StringIO()
+        call_command("refresh_vacation_world_map", self.owner.user.username, stdout=out)
+        self.assertIn("1/1 Reisen mit Ortsbeleg", out.getvalue())
+        tracked = map_for_owner(self.owner.user)
+        self.assertEqual(tracked.track_count, 1)
+
+        stop = self.trip.stops.create(name="Korrigierter Ort", latitude=6, longitude=12)
+        overwritten = map_for_owner(self.owner.user)
+        self.assertEqual((overwritten.manual_count, overwritten.track_count), (1, 0))
+        stop.delete()
+        self.assertEqual(map_for_owner(self.owner.user).revision, tracked.revision)
+
+        overlap = Vacation.objects.create(
+            source=self.trip.source, first_line=2, last_line=2, start_date=trip_day, end_date=trip_day,
+        )
+        ambiguous = map_for_owner(self.owner.user)
+        self.assertEqual((ambiguous.trip_count, ambiguous.track_count), (2, 0))
+        overlap.delete()
+        track.delete()
+        self.assertEqual(map_for_owner(self.owner.user).track_count, 0)

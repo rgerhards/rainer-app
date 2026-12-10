@@ -98,6 +98,10 @@
   background-size: 32px 32px;
 }
 
+.vacation-map-picking {
+  cursor: crosshair;
+}
+
 .vacation-map-actions {
   margin-block-start: .75rem;
 }
@@ -127,4 +131,79 @@
   border-radius: .5rem;
   background: var(--mint);
   margin-block-end: .5rem;
+}
+
+.vacation-overview {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.vacation-trip-list {
+  min-width: 0;
+}
+
+.vacation-world-map {
+  width: min(100%, 17rem);
+  margin: 0;
+  padding: .8rem;
+  gap: .45rem;
+}
+
+.vacation-world-map h2 {
+  margin: 0;
+}
+
+@media (min-width: 900px) {
+  .vacation-overview-with-map {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 24vw, 19rem);
+  }
+
+  .vacation-overview-with-map .vacation-trip-list {
+    grid-area: 1 / 1;
+  }
+
+  .vacation-world-map {
+    grid-area: 1 / 2;
+    width: 100%;
+  }
+}
+
+.vacation-world-map figure {
+  margin: 0;
+}
+
+.vacation-world-map img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: .55rem;
+}
+
+.vacation-world-map figcaption {
+  display: grid;
+  gap: .35rem;
+  margin-block-start: .5rem;
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.vacation-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+.vacation-map-key::before {
+  display: inline-block;
+  width: .65rem;
+  height: .65rem;
+  margin-inline-end: .4rem;
+  border-radius: 50%;
+  background: #145c72;
+  content: "";
+}
+
+.vacation-map-key-manual::before {
+  background: #943d22;
 }

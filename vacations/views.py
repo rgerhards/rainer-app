@@ -5,15 +5,17 @@ from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, Q
-from django.http import FileResponse
+from django.db.models import Count, F, Q
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import VacationReviewForm
-from .models import Vacation, VacationSource
+from .models import Vacation, VacationSource, VacationWorldMap
 from .places import linked_tracks
+from .world_map import map_for_owner
 
 
 @login_required
@@ -24,7 +26,14 @@ def overview(request):
         owned = owned.annotate(
             track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),
         )
-    entries = list(owned)
+    sort_options = [("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst")]
+    active_sort = "oldest" if request.GET.get("sort") == "oldest" else "newest"
+    year, start_date = F("year"), F("start_date")
+    if active_sort == "oldest":
+        order = (year.asc(nulls_last=True), start_date.asc(nulls_last=True))
+    else:
+        order = (year.desc(nulls_last=True), start_date.desc(nulls_last=True))
+    entries = list(owned.order_by(*order, "source_id", "first_line", "pk"))
     counts = Counter(entry.status for entry in entries)
     filters = [
         ("all", "Alle", len(entries)),
@@ -37,10 +46,23 @@ def overview(request):
         entries = [entry for entry in entries if entry.status == active_filter]
     return render(request, "vacations/overview.html", {
         "entries": entries,
+        "world_map": map_for_owner(request.user),
         "sources": VacationSource.objects.filter(owner=request.user).only("title").order_by("imported_at"),
         "filters": filters,
         "active_filter": active_filter,
+        "sort_options": sort_options,
+        "active_sort": active_sort,
     })
+
+
+@login_required
+@require_safe
+@never_cache
+def world_map_image(request, revision):
+    snapshot = get_object_or_404(
+        VacationWorldMap.objects.only("image"), owner=request.user, revision=revision, trip_count__gt=0,
+    )
+    return HttpResponse(bytes(snapshot.image), content_type="image/png")
 
 
 @login_required

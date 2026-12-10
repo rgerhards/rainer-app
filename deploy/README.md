@@ -42,6 +42,15 @@ docker compose run --rm -T app python manage.py import_vacation_history BENUTZER
 
 Unter „Urlaubshistorie“ öffnet ein Klick auf einen Vorschlag seine Reiseangaben und den zugehörigen Quellabschnitt. Dort lassen sich die Angaben korrigieren und als bestätigt, Dublette oder reine Notiz speichern. Enthält der Abschnitt mehrere Reisen, kann man weitere Einträge mit demselben Quellbezug erfassen. Die vollständige Quelldatei bleibt im persönlichen Konto abrufbar. Private Quelldateien außerhalb des Repositories ablegen.
 
+Die App speichert die statische Urlaubsweltkarte pro Konto in PostgreSQL. Die Übersicht
+ersetzt das Bild, sobald sich ihre Datengrundlage beim nächsten Aufruf geändert hat.
+Beim Ausrollen oder nach einem größeren Datenimport lässt sich die Karte gezielt
+vorab erzeugen. Die Ausgabe enthält nur Anzahlen.
+
+```sh
+docker compose run --rm -T app python manage.py refresh_vacation_world_map BENUTZER
+```
+
 ### Outdooractive-Tracks importieren
 
 Für den Produktivbetrieb `tracks` zur bestehenden Liste in `APP_MODULES` hinzufügen und darauf achten, dass auch `vacations` enthalten ist. Anschließend die Migrationen anwenden. Das Importkommando prüft ein Verzeichnis oder ein unkomprimiertes TAR mit `manifest.json` und allen `<id>.gpx` direkt auf der obersten Ebene. Das JSON enthält `count` und eine Liste `tracks` mit `id`, `sha256`, `bytes` und `trackpoints` pro Datei.
@@ -62,7 +71,7 @@ docker compose run --rm -T app python manage.py assign_track_vacations BENUTZER 
 
 Die PostgreSQL-Datenbank enthält die GPX-Originale und die abgeleiteten Koordinaten und Kennzahlen. Für Import und Sicherungen den privaten Charakter der Bewegungsdaten berücksichtigen. Beim ersten Bestand von rund 150 MB GPX kommen Auswertungen und PostgreSQL-Transaktionsprotokolle hinzu. Für TAR über Standardeingabe benötigt der Container zudem temporären Speicher in TAR-Größe. Datenbank und verschlüsselte Sicherungen entsprechend dimensionieren und den Wiederherstellungstest um den Download eines GPX-Originals mit Prüfsummenvergleich ergänzen.
 
-Die Strecke wird mit lokal ausgeliefertem Leaflet angezeigt. Erst beim Einschalten des Kartenhintergrunds lädt der Browser sichtbare Kacheln von OpenStreetMap. [Leaflet 1.9.4](https://leafletjs.com/download.html), [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/)
+Die Karten für Tracks, Urlaubsorte und Zeitachsenpunkte verwenden lokal ausgeliefertes Leaflet. Der Browser lädt beim Öffnen die Kacheln des sichtbaren Ausschnitts von OpenStreetMap. Dabei gehen die IP-Adresse und das sichtbare Kartengebiet an OpenStreetMap. Auf jeder Karte lässt sich der Hintergrund für die geöffnete Seite ausschalten. Strecken und Punkte bleiben dabei sichtbar. [Leaflet 1.9.4](https://leafletjs.com/download.html), [OpenStreetMap-Kachelrichtlinie](https://operations.osmfoundation.org/policies/tiles/)
 
 ## Betrieb mit systemd auf einer Linux-VM
 

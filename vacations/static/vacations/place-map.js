@@ -5,11 +5,10 @@
 
   const places = JSON.parse(data.textContent);
   const timeline = JSON.parse(document.getElementById("vacation-map-timeline").textContent);
-  if (!places.length && !timeline.length) return;
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: false});
   map.attributionControl.setPrefix(false);
   const bounds = L.latLngBounds([]);
-  const referenceLongitude = places.length ? places[0].point[1] : timeline[0].segments[0][0][1];
+  const referenceLongitude = places[0]?.point[1] ?? timeline[0]?.segments[0]?.[0]?.[1] ?? 0;
   const projectPoint = ([latitude, longitude], adjacentLongitude = referenceLongitude) => {
     const adjusted = longitude + 360 * Math.round((adjacentLongitude - longitude) / 360);
     const point = [latitude, adjusted];
@@ -51,7 +50,13 @@
     popup.textContent = inferred ? `${label} (ungefähr)` : label;
     marker.bindPopup(popup);
   });
-  const fitPlaces = () => map.fitBounds(bounds, {padding: [28, 28], maxZoom: 13});
+  const fitPlaces = () => {
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, {padding: [28, 28], maxZoom: 13});
+    } else {
+      map.setView([20, 0], 2);
+    }
+  };
   fitPlaces();
   // Leaflet initializes its renderer bounds with the first view.
   if (timeline.length) {
@@ -62,7 +67,34 @@
   L.control.scale({imperial: false}).addTo(map);
   const reset = document.getElementById("vacation-map-reset");
   reset.addEventListener("click", fitPlaces);
-  reset.hidden = false;
+  reset.hidden = !bounds.isValid();
+
+  const pick = document.getElementById("vacation-map-pick");
+  const pickStatus = document.getElementById("vacation-map-pick-status");
+  const stopForm = document.getElementById("vacation-stop-form");
+  const latitude = stopForm.elements.namedItem("latitude");
+  const longitude = stopForm.elements.namedItem("longitude");
+
+  const setPicking = (active) => {
+    pick.setAttribute("aria-pressed", String(active));
+    container.classList.toggle("vacation-map-picking", active);
+    pickStatus.hidden = !active;
+    pickStatus.textContent = active ? "Wähle die Position mit einem Klick auf die Karte." : "";
+  };
+
+  pick.hidden = false;
+  pick.addEventListener("click", () => setPicking(pick.getAttribute("aria-pressed") !== "true"));
+  map.on("click", ({latlng}) => {
+    if (pick.getAttribute("aria-pressed") !== "true") return;
+    const wrapped = latlng.wrap();
+    latitude.value = wrapped.lat.toFixed(6);
+    longitude.value = wrapped.lng.toFixed(6);
+    setPicking(false);
+    const fields = stopForm.closest("details");
+    fields.open = true;
+    const name = stopForm.elements.namedItem("name");
+    (name.value ? latitude : name).focus();
+  });
   window.enableOptionalMapBackground(
     map, document.getElementById("vacation-map-tiles"), document.getElementById("vacation-map-status"),
   );

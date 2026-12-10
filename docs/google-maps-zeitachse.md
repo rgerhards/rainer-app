@@ -80,8 +80,9 @@ Zu den Standortpunkten gehören aufgezeichnete Pfadpunkte, Aufenthalte,
 Aktivitätsendpunkte, Parkpositionen und Rohpositionen. Die Detailkarte
 zeichnet aufgezeichnete Pfade als Linie und übrige Standorte als Punkte.
 Bei mehr als 2.000 Punkten folgt die Karte der aktuellen Tabellenseite.
-OpenStreetMap-Kacheln werden nach einem Klick auf den Kartenhintergrund
-geladen. Die interne Abfrage
+Der Browser lädt beim Öffnen der Karte Kacheln des sichtbaren Ausschnitts
+von OpenStreetMap. Der Hintergrund lässt sich auf der Karte ausschalten.
+Die interne Abfrage
 `timeline.queries.locations_for_period(owner, first_day, last_day)` stellt
 Aufenthalte und Wege für einen bekannten Zeitraum mit kompletten Punkten in
 Quellreihenfolge bereit.

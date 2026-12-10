@@ -29,10 +29,12 @@
     <div id="track-map" class="track-map" role="region" aria-label="GPS-Strecke"></div>
     <div class="track-actions track-map-actions">
       <button id="track-map-reset" class="button secondary" type="button" hidden>Strecke einpassen</button>
-      <button id="track-map-tiles" class="button secondary" type="button"
-              aria-describedby="track-map-privacy" aria-pressed="false" hidden>OpenStreetMap-Hintergrund</button>
+      <label class="checkbox" hidden>
+        <input id="track-map-tiles" type="checkbox" checked autocomplete="off" aria-describedby="track-map-privacy">
+        OpenStreetMap-Hintergrund
+      </label>
     </div>
-    <p id="track-map-privacy" class="track-muted">Beim Einschalten erhält OpenStreetMap deine IP-Adresse und das sichtbare Kartengebiet.</p>
+    <p id="track-map-privacy" class="track-muted">Der Kartenhintergrund ist standardmäßig eingeschaltet. Beim Laden der Kacheln erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="track-map-status" role="status" hidden></p>
     {{ track.segments|json_script:"track-geometry" }}
     <noscript><p>Die interaktive Streckenkarte benötigt JavaScript.</p></noscript>

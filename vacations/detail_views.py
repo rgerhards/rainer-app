@@ -41,7 +41,12 @@ def _save_photo(vacation, form):
 def detail(request, pk):
     vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
     photo_form = VacationPhotoForm()
-    stop_form = VacationStopForm()
+    edit_stop = None
+    if stop_id := request.GET.get("ort"):
+        if not stop_id.isascii() or not stop_id.isdecimal() or len(stop_id) > 18:
+            return HttpResponseBadRequest()
+        edit_stop = get_object_or_404(vacation.stops, pk=stop_id)
+    stop_form = VacationStopForm(instance=edit_stop)
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "upload-photo":
@@ -57,12 +62,12 @@ def detail(request, pk):
             messages.success(request, "Bild entfernt.")
             return _detail_section(vacation, "reisebilder")
         elif action == "add-stop":
-            stop_form = VacationStopForm(request.POST)
+            stop_form = VacationStopForm(request.POST, instance=edit_stop)
             if stop_form.is_valid():
                 stop = stop_form.save(commit=False)
                 stop.vacation = vacation
                 stop.save()
-                messages.success(request, "Ort hinzugefügt.")
+                messages.success(request, "Ort geändert." if edit_stop else "Ort hinzugefügt.")
                 return _detail_section(vacation, "reiseorte")
         elif action == "remove-stop":
             stop_id = request.POST.get("stop_id", "")
@@ -88,6 +93,7 @@ def detail(request, pk):
         "photos": photos,
         "can_upload_photo": len(photos) < VacationPhoto.MAX_PHOTOS,
         "stop_form": stop_form,
+        "edit_stop": edit_stop,
         "stops": stops,
         "inferred": inferred,
         "markers": markers,

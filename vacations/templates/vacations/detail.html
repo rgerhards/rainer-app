@@ -3,12 +3,10 @@
 {% block title %}{{ vacation.destination|default:"Reise" }} · Rainer{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'vacations/history.css' %}">
-{% if markers or timeline %}
-  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
-  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
-  <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'vacations/place-map.js' %}" defer></script>
-{% endif %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+<script src="{% static 'js/map-background.js' %}" defer></script>
+<script src="{% static 'vacations/place-map.js' %}" defer></script>
 {% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'vacations:overview' %}#reise-{{ vacation.pk }}">Zur Urlaubshistorie</a>
@@ -32,19 +30,22 @@
 
 <section class="card import-card vacation-detail-section" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
-  {% if markers or timeline %}
-    <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>
-    <div class="page-actions vacation-map-actions">
-      <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
-      <button id="vacation-map-tiles" class="button secondary" type="button" aria-pressed="false"
-              aria-describedby="vacation-map-privacy" hidden>OpenStreetMap-Hintergrund</button>
-    </div>
-    <p id="vacation-map-privacy">Beim Einschalten erhält OpenStreetMap deine IP-Adresse und das sichtbare Kartengebiet.</p>
-    <p id="vacation-map-status" role="status" hidden></p>
-    {{ markers|json_script:"vacation-map-places" }}
-    {{ timeline|json_script:"vacation-map-timeline" }}
-    <noscript><p>Die interaktive Karte benötigt JavaScript.</p></noscript>
-  {% else %}
+  <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>
+  <div class="page-actions vacation-map-actions">
+    <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
+    <button id="vacation-map-pick" class="button secondary" type="button" aria-pressed="false" hidden>Ort auf der Karte wählen</button>
+    <label class="checkbox" hidden>
+      <input id="vacation-map-tiles" type="checkbox" checked autocomplete="off" aria-describedby="vacation-map-privacy">
+      OpenStreetMap-Hintergrund
+    </label>
+  </div>
+  <p id="vacation-map-privacy">Der Kartenhintergrund ist standardmäßig eingeschaltet. Beim Laden der Kacheln erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+  <p id="vacation-map-status" role="status" hidden></p>
+  <p id="vacation-map-pick-status" role="status" hidden></p>
+  {{ markers|json_script:"vacation-map-places" }}
+  {{ timeline|json_script:"vacation-map-timeline" }}
+  <noscript><p>Die interaktive Karte benötigt JavaScript.</p></noscript>
+  {% if not markers and not timeline %}
     <p>Für diese Reise liegen noch keine Ortskoordinaten vor.</p>
   {% endif %}
   {% if stops %}
@@ -52,12 +53,16 @@
     {% for stop in stops %}
       <li class="vacation-entry vacation-track-entry">
         <span><strong>{{ stop.name }}</strong><small>{{ stop.latitude|floatformat:6 }}° / {{ stop.longitude|floatformat:6 }}°</small></span>
-        <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="remove-stop">
-          <input type="hidden" name="stop_id" value="{{ stop.pk }}">
-          <button class="button secondary" type="submit" aria-label="{{ stop.name }} entfernen">Entfernen</button>
-        </form>
+        <div class="page-actions">
+          <a class="button secondary" href="{% url 'vacations:detail' vacation.pk %}?ort={{ stop.pk }}#reiseort-bearbeiten"
+             aria-label="{{ stop.name }} bearbeiten">Bearbeiten</a>
+          <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove-stop">
+            <input type="hidden" name="stop_id" value="{{ stop.pk }}">
+            <button class="button secondary" type="submit" aria-label="{{ stop.name }} entfernen">Entfernen</button>
+          </form>
+        </div>
       </li>
     {% endfor %}
     </ul>
@@ -112,13 +117,20 @@
       </details>
     {% endif %}
   {% endif %}
-  <details{% if stop_form.errors %} open{% endif %}>
-    <summary>Ort mit Koordinaten hinzufügen</summary>
-    <form method="post" class="vacation-form" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
+  <details id="reiseort-bearbeiten"{% if stop_form.errors or edit_stop %} open{% endif %}>
+    <summary>{% if edit_stop %}Reiseort bearbeiten{% else %}Ort mit Koordinaten hinzufügen{% endif %}</summary>
+    <p>Die Weltkarte zeigt alle manuell erfassten Reiseorte dieser Reise. Du kannst sie bearbeiten oder entfernen. Sobald du alle entfernst, erscheinen wieder die belegten Orte aus zugeordneten Tracks.</p>
+    <form method="post" class="vacation-form" id="vacation-stop-form"
+          action="{% url 'vacations:detail' vacation.pk %}{% if edit_stop %}?ort={{ edit_stop.pk }}{% endif %}#reiseort-bearbeiten">
       {% csrf_token %}
       <input type="hidden" name="action" value="add-stop">
       {{ stop_form.as_div }}
-      <button class="button primary" type="submit">Ort hinzufügen</button>
+      <div class="page-actions">
+        <button class="button primary" type="submit">{% if edit_stop %}Änderung speichern{% else %}Ort hinzufügen{% endif %}</button>
+        {% if edit_stop %}
+          <a class="button secondary" href="{% url 'vacations:detail' vacation.pk %}#reiseorte">Abbrechen</a>
+        {% endif %}
+      </div>
     </form>
   </details>
 </section>

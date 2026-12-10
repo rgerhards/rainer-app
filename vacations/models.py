@@ -86,3 +86,13 @@ class VacationStop(models.Model):
                 name="vacation_stop_valid_coordinates",
             ),
         ]
+
+
+
+class VacationWorldMap(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    revision = models.CharField(max_length=64, blank=True)
+    trip_count = models.PositiveIntegerField(default=0)
+    manual_count = models.PositiveIntegerField(default=0)
+    track_count = models.PositiveIntegerField(default=0)
+    image = models.BinaryField()

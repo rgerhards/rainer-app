@@ -6,6 +6,7 @@ from . import detail_views, views
 app_name = "vacations"
 urlpatterns = [
     path("", views.overview, name="overview"),
+    path("weltkarte/<slug:revision>.png", views.world_map_image, name="world_map_image"),
     path("reisen/<int:pk>/", views.review, name="review"),
     path("reisen/<int:pk>/details/", detail_views.detail, name="detail"),
     path("reisen/<int:pk>/bilder/<int:photo_pk>/", detail_views.photo, name="photo"),
