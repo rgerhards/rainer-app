@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Mittagessen bearbeiten · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}">
+<script src="{% static 'lunch/dish-suggestions.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'lunch:overview' %}#lunch-history">Zum Mittagessen-Verlauf</a>
 <header class="page-heading"><h1>Mittagessen bearbeiten</h1></header>

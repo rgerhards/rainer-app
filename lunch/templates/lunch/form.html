@@ -1,13 +1,34 @@
 <form method="post" action="{{ form_action }}" class="lunch-form">
   {% csrf_token %}
   {{ form.non_field_errors }}
+  {% with dish_names=form.dish_names %}
   {% for field in form %}
     <div>
       {{ field.label_tag }}
       {{ field }}
+      {% if field.name == 'meal' and dish_names %}
+        <div class="lunch-dish-suggestions" data-dish-suggestions data-meal-field="{{ field.auto_id }}" hidden>
+          {% if dish_names|length <= 3 %}
+            <div class="lunch-dish-buttons" role="group" aria-label="Gespeicherte Gerichte">
+              {% for name in dish_names %}
+                <button class="button secondary" type="button" data-dish-name="{{ name }}">{{ name }}</button>
+              {% endfor %}
+            </div>
+          {% else %}
+            <label for="{{ field.auto_id }}_suggestion">Gespeichertes Gericht übernehmen</label>
+            <select id="{{ field.auto_id }}_suggestion">
+              <option value="">Gericht wählen</option>
+              {% for name in dish_names %}
+                <option value="{{ name }}">{{ name }}</option>
+              {% endfor %}
+            </select>
+          {% endif %}
+        </div>
+      {% endif %}
       {{ field.errors }}
     </div>
   {% endfor %}
+  {% endwith %}
   {% if form.duplicate_entry %}
     <p><a class="text-link" href="{% url 'lunch:edit' form.duplicate_entry.pk %}">Vorhandenen Eintrag bearbeiten</a></p>
   {% endif %}

@@ -91,9 +91,9 @@ class VacationDetailTests(TestCase):
         self.login(self.owner)
         invalid = SimpleUploadedFile("fake.png", b"<svg></svg>", content_type="image/png")
         self.assertContains(self.upload(invalid), "lesbare JPEG")
-        with patch("vacations.forms.VacationPhotoForm.MAX_UPLOAD_BYTES", 1):
+        with patch("core.images.MAX_UPLOAD_BYTES", 1):
             self.assertContains(self.upload(image_upload("red")), "höchstens 12 MB")
-        with patch("vacations.forms.VacationPhotoForm.MAX_PIXELS", 8):
+        with patch("core.images.MAX_PIXELS", 8):
             self.assertContains(self.upload(image_upload("red")), "höchstens 50 Megapixel")
         self.assertEqual(self.vacation.photos.count(), 0)
         for color, image_format in [("red", "PNG"), ("blue", "JPEG"), ("green", "WEBP")]:

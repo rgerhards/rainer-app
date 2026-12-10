@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Mittagessen · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}">
+<script src="{% static 'lunch/dish-suggestions.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>Mittagessen</h1></header>
+<nav class="page-actions lunch-navigation" aria-label="Mittagessen">
+  <a class="button secondary" href="{% url 'lunch:dishes' %}">Meine Gerichte</a>
+</nav>
 
 <section class="card lunch-card" aria-labelledby="lunch-new">
   <h2 id="lunch-new">Mittagessen eintragen</h2>
@@ -48,7 +54,7 @@
             {% else %}
               <p>Zuletzt am <time datetime="{{ entry.last_date|date:'Y-m-d' }}">{{ entry.last_date|date:"d.m.Y" }}</time></p>
             {% endif %}
-            <p class="lunch-meal">{{ entry.meal }}</p>
+            <p class="lunch-meal">{% if active_filter == 'alle' and entry.dish_id %}<a class="text-link" href="{% url 'lunch:dish_detail' entry.dish_id %}">{{ entry.meal }}</a>{% else %}{{ entry.meal }}{% endif %}</p>
             {% if active_filter == "alle" %}
               {% if entry.comment %}
                 <p class="lunch-comment">{{ entry.comment }}</p>

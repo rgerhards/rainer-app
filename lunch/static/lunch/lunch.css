@@ -5,6 +5,11 @@
 .lunch-form label { display: block; margin-bottom: 4px; }
 .lunch-form input { max-width: 100%; }
 .lunch-form textarea { width: 100%; resize: vertical; }
+.lunch-navigation { margin-bottom: 12px; }
+.lunch-dish-suggestions { margin-top: 6px; }
+.lunch-dish-suggestions select { max-width: 100%; }
+.lunch-dish-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.lunch-dish-buttons .button { min-height: 36px; max-width: 100%; padding: 4px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lunch-history { max-width: 900px; margin-top: 28px; }
 .lunch-history h2 { margin-bottom: 10px; }
 .lunch-history .page-actions, .lunch-history-note { margin-bottom: 12px; }

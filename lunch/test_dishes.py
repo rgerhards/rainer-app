@@ -1,0 +1,139 @@
+from io import BytesIO
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from PIL import Image
+
+from accounts.models import Account
+
+from .models import Dish
+
+
+def _photo(color):
+    content = BytesIO()
+    image = Image.new("RGB", (4, 3), color)
+    exif = image.getexif()
+    exif[274] = 6
+    exif[270] = "Private Beschreibung"
+    image.save(content, "JPEG", exif=exif)
+    return SimpleUploadedFile("foto.jpg", content.getvalue(), content_type="image/jpeg")
+
+
+class DishPageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.owner = Account.objects.create(user=create(username="owner"))
+        cls.other = Account.objects.create(user=create(username="other"))
+        cls.emergency = Account.objects.create(user=create(username="not-admin"), emergency=True)
+
+    def setUp(self):
+        self.sign_in(self.owner)
+        self.list_url = reverse("lunch:dishes")
+        self.create_url = reverse("lunch:dish_create")
+
+    def sign_in(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def test_create_read_edit_and_clear_recipe(self):
+        recipe = "2 Kartoffeln\n<script>alert(1)</script>"
+        response = self.client.post(
+            self.create_url, {"name": "  Suppe  ", "recipe": recipe, "owner": self.other.user_id},
+        )
+        dish = Dish.objects.get()
+        detail_url = reverse("lunch:dish_detail", args=[dish.pk])
+        edit_url = reverse("lunch:dish_edit", args=[dish.pk])
+        self.assertRedirects(response, detail_url)
+        self.assertEqual((dish.name, dish.owner, dish.recipe, dish.photo), ("Suppe", self.owner.user, recipe, None))
+        self.assertContains(self.client.get(self.list_url), f'href="{detail_url}">Suppe</a>')
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "2 Kartoffeln\n&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(detail, "<script>alert(1)</script>")
+        self.assertEqual(self.client.get(edit_url).context["form"]["recipe"].value(), recipe)
+        self.assertRedirects(
+            self.client.post(edit_url, {"name": "Kartoffelsuppe", "recipe": ""}), detail_url,
+        )
+        dish.refresh_from_db()
+        self.assertEqual((dish.name, dish.recipe), ("Kartoffelsuppe", ""))
+        self.assertContains(self.client.get(detail_url), "Noch kein Rezept hinterlegt.")
+
+    def test_duplicate_names_on_create_and_rename_are_owner_scoped(self):
+        Dish.objects.create(owner=self.other.user, name="Pasta")
+        self.assertEqual(self.client.post(self.create_url, {"name": "Pasta"}).status_code, 302)
+        dish = Dish.objects.create(owner=self.owner.user, name="Suppe")
+        response = self.client.post(self.create_url, {"name": " PASTA "})
+        self.assertContains(response, "Unter diesem Namen gibt es bereits ein Gericht.")
+        edit_url = reverse("lunch:dish_edit", args=[dish.pk])
+        self.assertContains(
+            self.client.post(edit_url, {"name": "pasta"}), "Unter diesem Namen gibt es bereits ein Gericht.",
+        )
+        dish.refresh_from_db()
+        self.assertEqual(dish.name, "Suppe")
+        self.assertEqual(self.client.post(edit_url, {"name": "SUPPE"}).status_code, 302)
+        self.assertEqual(Dish.objects.count(), 3)
+
+    def test_upload_preserve_replace_and_remove_photo(self):
+        photo = _photo("red")
+        original = photo.read()
+        photo.seek(0)
+        self.assertEqual(self.client.post(self.create_url, {"name": "Suppe", "upload": photo}).status_code, 302)
+        dish = Dish.objects.get()
+        edit_url = reverse("lunch:dish_edit", args=[dish.pk])
+        detail_url = reverse("lunch:dish_detail", args=[dish.pk])
+        photo_url = reverse("lunch:dish_photo", args=[dish.pk])
+        self.assertContains(self.client.get(detail_url), f'src="{photo_url}"')
+        self.assertContains(self.client.get(edit_url), "Vorhandenes Foto entfernen")
+        photo_response = self.client.get(photo_url)
+        self.assertNotEqual(photo_response.content, original)
+        self.assertEqual(photo_response.headers["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", photo_response.headers["Cache-Control"])
+        self.assertEqual(photo_response.headers["X-Content-Type-Options"], "nosniff")
+        with Image.open(BytesIO(photo_response.content)) as served:
+            self.assertEqual((served.format, served.size), ("JPEG", (3, 4)))
+            self.assertFalse(served.getexif())
+        self.assertRedirects(self.client.post(edit_url, {"name": "Rote Suppe"}), detail_url)
+        self.assertEqual(self.client.get(photo_url).content, photo_response.content)
+        self.assertRedirects(self.client.post(edit_url, {"name": "Suppe", "upload": _photo("blue")}), detail_url)
+        self.assertNotEqual(self.client.get(photo_url).content, photo_response.content)
+        self.assertRedirects(self.client.post(edit_url, {"name": "Suppe", "remove_photo": "on"}), detail_url)
+        self.assertEqual(self.client.get(photo_url).status_code, 404)
+        self.assertNotContains(self.client.get(detail_url), f'src="{photo_url}"')
+
+    def test_invalid_images_do_not_replace_photo(self):
+        self.client.post(self.create_url, {"name": "Suppe", "upload": _photo("red")})
+        dish = Dish.objects.get()
+        edit_url = reverse("lunch:dish_edit", args=[dish.pk])
+        invalid = SimpleUploadedFile("foto.jpg", b"keine Bilddatei", content_type="image/jpeg")
+        self.assertContains(
+            self.client.post(edit_url, {"name": "Suppe", "upload": invalid}), "lesbare JPEG-",
+        )
+        with patch("core.images.MAX_PIXELS", 8):
+            self.assertContains(
+                self.client.post(edit_url, {"name": "Suppe", "upload": _photo("blue")}), "50 Megapixel",
+            )
+        self.assertContains(
+            self.client.post(edit_url, {"name": "Suppe", "upload": _photo("blue"), "remove_photo": "on"}),
+            "Wähle ein neues Foto oder entferne das vorhandene.",
+        )
+        self.assertEqual(bytes(Dish.objects.get().photo), bytes(dish.photo))
+
+    def test_other_accounts_cannot_view_or_change_dishes(self):
+        dish = Dish.objects.create(owner=self.other.user, name="Privates Gericht", photo=b"jpeg")
+        urls = [reverse(f"lunch:{route}", args=[dish.pk]) for route in ("dish_detail", "dish_photo", "dish_edit")]
+        self.assertNotContains(self.client.get(self.list_url), dish.name)
+        for url in urls:
+            self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(urls[-1], {"name": "Geändert"}).status_code, 404)
+        self.assertEqual(Dish.objects.get(pk=dish.pk).name, "Privates Gericht")
+        self.client.logout()
+        for url in (self.list_url, self.create_url, *urls):
+            self.assertRedirects(self.client.get(url), reverse("accounts:login"))
+        self.sign_in(self.emergency)
+        self.assertRedirects(self.client.get(self.list_url), reverse("accounts:emergency"), fetch_redirect_response=False)
+        self.assertEqual(self.client.post(self.create_url, {"name": "Suppe"}).status_code, 403)

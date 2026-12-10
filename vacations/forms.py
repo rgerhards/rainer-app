@@ -1,7 +1,6 @@
-from io import BytesIO
-
 from django import forms
-from PIL import Image, ImageOps, UnidentifiedImageError
+
+from core.images import ACCEPT, normalize_photo
 
 from .models import Vacation, VacationStop
 
@@ -43,44 +42,13 @@ class VacationReviewForm(forms.ModelForm):
 
 
 class VacationPhotoForm(forms.Form):
-    MAX_UPLOAD_BYTES = 12 * 1024 * 1024
-    MAX_PIXELS = 50_000_000
-    FORMATS = ("JPEG", "PNG", "WEBP")
-
     photo = forms.FileField(
         label="Bilddatei",
-        widget=forms.ClearableFileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+        widget=forms.ClearableFileInput(attrs={"accept": ACCEPT}),
     )
 
     def clean_photo(self):
-        uploaded = self.cleaned_data["photo"]
-        if uploaded.size > self.MAX_UPLOAD_BYTES:
-            raise forms.ValidationError("Das Bild darf höchstens 12 MB groß sein.")
-        original = uploaded.read(self.MAX_UPLOAD_BYTES + 1)
-        if len(original) > self.MAX_UPLOAD_BYTES:
-            raise forms.ValidationError("Das Bild darf höchstens 12 MB groß sein.")
-        try:
-            with Image.open(BytesIO(original), formats=self.FORMATS) as image:
-                if image.width * image.height > self.MAX_PIXELS:
-                    raise forms.ValidationError("Das Bild darf höchstens 50 Megapixel haben.")
-                if getattr(image, "is_animated", False):
-                    raise forms.ValidationError("Bitte wähle ein einzelnes Bild ohne Animation.")
-
-                # Normalize orientation and encode only pixels, with no EXIF, GPS or other metadata.
-                oriented = ImageOps.exif_transpose(image)
-                oriented.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-                if "A" in oriented.getbands() or "transparency" in oriented.info:
-                    transparent = oriented.convert("RGBA")
-                    rgb = Image.new("RGB", oriented.size, "white")
-                    rgb.paste(transparent, mask=transparent.getchannel("A"))
-                else:
-                    rgb = oriented.convert("RGB")
-                    rgb.info.clear()
-                output = BytesIO()
-                rgb.save(output, format="JPEG", quality=88, optimize=True)
-                return original, output.getvalue()
-        except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
-            raise forms.ValidationError("Bitte wähle eine lesbare JPEG-, PNG- oder WebP-Datei.") from error
+        return normalize_photo(self.cleaned_data["photo"])
 
 
 class VacationStopForm(forms.ModelForm):

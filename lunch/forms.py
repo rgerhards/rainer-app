@@ -2,7 +2,7 @@ from django import forms
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import LunchEntry
+from .models import Dish, LunchEntry, normalize_line_endings
 
 
 class LunchEntryForm(forms.ModelForm):
@@ -28,6 +28,16 @@ class LunchEntryForm(forms.ModelForm):
         self.fields["date"].widget.attrs["max"] = self.today.isoformat()
         self.fields["meal"].strip = False
         self.duplicate_entry = None
+        self._original_meal = self.instance.meal
+        self._original_dish_id = self.instance.dish_id
+
+    @property
+    def dishes(self):
+        return Dish.objects.filter(owner_id=self.instance.owner_id)
+
+    @property
+    def dish_names(self):
+        return self.dishes.values_list("name", flat=True)
 
     def clean_date(self):
         date = self.cleaned_data["date"]
@@ -42,10 +52,24 @@ class LunchEntryForm(forms.ModelForm):
         meal = self.cleaned_data["meal"]
         if not meal.strip():
             raise forms.ValidationError("Gib ein, was es zum Mittagessen gab.")
+        if normalize_line_endings(meal) == normalize_line_endings(self._original_meal):
+            return self._original_meal
         return meal
 
     def conflicting_entry(self, date):
         return LunchEntry.objects.filter(owner_id=self.instance.owner_id, date=date).exclude(pk=self.instance.pk)
+
+    def save(self, commit=True):
+        entry = super().save(commit=False)
+        dish_ids = self.dishes.values_list("pk", flat=True)
+        original_dish_id = None
+        if self._original_dish_id and entry.meal == self._original_meal:
+            original_dish_id = dish_ids.filter(pk=self._original_dish_id).first()
+        entry.dish_id = original_dish_id or dish_ids.filter(name_key=Dish.key_for_name(entry.meal)).first()
+        if commit:
+            entry.save()
+            self.save_m2m()
+        return entry
 
     def save_if_valid(self):
         if not self.is_valid():

@@ -1,0 +1,6 @@
+.dish-list { max-width: 720px; }
+.dish-name, .dish-recipe { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dish-content { display: grid; gap: 18px; }
+.dish-photo { display: block; max-width: 100%; max-height: 460px; object-fit: contain; border-radius: 6px; }
+.dish-photo-preview { max-height: 160px; margin-bottom: 8px; }
+.lunch-form .dish-checkbox { display: flex; align-items: center; gap: 8px; }

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Gerichte · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'lunch:overview' %}">Zum Mittagessen</a>
+<header class="page-heading">
+  <h1>Gerichte</h1>
+  <div class="page-actions">
+    <a class="button primary" href="{% url 'lunch:dish_create' %}">Gericht anlegen</a>
+  </div>
+</header>
+{% if page.object_list %}
+  <ul class="card lunch-entries dish-list">
+    {% for dish in page %}
+      <li><a class="text-link dish-name" href="{% url 'lunch:dish_detail' dish.pk %}">{{ dish.name }}</a></li>
+    {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+    <nav class="page-actions lunch-pagination" aria-label="Gerichteseiten">
+      {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number }}">Zurück</a>{% endif %}
+      <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number }}">Weiter</a>{% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>Noch keine Gerichte vorhanden.</p>
+{% endif %}
+{% endblock %}

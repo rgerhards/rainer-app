@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ dish.name }} · Gerichte · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'lunch:dishes' %}">Zu den Gerichten</a>
+<header class="page-heading">
+  <h1 class="dish-name">{{ dish.name }}</h1>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'lunch:dish_edit' dish.pk %}">Bearbeiten</a>
+  </div>
+</header>
+<article class="card lunch-card dish-content">
+  {% if dish.has_photo %}
+    <img class="dish-photo" src="{% url 'lunch:dish_photo' dish.pk %}" alt="Foto des Gerichts">
+  {% endif %}
+  <section aria-labelledby="dish-recipe">
+    <h2 id="dish-recipe">Rezept</h2>
+    {% if dish.recipe %}
+      <p class="dish-recipe">{{ dish.recipe }}</p>
+    {% else %}
+      <p>Noch kein Rezept hinterlegt.</p>
+    {% endif %}
+  </section>
+</article>
+{% endblock %}

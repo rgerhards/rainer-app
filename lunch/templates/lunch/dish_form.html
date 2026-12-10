@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if dish.pk %}Gericht bearbeiten{% else %}Gericht anlegen{% endif %} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
+{% block content %}
+{% if dish.pk %}
+  <a class="back-link" href="{% url 'lunch:dish_detail' dish.pk %}">Zum Gericht</a>
+{% else %}
+  <a class="back-link" href="{% url 'lunch:dishes' %}">Zu den Gerichten</a>
+{% endif %}
+<header class="page-heading"><h1>{% if dish.pk %}Gericht bearbeiten{% else %}Gericht anlegen{% endif %}</h1></header>
+<div class="card lunch-card">
+  <form method="post" enctype="multipart/form-data" class="lunch-form">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div>
+        {% if field.name == "upload" and dish.has_photo %}
+          <img class="dish-photo dish-photo-preview" src="{% url 'lunch:dish_photo' dish.pk %}" alt="Vorhandenes Foto">
+        {% endif %}
+        {% if field.name == "remove_photo" %}
+          <label class="dish-checkbox">{{ field }} {{ field.label }}</label>
+        {% else %}
+          {{ field.label_tag }}
+          {{ field }}
+        {% endif %}
+        {% if field.help_text %}<p id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+        {{ field.errors }}
+      </div>
+    {% endfor %}
+    <button class="button primary" type="submit">Speichern</button>
+  </form>
+</div>
+{% endblock %}
