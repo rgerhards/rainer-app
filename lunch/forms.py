@@ -59,25 +59,32 @@ class LunchEntryForm(forms.ModelForm):
     def conflicting_entry(self, date):
         return LunchEntry.objects.filter(owner_id=self.instance.owner_id, date=date).exclude(pk=self.instance.pk)
 
-    def save(self, commit=True):
+    def save(self, commit=True, *, save_dish=False):
         entry = super().save(commit=False)
         dish_ids = self.dishes.values_list("pk", flat=True)
         original_dish_id = None
         if self._original_dish_id and entry.meal == self._original_meal:
             original_dish_id = dish_ids.filter(pk=self._original_dish_id).first()
-        entry.dish_id = original_dish_id or dish_ids.filter(name_key=Dish.key_for_name(entry.meal)).first()
+        name_key = Dish.key_for_name(entry.meal)
+        entry.dish_id = original_dish_id or dish_ids.filter(name_key=name_key).first()
         if commit:
-            entry.save()
-            self.save_m2m()
+            with transaction.atomic():
+                if save_dish and entry.dish_id is None:
+                    entry.dish, _ = Dish.objects.get_or_create(
+                        owner_id=entry.owner_id,
+                        name_key=name_key,
+                        defaults={"name": entry.meal},
+                    )
+                entry.save()
+                self.save_m2m()
         return entry
 
-    def save_if_valid(self):
+    def save_if_valid(self, *, save_dish=False):
         if not self.is_valid():
             return False
         date = self.cleaned_data["date"]
         try:
-            with transaction.atomic():
-                self.save()
+            self.save(save_dish=save_dish)
         except IntegrityError:
             self.duplicate_entry = self.conflicting_entry(date).first()
             if self.duplicate_entry is None:

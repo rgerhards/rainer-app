@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from accounts.models import Account
 
-from .models import LunchEntry
+from .models import Dish, LunchEntry
 
 
 class LunchEntryTests(TestCase):
@@ -49,12 +49,75 @@ class LunchEntryTests(TestCase):
         self.assertEqual(LunchEntry.objects.get().date, date(2026, 11, 18))
         self.assertEqual(LunchEntry.objects.get().meal, "Suppe\nmit Brot")
         self.assertEqual(LunchEntry.objects.get().comment, "")
+        self.assertFalse(Dish.objects.exists())
         self.assertContains(self.client.get(self.overview_url), "Für heute fehlt noch ein Eintrag.")
         self.add_entry(self.today, "Pasta")
         overview = self.client.get(self.overview_url)
         self.assertNotContains(overview, "Für heute fehlt noch ein Eintrag.")
         self.assertContains(overview, "Heutigen Eintrag bearbeiten")
         self.assertEqual([entry.meal for entry in overview.context["page"]], ["Pasta", "Suppe\nmit Brot"])
+
+    def test_create_and_save_free_text_as_a_dish(self):
+        self.assertContains(self.client.get(self.overview_url), 'name="save_dish" value="1"')
+        meal = "  Suppe\r\nmit Brot  "
+        response = self.client.post(self.create_url, {
+            "date": self.today.isoformat(), "meal": meal, "comment": "Mit Freunden", "save_dish": "1",
+        }, follow=True)
+        self.assertRedirects(response, self.overview_url)
+        self.assertContains(response, "Das Gericht ist jetzt in „Meine Gerichte“ zu finden.")
+        entry = LunchEntry.objects.get()
+        dish = Dish.objects.get()
+        self.assertEqual((entry.meal, entry.comment, entry.dish), (meal, "Mit Freunden", dish))
+        self.assertEqual((dish.owner, dish.name, dish.recipe), (self.owner.user, "Suppe\nmit Brot", ""))
+
+    def test_save_dish_reuses_only_an_existing_dish_from_the_same_account(self):
+        foreign = Dish.objects.create(owner=self.other.user, name="Pizza")
+        for day in ("2026-12-08", "2026-12-09"):
+            self.assertRedirects(
+                self.client.post(self.create_url, {
+                    "date": day, "meal": " PIZZA ", "save_dish": "1",
+                    "owner": self.other.user_id, "dish": foreign.pk,
+                }),
+                self.overview_url,
+            )
+        self.assertEqual(Dish.objects.count(), 2)
+        own = Dish.objects.get(owner=self.owner.user)
+        self.assertEqual(list(LunchEntry.objects.values_list("dish_id", flat=True)), [own.pk, own.pk])
+
+    def test_save_dish_rolls_back_after_database_date_conflict(self):
+        existing = self.add_entry(self.today, "Pasta")
+        data = {"date": self.today.isoformat(), "meal": "Suppe", "save_dish": "1"}
+        self.assertContains(
+            self.client.post(self.create_url, data), "Für dieses Datum gibt es bereits einen Eintrag.",
+        )
+        # Simulate the conflict occurring after date validation. The database still rejects the insert.
+        with patch("lunch.forms.LunchEntryForm.conflicting_entry", side_effect=[
+            LunchEntry.objects.none(), LunchEntry.objects.filter(pk=existing.pk),
+        ]):
+            response = self.client.post(self.create_url, data)
+        self.assertContains(response, "Für dieses Datum gibt es bereits einen Eintrag.")
+        self.assertFalse(Dish.objects.exists())
+        self.assertEqual(list(LunchEntry.objects.values_list("meal", flat=True)), ["Pasta"])
+
+    def test_edit_can_save_a_dish_and_preserves_a_renamed_dish_link(self):
+        entry = self.add_entry(self.today, "Kartoffeln")
+        edit_url = reverse("lunch:edit", args=[entry.pk])
+        self.assertContains(self.client.get(edit_url), 'name="save_dish" value="1"')
+        data = {"date": self.today.isoformat(), "meal": "Suppe\r\nmit Brot", "save_dish": "1"}
+        response = self.client.post(edit_url, data, follow=True)
+        self.assertRedirects(response, self.overview_url)
+        self.assertContains(response, "Das Gericht ist jetzt in „Meine Gerichte“ zu finden.")
+        entry.refresh_from_db()
+        dish = Dish.objects.get()
+        self.assertEqual((entry.meal, entry.dish), (data["meal"], dish))
+        dish.name = "Gemüsesuppe"
+        dish.save(update_fields=["name"])
+        self.assertRedirects(
+            self.client.post(edit_url, {**data, "meal": "Suppe\nmit Brot", "comment": "War gut"}), self.overview_url,
+        )
+        entry.refresh_from_db()
+        self.assertEqual((entry.meal, entry.comment, entry.dish_id), (data["meal"], "War gut", dish.pk))
+        self.assertEqual(Dish.objects.count(), 1)
 
     def test_create_edit_and_clear_optional_comment(self):
         comment = "Mit Brot\n<em>Vom Vortag</em>"
@@ -104,10 +167,11 @@ class LunchEntryTests(TestCase):
         self.assertEqual(LunchEntry.objects.count(), 2)
 
     def test_future_date_and_empty_meal_are_rejected(self):
-        response = self.client.post(self.create_url, {"date": "2026-12-10", "meal": "  "})
+        response = self.client.post(self.create_url, {"date": "2026-12-10", "meal": "  ", "save_dish": "1"})
         self.assertContains(response, "Das Datum darf nicht in der Zukunft liegen.")
         self.assertContains(response, "Gib ein, was es zum Mittagessen gab.")
         self.assertFalse(LunchEntry.objects.exists())
+        self.assertFalse(Dish.objects.exists())
 
     def test_other_accounts_cannot_view_or_edit_entries(self):
         other_entry = self.add_entry(self.today, "Geheimes Gericht", self.other, comment="Privater Kommentar")

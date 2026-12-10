@@ -15,6 +15,7 @@ HISTORY_FILTERS = {
     "wochenende": "Häufig am Wochenende",
     "werktage": "Häufig unter der Woche",
 }
+DISH_SAVED_MESSAGE = "Mittagessen gespeichert. Das Gericht ist jetzt in „Meine Gerichte“ zu finden."
 
 
 def _render_overview(request, form):
@@ -44,8 +45,9 @@ def overview(request):
 @require_POST
 def create(request):
     form = LunchEntryForm(request.POST, instance=LunchEntry(owner=request.user))
-    if form.save_if_valid():
-        messages.success(request, "Mittagessen gespeichert.")
+    save_dish = request.POST.get("save_dish") == "1"
+    if form.save_if_valid(save_dish=save_dish):
+        messages.success(request, DISH_SAVED_MESSAGE if save_dish else "Mittagessen gespeichert.")
         return redirect("lunch:overview")
     return _render_overview(request, form)
 
@@ -55,7 +57,8 @@ def create(request):
 def edit(request, pk):
     entry = get_object_or_404(LunchEntry, pk=pk, owner=request.user)
     form = LunchEntryForm(request.POST if request.method == "POST" else None, instance=entry)
-    if request.method == "POST" and form.save_if_valid():
-        messages.success(request, "Eintrag aktualisiert.")
+    save_dish = request.POST.get("save_dish") == "1"
+    if request.method == "POST" and form.save_if_valid(save_dish=save_dish):
+        messages.success(request, DISH_SAVED_MESSAGE if save_dish else "Eintrag aktualisiert.")
         return redirect("lunch:overview")
     return render(request, "lunch/edit.html", {"form": form})
