@@ -604,7 +604,7 @@ class ReceiptImportTests(TestCase):
         line.save(update_fields=["description"])
 
         with patch("purchases.services.parse_netto", return_value=parse_netto(BON_TEXT)):
-            with self.assertRaisesRegex(ReceiptInputError, "weicht von der Neuauswertung ab"):
+            with self.assertRaisesRegex(ReceiptInputError, "von der Neuauswertung ab"):
                 reparse_receipt(receipt)
 
         line.refresh_from_db()
@@ -617,7 +617,7 @@ class ReceiptImportTests(TestCase):
         parsed.lines.append(parsed.lines[0])
 
         with patch("purchases.services.parse_netto", return_value=parsed):
-            with self.assertRaisesRegex(ReceiptInputError, "weicht von der Neuauswertung ab"):
+            with self.assertRaisesRegex(ReceiptInputError, "von der Neuauswertung ab"):
                 reparse_receipt(receipt)
 
         self.assertEqual(
@@ -755,7 +755,10 @@ class GmailImportTests(TestCase):
         self.assertEqual(sync_mailbox(self.connection), (1, 0))
         legacy.refresh_from_db()
         other.refresh_from_db()
-        self.assertEqual(reparse_receipt(legacy).status, Receipt.Status.REVIEW)
+        with self.assertRaisesRegex(ReceiptInputError, 'MIME-Teilkennung'):
+            reparse_receipt(legacy)
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.status, Receipt.Status.REVIEW)
         self.assertIn("MIME-Teilkennung", legacy.review_reason)
         self.assertFalse(legacy.has_pdf)
         self.assertTrue(other.has_pdf)
