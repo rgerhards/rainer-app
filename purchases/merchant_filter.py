@@ -6,6 +6,7 @@ from .models import Receipt
 class MerchantFilter(models.TextChoices):
     ALL = "alle", "Alle Händler"
     NETTO = "netto", "Nur Netto"
+    ALDI_SUED = "aldi_sued", "Nur ALDI SÜD"
     OTHER = "andere", "Andere Händler"
 
 
@@ -13,19 +14,19 @@ SESSION_KEY = "purchase_merchant_filter"
 
 
 def current_merchant_filter(request):
-    saved = request.session.get(SESSION_KEY, MerchantFilter.ALL)
+    saved = request.session.get(SESSION_KEY)
     selected = request.GET.get("haendler")
     if selected in MerchantFilter.values:
         if selected != saved:
             request.session[SESSION_KEY] = selected
         return selected
-    return saved if saved in MerchantFilter.values else MerchantFilter.ALL
+    return saved if saved in MerchantFilter.values else MerchantFilter.NETTO
 
 
 def for_merchant(queryset, selected, *, related=False):
     field = "receipt__merchant" if related else "merchant"
-    if selected == MerchantFilter.NETTO:
-        return queryset.filter(**{field: Receipt.Merchant.NETTO})
+    if selected in (MerchantFilter.NETTO, MerchantFilter.ALDI_SUED):
+        return queryset.filter(**{field: selected})
     if selected == MerchantFilter.OTHER:
         return queryset.exclude(**{f"{field}__in": ("", Receipt.Merchant.NETTO)})
     return queryset

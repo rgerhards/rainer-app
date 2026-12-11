@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -38,6 +38,15 @@ REWE_MARKET = re.compile(
     r"Markt:\s*(?P<market>[0-9]{1,7})\s+Kasse:\s*(?P<register>[0-9]{1,7})\s+Bed\.:\s*[0-9]+",
     re.I,
 )
+ALDI_HEADER = re.compile(r"ALDI\s+S(?:Ü|UE)D", re.I)
+ALDI_AMOUNT = re.compile(rf"^(?:[0-9]{{6,8}}\s+)?(?P<label>.+?)\s+(?P<amount>{MONEY})\s+[A-Z]$")
+ALDI_TOTAL = re.compile(rf"S\s*u\s*m\s*m\s*e\s+(?P<amount>{MONEY})", re.I)
+ALDI_CARD_HEADER = re.compile(r"K-U-N-D-E-N-B-E-L-E-G", re.I)
+ALDI_FOOTER = re.compile(
+    r"\*(?P<bon>[0-9]{1,16})\s+(?P<register>[A-Z]{2}[0-9]{1,7}/[0-9]{1,7}/[0-9]{1,7})"
+    r"\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)\s+[0-9]{2}:[0-9]{2}",
+    re.I,
+)
 POSTAL_ADDRESS = re.compile(r"[0-9]{5}\s+\S.*")
 STREET_ADDRESS = re.compile(r".+\s+[0-9]+[a-z]?", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
@@ -47,6 +56,11 @@ WEIGHT_LINE = re.compile(
     re.I,
 )
 PACK = re.compile(rf"(?P<size>{QUANTITY})\s*(?P<unit>kg|ml|gr?|l|st(?:k)?)\b", re.I)
+ALDI_MULTIPACK = re.compile(
+    rf"(?<!\S)(?:(?P<count_before>[0-9]{{1,3}})\s*x\s*)?"
+    rf"(?P<size>{QUANTITY})\s*(?P<unit>kg|ml|g|l)(?:\s*x\s*(?P<count_after>[0-9]{{1,3}}))?(?!\S)",
+    re.I,
+)
 DATE_LINE = re.compile(r"^(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+(\d{2}:\d{2})$")
 ID_ROW = re.compile(r"^(\d{1,7})\s+(\d{3})\s+\d+\s*(\d{4})$")
 NETTO_PAPER_ID = re.compile(
@@ -160,6 +174,18 @@ def _pack(description):
     return (size, unit) if size > 0 else (None, "")
 
 
+def _aldi_pack(description):
+    matches = list(ALDI_MULTIPACK.finditer(description))
+    if len(matches) != 1:
+        return _pack(description) if not matches else (None, "")
+    match = matches[0]
+    before, after = match["count_before"], match["count_after"]
+    if before and after:
+        return None, ""
+    size = decimal_german(match["size"]) * int(before or after or 1)
+    return (size, match["unit"].lower()) if 0 < size < 1_000_000_000 else (None, "")
+
+
 def _set_purchase_date(result, value):
     date_format = "%d.%m.%Y" if len(value) == 10 else "%d.%m.%y"
     try:
@@ -256,12 +282,14 @@ def _set_count(item, count, index, reasons):
 def _parse_items(lines, result, *, edeka=False, rewe=False):
     pending_count = None
     previous_item = None
+    amount_pattern = {"edeka": EDEKA_AMOUNT, "aldi_sued": ALDI_AMOUNT}.get(result.merchant, AMOUNT_LINE)
+    pack = _aldi_pack if result.merchant == "aldi_sued" else _pack
     for index, normalized, raw in lines:
         count = COUNT_LINE.fullmatch(normalized)
         weight = WEIGHT_LINE.fullmatch(normalized)
         inline_count = EDEKA_COUNT.fullmatch(normalized) if edeka else None
         trailing_count = REWE_COUNT.fullmatch(normalized) if rewe else None
-        amount = inline_count or (EDEKA_AMOUNT if edeka else AMOUNT_LINE).fullmatch(normalized)
+        amount = inline_count or amount_pattern.fullmatch(normalized)
         if rewe and re.fullmatch(r"-{3,}", normalized):
             previous_item = None
         elif trailing_count and previous_item is not None and pending_count is None:
@@ -286,7 +314,8 @@ def _parse_items(lines, result, *, edeka=False, rewe=False):
             item = ParsedLine(kind, label, value, raw, index, index)
             if kind in {"product", "return", "deposit"}:
                 item.quantity, item.quantity_unit, item.unit_price = Decimal("1"), "St", abs(value)
-                item.pack_size, item.pack_unit = _pack(label) if kind == "product" else (None, "")
+                if kind == "product":
+                    item.pack_size, item.pack_unit = pack(label)
                 if inline_count is not None and pending_count is None:
                     _set_count(item, inline_count, index, result.review_reasons)
                 elif pending_count and inline_count is None:
@@ -458,14 +487,60 @@ def parse_rewe(text):
     return result
 
 
+def parse_aldi_sued(text):
+    result = ParsedReceipt(original_text=text)
+    lines = _lines(text)
+    if not lines or not ALDI_HEADER.fullmatch(lines[0][1]):
+        return result
+    result.merchant = "aldi_sued"
+    if (
+        len(lines) < 4 or lines[3][1] != "EUR"
+        or not STREET_ADDRESS.fullmatch(lines[1][1]) or not POSTAL_ADDRESS.fullmatch(lines[2][1])
+        or len(branch := f"{lines[1][1]}, {lines[2][1]}") > 255
+    ):
+        result.review_reasons.append("ALDI-Süd-Filiale oder Positionsbeginn nicht eindeutig erkannt.")
+        return result
+    result.branch = branch
+    totals = [
+        (index, match) for index, (_, label, _) in enumerate(lines)
+        if (match := ALDI_TOTAL.fullmatch(label)) is not None
+    ]
+    if len(totals) != 1 or totals[0][0] <= 4:
+        result.review_reasons.append("ALDI-Süd-Bonendbetrag nicht eindeutig erkannt.")
+        return result
+    total_index, total = totals[0]
+    result.total = decimal_german(total["amount"])
+    card_headers = [
+        index for index, (_, label, _) in enumerate(lines[4:total_index], start=4)
+        if ALDI_CARD_HEADER.fullmatch(label)
+    ]
+    if len(card_headers) > 1:
+        result.review_reasons.append("ALDI-Süd-Kartenzahlungsbeleg nicht eindeutig erkannt.")
+    positions_end = card_headers[0] if card_headers else total_index
+    identities = {
+        (match["register"].upper(), match["bon"], match["date"])
+        for _, label, _ in lines[total_index + 1:]
+        if (match := ALDI_FOOTER.fullmatch(label)) is not None
+    }
+    if len(identities) == 1:
+        register, bon, purchase_date = identities.pop()
+        _set_purchase_date(result, purchase_date)
+        result.receipt_number = f"{register}/{bon}"
+    else:
+        result.review_reasons.append("ALDI-Süd-Einkaufsdatum oder Bonnummer nicht eindeutig erkannt.")
+    _parse_items(lines[4:positions_end], result)
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
-    parsed = parse_rewe(text)
-    if parsed.merchant:
-        return parsed
-    parsed = parse_edeka(text)
-    return parsed if parsed.merchant else parse_netto(text)
+    for parse in (parse_rewe, parse_aldi_sued, parse_edeka):
+        parsed = parse(text)
+        if parsed.merchant:
+            return parsed
+    return parse_netto(text)
 
 
 def _reconcile(result):

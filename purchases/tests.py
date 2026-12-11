@@ -109,6 +109,24 @@ EDEKA_REFUND_TEXT = EDEKA_TEXT.replace(
 ).replace("Posten: 6", "Posten: 1").replace("3,12", "-2,50")
 
 
+ALDI_TEXT = """ALDI SÜD
+Beispielstraße 7b
+12345 Musterstadt
+EUR
+123456 Limonade 4x0,5l     2,36 B
+4 x 0,25
+12345678 Pfand            1,00 B
+Einwegpfand              -0,25 B
+234567 Milch 1l          1,09 A
+345678 Wasser 0,75lx2    1,28 B
+K-U-N-D-E-N-B-E-L-E-G
+Kartenzahlung
+Betrag 5,48 EUR
+S u m m e                5,48
+*1122 XY30/001/020 08.03.26 18:47
+"""
+
+
 def synthetic_pdf(text):
     line_stream = []
     for line in text.splitlines():
@@ -296,9 +314,46 @@ class ReweParserTests(SimpleTestCase):
         self.assertEqual(conflicting.receipt_number, "")
 
 
+class AldiSuedParserTests(SimpleTestCase):
+    def test_scanned_layout_keeps_sku_in_source_and_reconciles_deposits(self):
+        parsed = parse_receipt(ALDI_TEXT)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.merchant, Receipt.Merchant.ALDI_SUED)
+        self.assertEqual(parsed.branch, "Beispielstraße 7b, 12345 Musterstadt")
+        self.assertEqual(parsed.purchase_date.isoformat(), "2026-03-08")
+        self.assertEqual(parsed.receipt_number, "XY30/001/020/1122")
+        self.assertEqual(parsed.total, Decimal("5.48"))
+        lemonade, deposit, refund, milk, water = parsed.lines
+        self.assertEqual(lemonade.description, "Limonade 4x0,5l")
+        self.assertEqual((lemonade.pack_size, lemonade.pack_unit), (2, "l"))
+        self.assertEqual((deposit.quantity, deposit.unit_price, deposit.amount), (4, Decimal("0.25"), 1))
+        self.assertEqual(deposit.source_text, "\n".join(ALDI_TEXT.splitlines()[5:7]))
+        self.assertEqual((refund.kind, refund.amount), (ReceiptLine.Kind.DEPOSIT, Decimal("-0.25")))
+        self.assertEqual((milk.pack_size, water.pack_size), (1, Decimal("1.50")))
+
+    def test_mismatch_and_ambiguous_identity_require_review(self):
+        for malformed in (
+            ALDI_TEXT.replace("4 x 0,25", "3 x 0,25"),
+            ALDI_TEXT.replace("S u m m e                5,48", "Summe 5,49"),
+            ALDI_TEXT + "*2000 XY30/001/020 09.03.26 18:47\n",
+        ):
+            with self.subTest(malformed=malformed):
+                self.assertTrue(parse_receipt(malformed).review_reasons)
+        self.assertEqual(parse_receipt(ALDI_TEXT.replace("ALDI SÜD", "ALDI Nord")).merchant, "")
+
+
 class ReceiptImportTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("test-owner")
+
+    def test_aldi_scan_saves_confirmed_receipt_and_merchant_scoped_alias(self):
+        receipt, created = import_scanned_receipt(self.owner, "scan.txt", ALDI_TEXT, "aldi-1")
+        self.assertTrue(created)
+        self.assertTrue(receipt.reconciled)
+        self.assertEqual(receipt.merchant, Receipt.Merchant.ALDI_SUED)
+        self.assertEqual(receipt.lines.first().product.aliases.first().merchant, Receipt.Merchant.ALDI_SUED)
+        _, created = import_scanned_receipt(self.owner, "scan.txt", ALDI_TEXT, "aldi-1")
+        self.assertFalse(created)
 
     def test_rewe_scan_keeps_merchant_evidence_and_reviews_same_market_register_and_bon(self):
         first, _ = import_scanned_receipt(self.owner, "scan.txt", REWE_TEXT, "rewe-1")

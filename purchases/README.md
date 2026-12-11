@@ -6,7 +6,7 @@ Auf der Linux-VM benötigt der Import `poppler-utils`, `util-linux` und `bubblew
 
 ## Papierbon erfassen
 
-Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount und REWE den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
+Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE und ALDI SÜD den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
 
 ```sh
 python manage.py import_scanned BENUTZER /privater/pfad/bon.txt \
@@ -15,7 +15,7 @@ python manage.py import_scanned BENUTZER /privater/pfad/bon.txt \
 
 `--pdf` speichert das Scanoriginal zusammen mit dem Text. Für einen reinen Textimport kann die Option entfallen. Bei Wiederholungen dieselbe Scan-Kennung angeben. Die Belegansicht zeigt die erfasste Filiale, den Scantext und gegebenenfalls das Original. Die Monatsbeträge enthalten die bestätigten Belege der ausgewählten Händler einschließlich negativer Pfanderstattungen.
 
-Die Händlerauswahl gilt während der Anmeldung für Monatsübersicht, Belege, Ausgabendiagramme und Produktpreise. Belege ohne zugeordneten Händler erscheinen unter „Alle Händler“. Die Ausgaben auf der Startseite beziehen sich auf Netto.
+Die Einkaufsübersicht startet mit „Nur Netto“. Die Händlerauswahl gilt während der Anmeldung für Monatsübersicht, Belege, Ausgabendiagramme und Produktpreise. Belege ohne zugeordneten Händler erscheinen unter „Alle Händler“. Die Ausgaben auf der Startseite beziehen sich auf Netto.
 
 ## Gmail verbinden
 

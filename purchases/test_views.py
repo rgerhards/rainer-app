@@ -57,7 +57,7 @@ class PurchasesViewTests(TestCase):
         session.save()
 
     def test_month_sums_only_confirmed_owned_receipts_and_lists_review(self):
-        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12"})
+        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "haendler": "alle"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["summary"]["amount"], Decimal("1.99"))
         self.assertEqual(response.context["summary"]["count"], 1)
@@ -82,7 +82,9 @@ class PurchasesViewTests(TestCase):
             gmail_sender=sender,
             has_pdf=False,
         )
-        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "beleg": self.newer.pk})
+        response = self.client.get(
+            reverse("purchases:overview"), {"monat": "2026-12", "beleg": self.newer.pk, "haendler": "alle"},
+        )
         self.assertContains(response, "Netto Marken-Discount · Bestätigt")
         self.assertContains(response, "Netto Marken-Discount · Bereitgestellter Bontext")
         self.assertContains(response, f"Gmail-Absender laut From-Kopfzeile · {sender}")
@@ -94,7 +96,7 @@ class PurchasesViewTests(TestCase):
         self.assertTrue(purchase.reconciled)
         self.assertTrue(refund.reconciled)
         response = self.client.get(
-            reverse("purchases:overview"), {"monat": "2026-12", "beleg": refund.pk},
+            reverse("purchases:overview"), {"monat": "2026-12", "beleg": refund.pk, "haendler": "alle"},
         )
         self.assertEqual(response.context["summary"]["amount"], Decimal("2.61"))
         self.assertEqual(response.context["summary"]["count"], 3)
@@ -113,7 +115,10 @@ class PurchasesViewTests(TestCase):
         product = reverse("purchases:product", args=[self.product.pk])
 
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
-            all_receipts = self.client.get(overview, {"monat": "2026-12"})
+            initial = self.client.get(overview, {"monat": "2026-12"})
+            self.assertEqual(initial.context["merchant_filter"], "netto")
+            self.assertEqual(initial.context["summary"]["amount"], Decimal("1.99"))
+            all_receipts = self.client.get(overview, {"monat": "2026-12", "haendler": "alle"})
             self.assertEqual(all_receipts.context["summary"]["amount"], Decimal("14.97"))
             self.assertEqual(all_receipts.context["review_count"], 1)
 
@@ -143,6 +148,19 @@ class PurchasesViewTests(TestCase):
             self.assertEqual(
                 self.client.get(overview, {"monat": "2026-12"}).context["merchant_filter"], "alle",
             )
+
+    def test_aldi_filter_scopes_receipts_and_prices_until_user_changes_it(self):
+        aldi = self.receipt(self.owner, date(2026, 12, 3), "2.99", "3001", merchant=Receipt.Merchant.ALDI_SUED)
+        self.product_line(aldi, self.product, 500)
+        overview = reverse("purchases:overview")
+        response = self.client.get(overview, {"monat": "2026-12", "haendler": "aldi_sued"})
+        self.assertEqual(response.context["summary"]["amount"], Decimal("2.99"))
+        self.assertEqual([row["receipt"].pk for row in response.context["receipt_rows"]], [aldi.pk])
+        self.assertContains(response, "Nur ALDI SÜD")
+        prices = self.client.get(reverse("purchases:prices"))
+        self.assertEqual(prices.context["rows"][0]["merchants"], ["ALDI SÜD"])
+        response = self.client.get(overview, {"monat": "2026-12", "haendler": "unbekannt"})
+        self.assertEqual(response.context["merchant_filter"], "aldi_sued")
 
     def test_inclusive_range_navigates_across_years_and_keeps_merchant_filter(self):
         edeka = Receipt.Merchant.EDEKA
@@ -238,7 +256,7 @@ class PurchasesViewTests(TestCase):
         for offset in range(50):
             self.receipt(self.owner, date(2026, 1, 1), "0.01", str(6000 + offset))
         overview = reverse("purchases:overview")
-        first = self.client.get(overview, {"jahr": "2026"})
+        first = self.client.get(overview, {"jahr": "2026", "haendler": "alle"})
         self.assertEqual(first.context["summary"]["count"], 52)
         self.assertEqual(len(first.context["receipt_rows"]), 50)
         self.assertEqual(first.context["next_page"], f"{overview}?jahr=2026&seite=2#belege")
