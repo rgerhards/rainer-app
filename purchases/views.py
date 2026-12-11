@@ -189,7 +189,7 @@ def dashboard_cards(request):
         "enabled_by_default": True,
         "type": "action",
         "title": "Kassenbon importieren",
-        "description": "Kassenbons von Netto, EDEKA, REWE und ALDI SÜD übernehmen und Einkäufe im Monatsverlauf ansehen.",
+        "description": "Kassenbons von Netto, EDEKA, REWE, ALDI SÜD und Ristorante Colosseo übernehmen.",
         "button": "PDF importieren",
         "url": reverse("purchases:overview") + "#import",
         "art": "receipt",

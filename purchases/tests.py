@@ -502,6 +502,26 @@ class ReceiptImportTests(TestCase):
         possible_copy, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "scan-002")
         self.assertEqual(possible_copy.status, Receipt.Status.REVIEW)
 
+    @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT)
+    def test_incomplete_reparse_preserves_confirmed_receipts_from_all_sources(self, extract):
+        pdf, _ = import_receipt(self.owner, "beleg.pdf", b"%PDF-1.4 example")
+        assisted, _ = import_assisted_receipt(self.owner, "beleg.txt", SECOND_TEXT, "assisted")
+        scan, _ = import_scanned_receipt(self.owner, "beleg.txt", ALDI_TEXT, "scan")
+        extract.return_value = BON_TEXT.replace("SUMME [3]                          4,11", "SUMME [3] 4,12")
+        Receipt.objects.filter(pk=assisted.pk).update(original_text=SECOND_TEXT.replace("1,99 B", "1,98 B"))
+        Receipt.objects.filter(pk=scan.pk).update(original_text="ALDI SÜD\nEinkauf 8,40\nSumme 8,40")
+
+        for receipt in (pdf, assisted, scan):
+            with self.subTest(source=receipt.parse_source):
+                original = Receipt.objects.values().get(pk=receipt.pk)
+                lines = list(receipt.lines.values())
+                self.assertEqual(original["status"], Receipt.Status.CONFIRMED)
+                self.assertTrue(lines)
+                with self.assertRaisesRegex(ReceiptInputError, "Die gespeicherten Daten bleiben erhalten"):
+                    reparse_receipt(receipt)
+                self.assertEqual(Receipt.objects.values().get(pk=receipt.pk), original)
+                self.assertEqual(list(receipt.lines.values()), lines)
+
     @patch("purchases.services.extract_pdf_text", side_effect=PdfExtractionError("Keine Textschicht."))
     def test_transcription_enriches_existing_pdf_without_text_layer(self, extract):
         data = b"%PDF-1.4 synthetic scan original"
@@ -513,6 +533,13 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(receipt.merchant_source, Receipt.ParseSource.SCAN)
         self.assertTrue(receipt.reconciled)
         self.assertEqual(extract.call_count, 1)
+
+    @patch("purchases.services.extract_pdf_text")
+    def test_reparse_can_confirm_pdf_after_extraction_problem_is_fixed(self, extract):
+        extract.side_effect = [PdfExtractionError("Keine Textschicht."), BON_TEXT]
+        receipt, _ = import_receipt(self.owner, "beleg.pdf", b"%PDF-1.4 example")
+        self.assertEqual(receipt.status, Receipt.Status.REVIEW)
+        self.assertTrue(reparse_receipt(receipt).reconciled)
 
     def test_product_aliases_are_merchant_scoped_with_explicit_cross_merchant_mapping(self):
         netto, _ = import_assisted_receipt(self.owner, "netto.pdf", BON_TEXT, "netto-source")

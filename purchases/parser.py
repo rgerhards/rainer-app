@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 6
+PARSER_VERSION = 7
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -47,6 +47,24 @@ ALDI_FOOTER = re.compile(
     r"\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)\s+[0-9]{2}:[0-9]{2}",
     re.I,
 )
+COLOSSEO_ADDRESS = re.compile(r"(?:D-)?[0-9]{5}\s+\S.*", re.I)
+COLOSSEO_DATE = re.compile(
+    r"Tisch:\s*.+?\s+Datum\s*:?\s*(?P<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\s+[0-9]{2}:[0-9]{2}",
+    re.I,
+)
+COLOSSEO_NUMBER = re.compile(r"Rechnung\s+Nr\.?\s*(?P<number>[0-9]{1,16})", re.I)
+COLOSSEO_TAX_ID = re.compile(r"St\.\s*Nr\.?\s*:?\s*\S+(?:\s+Manager)?", re.I)
+COLOSSEO_DIVIDER = re.compile(r"[-.=_]{3,}")
+COLOSSEO_MONEY = r"[0-9]{1,9}[.,][0-9]{2}"
+COLOSSEO_ITEM = re.compile(
+    rf"(?P<quantity>[0-9]{{1,8}})\s+(?P<label>\S.*?)\s+(?P<price>{COLOSSEO_MONEY})\s+(?P<amount>{COLOSSEO_MONEY})",
+)
+COLOSSEO_TAX = re.compile(
+    rf"Netto\s+[0-9]{{1,2}}(?:[.,][0-9]{{1,2}})?\s*%\s+(?P<net>{COLOSSEO_MONEY})"
+    rf"\s+enth\.\s*MwSt\s*:\s*(?P<tax>{COLOSSEO_MONEY})",
+    re.I,
+)
+COLOSSEO_TOTAL = re.compile(rf"Summe\s+Eur\s+(?P<amount>{COLOSSEO_MONEY})", re.I)
 POSTAL_ADDRESS = re.compile(r"[0-9]{5}\s+\S.*")
 STREET_ADDRESS = re.compile(r".+\s+[0-9]+[a-z]?", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
@@ -535,10 +553,65 @@ def parse_aldi_sued(text):
     return result
 
 
+def parse_colosseo(text):
+    result = ParsedReceipt(original_text=text)
+    lines = [entry for entry in _lines(text) if not COLOSSEO_DIVIDER.fullmatch(entry[1])]
+    labels = [line for _, line, _ in lines]
+    if [label.casefold() for label in labels[:2]] != ["ristorante", "colosseo"]:
+        return result
+    result.merchant = "colosseo"
+    if (
+        len(labels) < 4 or not STREET_ADDRESS.fullmatch(labels[2]) or not COLOSSEO_ADDRESS.fullmatch(labels[3])
+        or len(branch := f"{labels[2]}, {labels[3]}") > 255
+    ):
+        result.review_reasons.append("Colosseo-Adresse im Belegkopf nicht eindeutig erkannt.")
+        return result
+    result.branch = branch
+
+    dates = [match["date"] for label in labels if (match := COLOSSEO_DATE.fullmatch(label))]
+    numbers = [match["number"] for label in labels if (match := COLOSSEO_NUMBER.fullmatch(label))]
+    if len(dates) != 1 or len(numbers) != 1:
+        result.review_reasons.append("Colosseo-Einkaufsdatum oder Rechnungsnummer nicht eindeutig erkannt.")
+    else:
+        _set_purchase_date(result, dates[0].replace("/", "."))
+        result.receipt_number = numbers[0]
+
+    starts = [index for index, label in enumerate(labels) if COLOSSEO_TAX_ID.fullmatch(label)]
+    totals = [(index, match) for index, label in enumerate(labels) if (match := COLOSSEO_TOTAL.fullmatch(label))]
+    if len(starts) != 1 or len(totals) != 1 or totals[0][0] <= starts[0] + 1:
+        result.review_reasons.append("Colosseo-Positionsbereich oder Bonendbetrag nicht eindeutig erkannt.")
+        return result
+    start = starts[0] + 1
+    if labels[start].casefold() == "manager":
+        start += 1
+    total_index, total = totals[0]
+    result.total = Decimal(total["amount"].replace(",", "."))
+    tax_total = Decimal("0")
+    found_tax = False
+    for index, label, raw in lines[start:total_index]:
+        if tax := COLOSSEO_TAX.fullmatch(label):
+            found_tax = True
+            tax_total += Decimal(tax["net"].replace(",", ".")) + Decimal(tax["tax"].replace(",", "."))
+            continue
+        item = COLOSSEO_ITEM.fullmatch(label)
+        if found_tax or not item or len(item["label"]) > 255:
+            result.review_reasons.append(f"Unbekanntes Colosseo-Positionsformat in Zeile {index}.")
+            continue
+        amount = Decimal(item["amount"].replace(",", "."))
+        product = ParsedLine("product", item["label"], amount, raw, index, index, quantity_unit="St")
+        count = {"quantity": item["quantity"], "price": item["price"].replace(".", ",")}
+        _set_count(product, count, index, result.review_reasons)
+        result.lines.append(product)
+    if not found_tax or tax_total != result.total:
+        result.review_reasons.append("Die Colosseo-Steueraufteilung ergibt den Bonendbetrag nicht centgenau.")
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
-    for parse in (parse_rewe, parse_aldi_sued, parse_edeka):
+    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo):
         parsed = parse(text)
         if parsed.merchant:
             return parsed

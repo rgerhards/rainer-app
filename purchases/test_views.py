@@ -72,6 +72,33 @@ class PurchasesViewTests(TestCase):
         self.assertContains(response, "1,99 €")
         self.assertNotContains(response, "59,99 €")
 
+    def test_reparse_unsupported_restaurant_preserves_manually_recorded_receipt(self):
+        receipt, _ = import_scanned_receipt(
+            self.owner, "restaurant.pdf", "Bistro Musterplatz\nMittagstisch 18,50\nGesamt 18,50", "restaurant",
+            b"%PDF-1.4 synthetic restaurant scan",
+        )
+        receipt.purchase_date = date(2026, 12, 4)
+        receipt.total = Decimal("18.50")
+        receipt.status = Receipt.Status.CONFIRMED
+        receipt.review_reason = "Position und Betrag am Original geprüft."
+        receipt.save(update_fields=["purchase_date", "total", "status", "review_reason"])
+        ReceiptLine.objects.create(
+            receipt=receipt, position=1, kind=ReceiptLine.Kind.PRODUCT, description="Mittagstisch",
+            amount=receipt.total, quantity=1, quantity_unit="St", source_text="Mittagstisch 18,50",
+        )
+        saved_receipt = Receipt.objects.values().get(pk=receipt.pk)
+        saved_lines = list(receipt.lines.values())
+
+        response = self.client.post(
+            reverse("purchases:reparse", args=[receipt.pk]), {"monat": "2026-12", "haendler": "alle"}, follow=True,
+        )
+
+        self.assertContains(response, "Der Beleg konnte nicht sicher neu ausgewertet werden.")
+        self.assertContains(response, "Die gespeicherten Daten bleiben erhalten.")
+        self.assertNotContains(response, "Kassenbon erneut ausgewertet.")
+        self.assertEqual(Receipt.objects.values().get(pk=receipt.pk), saved_receipt)
+        self.assertEqual(list(receipt.lines.values()), saved_lines)
+
     def test_empty_month_shows_missing_data_without_imputing_zero_amount(self):
         response = self.client.get(reverse("purchases:overview"), {"monat": "2025-02"})
         self.assertEqual(response.context["period_total"], "—")

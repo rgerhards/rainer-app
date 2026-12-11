@@ -95,7 +95,7 @@ def _same_transcription(receipt, parsed):
     )
 
 
-def _store_parse(receipt, parsed):
+def _store_parse(receipt, parsed, *, reparse=False):
     reasons = list(dict.fromkeys(parsed.review_reasons))
     if not receipt.has_pdf and AmbiguousGmailSource.objects.filter(
         owner_id=receipt.owner_id, source_id=receipt.assisted_source_id,
@@ -106,6 +106,11 @@ def _store_parse(receipt, parsed):
         reasons.append(f"Ein anderer Beleg hat am selben Tag dieselbe Bonkennung für {merchant_label}.")
     if _same_transcription(receipt, parsed):
         reasons.append("Ein bestätigter Beleg hat denselben Scantext.")
+    if reparse and (parsed.review_reasons or (reasons and receipt.status == Receipt.Status.CONFIRMED)):
+        detail = " ".join(reasons)
+        raise ReceiptInputError(
+            f"Der Beleg konnte nicht sicher neu ausgewertet werden. Die gespeicherten Daten bleiben erhalten. {detail}"
+        )
     receipt.purchase_date = parsed.purchase_date
     receipt.total = parsed.total
     receipt.status = Receipt.Status.REVIEW if reasons else Receipt.Status.CONFIRMED
@@ -140,13 +145,11 @@ def _store_parse(receipt, parsed):
     ReceiptLine.objects.bulk_create(lines)
 
 
-def _extract_and_parse(data, *, keep_failed, netto_only=False):
+def _extract_and_parse(data, *, netto_only=False):
     try:
         parse = parse_netto if netto_only else parse_receipt
         return parse(extract_pdf_text(data))
     except PdfExtractionError as exc:
-        if not keep_failed:
-            raise ReceiptInputError(str(exc)) from exc
         return ParsedReceipt(review_reasons=[str(exc)])
 
 
@@ -216,7 +219,7 @@ def import_receipt(owner, filename, data, *, assisted_source_id=None):
         return existing, False
     parsed = None
     if not existing or existing.parse_source == Receipt.ParseSource.ASSISTED:
-        parsed = _extract_and_parse(data, keep_failed=True, netto_only=bool(assisted_source_id))
+        parsed = _extract_and_parse(data, netto_only=bool(assisted_source_id))
     with transaction.atomic():
         _lock_owner(owner.pk)
         if assisted_source_id:
@@ -329,13 +332,13 @@ def reparse_receipt(receipt):
     current = Receipt.objects.select_for_update().get(pk=receipt.pk, owner_id=receipt.owner_id)
     if current.parse_source == Receipt.ParseSource.PDF:
         parsed = _extract_and_parse(
-            bytes(current.pdf), keep_failed=False, netto_only=bool(current.gmail_sender),
+            bytes(current.pdf), netto_only=bool(current.gmail_sender),
         )
     elif current.parse_source == Receipt.ParseSource.ASSISTED:
         parsed = parse_netto(current.original_text)
     else:
         parsed = parse_receipt(current.original_text)
-    _store_parse(current, parsed)
+    _store_parse(current, parsed, reparse=True)
     return current
 
 

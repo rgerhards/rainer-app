@@ -20,6 +20,7 @@ class Receipt(models.Model):
         EDEKA = "edeka", "EDEKA"
         REWE = "rewe", "REWE"
         ALDI_SUED = "aldi_sued", "ALDI SÜD"
+        COLOSSEO = "colosseo", "Ristorante Colosseo"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     purchase_date = models.DateField(null=True, blank=True)
