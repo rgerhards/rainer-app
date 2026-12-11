@@ -7,6 +7,7 @@
     <p>Persönliche Messungen und Zusammenfassungen aus Google Health.</p>
   </div>
   <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:archive_charts' %}?typ={{ spec.key }}&amp;bis={{ day|date:'Y-m-d' }}">Diagramme</a>
     <a class="button secondary" href="{% url 'health:overview' %}">Zum Gewicht</a>
   </div>
 </header>

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Gesundheitsdiagramme · Rainer{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'health/archive-charts.css' %}">
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Gesundheitsdiagramme</h1>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:archive' %}?typ={{ spec.key }}&amp;tag={{ end_day|date:'Y-m-d' }}">Gesundheitsarchiv</a>
+    <a class="button secondary" href="{% url 'health:overview' %}">Zum Gewicht</a>
+  </div>
+</header>
+
+<section class="card archive-chart" aria-labelledby="archive-chart-heading">
+  <div class="card-heading"><h2 id="archive-chart-heading">{{ spec.label }}</h2></div>
+  <form method="get" class="archive-chart-controls">
+    <label for="archive-chart-kind">Datentyp
+      <select id="archive-chart-kind" name="typ">
+        {% for kind in kinds %}<option value="{{ kind.key }}"{% if kind == spec %} selected{% endif %}>{{ kind.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label for="archive-chart-metric">Messgröße
+      <select id="archive-chart-metric" name="metrik">
+        {% for key, label in metrics %}<option value="{{ key }}"{% if key == metric_key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label for="archive-chart-period">Zeitraum
+      <select id="archive-chart-period" name="zeitraum">
+        {% for days in periods %}<option value="{{ days }}"{% if days == period %} selected{% endif %}>{{ days }} Tage</option>{% endfor %}
+      </select>
+    </label>
+    <label for="archive-chart-end">Bis einschließlich
+      <input type="date" id="archive-chart-end" name="bis" value="{{ end_day|date:'Y-m-d' }}" min="{{ earliest_end|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required>
+    </label>
+    <button class="button primary" type="submit">Anzeigen</button>
+  </form>
+
+  <p class="archive-chart-period">{{ start_day|date:"d.m.Y" }} – {{ end_day|date:"d.m.Y" }}{% if utc %} · UTC{% endif %}</p>
+  {% if error %}
+    <p class="notice warning">{{ error }}</p>
+  {% else %}
+    <p class="archive-chart-note">{{ selected.aggregation }}</p>
+    {% if sampled %}<p class="notice">Tagesmittel aus einer Stichprobe von höchstens 256 Archivpunkten je Tag.</p>{% endif %}
+    {% if limited %}<p class="notice warning">Einzelne Zeitabschnitte enthalten zu viele Archivwerte und wurden ausgelassen.</p>{% endif %}
+    {% if rows %}
+      <figure class="archive-chart-figure">
+        <figcaption class="archive-chart-legend">
+          <span class="archive-chart-series">{{ selected.label }}{% if selected.unit %} ({{ selected.unit }}){% endif %}</span>
+          {% if has_average %}<span class="archive-chart-average">Gleitender Mittelwert über 7 {% if plot.hourly %}Stunden{% else %}Tage{% endif %}</span>{% endif %}
+        </figcaption>
+        <svg id="archive-chart-plot" role="img" aria-label="Zeitverlauf für {{ selected.label }}{% if selected.unit %} in {{ selected.unit }}{% endif %}" aria-describedby="archive-chart-caption" hidden></svg>
+        <p id="archive-chart-caption" class="archive-chart-note">
+          {% if rows|length == 1 %}Ein Wert im Zeitraum.{% else %}{{ rows|length }} Werte im Zeitraum.{% endif %}
+          Lücken zeigen Zeitabschnitte ohne darstellbaren Wert.
+        </p>
+      </figure>
+      <details id="archive-chart-values" class="archive-chart-values">
+        <summary>Diagrammwerte als Tabelle</summary>
+        <div class="table-wrap">
+          <table aria-label="Diagrammwerte für {{ selected.label }}">
+            <thead>
+              <tr>
+                <th scope="col">{% if plot.hourly %}Stundenbeginn (UTC){% else %}Datum{% endif %}</th>
+                <th scope="col">{{ selected.label }}{% if selected.unit %} ({{ selected.unit }}){% endif %}</th>
+                {% if has_average %}<th scope="col">Gleitender Mittelwert{% if selected.unit %} ({{ selected.unit }}){% endif %}</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for label, value, average in rows %}
+                <tr>
+                  <th scope="row">{{ label }}</th>
+                  <td>{{ value|floatformat:"-3" }}</td>
+                  {% if has_average %}<td>{{ average|floatformat:"-3"|default:"–" }}</td>{% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {{ plot|json_script:"archive-chart-data" }}
+    {% else %}
+      <p>Für diese Messgröße sind im gewählten Zeitraum keine Werte archiviert.</p>
+    {% endif %}
+  {% endif %}
+</section>
+{{ metrics_by_kind|json_script:"archive-chart-metrics" }}
+<script src="{% static 'health/archive-charts.js' %}" defer></script>
+{% endblock %}

@@ -1,5 +1,5 @@
 import secrets
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone as utc_timezone
 from hmac import compare_digest
 
 from django.contrib import messages
@@ -15,8 +15,9 @@ from accounts.models import Account
 from accounts.services import digest
 
 from .archive_api import STREAMS, archive_key
+from .archive_charts import CHART_PERIODS, archive_chart, chart_metrics
 from .archive_display import display_point
-from .archive_sync import BLOCKED_ERRORS, archive_start
+from .archive_sync import BLOCKED_ERRORS, FIRST_SUPPORTED_DAY, archive_start
 from .google import Client, HealthError, WeightPoint, data_cipher, decrypt
 from .models import ArchiveMeasurement, ArchiveStream, GoogleHealthAuthorization, GoogleHealthConnection, WeightMeasurement
 from .sync import SYNC_LEASE, synchronize
@@ -118,6 +119,61 @@ def archive(request):
     return render(request, "health/archive.html", {
         "connection": connection, "kinds": kinds, "spec": spec, "day": day, "status": status,
         "rows": rows, "page": page, "error": error, "archive_start": first_day, "blocked": blocked,
+    })
+
+
+@login_required
+@require_safe
+@sensitive_variables()
+def archive_charts(request):
+    connection = GoogleHealthConnection.objects.filter(owner=request.user, archive_authorized=True).first()
+    if connection is None:
+        return redirect("health:overview")
+
+    kinds = {key: spec for key, spec in STREAMS.items() if key != "weight"}
+    spec = kinds.get(request.GET.get("typ"), kinds["steps-day"])
+    metrics_by_kind = {key: chart_metrics(kind) for key, kind in kinds.items()}
+    metrics = metrics_by_kind[spec.key]
+    metric_key = request.GET.get("metrik")
+    if not any(key == metric_key for key, _ in metrics):
+        metric_key = metrics[0][0]
+    periods = {str(days): days for days in CHART_PERIODS}
+    period = periods.get(request.GET.get("zeitraum"), 7 if spec.mode == "hourly" or spec.key == "heart-rate" else 30)
+    utc = spec.mode in {"sample", "hourly"}
+    today = timezone.now().astimezone(utc_timezone.utc).date() if utc else timezone.localdate()
+    try:
+        end_day = date.fromisoformat(request.GET.get("bis", ""))
+    except ValueError:
+        end_day = today
+    end_day = min(max(end_day, FIRST_SUPPORTED_DAY), today)
+
+    error, selected, plot, rows = "", None, None, []
+    limited = sampled = False
+    try:
+        chart = archive_chart(connection, spec, end_day, period)
+        limited, sampled = chart["limited"], chart["sampled"]
+        selected = next(series for series in chart["series"] if series["key"] == metric_key)
+        hourly = chart["interval"] == "hour"
+        for label, value, average in zip(chart["labels"], selected["values"], selected["average"]):
+            if value is not None:
+                stamp_format = "%d.%m.%Y %H:%M UTC" if hourly else "%d.%m.%Y"
+                rows.append((datetime.fromisoformat(label).strftime(stamp_format), value, average))
+        if rows:
+            plot = {
+                "labels": chart["labels"], "hourly": hourly,
+                "values": selected["values"], "average": selected["average"],
+            }
+    except HealthError as failure:
+        error = str(failure)
+
+    return render(request, "health/archive_charts.html", {
+        "kinds": kinds.values(), "spec": spec, "utc": utc, "metrics": metrics,
+        "metric_key": metric_key, "metrics_by_kind": metrics_by_kind,
+        "periods": CHART_PERIODS, "period": period, "earliest_end": FIRST_SUPPORTED_DAY,
+        "end_day": end_day, "start_day": end_day - timedelta(days=period - 1), "today": today,
+        "error": error, "selected": selected, "plot": plot, "rows": rows,
+        "has_average": plot and any(value is not None for value in plot["average"]),
+        "limited": limited, "sampled": sampled,
     })
 
 

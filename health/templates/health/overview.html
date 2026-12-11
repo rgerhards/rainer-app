@@ -16,7 +16,10 @@
         {% csrf_token %}
         <button class="button primary" type="submit"{% if running %} disabled{% endif %}>Messwerte abrufen</button>
       </form>
-      {% if connection.archive_authorized %}<a class="button secondary" href="{% url 'health:archive' %}">Gesundheitsarchiv</a>{% endif %}
+      {% if connection.archive_authorized %}
+        <a class="button secondary" href="{% url 'health:archive_charts' %}">Weitere Gesundheitsdiagramme</a>
+        <a class="button secondary" href="{% url 'health:archive' %}">Gesundheitsarchiv</a>
+      {% endif %}
     {% else %}
       <a class="button primary" href="{% url 'health:disclosure' %}">Google Health verbinden</a>
     {% endif %}

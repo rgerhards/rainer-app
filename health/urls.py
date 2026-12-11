@@ -7,6 +7,7 @@ urlpatterns = [
     path("", views.overview, name="overview"),
     path("messverlauf/", views.measurements, name="measurements"),
     path("archiv/", views.archive, name="archive"),
+    path("diagramme/", views.archive_charts, name="archive_charts"),
     path("google/datennutzung/", views.disclosure, name="disclosure"),
     path("google/verbinden/", views.connect, name="connect"),
     path("google/rueckkehr/", views.oauth_callback, name="oauth_callback"),
