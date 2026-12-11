@@ -4,16 +4,15 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/purchase-periods.css' %}">
 <script src="{% static 'js/purchase-periods.js' %}" defer></script>
+<script src="{% static 'js/purchase-mapping.js' %}" defer></script>
 {% endblock %}
 {% block content %}
 <header class="page-heading">
-  <div>
-    <h1>Einkäufe</h1>
-    <p>Ausgaben, Kassenbons und persönliche Preisverläufe.</p>
-  </div>
+  <h1>Einkäufe</h1>
   <div class="page-actions">
+    <a class="button primary" href="#import">{% include "icon.html" with name="receipt" only %} Bon importieren</a>
+    <a class="button secondary" href="#belege">Kassenbons</a>
     <a class="button secondary" href="{{ prices_url }}">Produktpreise</a>
-    <a class="button primary" href="#import"><span aria-hidden="true">+</span> Kassenbon importieren</a>
   </div>
 </header>
 
@@ -31,21 +30,24 @@
     </nav>
   </div>
   {% if period_error %}<p class="notice warning" role="alert">{{ period_error }}</p>{% endif %}
-  <div class="purchase-period-controls">
-    <form method="get" aria-label="Einzelmonat">
-      <label for="monat">Monat <input id="monat" type="month" name="monat" value="{{ start_month }}" required></label>
-      <button class="button secondary" type="submit"{% if period.mode != "month" %} data-period-switch="month"{% endif %}>Monat anzeigen</button>
-    </form>
-    <form method="get" aria-label="Zeitraum von Monat bis Monat">
-      <label for="von">Von <input id="von" type="month" name="von" value="{{ start_month }}" required></label>
-      <label for="bis">Bis <input id="bis" type="month" name="bis" value="{{ end_month }}" required></label>
-      <button class="button secondary" type="submit">Zeitraum anzeigen</button>
-    </form>
-    <form method="get" aria-label="Kalenderjahr">
-      <label for="jahr">Kalenderjahr <input id="jahr" type="number" name="jahr" value="{{ period.start.year|unlocalize }}" min="1" max="9999" required></label>
-      <button class="button secondary" type="submit"{% if period.mode != "year" %} data-period-switch="year"{% endif %}>Jahr anzeigen</button>
-    </form>
-  </div>
+  <details class="period-picker"{% if period_error %} open{% endif %}>
+    <summary>Monat, Zeitraum oder Jahr wählen</summary>
+    <div class="purchase-period-controls">
+      <form method="get" aria-label="Einzelmonat">
+        <label for="monat">Monat <input id="monat" type="month" name="monat" value="{{ start_month }}" required></label>
+        <button class="button secondary" type="submit"{% if period.mode != "month" %} data-period-switch="month"{% endif %}>Monat anzeigen</button>
+      </form>
+      <form method="get" aria-label="Zeitraum von Monat bis Monat">
+        <label for="von">Von <input id="von" type="month" name="von" value="{{ start_month }}" required></label>
+        <label for="bis">Bis <input id="bis" type="month" name="bis" value="{{ end_month }}" required></label>
+        <button class="button secondary" type="submit">Zeitraum anzeigen</button>
+      </form>
+      <form method="get" aria-label="Kalenderjahr">
+        <label for="jahr">Kalenderjahr <input id="jahr" type="number" name="jahr" value="{{ period.start.year|unlocalize }}" min="1" max="9999" required></label>
+        <button class="button secondary" type="submit"{% if period.mode != "year" %} data-period-switch="year"{% endif %}>Jahr anzeigen</button>
+      </form>
+    </div>
+  </details>
 </section>
 
 <section class="summary-grid" aria-label="Ausgewählter Zeitraum">
@@ -107,7 +109,7 @@
       {% for row in receipt_rows %}
         <li>
           <a class="receipt-row" href="{{ row.url }}"{% if row.receipt.pk == selected.pk %} aria-current="true"{% endif %}>
-            <span class="icon-tile" aria-hidden="true">▤</span>
+            <span class="icon-tile">{% include "icon.html" with name="receipt" only %}</span>
             <div class="receipt-row-info">
               <strong>{% if row.receipt.purchase_date %}{{ row.receipt.purchase_date|date:"j. F Y" }}{% else %}Datum offen{% endif %}</strong>
               <span>{{ row.receipt.get_merchant_display|default:"Händler offen" }} · {{ row.receipt.get_status_display }}</span>
@@ -182,35 +184,16 @@
               <div class="item-row"><strong>Zahlpreis</strong><span class="row-price">{{ row.paid }}</span></div>
             {% endif %}
             {% if row.can_assign %}
-              <details class="map-product">
+              <details class="map-product"{% if assignment_id == row.line.pk %} open{% elif not assignment_id %} data-lazy-mapping data-current-product="{{ row.selected_product_id|default_if_none:''|unlocalize }}"{% endif %}>
                 <summary>Produkt zuordnen</summary>
-                <form method="post" action="{% url 'purchases:map_product' row.line.pk %}" class="mapping-form">
-                  {% csrf_token %}
-                  {% include "purchases/period_fields.html" %}
-                  <label>Vorhandenes Produkt
-                    <select name="product">
-                      <option value="">Keine Zuordnung</option>
-                      {% for product in row.products %}
-                        <option value="{{ product.pk }}"{% if product.pk == row.line.product_id %} selected{% endif %}>{{ product.name }}{% if product.variant %} · {{ product.variant }}{% endif %}</option>
-                      {% endfor %}
-                    </select>
-                  </label>
-                  <div class="form-pair">
-                    <label>Neues Produkt <input name="name" maxlength="255" placeholder="Optional"></label>
-                    <label>Variante <input name="variant" maxlength="120" placeholder="Optional"></label>
-                  </div>
-                  <div class="form-pair">
-                    <label>Inhalt je Packung <input name="pack_size" inputmode="decimal" value="{{ row.pack_size }}"></label>
-                    <label>Einheit
-                      <select name="pack_unit">
-                        <option value="">–</option>
-                        {% for unit in pack_units %}<option{% if unit == row.line.pack_unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
-                      </select>
-                    </label>
-                  </div>
-                  {% if selected.merchant %}<label class="checkbox"><input type="checkbox" name="remember" value="yes"> Bezeichnung für diesen Händler merken</label>{% endif %}
-                  <button type="submit" class="button primary">Zuordnung speichern</button>
-                </form>
+                {% if assignment_id == row.line.pk %}
+                  {% include "purchases/mapping_form.html" %}
+                {% else %}
+                  <a class="text-link" href="{{ row.assignment_url }}">Zuordnungsformular laden</a>
+                  {% if not assignment_id %}
+                    <template>{% include "purchases/mapping_form.html" with products=None %}</template>
+                  {% endif %}
+                {% endif %}
               </details>
             {% endif %}
           </li>
@@ -218,6 +201,11 @@
           <li class="empty">Keine Positionen erfasst.</li>
         {% endfor %}
       </ol>
+      {% if has_assignable_rows and not assignment_id %}
+        <template id="purchase-product-options">
+          {% include "purchases/product_options.html" %}
+        </template>
+      {% endif %}
       {% if selected.status != 'confirmed' or selected.parse_source == 'scan' %}
         {% if selected.original_text %}
           <details class="original-text">

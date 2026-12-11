@@ -26,7 +26,4 @@ def overview(request):
 @login_required
 @require_safe
 def price_history(request):
-    return render(request, "electricity/price_history.html", {
-        **electricity_price_history(),
-        "data": electricity_dashboard(),
-    })
+    return render(request, "electricity/price_history.html", electricity_price_history())

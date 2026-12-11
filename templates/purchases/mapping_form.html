@@ -1,0 +1,25 @@
+<form method="post" action="{% url 'purchases:map_product' row.line.pk %}" class="mapping-form">
+  {% csrf_token %}
+  {% include "purchases/period_fields.html" %}
+  <label>Vorhandenes Produkt
+    <select name="product">
+      <option value="">Keine Zuordnung</option>
+      {% include "purchases/product_options.html" with selected_product_id=row.selected_product_id %}
+    </select>
+  </label>
+  <div class="form-pair">
+    <label>Neues Produkt <input name="name" maxlength="255" placeholder="Optional"></label>
+    <label>Variante <input name="variant" maxlength="120" placeholder="Optional"></label>
+  </div>
+  <div class="form-pair">
+    <label>Inhalt je Packung <input name="pack_size" inputmode="decimal" value="{{ row.pack_size }}"></label>
+    <label>Einheit
+      <select name="pack_unit">
+        <option value="">–</option>
+        {% for unit in pack_units %}<option{% if unit == row.line.pack_unit %} selected{% endif %}>{{ unit }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  {% if selected.merchant %}<label class="checkbox"><input type="checkbox" name="remember" value="yes"> Bezeichnung für diesen Händler merken</label>{% endif %}
+  <button type="submit" class="button primary">Zuordnung speichern</button>
+</form>

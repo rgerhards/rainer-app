@@ -4,9 +4,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7f3">
+  <meta name="theme-color" content="#113c39">
   <title>{% block title %}Rainer · Assistenz{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% if request.user.is_authenticated %}<script src="{% static 'js/navigation.js' %}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -14,27 +15,35 @@
   <div class="shell{% if not request.user.is_authenticated %} shell-public{% endif %}">
     <aside class="sidebar">
       <a class="brand" href="{% url 'home' %}">
-        <span class="brand-mark" aria-hidden="true">R</span>
+        <svg class="brand-mark" aria-hidden="true" viewBox="0 0 44 44" width="44" height="44">
+          <rect width="44" height="44" rx="14" fill="#c6edb1"/>
+          <circle cx="29" cy="13" r="5" fill="#e2853d"/>
+          <path fill="#174e47" d="M4 31 16 11l9 15 5-7 10 12Z"/>
+          <path fill="#c6edb1" d="m12 31 5-9 3 5-3 4Z"/>
+        </svg>
         <span><strong>Rainer</strong><small>Persönliche Assistenz</small></span>
       </a>
       {% if request.user.is_authenticated %}
-        <nav class="navigation" aria-label="Hauptnavigation">
+        <button type="button" class="menu-toggle" aria-controls="navigation" aria-expanded="false" hidden>
+          {% include "icon.html" with name="menu" only %} Menü
+        </button>
+        <nav id="navigation" class="navigation" aria-label="Hauptnavigation">
           {% if request.account.emergency %}
             <a href="{% url 'accounts:emergency' %}"{% if request.resolver_match.url_name == 'emergency' %} aria-current="page"{% endif %}>
-              <span class="nav-icon" aria-hidden="true">⌘</span> Notfallverwaltung
+              {% include "icon.html" with name="security" only %} Notfallverwaltung
             </a>
           {% else %}
             <a href="{% url 'home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>
-              <span class="nav-icon" aria-hidden="true">⊞</span> Startseite
+              {% include "icon.html" with name="home" only %} Startseite
             </a>
             {% for module in app_modules %}
               <a href="{% url module.url_name %}"{% if request.resolver_match.namespace == module.key %} aria-current="true"{% endif %}>
-                <span class="nav-icon" aria-hidden="true">▤</span> {{ module.title }}
+                {% include "icon.html" with name=module.key only %} {{ module.title }}
               </a>
             {% endfor %}
           {% endif %}
           <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
-            <span class="nav-icon nav-lock" aria-hidden="true"></span> Kontosicherheit
+            {% include "icon.html" with name="security" only %} Kontosicherheit
           </a>
         </nav>
         <div class="sidebar-account">

@@ -62,11 +62,17 @@ def _spending_amounts(totals):
     }
 
 
+def _snapshot_fields():
+    return {
+        **_spending_sums(),
+        "count": Count("pk"),
+        "first": Min("purchase_date"),
+        "last": Max("purchase_date"),
+    }
+
+
 def _snapshot(receipts):
-    snapshot = receipts.filter(status=Receipt.Status.CONFIRMED).aggregate(
-        **_spending_sums(), count=Count("id"), first=Min("purchase_date"),
-        last=Max("purchase_date"),
-    )
+    snapshot = receipts.filter(status=Receipt.Status.CONFIRMED).aggregate(**_snapshot_fields())
     return {**snapshot, **_spending_amounts(snapshot)}
 
 
@@ -131,22 +137,36 @@ def _daily_totals(receipts):
     return {row["purchase_date"]: _spending_amounts(row) for row in totals}
 
 
-def _overview_charts(receipts, period):
+def _overview_spending(receipts, period):
     confirmed = receipts.filter(status=Receipt.Status.CONFIRMED)
-    if period.month_count > 24:
-        years = list(confirmed.annotate(year=ExtractYear("purchase_date")).values("year").annotate(
-            **_spending_sums(), count=Count("pk"),
-        ).order_by("year"))
-        for year in years:
+    by_year = period.month_count > 24
+    grouped = (
+        confirmed.annotate(year=ExtractYear("purchase_date")).values("year").order_by("year")
+        if by_year else confirmed.values("purchase_date")
+    )
+    totals = list(grouped.annotate(**_snapshot_fields()))
+    # Roll up the same confirmed receipts used in the charts, before rounding individual groups.
+    snapshot = {}
+    for field in ("receipt_total", "deposit_paid", "deposit_refunded"):
+        amounts = [row[field] for row in totals if row[field] is not None]
+        snapshot[field] = sum(amounts) if amounts else None
+    snapshot.update(
+        count=sum(row["count"] for row in totals),
+        first=min((row["first"] for row in totals), default=None),
+        last=max((row["last"] for row in totals), default=None),
+        **_spending_amounts(snapshot),
+    )
+    if by_year:
+        for year in totals:
             year.update(_spending_amounts(year))
             year.update(
                 value=_money(year["amount"]),
                 paid_value=_money(year["deposit_paid"]),
                 refunded_value=_money(year["deposit_refunded"]),
             )
-        return [], years
+        return snapshot, [], totals
 
-    daily_totals = _daily_totals(confirmed)
+    daily_totals = {row["purchase_date"]: _spending_amounts(row) for row in totals}
     months = [month_offset(period.start, offset) for offset in range(period.month_count)]
     charts = [_spending_chart(
         "Kalendermonate", [(month_label(day), day, month_end(day)) for day in months], daily_totals,
@@ -162,7 +182,7 @@ def _overview_charts(receipts, period):
                 break
             day = end + timedelta(days=1)
         charts.append(_spending_chart("Kalenderwochen", weeks, daily_totals))
-    return charts, []
+    return snapshot, charts, []
 
 
 def dashboard_cards(request):
@@ -190,7 +210,6 @@ def dashboard_cards(request):
         "type": "action",
         "title": "Kassenbon importieren",
         "description": "Kassenbons von Netto, EDEKA, REWE, ALDI SÜD und Ristorante Colosseo übernehmen.",
-        "button": "PDF importieren",
         "url": reverse("purchases:overview") + "#import",
         "art": "receipt",
     }
@@ -207,9 +226,10 @@ def dashboard_cards(request):
     }
 
 
-def _receipt_rows(receipt, period, page, products):
+def _receipt_rows(receipt, period, page):
     lines = list(receipt.lines.select_related("product").order_by("position", "pk"))
     assignments = article_discounts(lines, receipt.merchant)
+    overview_url = period_url("purchases:overview", period, receipt_id=receipt.pk, page=page)
     discounts_by_product = defaultdict(list)
     for discount_index, product_index in assignments.items():
         discounts_by_product[product_index].append(lines[discount_index])
@@ -223,6 +243,8 @@ def _receipt_rows(receipt, period, page, products):
             kind = "Pfanderstattung"
         elif is_netto_free_discount(receipt.merchant, line.description, line.amount):
             kind = ReceiptLine.Kind.DISCOUNT.label
+        can_assign = line.kind == ReceiptLine.Kind.PRODUCT
+        owned_product = can_assign and line.product and line.product.owner_id == receipt.owner_id
         yield {
             "line": line,
             "amount": _money(line.amount),
@@ -236,9 +258,10 @@ def _receipt_rows(receipt, period, page, products):
             "product_url": period_url(
                 "purchases:product", period, args=[line.product_id], receipt_id=receipt.pk, page=page,
             )
-            if line.kind == ReceiptLine.Kind.PRODUCT and line.product and line.product.owner_id == receipt.owner_id else "",
-            "products": products if line.kind == ReceiptLine.Kind.PRODUCT else [],
-            "can_assign": line.kind == ReceiptLine.Kind.PRODUCT,
+            if owned_product else "",
+            "assignment_url": f"{overview_url}&zuordnen={line.pk}#position-{line.pk}" if can_assign else "",
+            "selected_product_id": line.product_id if owned_product else None,
+            "can_assign": can_assign,
             "pack_size": _decimal(line.pack_size),
         }
 
@@ -255,7 +278,6 @@ def overview(request):
     undated_review = Q(status=Receipt.Status.REVIEW, purchase_date__isnull=True)
     receipts = scoped_receipts.filter(date_range)
     visible = scoped_receipts.filter(date_range | undated_review)
-    snapshot = _snapshot(receipts)
     paginator = Paginator(visible.order_by(F("purchase_date").desc(nulls_last=True), "-pk"), 50)
     page = paginator.get_page(numeric_id(request.GET.get("seite")) or 1)
     receipt_list = list(page)
@@ -268,9 +290,14 @@ def overview(request):
             (receipt for receipt in receipt_list if receipt.status == Receipt.Status.CONFIRMED),
             receipt_list[0] if receipt_list else None,
         )
-    products = list(Product.objects.filter(owner=request.user).order_by("name", "variant")) if selected else []
+    selected_rows = list(_receipt_rows(selected, period, page.number)) if selected else []
+    assignable_rows = [row for row in selected_rows if row["can_assign"]]
+    requested_assignment = numeric_id(request.GET.get("zuordnen"))
+    assignment_id = next(
+        (row["line"].pk for row in assignable_rows if row["line"].pk == requested_assignment), None,
+    )
     previous, following = period.adjacent(-1), period.adjacent(1)
-    spending_charts, yearly_spending = _overview_charts(receipts, period)
+    snapshot, spending_charts, yearly_spending = _overview_spending(receipts, period)
     selected_id = selected.pk if selected else None
     context = {
         "period": period,
@@ -306,7 +333,12 @@ def overview(request):
         ],
         "selected": selected,
         "selected_amount": _money(selected.total) if selected else "",
-        "selected_rows": list(_receipt_rows(selected, period, page.number, products)) if selected else [],
+        "selected_rows": selected_rows,
+        "assignment_id": assignment_id,
+        "has_assignable_rows": bool(assignable_rows),
+        "products": Product.objects.filter(owner=request.user).order_by("name", "variant").values(
+            "pk", "name", "variant",
+        ) if assignable_rows else [],
         "pack_units": sorted(PACK_UNITS),
         "gmail": GmailConnection.objects.filter(owner=request.user).only("last_success").first(),
     }
@@ -432,6 +464,9 @@ def map_product(request, pk):
     return_url = _receipt_url(period, line.receipt, numeric_id(request.POST.get("seite"))) + "#position-" + str(line.pk)
     selected_id = request.POST.get("product", "")
     new_name = request.POST.get("name", "").strip()
+    if not new_name and "product" not in request.POST:
+        messages.error(request, "Die Zuordnung konnte nicht gespeichert werden.")
+        return redirect(return_url)
     variant = request.POST.get("variant", "").strip()
     pack_unit = request.POST.get("pack_unit", "")
     raw_size = request.POST.get("pack_size", "").strip().replace(",", ".")

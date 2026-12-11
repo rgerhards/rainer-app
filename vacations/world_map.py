@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 
 from django.apps import apps
-from django.db import transaction
+from django.db import connection, transaction
 from PIL import Image, ImageDraw
 
 from .models import Vacation, VacationStop, VacationWorldMap
@@ -26,13 +26,19 @@ def _track_points(owner, periods, manual):
     dated_periods = [
         (trip_id, start, end or start) for trip_id, (start, end) in periods.items() if start
     ]
+    # PostgreSQL supports negative JSON array indexes. Read just the endpoints
+    # even when checking the revision of an already cached map.
+    route_fields = (
+        ("track__route_sample__0", "track__route_sample__-1")
+        if connection.vendor == "postgresql" else ("track__route_sample",)
+    )
     rows = TrackVacationAssignment.objects.filter(
         track__owner=owner, vacation_id__in=periods, track__valid_point_count__gt=0,
     ).exclude(vacation_id__in=manual).exclude(track__route_sample=[]).order_by().values_list(
-        "vacation_id", "automatic", "track__started_at", "track__ended_at", "track__route_sample",
+        "vacation_id", "automatic", "track__started_at", "track__ended_at", *route_fields,
     )
     points = defaultdict(set)
-    for trip_id, automatic, track_start, track_end, route in rows:
+    for trip_id, automatic, track_start, track_end, *route in rows.iterator():
         if automatic:
             if track_start is None:
                 continue
@@ -43,6 +49,8 @@ def _track_points(owner, periods, manual):
             key, first, last = matches[0]
             if key != trip_id or not (first <= start and end <= last):
                 continue
+        if len(route_fields) == 1:
+            route = route[0]
         points[trip_id].update(tuple(point) for point in (route[0], route[-1]))
     return points
 

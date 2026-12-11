@@ -1,0 +1,4 @@
+{% load l10n %}
+{% for product in products %}
+  <option value="{{ product.pk|unlocalize }}"{% if product.pk == selected_product_id %} selected{% endif %}>{{ product.name }}{% if product.variant %} · {{ product.variant }}{% endif %}</option>
+{% endfor %}

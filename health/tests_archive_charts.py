@@ -124,7 +124,6 @@ class ArchiveChartTests(TestCase):
         self.assertEqual(plot["series"][0]["values"][-1], 70)
 
     @patch("health.archive_charts.MAX_RECORDS_PER_DAY", 1)
-    @patch("health.archive_charts.MAX_BATCH_RECORDS", 2)
     def test_oversized_additive_bucket_is_omitted_instead_of_showing_partial_sum(self):
         stream = ArchiveStream.objects.create(connection=self.connection, kind="sleep")
         for key, day in (("one", self.day), ("two", self.day), ("prior", self.day - timedelta(days=1))):
@@ -132,6 +131,19 @@ class ArchiveChartTests(TestCase):
                 "startTime": f"{day}T01:00:00Z", "endTime": f"{day}T06:00:00Z",
             })
 
-        plot = archive_chart(self.connection, STREAMS[stream.kind], self.day, 7)
+        with self.assertNumQueries(2), patch("health.archive_charts.decrypt", wraps=decrypt) as decrypt_payload:
+            plot = archive_chart(self.connection, STREAMS[stream.kind], self.day, 7)
         self.assertTrue(plot["limited"])
         self.assertEqual(plot["series"][0]["values"][-2:], [300, None])
+        self.assertEqual(decrypt_payload.call_count, 2)
+
+    def test_long_sparse_chart_batches_archive_reads(self):
+        stream = ArchiveStream.objects.create(connection=self.connection, kind="steps-day")
+        self.add_point(stream, self.day - timedelta(days=89), "earliest", {"countSum": 19})
+        self.add_point(stream, self.day, "latest", {"countSum": 27})
+
+        with self.assertNumQueries(8):
+            plot = archive_chart(self.connection, STREAMS[stream.kind], self.day, 90)
+
+        self.assertEqual(plot["series"][0]["values"], [19, *([None] * 88), 27])
+        self.assertFalse(plot["limited"])

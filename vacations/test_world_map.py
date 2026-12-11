@@ -16,7 +16,7 @@ if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
 
 from .models import Vacation, VacationSource
-from .world_map import map_for_owner
+from .world_map import _map_data, map_for_owner
 
 
 class VacationWorldMapTests(TestCase):
@@ -94,6 +94,10 @@ class VacationWorldMapTests(TestCase):
         self.assertIn("1/1 Reisen mit Ortsbeleg", out.getvalue())
         tracked = map_for_owner(self.owner.user)
         self.assertEqual(tracked.track_count, 1)
+        track.route_sample = [coords[0], [52.0, 8.0], coords[-1]]
+        track.save(update_fields=["route_sample"])
+        self.assertEqual(_map_data(self.owner.user)[-1], [tuple(point) for point in coords])
+        self.assertEqual(map_for_owner(self.owner.user).revision, tracked.revision)
 
         stop = self.trip.stops.create(name="Korrigierter Ort", latitude=6, longitude=12)
         overwritten = map_for_owner(self.owner.user)

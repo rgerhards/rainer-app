@@ -7,53 +7,37 @@
 <script src="{% static 'js/electricity-price-chart.js' %}" defer></script>
 {% endblock %}
 {% block content %}
-<header class="page-heading">
-  <div>
-    <p class="eyebrow">{{ today|date:"l, j. F Y" }}</p>
-    <h1>Startseite</h1>
-    <p>Deine Module und Schnellaktionen auf einen Blick.</p>
+<header class="welcome">
+  <p class="eyebrow"><time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j. F Y" }}</time></p>
+  <h1>Startseite</h1>
+  <div class="page-actions">
+    {% for action in actions %}
+      <a class="button primary" href="{{ action.url }}" title="{{ action.description }}">
+        {% include "icon.html" with name=action.art only %} {{ action.title }}
+      </a>
+    {% endfor %}
+    <a class="button secondary" href="#startseite-anpassen" aria-label="Startseite anpassen">
+      {% include "icon.html" with name="customize" only %} <span>Anpassen</span>
+    </a>
   </div>
-  <a class="button secondary" href="#startseite-anpassen">Startseite anpassen</a>
 </header>
-
-{% for section in sections %}
-  {% include section.template with data=section.data only %}
-{% endfor %}
-
-{% for action in actions %}
-  <section class="hero" aria-labelledby="quick-title-{{ forloop.counter }}">
-    <div class="hero-content">
-      <p class="eyebrow">Schnellaktion</p>
-      <h2 id="quick-title-{{ forloop.counter }}">{{ action.title }}</h2>
-      <p>{{ action.description }}</p>
-      <a class="button hero-button" href="{{ action.url }}">{{ action.button }} <span aria-hidden="true">↗</span></a>
-    </div>
-    {% if action.art == "receipt" %}
-      <div class="hero-art" aria-hidden="true">
-        <div class="receipt-art">
-          <i></i><i></i><i></i><i></i><i></i>
-        </div>
-      </div>
-    {% endif %}
-  </section>
-{% endfor %}
 
 <section class="dashboard-section" aria-labelledby="modules-title">
   <h2 id="modules-title">Angeheftete Module</h2>
-  <div class="card-grid">
+  <div class="module-grid">
     {% for module in pinned_modules %}
       <a class="module-card card" href="{% url module.url_name %}">
-        <span class="icon-tile" aria-hidden="true">▤</span>
-        <div>
-          <h3>{{ module.title }}</h3>
-        </div>
-        <span class="forward" aria-hidden="true">→</span>
+        <span class="icon-tile tile-{{ module.key }}">{% include "icon.html" with name=module.key only %}</span>
+        {{ module.title }}
       </a>
     {% empty %}
       <p class="card empty">Du hast keine Module angeheftet.</p>
     {% endfor %}
+  </div>
+  {% if cards %}
+  <div class="card-grid">
     {% for card in cards %}
-      <a class="module-card card" href="{{ card.url }}">
+      <a class="summary-card card" href="{{ card.url }}">
         <span class="icon-tile" aria-hidden="true">{{ card.symbol }}</span>
         <div>
           <p>{{ card.title }}</p>
@@ -64,7 +48,12 @@
       </a>
     {% endfor %}
   </div>
+  {% endif %}
 </section>
+
+{% for section in sections %}
+  {% include section.template with data=section.data only %}
+{% endfor %}
 
 <details class="card settings-card" id="startseite-anpassen">
   <summary>Startseite anpassen</summary>

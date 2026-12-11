@@ -1,17 +1,16 @@
 <section class="card gas-storage" aria-labelledby="gas-storage-title">
   <div>
-    <h2 id="gas-storage-title">Gasspeicher in Deutschland</h2>
+    <h2 id="gas-storage-title" class="energy-title">{% include "icon.html" with name="gas" only %} Gasspeicher in Deutschland</h2>
     {% if data.latest %}
-      <p class="gas-storage-value">{{ data.latest.value|floatformat:2 }}&nbsp;%</p>
-      <p>Stand <time datetime="{{ data.latest.date|date:'Y-m-d' }}">{{ data.latest.date|date:'d.m.Y' }}</time></p>
-      {% if data.stale %}<p>Der letzte verfügbare Stand ist älter als drei Tage.</p>{% endif %}
+      <div class="gas-storage-metric">
+        <p class="gas-storage-value">{{ data.latest.value|floatformat:2 }}&nbsp;%</p>
+        <p>Stand <time datetime="{{ data.latest.date|date:'Y-m-d' }}">{{ data.latest.date|date:'d.m.Y' }}</time></p>
+        {% if data.stale %}<p>Der letzte verfügbare Stand ist älter als drei Tage.</p>{% endif %}
+      </div>
     {% elif data.pending %}
       <p>Der Füllstand wird abgerufen.</p>
     {% else %}
       <p>Der Füllstand ist derzeit nicht verfügbar.</p>
-    {% endif %}
-    {% if data.source_url %}
-      <p class="gas-storage-source">Quelle: <a href="{{ data.source_url }}">{{ data.source_name }}</a></p>
     {% endif %}
   </div>
   {% if data.series|length > 1 %}
@@ -20,5 +19,8 @@
       {{ data.series|json_script:"gas-storage-chart-data" }}
       <canvas id="gas-storage-chart" role="img"></canvas>
     </figure>
+  {% endif %}
+  {% if data.source_url %}
+    <p class="gas-storage-source">Quelle: <a href="{{ data.source_url }}">{{ data.source_name }}</a></p>
   {% endif %}
 </section>

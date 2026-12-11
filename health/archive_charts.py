@@ -15,7 +15,8 @@ from .models import ArchiveMeasurement, ArchiveStream
 CHART_PERIODS = (7, 30, 90)
 SAMPLES_PER_DAY = 256
 MAX_RECORDS_PER_DAY = 1024
-MAX_BATCH_RECORDS = 2048
+COMPLETE_DAYS_PER_QUERY = 14
+COMPLETE_RECORDS_PER_FETCH = 2048
 AGGREGATION = {
     "daily": "Tagessumme von Google Health",
     "hourly": "Stundensumme von Google Health",
@@ -68,27 +69,39 @@ def dense_samples(stream, day_keys):
 
 @sensitive_variables()
 def complete_records(stream, day_keys):
-    records = ArchiveMeasurement.objects.filter(stream=stream).order_by("day_key", "id").values_list(
-        "day_key", "encrypted_payload",
-    )
-    for offset in range(0, len(day_keys), 7):
-        batch = day_keys[offset:offset + 7]
-        rows = list(records.filter(day_key__in=batch)[:MAX_BATCH_RECORDS + 1])
-        if len(rows) <= MAX_BATCH_RECORDS:
-            grouped = defaultdict(list)
-            for key, ciphertext in rows:
-                grouped[key].append(ciphertext)
-            for payloads in grouped.values():
-                if len(payloads) > MAX_RECORDS_PER_DAY:
-                    yield None, None
-            yield from ((key, ciphertext) for key, ciphertext in rows if len(grouped[key]) <= MAX_RECORDS_PER_DAY)
-        else:
-            for key in batch:
-                daily_rows = list(records.filter(day_key=key)[:MAX_RECORDS_PER_DAY + 1])
-                if len(daily_rows) > MAX_RECORDS_PER_DAY:
-                    yield None, None
-                else:
-                    yield from daily_rows
+    # Check each day via the archive index before reading its ciphertext. The
+    # count and the payload read share a snapshot, even during a live import.
+    table = database.ops.quote_name(ArchiveMeasurement._meta.db_table)
+    for offset in range(0, len(day_keys), COMPLETE_DAYS_PER_QUERY):
+        batch = day_keys[offset:offset + COMPLETE_DAYS_PER_QUERY]
+        placeholders = ", ".join(["(%s)"] * len(batch))
+        with database.cursor() as cursor:
+            cursor.execute(
+                f"""
+                WITH requested(day_key) AS (VALUES {placeholders}),
+                coverage AS (
+                    SELECT requested.day_key, (
+                        SELECT COUNT(*) FROM (
+                            SELECT id FROM {table}
+                            WHERE stream_id = %s AND day_key = requested.day_key
+                            LIMIT %s
+                        ) AS bounded_day
+                    ) AS record_count
+                    FROM requested
+                )
+                SELECT point.day_key AS archive_day, point.encrypted_payload, point.id AS record_id
+                FROM coverage
+                JOIN {table} AS point
+                  ON point.stream_id = %s AND point.day_key = coverage.day_key
+                WHERE coverage.record_count BETWEEN 1 AND %s
+                UNION ALL
+                SELECT NULL, NULL, NULL FROM coverage WHERE record_count > %s
+                ORDER BY archive_day, record_id
+                """,
+                [*batch, stream.pk, MAX_RECORDS_PER_DAY + 1, stream.pk, MAX_RECORDS_PER_DAY, MAX_RECORDS_PER_DAY],
+            )
+            while rows := cursor.fetchmany(COMPLETE_RECORDS_PER_FETCH):
+                yield from ((key, ciphertext) for key, ciphertext, _ in rows)
 
 
 @sensitive_variables()

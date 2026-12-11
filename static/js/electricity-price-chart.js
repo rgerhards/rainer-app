@@ -83,8 +83,11 @@
         const spacing = [1, 2, 3, 4, 6, 8, 12, 24].map(hours => hours * hour)
           .find(duration => duration >= targetSpacing) ?? targetSpacing;
         const ticks = [start];
+        // End labels are aligned to the edges, interior labels are centered.
+        const labelWidth = Math.max(...[start, end].map(t => context.measureText(axisTime.format(t)).width));
+        const margin = 1.5 * labelWidth + 8;
         for (let tick = Math.ceil(start / spacing) * spacing; tick < end; tick += spacing) {
-          if (tick - start >= targetSpacing / 2 && end - tick >= targetSpacing / 2) {
+          if (x(tick) - left >= margin && right - x(tick) >= margin) {
             ticks.push(tick);
           }
         }

@@ -9,6 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from accounts.models import Account
@@ -333,6 +334,32 @@ class PurchasesViewTests(TestCase):
         )
         self.assertContains(long_range, "Ausgaben nach Kalenderjahr")
 
+    def test_overview_reuses_grouped_spending_for_summary(self):
+        earliest = self.receipt(self.owner, date(2025, 12, 31), "3.00", "5101")
+        for position, amount in enumerate(("1.00", "0.25", "-0.40"), start=1):
+            earliest.lines.create(
+                position=position, kind=ReceiptLine.Kind.DEPOSIT, description="Pfand", amount=Decimal(amount),
+            )
+        latest = self.receipt(self.owner, date(2026, 12, 31), "0.00", "5102")
+        Receipt.objects.filter(pk=latest.pk).update(total=None)
+        overview = reverse("purchases:overview")
+
+        for start_month in ("2025-12", "2024-01"):
+            with self.subTest(start_month=start_month):
+                with CaptureQueriesContext(connection) as queries:
+                    response = self.client.get(overview, {"von": start_month, "bis": "2026-12"})
+                spending_queries = [query for query in queries if 'AS "deposit_paid"' in query["sql"]]
+                self.assertEqual(len(spending_queries), 1)
+                self.assertEqual(response.context["summary"], {
+                    "receipt_total": Decimal("6.98"),
+                    "deposit_paid": Decimal("1.25"),
+                    "deposit_refunded": Decimal("0.40"),
+                    "amount": Decimal("6.13"),
+                    "count": 4,
+                    "first": earliest.purchase_date,
+                    "last": latest.purchase_date,
+                })
+
     def test_invalid_period_shows_feedback_and_uses_current_month(self):
         overview = reverse("purchases:overview")
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
@@ -396,6 +423,54 @@ class PurchasesViewTests(TestCase):
         prices = self.client.get(response.context["prices_url"])
         self.assertEqual(prices.context["back_url"], f"{overview}?jahr=2026&beleg={self.newer.pk}")
         self.assertIn(f"jahr=2026&beleg={self.newer.pk}", prices.context["rows"][0]["url"])
+
+    def test_product_catalog_is_rendered_once_with_a_link_to_the_complete_form(self):
+        tea = Product.objects.create(owner=self.owner, name="Tee", variant="Schwarz")
+        tea_line = self.newer.lines.create(
+            position=2, kind=ReceiptLine.Kind.PRODUCT, description="Tee", amount=Decimal("3.00"), product=tea,
+        )
+        deposit = self.newer.lines.create(
+            position=3, kind=ReceiptLine.Kind.DEPOSIT, description="Pfand", amount=Decimal("0.25"),
+        )
+        overview = reverse("purchases:overview")
+        params = {"monat": "2026-12", "beleg": self.newer.pk}
+        response = self.client.get(overview, params)
+        yogurt_row, tea_row, deposit_row = response.context["selected_rows"]
+        self.assertContains(response, f'<option value="{tea.pk}">Tee · Schwarz</option>', count=1)
+        self.assertContains(response, f'<option value="{self.product.pk}">Naturjoghurt</option>', count=1)
+        self.assertContains(response, f'data-current-product="{tea.pk}"', count=1)
+        self.assertContains(response, f'data-current-product="{self.product.pk}"', count=1)
+        self.assertNotContains(response, "Privater Artikel")
+        self.assertEqual(deposit_row["assignment_url"], "")
+        self.assertEqual(
+            tea_row["assignment_url"],
+            f"{overview}?monat=2026-12&beleg={self.newer.pk}&zuordnen={tea_line.pk}#position-{tea_line.pk}",
+        )
+
+        fallback = self.client.get(tea_row["assignment_url"])
+        self.assertEqual(fallback.context["assignment_id"], tea_line.pk)
+        self.assertContains(fallback, '<details class="map-product" open>', count=1)
+        self.assertContains(fallback, 'class="mapping-form"', count=1)
+        self.assertContains(fallback, f'<option value="{tea.pk}" selected>Tee · Schwarz</option>', count=1)
+        self.assertContains(fallback, f'<option value="{self.product.pk}">Naturjoghurt</option>', count=1)
+        self.assertNotContains(fallback, "purchase-product-options")
+        self.assertNotContains(fallback, "Privater Artikel")
+        self.assertContains(fallback, f'href="{yogurt_row["assignment_url"].replace("&", "&amp;")}"')
+
+        for unrelated_line in (deposit, self.older_line, self.private_line):
+            with self.subTest(position=unrelated_line.pk):
+                unrelated = self.client.get(overview, {**params, "zuordnen": unrelated_line.pk})
+                self.assertIsNone(unrelated.context["assignment_id"])
+
+    def test_missing_product_selection_keeps_assignment_but_explicit_empty_selection_clears_it(self):
+        url = reverse("purchases:map_product", args=[self.newer_line.pk])
+        self.client.post(url, {"monat": "2026-12"})
+        self.newer_line.refresh_from_db()
+        self.assertEqual(self.newer_line.product_id, self.product.pk)
+
+        self.client.post(url, {"monat": "2026-12", "product": ""})
+        self.newer_line.refresh_from_db()
+        self.assertIsNone(self.newer_line.product_id)
 
     def test_shrinkflation_preserves_return_selection_and_receipt_links(self):
         response = self.client.get(

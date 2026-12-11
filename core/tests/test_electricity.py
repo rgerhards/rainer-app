@@ -91,6 +91,17 @@ class ElectricityTests(SimpleTestCase):
 
 @override_settings(ENTSOE_API_TOKEN="test-token")
 class ElectricitySnapshotTests(TestCase):
+    def test_price_page_reads_one_snapshot_even_if_only_load_is_available(self):
+        now = timezone.now()
+        EnergySnapshot.objects.create(source="entsoe:load", data=[
+            ("", now - timedelta(minutes=15), now, Decimal("45678")),
+        ])
+        with self.assertNumQueries(1):
+            context = electricity_price_history()
+        self.assertTrue(context["pending"])
+        self.assertFalse(context["data"]["pending"])
+        self.assertEqual(context["data"]["load"]["value"], Decimal("45678"))
+
     def test_invalid_stored_intervals_are_ignored(self):
         EnergySnapshot.objects.create(
             source="entsoe:price",

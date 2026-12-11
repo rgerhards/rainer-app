@@ -1,5 +1,5 @@
 <section class="card electricity" aria-labelledby="electricity-title">
-  <h2 id="electricity-title">Strom in Deutschland</h2>
+  <h2 id="electricity-title" class="energy-title">{% include "icon.html" with name="energy" only %} Strom in Deutschland</h2>
   {% if data.configured %}
     <dl class="electricity-overview">
       {% include "electricity/metric.html" with label="Börsenstrompreis (Day-ahead, DE–LU)" row=data.price unit="€/MWh" pending=data.pending only %}

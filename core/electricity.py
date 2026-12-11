@@ -228,10 +228,10 @@ def _decode_observations(rows):
             yield code, start, end, value
 
 
-def _price_outlook(stored, now):
+def _price_outlook(prices, now):
     end = now + timedelta(hours=24)
     intervals = {}
-    for _, start, stop, value in _decode_observations(stored):
+    for _, start, stop, value in prices:
         begin, finish = max(start, now), min(stop, end)
         if begin < finish:
             intervals.setdefault((begin, finish), value)
@@ -255,38 +255,37 @@ def _price_outlook(stored, now):
     }
 
 
-def electricity_dashboard(*, include_outlook=False):
+def _electricity_data(now):
+    """Use one snapshot and one clock for the current figures and their chart."""
     data = {"configured": bool(settings.ENTSOE_API_TOKEN), "source_url": SOURCE_URL}
     if not data["configured"]:
-        return data
-    now = timezone.now()
+        return data, [], False
     stored = snapshots([f"entsoe:{dataset}" for dataset in DATASETS], since=now - MAX_AGE)
-    if include_outlook:
-        data["outlook"] = _price_outlook(stored.get("entsoe:price", []), now)
-    results = {}
-    for dataset in DATASETS:
-        observations = _decode_observations(stored.get(f"entsoe:{dataset}", []))
-        results[dataset] = _latest_rows(observations, dataset, now)
-    return {
-        **data,
-        "pending": not stored,
-        "load": results["load"].get(""),
-        "price": results["price"].get(""),
-        "generation": [
-            {"label": PRODUCTION_TYPES.get(code, code), **row}
-            for code, row in sorted(results["generation"].items())
-        ],
-    }
+    raw_prices = stored.get("entsoe:price", [])
+    prices = list(_decode_observations(raw_prices))
+    generation = _latest_rows(_decode_observations(stored.get("entsoe:generation")), "generation", now)
+    data.update(
+        pending=not stored,
+        load=_latest_rows(_decode_observations(stored.get("entsoe:load")), "load", now).get(""),
+        price=_latest_rows(prices, "price", now).get(""),
+        generation=[{"label": PRODUCTION_TYPES.get(code, code), **row} for code, row in sorted(generation.items())],
+    )
+    return data, prices, bool(raw_prices)
+
+
+def electricity_dashboard(*, include_outlook=False):
+    now = timezone.now()
+    data, prices, _ = _electricity_data(now)
+    if include_outlook and data["configured"]:
+        data["outlook"] = _price_outlook(prices, now)
+    return data
 
 
 def electricity_price_history():
-    data = {"configured": bool(settings.ENTSOE_API_TOKEN), "source_url": SOURCE_URL}
-    if not data["configured"]:
-        return data
     now = timezone.now()
-    stored = snapshots(["entsoe:price"], since=now - MAX_AGE).get("entsoe:price", [])
+    data, prices, has_prices = _electricity_data(now)
     intervals = {}
-    for _, start, end, value in _decode_observations(stored):
+    for _, start, end, value in prices:
         if end > now - PRICE_HISTORY:
             intervals.setdefault((start, end), value)
     history = [
@@ -294,8 +293,10 @@ def electricity_price_history():
         for (start, end), value in sorted(intervals.items())
     ]
     return {
-        **data,
-        "pending": not stored,
+        "data": data,
+        "configured": data["configured"],
+        "source_url": data["source_url"],
+        "pending": not has_prices,
         "price_history": history,
         "chart_points": [
             {**row, "start": row["start"].isoformat(), "end": row["end"].isoformat(), "value": float(row["value"])}
