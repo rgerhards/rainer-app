@@ -28,7 +28,7 @@ def compare(lines):
     units = {line.normalized_unit for line in lines}
     if lines and len(units) == 1 and all(line.normalized_unit_price is not None for line in lines):
         return Comparison(lines[0].normalized_unit, [line.normalized_unit_price for line in lines])
-    # Even when the contents are unknown, the cash price of one purchased item is observable.
+    # Even when the contents are unknown, the price per purchased item before discounts is observable.
     # Label this separately so a change of package size cannot be mistaken for a unit-price trend.
     if lines and all(line.price_per_pack is not None and line.pack_size is None for line in lines):
         return Comparison("Verkaufseinheit", [line.price_per_pack for line in lines])

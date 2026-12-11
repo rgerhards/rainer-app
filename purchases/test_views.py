@@ -1,10 +1,13 @@
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
+from importlib import import_module
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase
 from django.urls import reverse
 
@@ -12,7 +15,7 @@ from accounts.models import Account
 
 from .models import Product, Receipt, ReceiptLine
 from .services import import_scanned_receipt
-from .tests import EDEKA_REFUND_TEXT, EDEKA_TEXT
+from .tests import EDEKA_REFUND_TEXT, EDEKA_TEXT, SECOND_TEXT
 
 
 class PurchasesViewTests(TestCase):
@@ -74,6 +77,41 @@ class PurchasesViewTests(TestCase):
         self.assertEqual(response.context["period_total"], "—")
         self.assertContains(response, "Keine bestätigten Belege erfasst")
 
+    def test_receipt_shows_allocated_discount_once_and_uses_undiscounted_prices_for_history(self):
+        text = SECOND_TEXT.replace(
+            "SUMME [1]                          1,99", "GRATIS -1,99 B\nMusterware 0,50 B\nRabatt -0,15\nSUMME 0,35",
+        )
+        receipt, _ = import_scanned_receipt(self.owner, "scan.txt", text, "discount-example")
+        self.assertTrue(receipt.reconciled)
+        main, discount, _, basket_discount = receipt.lines.all()
+        main.product = self.product
+        main.save(update_fields=["product"])
+        for historical in (False, True):
+            with self.subTest(historical=historical):
+                if historical:
+                    ReceiptLine.objects.filter(pk=main.pk).update(discounted=False, discount_amount=0)
+                    ReceiptLine.objects.filter(pk=discount.pk).update(kind=ReceiptLine.Kind.RETURN)
+                response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "beleg": receipt.pk})
+                first, _, basket = response.context["selected_rows"]
+                self.assertEqual(first["amount"], "1,99 €")
+                self.assertEqual(first["paid"], "0,00 €")
+                self.assertEqual(first["discounts"], [{"id": discount.pk, "description": "GRATIS", "amount": "-1,99 €"}])
+                self.assertEqual(basket["line"].pk, basket_discount.pk)
+                self.assertEqual(basket["amount"], "-0,15 €")
+                self.assertContains(response, "Normalpreis laut Bon · 1,99 €")
+                self.assertContains(response, "Rabatt · GRATIS", count=1)
+                self.assertContains(response, "Zahlpreis")
+                self.assertEqual(response.context["selected_amount"], "0,35 €")
+
+                prices = self.client.get(reverse("purchases:prices"))
+                price = next(row for row in prices.context["rows"] if row["product"] == self.product)
+                self.assertEqual(price["price"].quantize(Decimal("0.01")), Decimal("4.42"))
+                self.assertEqual(price["change"].quantize(Decimal("0.1")), Decimal("11.1"))
+                history = self.client.get(reverse("purchases:product", args=[self.product.pk]))
+                self.assertEqual(history.context["observations"][0]["per_pack"], "1,99 €")
+                self.assertEqual(history.context["observations"][0]["per_unit"], "4,42 €")
+                self.assertEqual(history.context["change"], "+11,1 %")
+
     def test_receipt_list_and_detail_show_merchant_and_observed_sender(self):
         sender = "info@kundenkonto.netto-online.de"
         Receipt.objects.filter(pk=self.newer.pk).update(
@@ -90,20 +128,77 @@ class PurchasesViewTests(TestCase):
         self.assertContains(response, f"Gmail-Absender laut From-Kopfzeile · {sender}")
         self.assertContains(response, "Händler offen · Zu prüfen")
 
-    def test_month_combines_merchants_and_includes_signed_deposit_refunds(self):
-        purchase, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "sample-purchase")
+    def test_month_excludes_deposits_and_keeps_discounts_product_returns_and_original_totals(self):
+        discounted = EDEKA_TEXT.replace(
+            "Posten: 6", "Rabatt: Naturjoghurt 500g -0,20\nMehrwegpfand 1,50 A\nPosten: 8",
+        ).replace("3,12", "4,42")
+        purchase, _ = import_scanned_receipt(self.owner, "scan.txt", discounted, "sample-purchase")
         refund, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_REFUND_TEXT, "sample-refund")
         self.assertTrue(purchase.reconciled)
         self.assertTrue(refund.reconciled)
+        self.open_receipt.lines.create(
+            position=1, kind=ReceiptLine.Kind.DEPOSIT, description="Pfand", amount=Decimal("99.99"),
+        )
+        self.other_receipt.lines.create(
+            position=2, kind=ReceiptLine.Kind.DEPOSIT, description="Pfand", amount=Decimal("59.99"),
+        )
         response = self.client.get(
             reverse("purchases:overview"), {"monat": "2026-12", "beleg": refund.pk, "haendler": "alle"},
         )
-        self.assertEqual(response.context["summary"]["amount"], Decimal("2.61"))
+        self.assertEqual(response.context["summary"]["amount"], Decimal("7.16"))
+        self.assertEqual(response.context["summary"]["deposit_paid"], Decimal("1.75"))
+        self.assertEqual(response.context["summary"]["deposit_refunded"], Decimal("5.00"))
         self.assertEqual(response.context["summary"]["count"], 3)
+        self.assertEqual(response.context["selected_amount"], "-2,50 €")
+        self.assertEqual(
+            {row["receipt"].pk: row["amount"] for row in response.context["receipt_rows"]}[purchase.pk], "4,42 €",
+        )
+        chart_months, chart_weeks = response.context["spending_charts"]
+        for chart in (chart_months, chart_weeks):
+            self.assertEqual(chart["bars"][0]["value"], "7,16 €")
+            self.assertEqual(chart["bars"][0]["deposit_paid"], "1,75 €")
+            self.assertEqual(chart["bars"][0]["deposit_refunded"], "5,00 €")
         self.assertContains(response, "EDEKA · Gescannter Kassenbon")
         self.assertContains(response, "E-Center Beispielmarkt, Musterweg 99, 12345 Musterstadt")
         self.assertContains(response, "Pfanderstattung")
-        self.assertContains(response, "-2,50 €")
+        self.assertContains(response, "Pfand zurückerhalten")
+
+        years = self.client.get(reverse("purchases:overview"), {"von": "2024-01", "bis": "2026-12"})
+        year = years.context["yearly_spending"][-1]
+        self.assertEqual(year["value"], "9,15 €")
+        self.assertEqual(year["paid_value"], "1,75 €")
+        self.assertEqual(year["refunded_value"], "5,00 €")
+
+    def test_existing_crate_deposit_classification_preserves_receipt_data(self):
+        crate, other_merchant = [
+            self.receipt(self.owner, date(2026, 12, 4), "6.60", number, merchant=merchant)
+            for number, merchant in (("3901", Receipt.Merchant.NETTO), ("3902", Receipt.Merchant.EDEKA))
+        ]
+        label = "Traeg.voll 12x0,7/0,75l"
+        for receipt in (crate, other_merchant):
+            receipt.lines.create(
+                position=1, kind=ReceiptLine.Kind.PRODUCT, description=label,
+                amount=Decimal("6.60"), source_text=f"{label} 6,60 A",
+            )
+        historical_apps = MigrationExecutor(connection).loader.project_state(
+            [("purchases", "0007_aldi_sued_merchant")],
+        ).apps
+        migration = import_module("purchases.migrations.0008_classify_netto_crate_deposits")
+        migration.classify_netto_crate_deposits(historical_apps, connection.schema_editor())
+
+        updated = crate.lines.get()
+        self.assertEqual(updated.kind, ReceiptLine.Kind.DEPOSIT)
+        self.assertEqual(updated.amount, Decimal("6.60"))
+        self.assertEqual(updated.source_text, f"{label} 6,60 A")
+        self.assertEqual(other_merchant.lines.get().kind, ReceiptLine.Kind.PRODUCT)
+        crate.refresh_from_db()
+        self.assertEqual(crate.total, Decimal("6.60"))
+        self.assertEqual(bytes(crate.pdf), b"%PDF-1.4 3901")
+        self.assertTrue(crate.reconciled)
+
+        response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "haendler": "netto"})
+        self.assertEqual(response.context["period_total"], "1,99 €")
+        self.assertEqual(response.context["period_deposit_paid"], "6,60 €")
 
     def test_merchant_filter_is_shared_by_spending_receipts_and_product_views(self):
         edeka = self.receipt(self.owner, date(2026, 12, 3), "2.99", "3001", merchant=Receipt.Merchant.EDEKA)
@@ -340,6 +435,10 @@ class PurchasesViewTests(TestCase):
     def test_home_spending_charts_stay_visible_after_saving_preferences(self):
         self.receipt(self.owner, date(2026, 12, 4), "4.99", "3001", merchant=Receipt.Merchant.EDEKA)
         self.receipt(self.owner, date(2026, 12, 4), "3.99", "3002", merchant="")
+        self.newer.total = Decimal("2.49")
+        self.newer.save(update_fields=["total"])
+        self.newer.lines.create(position=2, kind=ReceiptLine.Kind.DEPOSIT, description="Pfand", amount=Decimal("0.75"))
+        self.newer.lines.create(position=3, kind=ReceiptLine.Kind.DEPOSIT, description="Leergut", amount=Decimal("-0.25"))
         self.client.get(reverse("purchases:overview"), {"haendler": "andere"})
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
             response = self.client.get(reverse("home"))
@@ -352,6 +451,7 @@ class PurchasesViewTests(TestCase):
             response = self.client.get(reverse("home"))
         self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
         self.assertContains(response, "Ausgaben für Einkäufe bei Netto")
+        self.assertContains(response, "Pfand bezahlt 0,75 € · zurückerhalten 0,25 €")
         self.assertNotContains(response, "4,99 €")
         self.assertNotContains(response, "3,99 €")
         self.assertEqual(
@@ -364,7 +464,8 @@ class PurchasesViewTests(TestCase):
         self.receipt(self.owner, date(2025, 10, 31), "50.00", "2001")
         self.receipt(self.owner, date(2025, 12, 28), "-2.50", "2002")
         self.receipt(self.owner, date(2025, 12, 29), "2.00", "2003")
-        self.receipt(self.owner, date(2026, 1, 4), "-2.00", "2004")
+        refund = self.receipt(self.owner, date(2026, 1, 4), "-2.00", "2004")
+        refund.lines.create(position=1, kind=ReceiptLine.Kind.DEPOSIT, description="Leergut", amount=Decimal("-2.00"))
         self.receipt(self.owner, date(2026, 1, 5), "6.25", "2005")
         self.receipt(self.owner, date(2026, 1, 6), "50.00", "2006")
         self.receipt(self.owner, date(2026, 1, 5), "50.00", "2007", Receipt.Status.REVIEW)
@@ -378,13 +479,14 @@ class PurchasesViewTests(TestCase):
         months, weeks = spending["data"]
         self.assertEqual(
             [(bar["label"], bar["value"]) for bar in months["bars"]],
-            [("November 2025", "Keine Belege"), ("Dezember 2025", "-0,50 €"), ("Januar 2026", "4,25 €")],
+            [("November 2025", "Keine Belege"), ("Dezember 2025", "-0,50 €"), ("Januar 2026", "6,25 €")],
         )
         self.assertEqual(
             [(bar["label"], bar["value"]) for bar in weeks["bars"]],
             [("KW 51/2025", "Keine Belege"), ("KW 52/2025", "-2,50 €"),
-             ("KW 01/2026", "0,00 €"), ("KW 02/2026", "6,25 €")],
+             ("KW 01/2026", "2,00 €"), ("KW 02/2026", "6,25 €")],
         )
+        self.assertEqual(weeks["bars"][2]["deposit_refunded"], "2,00 €")
         self.assertContains(response, '<meter class="negative" value="2.50" max="6.25"></meter>', html=True)
         self.assertContains(response, '<time datetime="2026-01-04">04.01.2026</time>', html=True)
 

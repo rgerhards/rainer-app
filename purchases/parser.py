@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 5
+PARSER_VERSION = 6
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -68,7 +68,9 @@ NETTO_PAPER_ID = re.compile(
     r"\s+[0-9]{2}:[0-9]{2}\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)",
 )
 DISCOUNT = re.compile(r"^(?:rabatt|coupon|gutschein|aktionsrabatt|sofortrabatt|mopro_rabatt)\b", re.I)
+NETTO_FREE_DISCOUNT = "gratis"
 DEPOSIT = re.compile(r"pfand|leergut", re.I)
+NETTO_FULL_CRATE = "traeg.voll 12x0,7/0,75l"
 CENT = Decimal(".01")
 
 
@@ -259,10 +261,10 @@ def _set_weight(line, weight, raw, index, reasons):
     line.source_end = index
 
 
-def _line_kind(label, amount):
-    if DISCOUNT.match(label):
+def _line_kind(label, amount, merchant):
+    if DISCOUNT.match(label) or is_netto_free_discount(merchant, label, amount):
         return "discount"
-    if DEPOSIT.search(label):
+    if DEPOSIT.search(label) or (merchant == "netto" and label.casefold() == NETTO_FULL_CRATE):
         return "deposit"
     if amount < 0:
         return "return"
@@ -310,7 +312,7 @@ def _parse_items(lines, result, *, edeka=False, rewe=False):
         elif amount and len(amount["label"]) <= 255 and (not edeka or "€" not in amount["label"]):
             label = amount["label"]
             value = decimal_german(amount["amount"])
-            kind = _line_kind(label, value)
+            kind = _line_kind(label, value, result.merchant)
             item = ParsedLine(kind, label, value, raw, index, index)
             if kind in {"product", "return", "deposit"}:
                 item.quantity, item.quantity_unit, item.unit_price = Decimal("1"), "St", abs(value)
@@ -546,20 +548,52 @@ def parse_receipt(text):
 def _reconcile(result):
     if not result.lines or sum((line.amount for line in result.lines), Decimal("0")) != result.total:
         result.review_reasons.append("Die Positionen ergeben den Bonendbetrag nicht centgenau.")
-    _assign_explicit_discounts(result.lines)
+    for discount_index, product_index in article_discounts(result.lines, result.merchant).items():
+        product = result.lines[product_index]
+        product.discounted = True
+        product.discount_amount += result.lines[discount_index].amount
 
 
-def _assign_explicit_discounts(lines):
-    for discount in lines:
-        if discount.kind != "discount" or discount.amount >= 0:
+def is_netto_free_discount(merchant, description, amount):
+    return merchant == "netto" and description.strip().casefold() == NETTO_FREE_DISCOUNT and amount < 0
+
+
+def article_discounts(lines, merchant):
+    """Map each attributable discount row to its product row by list index."""
+    product_indices = {}
+    for index, line in enumerate(lines):
+        if line.kind == "product":
+            product_indices.setdefault(line.description.casefold(), []).append(index)
+
+    assigned = {}
+    totals = {}
+    for index, discount in enumerate(lines):
+        if discount.amount >= 0:
             continue
-        prefix, separator, label = discount.description.partition(":")
-        if not separator or not DISCOUNT.fullmatch(prefix.strip()):
+        if is_netto_free_discount(merchant, discount.description, discount.amount):
+            # Older Netto imports stored GRATIS as a generic return row.
+            if discount.kind not in {"discount", "return"} or not index:
+                continue
+            previous = lines[index - 1]
+            if (
+                previous.kind != "product" or previous.amount != -discount.amount
+                or not previous.source_end or discount.source_start != previous.source_end + 1
+            ):
+                continue
+            product_index = index - 1
+        elif discount.kind == "discount":
+            prefix, separator, label = discount.description.partition(":")
+            if not separator or not DISCOUNT.fullmatch(prefix.strip()):
+                continue
+            candidates = product_indices.get(label.strip().casefold(), [])
+            if len(candidates) != 1:
+                continue
+            product_index = candidates[0]
+        else:
             continue
-        candidates = [
-            line for line in lines
-            if line.kind == "product" and line.description.casefold() == label.strip().casefold()
-        ]
-        if len(candidates) == 1 and candidates[0].amount + candidates[0].discount_amount + discount.amount >= 0:
-            candidates[0].discounted = True
-            candidates[0].discount_amount += discount.amount
+        assigned[index] = product_index
+        totals[product_index] = totals.get(product_index, Decimal("0")) + discount.amount
+    return {
+        discount_index: product_index for discount_index, product_index in assigned.items()
+        if lines[product_index].amount + totals[product_index] >= 0
+    }

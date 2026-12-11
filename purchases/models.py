@@ -129,7 +129,7 @@ class ReceiptLine(models.Model):
     @property
     def price_per_pack(self):
         if self.kind == self.Kind.PRODUCT and self.quantity_unit == "St" and self.quantity:
-            return self.effective_amount / self.quantity
+            return self.amount / self.quantity
         return None
 
     @property
@@ -147,7 +147,7 @@ class ReceiptLine(models.Model):
     @property
     def normalized_unit_price(self):
         if self.normalized_unit and self.quantity_unit in {"kg", "l"} and self.quantity:
-            return self.effective_amount / self.quantity
+            return self.amount / self.quantity
         per_pack = self.price_per_pack
         if self.normalized_unit and per_pack is not None:
             divisor = Decimal("1000") if self.pack_unit in {"g", "ml"} else Decimal("1")

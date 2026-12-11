@@ -155,6 +155,19 @@ def synthetic_pdf(text):
 
 
 class NettoParserTests(SimpleTestCase):
+    def test_full_crate_label_is_deposit(self):
+        text = BON_TEXT.replace(
+            "Dosenpfand                         0,25 A",
+            "        2 x 3,30\nTraeg.voll 12x0,7/0,75l              6,60 A",
+        ).replace("4,11", "10,46")
+        parsed = parse_netto(text)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.total, Decimal("10.46"))
+        crate = parsed.lines[4]
+        self.assertEqual((crate.kind, crate.amount, crate.quantity, crate.unit_price), (
+            ReceiptLine.Kind.DEPOSIT, Decimal("6.60"), Decimal("2"), Decimal("3.30"),
+        ))
+
     def test_gmail_extraction_notice_and_first_page_marker(self):
         wrapped = (
             "The inline attachment extraction is incomplete. Use extraction_file_uri for the complete "
@@ -215,6 +228,34 @@ class NettoParserTests(SimpleTestCase):
         self.assertEqual((deposit_return.kind, deposit.kind), (ReceiptLine.Kind.DEPOSIT, ReceiptLine.Kind.DEPOSIT))
         self.assertEqual(returned.kind, ReceiptLine.Kind.RETURN)
         self.assertEqual(basket.kind, ReceiptLine.Kind.DISCOUNT)
+
+    def test_netto_gratis_offsets_the_immediately_preceding_product_at_the_same_price(self):
+        text = SECOND_TEXT.replace("SUMME [1]                          1,99", "GRATIS -1,99 B\nSUMME [2] 0,00")
+        parsed = parse_netto(text)
+        self.assertEqual(parsed.review_reasons, [])
+        self.assertEqual(parsed.total, Decimal("0.00"))
+        product, discount = parsed.lines
+        self.assertEqual(product.amount, Decimal("1.99"))
+        self.assertEqual(product.discount_amount, Decimal("-1.99"))
+        self.assertTrue(product.discounted)
+        self.assertEqual((discount.kind, discount.amount), (ReceiptLine.Kind.DISCOUNT, Decimal("-1.99")))
+
+    def test_netto_gratis_stays_separate_without_matching_adjacent_product(self):
+        for rows, total in (
+            ("GRATIS -1,99 B\nMusterware 1,99 B", "0,00"),
+            ("Musterware 1,99 B\nGRATIS -0,99 B", "1,00"),
+            ("Musterware 1,99 B\nAndere Ware 2,49 B\nGRATIS -1,99 B", "2,49"),
+            ("Musterware 1,99 B\n\nGRATIS -1,99 B", "0,00"),
+            ("Musterware 1,99 B\nGRATIS -1,99 B\nRabatt: Musterware -0,20\nAndere Ware 2,49 B", "2,29"),
+        ):
+            with self.subTest(rows=rows):
+                text = SECOND_TEXT.replace("Naturjoghurt 450g                   1,99 B", rows).replace(
+                    "SUMME [1]                          1,99", f"SUMME {total}",
+                )
+                parsed = parse_netto(text)
+                self.assertEqual(parsed.review_reasons, [])
+                self.assertTrue(any(line.kind == ReceiptLine.Kind.DISCOUNT for line in parsed.lines))
+                self.assertFalse(any(line.discounted for line in parsed.lines))
 
     def test_bad_total_and_unknown_zero_value_position_remain_reviewable(self):
         mismatch = parse_netto(BON_TEXT.replace("SUMME [3]                          4,11", "SUMME [3] 4,12"))

@@ -50,9 +50,14 @@
 
 <section class="summary-grid" aria-label="Ausgewählter Zeitraum">
   <article class="card stat stat-main">
-    <h3>{% if period.mode == "month" %}Monatsbetrag{% elif period.mode == "year" %}Jahresbetrag{% else %}Betrag im Zeitraum{% endif %}</h3>
+    <h3>Ausgaben ohne Pfand</h3>
     <p class="stat-value">{{ period_total }}</p>
-    <p>{% if summary.count %}Bestätigte Bonbeträge inkl. Pfand und Erstattungen{% else %}Keine bestätigten Belege erfasst{% endif %}</p>
+    {% if summary.count %}
+      <p>Pfand bezahlt <strong>{{ period_deposit_paid }}</strong></p>
+      <p>Pfand zurückerhalten <strong>{{ period_deposit_refunded }}</strong></p>
+    {% else %}
+      <p>Keine bestätigten Belege erfasst</p>
+    {% endif %}
   </article>
   <article class="card stat">
     <h3>Bestätigte Belege</h3>
@@ -73,16 +78,16 @@
 </section>
 
 {% if spending_charts %}
-  {% include "purchases/dashboard_spending.html" with data=spending_charts spending_title="Ausgaben für Einkäufe" %}
+  {% include "purchases/dashboard_spending.html" with data=spending_charts spending_title="Ausgaben für Einkäufe ohne Pfand" %}
 {% else %}
   <section class="dashboard-section" aria-labelledby="yearly-spending-title">
     <h2 id="yearly-spending-title">Ausgaben nach Kalenderjahr</h2>
     {% if yearly_spending %}
       <div class="card table-wrap">
         <table>
-          <thead><tr><th scope="col">Jahr mit Belegen</th><th scope="col">Bestätigte Belege</th><th scope="col">Betrag</th></tr></thead>
+          <thead><tr><th scope="col">Jahr mit Belegen</th><th scope="col">Bestätigte Belege</th><th scope="col">Ausgaben ohne Pfand</th><th scope="col">Pfand bezahlt</th><th scope="col">Pfand zurückerhalten</th></tr></thead>
           <tbody>{% for year in yearly_spending %}
-            <tr><th scope="row">{{ year.year|unlocalize }}</th><td>{{ year.count }}</td><td>{{ year.value }}</td></tr>
+            <tr><th scope="row">{{ year.year|unlocalize }}</th><td>{{ year.count }}</td><td>{{ year.value }}</td><td>{{ year.paid_value }}</td><td>{{ year.refunded_value }}</td></tr>
           {% endfor %}</tbody>
         </table>
       </div>
@@ -162,13 +167,20 @@
                 <div class="item-meta">
                   {% if row.quantity %}<span>{{ row.quantity }}{% if row.line.quantity_unit %} {{ row.line.quantity_unit }}{% endif %}</span>{% endif %}
                   {% if row.pack_size %}<span>{{ row.pack_size }} {{ row.line.pack_unit }} je Packung</span>{% endif %}
-                  {% if row.line.kind == 'deposit' and row.line.amount < 0 %}<span>Pfanderstattung</span>
-                  {% elif not row.can_assign %}<span>{{ row.line.get_kind_display }}</span>{% endif %}
-                  {% if row.line.discounted %}<span class="tag">Aktion</span>{% endif %}
+                  {% if not row.can_assign %}<span>{{ row.kind }}</span>{% endif %}
                 </div>
               </div>
-              <span class="row-price">{{ row.amount }}</span>
+              <span class="row-price">{% if row.paid %}Normalpreis laut Bon · {% endif %}{{ row.amount }}</span>
             </div>
+            {% for discount in row.discounts %}
+              <div id="position-{{ discount.id }}" class="item-row">
+                <span>Rabatt · {{ discount.description }}</span>
+                <span class="row-price">{{ discount.amount }}</span>
+              </div>
+            {% endfor %}
+            {% if row.paid %}
+              <div class="item-row"><strong>Zahlpreis</strong><span class="row-price">{{ row.paid }}</span></div>
+            {% endif %}
             {% if row.can_assign %}
               <details class="map-product">
                 <summary>Produkt zuordnen</summary>

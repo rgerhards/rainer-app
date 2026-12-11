@@ -290,6 +290,7 @@ ul, ol { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 .spending-caption small { display: block; color: var(--muted); font-size: .77rem; }
+.spending-deposit { display: block; margin-bottom: 5px; color: var(--muted); font-size: .77rem; }
 .spending-track {
   position: relative;
   display: grid;

@@ -1,6 +1,6 @@
 {% load l10n %}
 <section class="dashboard-section" aria-labelledby="purchase-spending-title">
-  <h2 id="purchase-spending-title">{{ spending_title|default:"Ausgaben für Einkäufe bei Netto" }}</h2>
+  <h2 id="purchase-spending-title">{{ spending_title|default:"Ausgaben für Einkäufe bei Netto ohne Pfand" }}</h2>
   <div class="card-grid">
     {% for chart in data %}
       <section class="card spending-chart" aria-labelledby="purchase-spending-chart-{{ forloop.counter }}">
@@ -17,6 +17,9 @@
                 </span>
                 <strong>{{ bar.value }}</strong>
               </div>
+              {% if bar.has_deposit %}
+                <small class="spending-deposit">Pfand bezahlt {{ bar.deposit_paid }} · zurückerhalten {{ bar.deposit_refunded }}</small>
+              {% endif %}
               <div class="spending-track{% if chart.signed %} signed{% endif %}{% if bar.zero %} zero{% endif %}" aria-hidden="true">
                 {% if bar.magnitude %}
                   <meter{% if bar.negative %} class="negative"{% endif %} value="{{ bar.magnitude|unlocalize }}" max="{{ chart.maximum|unlocalize }}"></meter>

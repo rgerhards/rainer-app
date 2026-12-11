@@ -9,7 +9,7 @@
     <p class="eyebrow">Preisverlauf</p>
     <h1>{{ product.name }}</h1>
     {% if product.variant %}<p>{{ product.variant }}</p>{% endif %}
-    <p>Persönlich beobachtete Preise an Einkaufstagen.</p>
+    <p>Persönlich beobachtete Preise an Einkaufstagen vor separat ausgewiesenen Rabatten.</p>
   </div>
 </header>
 
@@ -59,7 +59,7 @@
             <tr>
               <td><a class="text-link" href="{{ row.receipt_url }}">{{ row.line.receipt.purchase_date|date:"d.m.Y" }} <span aria-hidden="true">↗</span></a></td>
               <td>{{ row.line.receipt.get_merchant_display|default:"—" }}{% if row.line.receipt.branch %}<br>{{ row.line.receipt.branch }}{% endif %}</td>
-              <td>{{ row.line.description }}{% if row.line.discounted %} <span class="tag">Aktion</span>{% endif %}</td>
+              <td>{{ row.line.description }}</td>
               <td>{% if row.size %}{{ row.size }} {{ row.line.pack_unit }}{% else %}—{% endif %}</td>
               <td class="row-price">{{ row.per_pack }}</td>
               <td class="row-price">{{ row.per_unit }}{% if row.line.normalized_unit %} / {{ row.line.normalized_unit }}{% endif %}</td>

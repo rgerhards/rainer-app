@@ -1,4 +1,5 @@
 import re
+from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
@@ -8,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Max, Min, Q, Sum
+from django.db.models import Count, F, Max, Min, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import ExtractYear
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -18,7 +19,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
 from .models import GmailConnection, Product, Receipt, ReceiptLine
-from .parser import MAX_PDF_BYTES, PACK_UNITS
+from .parser import MAX_PDF_BYTES, PACK_UNITS, article_discounts, is_netto_free_discount
 from .periods import PurchasePeriod, month_end, month_key, month_label, month_offset, numeric_id, period_url, read_period
 from .price_index import compare, product_observations
 from .services import ReceiptInputError, assign_product, import_receipt, reparse_receipt
@@ -36,20 +37,48 @@ def _decimal(value):
     return format(value.normalize(), "f").replace(".", ",")
 
 
+def _spending_sums():
+    # Sum deposits per receipt first so multiple positions cannot duplicate a receipt total.
+    deposits = ReceiptLine.objects.filter(
+        receipt_id=OuterRef("pk"), kind=ReceiptLine.Kind.DEPOSIT,
+    ).order_by().values("receipt_id")
+    return {
+        "receipt_total": Sum("total"),
+        "deposit_paid": Sum(Subquery(deposits.filter(amount__gt=0).annotate(value=Sum("amount")).values("value"))),
+        "deposit_refunded": -Sum(
+            Subquery(deposits.filter(amount__lt=0).annotate(value=Sum("amount")).values("value")),
+        ),
+    }
+
+
+def _spending_amounts(totals):
+    receipt_total = totals["receipt_total"]
+    paid = (totals["deposit_paid"] or Decimal(0)).quantize(Decimal("0.01"))
+    refunded = (totals["deposit_refunded"] or Decimal(0)).quantize(Decimal("0.01"))
+    return {
+        "amount": receipt_total.quantize(Decimal("0.01")) - paid + refunded if receipt_total is not None else None,
+        "deposit_paid": paid,
+        "deposit_refunded": refunded,
+    }
+
+
 def _snapshot(receipts):
-    return receipts.filter(status=Receipt.Status.CONFIRMED).aggregate(
-        amount=Sum("total"), count=Count("id"), first=Min("purchase_date"),
+    snapshot = receipts.filter(status=Receipt.Status.CONFIRMED).aggregate(
+        **_spending_sums(), count=Count("id"), first=Min("purchase_date"),
         last=Max("purchase_date"),
     )
+    return {**snapshot, **_spending_amounts(snapshot)}
 
 
 def _spending_chart(title, periods, daily_totals):
     bars = []
     for label, start, end in periods:
-        amounts = [amount for day, amount in daily_totals.items() if start <= day <= end]
-        known_amounts = [amount for amount in amounts if amount is not None]
+        days = [amounts for day, amounts in daily_totals.items() if start <= day <= end]
+        known_amounts = [day["amount"] for day in days if day["amount"] is not None]
         total = sum(known_amounts, Decimal(0)) if known_amounts else None
-        value = "Kein Betrag" if amounts else "Keine Belege"
+        paid = sum(day["deposit_paid"] for day in days)
+        refunded = sum(day["deposit_refunded"] for day in days)
+        value = "Kein Betrag" if days else "Keine Belege"
         if total is not None:
             value = _money(total)
         bars.append({
@@ -57,6 +86,9 @@ def _spending_chart(title, periods, daily_totals):
             "start": start,
             "end": end,
             "value": value,
+            "deposit_paid": _money(paid),
+            "deposit_refunded": _money(refunded),
+            "has_deposit": bool(paid or refunded),
             "magnitude": abs(total) if total is not None else 0,
             "negative": total is not None and total < 0,
             "zero": total == 0,
@@ -95,23 +127,23 @@ def _spending_charts(owner, today, merchant_filter):
 
 
 def _daily_totals(receipts):
-    totals = receipts.values("purchase_date").annotate(
-        amount=Sum("total"),
-    ).values_list("purchase_date", "amount")
-    return {
-        day: amount.quantize(Decimal("0.01")) if amount is not None else None
-        for day, amount in totals
-    }
+    totals = receipts.values("purchase_date").annotate(**_spending_sums())
+    return {row["purchase_date"]: _spending_amounts(row) for row in totals}
 
 
 def _overview_charts(receipts, period):
     confirmed = receipts.filter(status=Receipt.Status.CONFIRMED)
     if period.month_count > 24:
         years = list(confirmed.annotate(year=ExtractYear("purchase_date")).values("year").annotate(
-            amount=Sum("total"), count=Count("pk"),
+            **_spending_sums(), count=Count("pk"),
         ).order_by("year"))
         for year in years:
-            year["value"] = _money(year["amount"])
+            year.update(_spending_amounts(year))
+            year.update(
+                value=_money(year["amount"]),
+                paid_value=_money(year["deposit_paid"]),
+                refunded_value=_money(year["deposit_refunded"]),
+            )
         return [], years
 
     daily_totals = _daily_totals(confirmed)
@@ -140,10 +172,14 @@ def dashboard_cards(request):
         snapshot = _snapshot(receipts.filter(purchase_date__range=(month, month_end(month))))
         count = snapshot["count"]
         receipt_label = "bestätigter Beleg" if count == 1 else "bestätigte Belege"
+        detail = f"{count} {receipt_label}" if count else ""
+        if snapshot["deposit_paid"] or snapshot["deposit_refunded"]:
+            paid, refunded = _money(snapshot["deposit_paid"]), _money(snapshot["deposit_refunded"])
+            detail += f" · Pfand bezahlt {paid} · zurückerhalten {refunded}"
         return {
-            "title": f"Netto · {month_label(month)}",
+            "title": f"Netto ohne Pfand · {month_label(month)}",
             "value": _money(snapshot["amount"]) if count else "Keine erfassten Belege",
-            "detail": f"{count} {receipt_label}" if count else "",
+            "detail": detail,
             "url": period_url("purchases:overview", PurchasePeriod.month(month)),
             "symbol": "€",
         }
@@ -161,7 +197,7 @@ def dashboard_cards(request):
     yield {
         "key": "purchases.amount",
         "type": "card",
-        "title": "Netto-Monatsbetrag auf der Startseite anzeigen",
+        "title": "Netto-Monatsausgaben ohne Pfand auf der Startseite anzeigen",
         "load": month_card,
     }
     yield {
@@ -172,15 +208,35 @@ def dashboard_cards(request):
 
 
 def _receipt_rows(receipt, period, page, products):
-    for line in receipt.lines.select_related("product").order_by("position", "pk"):
+    lines = list(receipt.lines.select_related("product").order_by("position", "pk"))
+    assignments = article_discounts(lines, receipt.merchant)
+    discounts_by_product = defaultdict(list)
+    for discount_index, product_index in assignments.items():
+        discounts_by_product[product_index].append(lines[discount_index])
+
+    for index, line in enumerate(lines):
+        if index in assignments:
+            continue
+        discounts = discounts_by_product.get(index, [])
+        kind = line.get_kind_display()
+        if line.kind == ReceiptLine.Kind.DEPOSIT and line.amount < 0:
+            kind = "Pfanderstattung"
+        elif is_netto_free_discount(receipt.merchant, line.description, line.amount):
+            kind = ReceiptLine.Kind.DISCOUNT.label
         yield {
             "line": line,
             "amount": _money(line.amount),
+            "kind": kind,
+            "discounts": [
+                {"id": discount.pk, "description": discount.description, "amount": _money(discount.amount)}
+                for discount in discounts
+            ],
+            "paid": _money(line.amount + sum(discount.amount for discount in discounts)) if discounts else "",
             "quantity": _decimal(line.quantity),
             "product_url": period_url(
                 "purchases:product", period, args=[line.product_id], receipt_id=receipt.pk, page=page,
             )
-            if line.product and line.product.owner_id == receipt.owner_id else "",
+            if line.kind == ReceiptLine.Kind.PRODUCT and line.product and line.product.owner_id == receipt.owner_id else "",
             "products": products if line.kind == ReceiptLine.Kind.PRODUCT else [],
             "can_assign": line.kind == ReceiptLine.Kind.PRODUCT,
             "pack_size": _decimal(line.pack_size),
@@ -231,6 +287,8 @@ def overview(request):
         "prices_url": period_url("purchases:prices", period, receipt_id=selected_id, page=page.number),
         "summary": snapshot,
         "period_total": _money(snapshot["amount"]),
+        "period_deposit_paid": _money(snapshot["deposit_paid"]) if snapshot["count"] else "—",
+        "period_deposit_refunded": _money(snapshot["deposit_refunded"]) if snapshot["count"] else "—",
         "review_count": visible.filter(status=Receipt.Status.REVIEW).count(),
         "receipt_page": page,
         "receipt_page_number": page.number,
