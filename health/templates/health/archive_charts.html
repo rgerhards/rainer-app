@@ -80,6 +80,8 @@
         </div>
       </details>
       {{ plot|json_script:"archive-chart-data" }}
+    {% elif limited %}
+      <p>Für diese Messgröße sind im gewählten Zeitraum keine darstellbaren Werte vorhanden.</p>
     {% else %}
       <p>Für diese Messgröße sind im gewählten Zeitraum keine Werte archiviert.</p>
     {% endif %}

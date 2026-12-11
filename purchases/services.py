@@ -69,6 +69,62 @@ def _manual_mappings(receipt):
     return mappings
 
 
+def _reparse_lines_by_source(receipt, parsed):
+    """Validate that reparse can replace stored rows without dropping edits.
+
+    Source spans identify the receipt row independently of its description, so
+    repeated product names cannot accidentally inherit another row's mapping.
+    If the parser no longer produces an unambiguous equivalent row, fail before
+    changing the receipt or deleting any existing lines.
+    """
+    def key(line):
+        return (line.source_start, line.source_end, line.source_text)
+
+    incoming = defaultdict(list)
+    for line in parsed.lines:
+        incoming[key(line)].append(line)
+
+    existing = list(receipt.lines.all())
+    if any(len(matches) != 1 for matches in incoming.values()):
+        raise ReceiptInputError(
+            "Die Positionen weichen von der Neuauswertung ab. "
+            "Die gespeicherten Daten bleiben erhalten."
+        )
+    existing_keys = [key(line) for line in existing]
+    if len(set(existing_keys)) != len(existing_keys):
+        raise ReceiptInputError(
+            "Die gespeicherten Positionen enthalten doppelte Quellenangaben. "
+            "Die gespeicherten Daten bleiben erhalten."
+        )
+
+    preserved = {}
+    comparable_fields = (
+        "kind", "description", "amount", "quantity", "quantity_unit",
+        "unit_price", "discounted", "discount_amount",
+    )
+    for previous in existing:
+        matches = incoming.get(key(previous), [])
+        if len(matches) != 1:
+            raise ReceiptInputError(
+                "Eine gespeicherte Position weicht von der Neuauswertung ab. "
+                "Die gespeicherten Daten bleiben erhalten."
+            )
+        replacement = matches[0]
+        if any(getattr(previous, field) != getattr(replacement, field) for field in comparable_fields):
+            raise ReceiptInputError(
+                "Eine gespeicherte Position weicht von der Neuauswertung ab. "
+                "Die gespeicherten Daten bleiben erhalten."
+            )
+        if previous.manual_assignment:
+            if previous.kind != ReceiptLine.Kind.PRODUCT or replacement.kind != ReceiptLine.Kind.PRODUCT:
+                raise ReceiptInputError(
+                    "Eine manuelle Produktzuordnung passt nicht mehr zu einer Warenposition. "
+                    "Die gespeicherten Daten bleiben erhalten."
+                )
+            preserved[key(previous)] = previous
+    return preserved
+
+
 def _identify_duplicate(receipt, parsed):
     if not parsed.merchant or not parsed.receipt_number or parsed.purchase_date is None:
         return False
@@ -106,11 +162,12 @@ def _store_parse(receipt, parsed, *, reparse=False):
         reasons.append(f"Ein anderer Beleg hat am selben Tag dieselbe Bonkennung für {merchant_label}.")
     if _same_transcription(receipt, parsed):
         reasons.append("Ein bestätigter Beleg hat denselben Scantext.")
-    if reparse and (parsed.review_reasons or (reasons and receipt.status == Receipt.Status.CONFIRMED)):
+    if reparse and (parsed.review_reasons or reasons):
         detail = " ".join(reasons)
         raise ReceiptInputError(
             f"Der Beleg konnte nicht sicher neu ausgewertet werden. Die gespeicherten Daten bleiben erhalten. {detail}"
         )
+    preserved = _reparse_lines_by_source(receipt, parsed) if reparse else {}
     receipt.purchase_date = parsed.purchase_date
     receipt.total = parsed.total
     receipt.status = Receipt.Status.REVIEW if reasons else Receipt.Status.CONFIRMED
@@ -126,13 +183,15 @@ def _store_parse(receipt, parsed, *, reparse=False):
         "merchant", "merchant_source", "branch", "original_text", "parser_version",
     ])
 
-    mappings = _manual_mappings(receipt)
+    mappings = _manual_mappings(receipt) if not reparse else {}
     lines = []
     for position, parsed_line in enumerate(parsed.lines, start=1):
         line = ReceiptLine(receipt=receipt, position=position, **asdict(parsed_line))
         if line.kind == ReceiptLine.Kind.PRODUCT:
-            key = (_normalize_label(line.description), line.quantity_unit)
-            previous = mappings[key].popleft() if mappings[key] else None
+            previous = preserved.get((line.source_start, line.source_end, line.source_text)) if reparse else None
+            if not reparse:
+                mapping_key = (_normalize_label(line.description), line.quantity_unit)
+                previous = mappings[mapping_key].popleft() if mappings[mapping_key] else None
             if previous:
                 line.product_id = previous.product_id
                 line.pack_size = previous.pack_size

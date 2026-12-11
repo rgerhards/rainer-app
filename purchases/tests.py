@@ -501,6 +501,12 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(reparsed.merchant_source, Receipt.ParseSource.SCAN)
         possible_copy, _ = import_scanned_receipt(self.owner, "scan.txt", EDEKA_TEXT, "scan-002")
         self.assertEqual(possible_copy.status, Receipt.Status.REVIEW)
+        review_lines = list(possible_copy.lines.values_list("pk", "description", "product_id"))
+        with self.assertRaisesRegex(ReceiptInputError, "Die gespeicherten Daten bleiben erhalten"):
+            reparse_receipt(possible_copy)
+        self.assertEqual(
+            list(possible_copy.lines.values_list("pk", "description", "product_id")), review_lines,
+        )
 
     @patch("purchases.services.extract_pdf_text", return_value=BON_TEXT)
     def test_incomplete_reparse_preserves_confirmed_receipts_from_all_sources(self, extract):
@@ -573,6 +579,68 @@ class ReceiptImportTests(TestCase):
         self.assertEqual(latest_line.normalized_unit_price.quantize(Decimal(".01")), Decimal("4.42"))
         delta = (latest_line.normalized_unit_price / first_line.normalized_unit_price - 1) * 100
         self.assertEqual(delta.quantize(Decimal(".1")), Decimal("11.1"))
+
+    def test_reparse_refuses_to_drop_a_manual_assignment_when_source_row_disappears(self):
+        receipt, _ = import_assisted_receipt(self.owner, "beleg.pdf", BON_TEXT, "manual-row")
+        line = receipt.lines.get(position=1)
+        original_product = line.product
+        assign_product(line, original_product)
+        parsed = parse_netto(BON_TEXT)
+        parsed.lines = parsed.lines[1:]
+
+        with patch("purchases.services.parse_netto", return_value=parsed):
+            with self.assertRaisesRegex(ReceiptInputError, "Die gespeicherten Daten bleiben erhalten"):
+                reparse_receipt(receipt)
+
+        line.refresh_from_db()
+        self.assertEqual(line.product, original_product)
+        self.assertEqual(line.description, "Naturjoghurt 500g")
+        self.assertTrue(line.manual_assignment)
+
+    def test_reparse_refuses_to_overwrite_a_manually_corrected_position(self):
+        receipt, _ = import_assisted_receipt(self.owner, "beleg.pdf", BON_TEXT, "corrected-row")
+        line = receipt.lines.get(position=1)
+        line.description = "Manuell korrigierter Joghurt"
+        line.save(update_fields=["description"])
+
+        with patch("purchases.services.parse_netto", return_value=parse_netto(BON_TEXT)):
+            with self.assertRaisesRegex(ReceiptInputError, "weicht von der Neuauswertung ab"):
+                reparse_receipt(receipt)
+
+        line.refresh_from_db()
+        self.assertEqual(line.description, "Manuell korrigierter Joghurt")
+
+    def test_reparse_detects_duplicate_source_rows_before_deleting_existing_lines(self):
+        receipt, _ = import_assisted_receipt(self.owner, "beleg.pdf", BON_TEXT, "duplicate-row")
+        original_lines = list(receipt.lines.values_list("pk", "description", "product_id"))
+        parsed = parse_netto(BON_TEXT)
+        parsed.lines.append(parsed.lines[0])
+
+        with patch("purchases.services.parse_netto", return_value=parsed):
+            with self.assertRaisesRegex(ReceiptInputError, "weicht von der Neuauswertung ab"):
+                reparse_receipt(receipt)
+
+        self.assertEqual(
+            list(receipt.lines.values_list("pk", "description", "product_id")), original_lines,
+        )
+
+    def test_reparse_detects_duplicate_existing_source_keys_before_deleting_lines(self):
+        receipt, _ = import_assisted_receipt(self.owner, "beleg.pdf", BON_TEXT, "duplicate-existing-key")
+        first, second = list(receipt.lines.order_by("position"))[:2]
+        second.source_start = first.source_start
+        second.source_end = first.source_end
+        second.source_text = first.source_text
+        second.save(update_fields=["source_start", "source_end", "source_text"])
+        original_lines = list(receipt.lines.values_list("pk", "source_start", "source_end", "source_text"))
+
+        with patch("purchases.services.parse_netto", return_value=parse_netto(BON_TEXT)):
+            with self.assertRaisesRegex(ReceiptInputError, "doppelte Quellenangaben"):
+                reparse_receipt(receipt)
+
+        self.assertEqual(
+            list(receipt.lines.values_list("pk", "source_start", "source_end", "source_text")),
+            original_lines,
+        )
 
     def test_owner_scope_and_non_product_remapping(self):
         receipt, _ = import_assisted_receipt(self.owner, "test.pdf", BON_TEXT, "one")
