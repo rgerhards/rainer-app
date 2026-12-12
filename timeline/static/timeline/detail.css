@@ -12,6 +12,26 @@
   margin-top: 0.75rem;
 }
 
+.timeline-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 0.25rem 1rem;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.timeline-map-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 1.5rem;
+  margin-inline-end: 0.4rem;
+  vertical-align: middle;
+}
+
+.timeline-source-tracks::before { border-block-start: 4px solid #12735b; }
+.timeline-source-health::before { border-block-start: 4px dashed #7145a0; }
+
 .timeline-day-navigation,
 .timeline-day-forms,
 .timeline-day-forms form {

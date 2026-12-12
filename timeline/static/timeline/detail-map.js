@@ -20,16 +20,27 @@
   const bounds = L.latLngBounds(segments.flat());
   const fitPoints = () => map.fitBounds(bounds, {padding: [24, 24], maxZoom: 16});
   fitPoints();
-  const color = "#235ba8";
-  const lines = segments.filter((segment) => segment.length > 1);
-  if (lines.length) {
-    L.polyline(lines, {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
-    L.polyline(lines, {color, weight: 4, interactive: false}).addTo(map);
-  }
-  segments.filter((segment) => segment.length === 1).forEach(([point]) => {
-    L.circleMarker(point, {
-      color: "#ffffff", fillColor: color, fillOpacity: 1, weight: 2, radius: 7,
-    }).addTo(map);
+  const sourceData = document.getElementById("timeline-map-sources");
+  const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  const styles = {
+    tracks: {color: "#12735b"},
+    health: {color: "#7145a0", dashArray: "7 7"},
+  };
+  let offset = 0;
+  sources.forEach((source) => {
+    const style = styles[source.key] ?? {color: "#235ba8"};
+    const group = segments.slice(offset, offset + source.segments);
+    offset += source.segments;
+    const lines = group.filter((segment) => segment.length > 1);
+    if (lines.length) {
+      L.polyline(lines, {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
+      L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
+    }
+    group.filter((segment) => segment.length === 1).forEach(([point]) => {
+      L.circleMarker(point, {
+        color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 2, radius: 7,
+      }).addTo(map);
+    });
   });
 
   L.control.scale({imperial: false}).addTo(map);

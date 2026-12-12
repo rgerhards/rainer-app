@@ -37,6 +37,15 @@
     </form>
   </div>
   {% if map_segments %}
+    {% if fallback_sources %}
+      <p>Für diesen Tag fehlen Kartendaten aus der Google-Zeitachse. Die Karte zeigt die aufgezeichneten Streckenabschnitte.</p>
+      <ul class="timeline-map-legend" aria-label="Quellen der Strecken">
+        {% for source in fallback_sources %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endfor %}
+      </ul>
+      {{ fallback_sources|json_script:"timeline-map-sources" }}
+    {% else %}
+      <p>Quelle: Google-Zeitachse</p>
+    {% endif %}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
@@ -52,6 +61,6 @@
   {% else %}
     <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>
   {% endif %}
-  {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt. Die vollständigen Daten stehen unter „Einträge und Exporte“.</p>{% endif %}
+  {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
 {% endblock %}

@@ -5,6 +5,7 @@ from xml.etree.ElementTree import ParseError
 import requests
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
+from django.utils.dateparse import parse_datetime
 from django.views.decorators.debug import sensitive_variables
 from urllib3.exceptions import HTTPError
 
@@ -76,7 +77,7 @@ def fetch_tcx(session, token, identifier, deadline):
 
 
 @sensitive_variables()
-def parse_tcx(content):
+def parse_tcx(content, *, include_times=False):
     if len(content) > MAX_TCX_BYTES:
         raise HealthError(Error.RESPONSE)
     try:
@@ -99,6 +100,8 @@ def parse_tcx(content):
         segment = []
         for point in track.iterfind(f"{namespace}Trackpoint"):
             coordinates = _coordinates(point, namespace)
+            if coordinates is not None and include_times:
+                coordinates = _timed_coordinates(point, namespace, coordinates)
             if coordinates is not None:
                 segment.append(coordinates)
             elif segment:
@@ -107,6 +110,17 @@ def parse_tcx(content):
         if segment:
             segments.append(segment)
     return segments
+
+
+@sensitive_variables()
+def _timed_coordinates(point, namespace, coordinates):
+    try:
+        timestamp = parse_datetime(point.findtext(f"{namespace}Time", ""))
+    except ValueError:
+        return None
+    if timestamp is not None and timestamp.utcoffset() is not None:
+        return timestamp, coordinates
+    return None
 
 
 @sensitive_variables()

@@ -1,0 +1,104 @@
+import os
+from datetime import date
+from unittest import skipUnless
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from cryptography.fernet import Fernet
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
+
+from .health_fallback import health_segments, latest_health_day
+
+
+class MissingHealthTests(SimpleTestCase):
+    def test_inactive_module_never_needs_a_database(self):
+        with patch("timeline.health_fallback.apps.is_installed", return_value=False):
+            self.assertEqual(health_segments(None, date(2026, 1, 3)), ([], False))
+            self.assertIsNone(latest_health_day(None))
+
+
+@skipUnless(apps.is_installed("health"), "Health is an optional module.")
+class HealthFallbackTests(TestCase):
+    day = date(2026, 1, 3)
+    index = "fake-route-index"
+
+    def setUp(self):
+        from health.google import data_cipher
+
+        environment = patch.dict(os.environ, {"GOOGLE_HEALTH_FERNET_KEYS": Fernet.generate_key().decode()})
+        environment.start()
+        self.addCleanup(environment.stop)
+        tz = timezone.override(ZoneInfo("Europe/Berlin"))
+        tz.__enter__()
+        self.addCleanup(tz.__exit__, None, None, None)
+        self.cipher = data_cipher()
+        self.user = get_user_model().objects.create_user("fallback-owner")
+
+    def workout(self, tracks, *, user=None, day=None, start=None, end=None):
+        from health.archive_api import ArchivePoint, archive_key
+        from health.models import ArchiveMeasurement, ArchiveStream, ExerciseRoute, GoogleHealthConnection
+        from health.tests_tcx import tcx
+
+        day = day or self.day
+        connection, _ = GoogleHealthConnection.objects.get_or_create(owner=user or self.user, defaults={
+            "archive_authorized": True,
+            "encrypted_google_user_id": self.cipher.encrypt(b"123"),
+            "encrypted_refresh_token": self.cipher.encrypt(b"token"),
+            "encrypted_archive_key": self.cipher.encrypt(self.index.encode()),
+        })
+        stream, _ = ArchiveStream.objects.get_or_create(connection=connection, kind="exercise")
+        key = str(ArchiveMeasurement.objects.count())
+        payload = {"time": {"startTime": start or f"{day}T08:00:00Z", "endTime": end or f"{day}T09:00:00Z"}}
+        measurement = ArchiveMeasurement.objects.create(
+            stream=stream, source_key=key,
+            day_key=archive_key(self.index, "day", day.isoformat()),
+            encrypted_payload=ArchivePoint(key, day, payload).encrypt(self.cipher),
+        )
+        return ExerciseRoute.objects.create(
+            measurement=measurement, encrypted_identifier=self.cipher.encrypt(b"123"),
+            revision="test", encrypted_tcx=self.cipher.encrypt(tcx(f"<Lap>{tracks}</Lap>")), pending=False,
+        )
+
+    def point(self, coordinates, timestamp=None):
+        from health.tests_tcx import trackpoint
+
+        point = trackpoint(*coordinates)
+        if timestamp:
+            point = point.replace("<Trackpoint>", f"<Trackpoint><Time>{timestamp}</Time>")
+        return point
+
+    def test_local_midnight_only_exposes_points_on_requested_day(self):
+        before = self.point((48, 9), "2026-01-03T22:59:00Z")
+        then = self.point((49, 9), "2026-01-03T23:01:00Z")
+        after = self.point((50, 9), "2026-01-04T00:01:00Z")
+        final = self.point((51, 9), "2026-01-04T01:01:00Z")
+        self.workout(f"<Track>{before}{then}<Trackpoint/>{after}</Track><Track>{final}</Track>")
+        self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
+        following_day = date(2026, 1, 4)
+        self.assertEqual(health_segments(self.user, following_day), ([[[49, 9]], [[50, 9]], [[51, 9]]], False))
+        self.assertEqual(latest_health_day(self.user), following_day)
+
+    def test_untimed_points_are_drawable_only_for_single_day_workouts(self):
+        self.workout(f"<Track>{self.point((48, 9))}{self.point((49, 9))}</Track>")
+        self.workout(
+            f"<Track>{self.point((50, 9))}</Track>",
+            start="2026-01-03T22:58:00Z", end="2026-01-03T23:02:00Z",
+        )
+        self.assertEqual(health_segments(self.user, self.day), ([[[48, 9], [49, 9]]], False))
+        self.assertEqual(latest_health_day(self.user), self.day)
+
+    def test_another_owners_files_are_excluded_even_with_same_day_index_key(self):
+        other = get_user_model().objects.create_user("other-fallback-owner")
+        self.workout(f"<Track>{self.point((48, 9))}</Track>")
+        self.workout(f"<Track>{self.point((50, 9))}</Track>", user=other)
+        self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
+        self.assertEqual(health_segments(other, self.day), ([[[50, 9]]], False))
+
+    @patch("timeline.health_fallback.POINT_LIMIT", 3)
+    def test_dense_routes_are_sampled_with_an_explicit_flag(self):
+        points = "".join(self.point((index, 9)) for index in range(5))
+        self.workout(f"<Track>{points}</Track>")
+        self.assertEqual(health_segments(self.user, self.day), ([[[0, 9], [2, 9], [4, 9]]], True))

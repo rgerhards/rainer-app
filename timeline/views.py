@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 import json
 
+from django.apps import apps
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
@@ -8,21 +9,60 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
+from .health_fallback import health_segments, latest_health_day
 from .inspect_google import SEGMENT_KINDS
 from .maps import day_map_segments, map_segments, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
+from .track_fallback import latest_track_day, track_segments
 
 
 MAP_POINT_LIMIT = 2000
 
 
+@sensitive_variables()
+def _default_day(owner, today):
+    google_day = latest_map_day(owner)
+    fallback_days = [latest_track_day(owner)]
+    if apps.is_installed("health"):
+        fallback_days.append(latest_health_day(owner))
+    fallback_day = max((day for day in fallback_days if day and FIRST_MAP_DAY <= day <= LAST_MAP_DAY), default=None)
+    if not google_day or not FIRST_MAP_DAY <= google_day <= LAST_MAP_DAY or (fallback_day and fallback_day > google_day):
+        return fallback_day or today, None
+
+    segments, limited = day_map_segments(owner, google_day)
+    if segments or limited:
+        return google_day, (segments, limited)
+
+    previous = previous_drawable_day(owner, google_day)
+    if previous and previous >= FIRST_MAP_DAY and (not fallback_day or previous >= fallback_day):
+        return previous, None
+    return fallback_day or today, None
+
+
+@sensitive_variables()
+def _fallback_map(owner, day):
+    sources = [("tracks", "Tracks", track_segments(owner, day))]
+    if apps.is_installed("health"):
+        sources.append(("health", "Google Health", health_segments(owner, day)))
+    segments, legend = [], []
+    limited = False
+    for key, label, (geometry, truncated) in sources:
+        limited |= truncated
+        if geometry:
+            legend.append({"key": key, "label": label, "segments": len(geometry)})
+            segments.extend(geometry)
+    return segments, limited, legend
+
+
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@sensitive_variables()
 def overview(request):
     if request.method == "POST":
         return _records(request)
@@ -36,17 +76,13 @@ def overview(request):
         day = day_form.cleaned_data["tag"]
     if month_form.is_bound and month_form.is_valid():
         day = date(month_form.cleaned_data["jahr"], month_form.cleaned_data["monat"], 1)
-    use_default = day is None
-    if use_default:
-        latest = latest_map_day(request.user)
-        day = latest if latest and FIRST_MAP_DAY <= latest <= LAST_MAP_DAY else today
-
-    segments, limited = day_map_segments(request.user, day)
-    if use_default and latest and not segments and not limited and day > FIRST_MAP_DAY:
-        previous_day = previous_drawable_day(request.user, day)
-        if previous_day and previous_day >= FIRST_MAP_DAY:
-            day = previous_day
-            segments, limited = day_map_segments(request.user, day)
+    selected_geometry = None
+    if day is None:
+        day, selected_geometry = _default_day(request.user, today)
+    segments, limited = selected_geometry or day_map_segments(request.user, day)
+    source_legend = []
+    if not segments and not limited:
+        segments, limited, source_legend = _fallback_map(request.user, day)
     if not day_form.is_bound:
         day_form = TimelineDay(initial={"tag": day})
     if not month_form.is_bound:
@@ -56,6 +92,7 @@ def overview(request):
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
         "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
         "map_segments": segments, "map_is_limited": limited,
+        "fallback_sources": source_legend,
     })
 
 

@@ -1,0 +1,130 @@
+"""Day-map geometry from timestamped points in the owner's imported GPX tracks."""
+
+from datetime import datetime, time, timedelta
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.ElementTree import fromstring
+from defusedxml.common import DefusedXmlException
+from django.apps import apps
+from django.db.models import Q
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+
+from tracks.gpx import GPX_PREFIXES, MAX_GPX_BYTES, MAX_POINTS, _instant, _number
+
+
+TRACK_LIMIT = 12
+POINT_LIMIT = 4000
+
+
+def _owned_tracks(owner):
+    if not apps.is_installed("tracks"):
+        return None
+    return apps.get_model("tracks", "Track").objects.filter(
+        owner=owner, started_at__isnull=False, valid_point_count__gt=0,
+    ).alias(last_at=Coalesce("ended_at", "started_at"))
+
+
+@sensitive_variables()
+def _timed_points(original):
+    if not 0 < len(original) <= MAX_GPX_BYTES:
+        return
+    try:
+        root = fromstring(bytes(original), forbid_dtd=True)
+    except (DefusedXmlException, ParseError, LookupError, ValueError):
+        return
+    namespace = GPX_PREFIXES.get(root.tag)
+    if namespace is None:
+        return
+    point_count = 0
+    for source in root.iterfind(f"{namespace}trk/{namespace}trkseg"):
+        for point in source.iterfind(f"{namespace}trkpt"):
+            point_count += 1
+            if point_count > MAX_POINTS:
+                return
+            instant = _instant(point.findtext(f"{namespace}time") or "")
+            lat = _number(point.get("lat"), -90, 90)
+            lon = _number(point.get("lon"), -180, 180)
+            if instant and lat is not None and lon is not None:
+                yield instant, [round(lat, 6), round(lon, 6)]
+            else:
+                yield None
+        yield None
+
+
+@sensitive_variables()
+def _clipped_segments(original, start, end):
+    segments, segment = [], []
+    for point in _timed_points(original):
+        if point and start <= point[0] < end:
+            segment.append(point[1])
+        elif segment:
+            segments.append(segment)
+            segment = []
+    if segment:
+        segments.append(segment)
+    return segments
+
+
+def _sample(segments, limit):
+    total = sum(map(len, segments))
+    if total <= limit:
+        return segments, False
+    indices = {index * (total - 1) // (limit - 1) for index in range(limit)}
+    result = []
+    offset = 0
+    for segment in segments:
+        kept = [point for index, point in enumerate(segment, offset) if index in indices]
+        if kept:
+            result.append(kept)
+        offset += len(segment)
+    return result, True
+
+
+@sensitive_variables()
+def track_segments(owner, day):
+    owned = _owned_tracks(owner)
+    if owned is None:
+        return [], False
+    zone = timezone.get_current_timezone()
+    start = datetime.combine(day, time.min, tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    candidates = list(owned.filter(started_at__lt=end).filter(
+        Q(ended_at__gte=start) | Q(started_at__gte=start),
+    ).only("started_at", "ended_at", "quality_issues").order_by("started_at", "pk")[:TRACK_LIMIT + 1])
+    limited = len(candidates) > TRACK_LIMIT
+    result = []
+    limit = POINT_LIMIT // max(1, min(len(candidates), TRACK_LIMIT))
+    for track in candidates[:TRACK_LIMIT]:
+        source = owned.filter(pk=track.pk)
+        if (start <= track.started_at <= (track.ended_at or track.started_at) < end
+                and not {"missing_time", "invalid_time"}.intersection(track.quality_issues)):
+            segments = source.values_list("segments", flat=True).first() or []
+        else:
+            original = source.values_list("original_gpx", flat=True).first()
+            segments = _clipped_segments(original, start, end) if original else []
+        sampled, truncated = _sample(segments, limit)
+        result.extend(sampled)
+        limited |= truncated
+    return result, limited
+
+
+@sensitive_variables()
+def latest_track_day(owner):
+    owned = _owned_tracks(owner)
+    if owned is None:
+        return None
+    latest = None
+    candidates = owned.only("started_at", "ended_at", "quality_issues").order_by("-last_at", "-pk")
+    for track in candidates.iterator(chunk_size=30):
+        candidate = track.ended_at or track.started_at
+        if latest and timezone.localdate(candidate) <= latest:
+            break
+        if "invalid_position" in track.quality_issues:
+            original = owned.filter(pk=track.pk).values_list("original_gpx", flat=True).first()
+            candidate = max((point[0] for point in _timed_points(original) if point), default=None) if original else None
+        if candidate:
+            day = timezone.localdate(candidate)
+            latest = max(latest, day) if latest else day
+    return latest
