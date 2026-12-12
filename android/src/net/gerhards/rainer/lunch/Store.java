@@ -1,0 +1,306 @@
+package net.gerhards.rainer.lunch;
+
+import android.content.Context;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.AtomicFile;
+import org.json.*;
+import java.io.*;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.net.ssl.*;
+
+final class Store {
+    private static final String BASE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
+    private static final String ALIAS = "lunch-poc-v1";
+    private static final Object LOCK = new Object();
+    private static final Object NETWORK = new Object();
+    private static JSONObject state;
+    private static volatile String message = "";
+    private final Context context;
+    private final AtomicFile file;
+
+    Store(Context ctx) {
+        context = ctx.getApplicationContext();
+        file = new AtomicFile(new File(context.getNoBackupFilesDir(), "lunch.enc"));
+        synchronized (LOCK) {
+            if (state != null) return;
+            try {
+                byte[] raw = file.readFully();
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, raw, 0, 12));
+                state = new JSONObject(new String(cipher.doFinal(raw, 12, raw.length-12), StandardCharsets.UTF_8));
+            } catch (FileNotFoundException empty) {
+                state = new JSONObject();
+            } catch (Exception error) {
+                throw new IllegalStateException("Lokale Daten konnten nicht entschlüsselt werden.", error);
+            }
+        }
+    }
+
+    private SecretKey key() throws Exception {
+        KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        if (keys.containsAlias(ALIAS)) return (SecretKey) keys.getKey(ALIAS, null);
+        KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+        return generator.generateKey();
+    }
+
+    private static JSONObject object(JSONObject parent, String key) {
+        JSONObject value = parent.optJSONObject(key);
+        return value == null ? new JSONObject() : value;
+    }
+
+    private static JSONObject copy(JSONObject source) throws JSONException {
+        JSONObject target = new JSONObject();
+        for (Iterator<String> it = source.keys(); it.hasNext();) {
+            String name = it.next();
+            target.put(name, source.get(name));
+        }
+        return target;
+    }
+
+    private void commit(JSONObject next) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key());
+        byte[] encrypted = cipher.doFinal(next.toString().getBytes(StandardCharsets.UTF_8));
+        FileOutputStream out = file.startWrite();
+        try {
+            out.write(cipher.getIV());
+            out.write(encrypted);
+            file.finishWrite(out);
+            state = next;
+        } catch (IOException failure) {
+            file.failWrite(out);
+            throw failure;
+        }
+    }
+
+    boolean paired() { synchronized (LOCK) { return !state.optString("token").isEmpty(); } }
+    boolean pending() { synchronized (LOCK) { return object(state,"pending").length() > 0; } }
+    boolean conflict(String date) {
+        synchronized (LOCK) { return object(object(state,"pending"),date).optBoolean("conflict"); }
+    }
+
+    String status() {
+        synchronized (LOCK) {
+            int n = object(state,"pending").length();
+            String last = state.optString("last");
+            String info = message.isEmpty() ? (last.isEmpty() ? "Noch kein Abgleich" : "Stand " + last) : message;
+            return n == 0 ? info : info + " · " + n + " ausstehend";
+        }
+    }
+
+    List<JSONObject> entries() {
+        synchronized (LOCK) {
+            TreeMap<String,JSONObject> result = new TreeMap<>(Collections.reverseOrder());
+            String first = LocalDate.now(ZoneId.of("Europe/Berlin")).minusDays(13).toString();
+            for (String section : new String[]{"entries","pending"}) {
+                JSONObject rows = object(state,section);
+                for (Iterator<String> it = rows.keys(); it.hasNext();) {
+                    String date = it.next();
+                    JSONObject row = object(rows,date);
+                    if (section.equals("entries") && date.compareTo(first)<0) continue;
+                    if (row.optBoolean("delete") && !row.optBoolean("conflict")) result.remove(date);
+                    else result.put(date,row);
+                }
+            }
+            return new ArrayList<>(result.values());
+        }
+    }
+
+    void save(String date,String meal,String comment,String photo,String expected) { edit(date,meal,comment,photo,false,expected); }
+    void delete(String date,String expected) { edit(date,"","","",true,expected); }
+    void discard(String date) {
+        synchronized (LOCK) {
+            if (!conflict(date)) return;
+            try {
+                JSONObject rows = copy(object(state,"pending"));
+                rows.remove(date);
+                commit(copy(state).put("pending",rows));
+                message = "";
+            } catch (Exception e) { throw localFailure(e); }
+        }
+    }
+
+    private IllegalStateException localFailure(Exception e) {
+        return new IllegalStateException("Änderung konnte nicht lokal gespeichert werden.", e);
+    }
+
+    private void edit(String date,String meal,String comment,String photo,boolean delete,String expected) {
+        synchronized (LOCK) {
+            if (!paired()) throw new IllegalStateException("Bitte zuerst koppeln.");
+            if (conflict(date)) throw new IllegalStateException("Bitte zuerst den Konflikt klären.");
+            try {
+                JSONObject rows = copy(object(state,"pending"));
+                JSONObject previous = rows.optJSONObject(date);
+                JSONObject saved = object(object(state,"entries"),date);
+                if (previous != null && previous.optBoolean("sent")) {
+                    throw new IllegalStateException("Zuerst den begonnenen Abgleich abschließen.");
+                }
+                String version = previous == null ? saved.optString("version") : previous.optString("version");
+                if (!version.equals(expected)) {
+                    throw new IllegalStateException("Der Eintrag hat sich geändert. Bitte erneut öffnen.");
+                }
+                if (delete && version.isEmpty()) rows.remove(date);
+                else {
+                    String label = previous == null ? saved.optString("meal") : previous.optString("meal");
+                    rows.put(date,new JSONObject().put("request_id",UUID.randomUUID().toString())
+                        .put("version",version).put("date",date).put("delete",delete)
+                        .put("meal",delete ? label : meal).put("comment",comment).put("photo",photo));
+                }
+                JSONObject cached = copy(object(state,"entries"));
+                if (delete) cached.remove(date);
+                commit(copy(state).put("entries",cached).put("pending",rows));
+                message = "Lokal gespeichert";
+            } catch (IllegalStateException e) { throw e; }
+            catch (Exception e) { throw localFailure(e); }
+        }
+        SyncJob.schedule(context);
+    }
+
+    void pair(String code) throws Exception {
+        synchronized (NETWORK) {
+            if (paired()) return;
+            try {
+                JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
+                synchronized (LOCK) { commit(new JSONObject().put("token",reply.getString("token"))); }
+                message = "";
+                SyncJob.schedule(context);
+            } catch (Exception e) {
+                message = e instanceof ApiError ? e.getMessage() : "Kopplung fehlgeschlagen. Verbindung zum Heimnetz prüfen.";
+                throw e;
+            }
+        }
+    }
+
+    void sync() throws Exception {
+        synchronized (NETWORK) {
+            if (!paired()) return;
+            try {
+                String token;
+                ArrayList<String> dates = new ArrayList<>();
+                synchronized (LOCK) {
+                    token = state.getString("token");
+                    object(state,"pending").keys().forEachRemaining(dates::add);
+                }
+                for (String date : dates) send(date,token);
+                JSONArray entries = request("daten",null,token).getJSONArray("entries");
+                JSONObject snapshot = new JSONObject();
+                for (int i=0; i<entries.length(); i++) {
+                    JSONObject row = entries.getJSONObject(i);
+                    snapshot.put(row.getString("date"),row);
+                }
+                synchronized (LOCK) {
+                    String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
+                    commit(copy(state).put("entries",snapshot).put("last",now));
+                    message = "";
+                }
+            } catch (Exception e) {
+                message = e instanceof ApiError ? e.getMessage() : "Offline · Server nicht erreichbar";
+                throw new IOException(message,e);
+            }
+        }
+    }
+
+    private void send(String date,String token) throws Exception {
+        JSONObject row;
+        synchronized (LOCK) {
+            JSONObject rows = copy(object(state,"pending"));
+            if (!rows.has(date) || conflict(date)) return;
+            row = rows.getJSONObject(date);
+        }
+        boolean delete = row.getBoolean("delete");
+        JSONObject payload = new JSONObject();
+        String[] fields = delete ? new String[]{"date","request_id","version"} :
+            new String[]{"date","request_id","version","meal","photo","comment"};
+        for (String field : fields) payload.put(field,row.get(field));
+        JSONObject reply;
+        try {
+            reply = request(delete ? "loeschen" : "speichern",payload,token);
+        } catch (ApiError e) {
+            if (e.code != 409 && e.code != 400 && e.code != 413) throw e;
+            synchronized (LOCK) {
+                JSONObject rows = copy(object(state,"pending"));
+                rows.put(date,copy(row).put("sent",false).put("conflict",e.code==409));
+                commit(copy(state).put("pending",rows));
+            }
+            if (e.code!=409) throw e;
+            return;
+        }
+        synchronized (LOCK) {
+            JSONObject rows = copy(object(state,"pending"));
+            JSONObject cached = copy(object(state,"entries"));
+            rows.remove(date);
+            if (delete) cached.remove(date);
+            else cached.put(date,copy(payload).put("version",reply.getString("version")));
+            commit(copy(state).put("pending",rows).put("entries",cached));
+        }
+    }
+
+    private static final class ApiError extends IOException {
+        final int code;
+        ApiError(int code,String message) { super(message); this.code=code; }
+    }
+
+    private JSONObject request(String endpoint,JSONObject body,String token) throws Exception {
+        KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
+        roots.load(null);
+        try (InputStream pem=context.getAssets().open("ca.pem")) {
+            roots.setCertificateEntry("local", CertificateFactory.getInstance("X.509").generateCertificate(pem));
+        }
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(roots);
+        SSLContext ssl = SSLContext.getInstance("TLS");
+        ssl.init(null,trust.getTrustManagers(),null);
+        HttpsURLConnection http=(HttpsURLConnection)new URL(BASE+endpoint+"/").openConnection();
+        try {
+            http.setSSLSocketFactory(ssl.getSocketFactory());
+            http.setInstanceFollowRedirects(false);
+            http.setConnectTimeout(6000);
+            http.setReadTimeout(20000);
+            if (!token.isEmpty()) http.setRequestProperty("Authorization","Bearer "+token);
+            if (body!=null) {
+                http.setDoOutput(true);
+                http.setRequestProperty("Content-Type","application/json");
+                try (OutputStream out=http.getOutputStream()) {
+                    if (body.has("request_id")) {
+                        synchronized (LOCK) {
+                            String date = body.getString("date");
+                            JSONObject rows = copy(object(state,"pending"));
+                            JSONObject current = object(rows,date);
+                            if (!body.getString("request_id").equals(current.optString("request_id"))) {
+                                throw new IOException("Änderung inzwischen ersetzt.");
+                            }
+                            if (!current.optBoolean("sent")) {
+                                rows.put(date,copy(current).put("sent",true));
+                                commit(copy(state).put("pending",rows));
+                            }
+                        }
+                    }
+                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int code=http.getResponseCode();
+            if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
+                code==401 || code==403 ? "Kopplung ungültig oder widerrufen" : "Abgleich fehlgeschlagen ("+code+")");
+            try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
+                byte[] buffer=new byte[16384];
+                for (int n;(n=in.read(buffer))!=-1;) {
+                    if (data.size()+n>16*1024*1024) throw new IOException("Antwort zu groß");
+                    data.write(buffer,0,n);
+                }
+                return new JSONObject(data.toString("UTF-8"));
+            }
+        } finally { http.disconnect(); }
+    }
+}

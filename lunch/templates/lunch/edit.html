@@ -9,6 +9,12 @@
 <a class="back-link" href="{% url 'lunch:overview' %}#lunch-history">Zum Mittagessen-Verlauf</a>
 <header class="page-heading"><h1>Mittagessen bearbeiten</h1></header>
 <div class="card lunch-card">
+  {% if form.has_photo %}
+    <a href="{% url 'lunch:photo' form.instance.pk %}">
+      <img class="lunch-meal-photo" src="{% url 'lunch:photo' form.instance.pk %}" width="96" height="96" alt="Foto des Mittagessens öffnen">
+    </a>
+  {% endif %}
   {% include "lunch/form.html" with form_action=request.path %}
+  <p><a class="text-link" href="{% url 'lunch:delete' form.instance.pk %}">Eintrag löschen</a></p>
 </div>
 {% endblock %}

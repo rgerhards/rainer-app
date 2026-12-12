@@ -76,7 +76,7 @@ class SeedDishesMigrationTests(TransactionTestCase):
         migrate_from = [("lunch", "0002_lunchentry_comment")]
         migrate_to = [("lunch", "0004_seed_dishes")]
         executor = MigrationExecutor(connection)
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(migrate_to))
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate([("lunch", "0005_lunchentry_mobile")]))
         executor.migrate(migrate_from)
         old_apps = executor.loader.project_state(migrate_from).apps
         users = old_apps.get_model("auth", "User").objects
@@ -88,10 +88,14 @@ class SeedDishesMigrationTests(TransactionTestCase):
         foreign = entries.create(owner=other, date=date(2026, 1, 1), meal=recent.meal)
         blank = entries.create(owner=owner, date=date(2026, 1, 3), meal=" ")
 
-        MigrationExecutor(connection).migrate(migrate_to)
+        executor = MigrationExecutor(connection)
+        executor.migrate(migrate_to)
+        new_apps = executor.loader.project_state(migrate_to).apps
 
-        self.assertEqual(Dish.objects.count(), 2)
-        migrated = LunchEntry.objects.select_related("dish").in_bulk([old.pk, recent.pk, foreign.pk, blank.pk])
+        self.assertEqual(new_apps.get_model("lunch", "Dish").objects.count(), 2)
+        migrated = new_apps.get_model("lunch", "LunchEntry").objects.select_related("dish").in_bulk(
+            [old.pk, recent.pk, foreign.pk, blank.pk],
+        )
         self.assertEqual(migrated[old.pk].meal, old.meal)
         self.assertEqual(migrated[old.pk].comment, old.comment)
         self.assertEqual(migrated[old.pk].dish.name, recent.meal)

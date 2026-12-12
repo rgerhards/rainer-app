@@ -1,0 +1,276 @@
+import base64
+from datetime import date, timedelta
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, TestCase, TransactionTestCase
+from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
+
+from accounts.models import Account
+
+from .models import Dish, LunchEntry, MobileDevice, MobileWrite
+
+
+TODAY = date(2026, 12, 12)
+
+
+def image_bytes():
+    image = BytesIO()
+    Image.new("RGBA", (16, 8), (230, 120, 10, 128)).save(image, format="PNG")
+    return image.getvalue()
+
+
+class MobileLunchTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.owner = Account.objects.create(user=create(username="owner"))
+        cls.other = Account.objects.create(user=create(username="other"))
+        cls.emergency = Account.objects.create(user=create(username="emergency"), emergency=True)
+
+    def setUp(self):
+        localdate = patch("lunch.mobile.timezone.localdate", return_value=TODAY)
+        localdate.start()
+        self.addCleanup(localdate.stop)
+        self.browser = self._sign_in(self.owner)
+        self.api = Client(enforce_csrf_checks=True)
+
+    def _sign_in(self, account):
+        browser = Client()
+        browser.force_login(account.user)
+        session = browser.session
+        session["account_epoch"] = account.epoch
+        session.save()
+        return browser
+
+    def _code(self, browser=None):
+        response = (browser or self.browser).post(reverse("lunch:mobile_manage"), secure=True)
+        self.assertContains(response, "Kopplungscode erstellen")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        return response.context["pairing_code"]
+
+    def _post(self, endpoint, payload, token=""):
+        return self.api.post(
+            reverse(f"lunch:mobile_{endpoint}"), payload, content_type="application/json",
+            headers={"Authorization": f"Bearer {token}"} if token else {}, secure=True,
+        )
+
+    def _pair(self):
+        code = self._code()
+        response = self._post("pair", {"code": code.lower().replace("-", "")})
+        self.assertEqual(response.status_code, 200)
+        return response.json()["token"]
+
+    def _data(self, token):
+        return self.api.get(
+            reverse("lunch:mobile_data"), headers={"Authorization": f"Bearer {token}"}, secure=True,
+        )
+
+    def _save_payload(self, **overrides):
+        return {
+            "date": TODAY.isoformat(),
+            "meal": "Suppe",
+            "comment": "Heiß serviert",
+            "photo": "",
+            "version": "",
+            "request_id": str(uuid4()),
+            **overrides,
+        }
+
+    def test_pairing_expires_is_single_use_and_revoke_is_owner_scoped(self):
+        expired = self._code()
+        MobileDevice.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self._post("pair", {"code": expired}).status_code, 401)
+        code = self._code()
+        response = self._post("pair", {"code": code})
+        self.assertEqual(response.status_code, 200)
+        token = response.json()["token"]
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(self._post("pair", {"code": code}).status_code, 401)
+        device = MobileDevice.objects.get()
+        self.assertIsNone(device.code_digest)
+        self.assertNotEqual(device.token_digest, token)
+
+        revoke = reverse("lunch:mobile_revoke", args=[device.pk])
+        self.assertEqual(self._sign_in(self.other).post(revoke, secure=True).status_code, 404)
+        self.assertEqual(self._data(token).status_code, 200)
+        self.assertEqual(self.browser.post(revoke, secure=True).status_code, 302)
+        self.assertEqual(self._data(token).status_code, 401)
+
+    def test_browser_session_is_not_bearer_auth_and_bearer_is_not_browser_login(self):
+        data = reverse("lunch:mobile_data")
+        self.assertEqual(self.browser.get(data, secure=True).status_code, 401)
+        self.assertEqual(self._sign_in(self.emergency).post(reverse("lunch:mobile_manage"), secure=True).status_code, 403)
+        token = self._pair()
+        response = self.api.get(
+            reverse("lunch:overview"), secure=True, headers={"Authorization": f"Bearer {token}"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response.url)
+
+        Account.objects.filter(pk=self.owner.pk).update(epoch=self.owner.epoch + 1)
+        self.assertEqual(self._data(token).status_code, 401)
+        self.assertEqual(self._post("save", self._save_payload(), token).status_code, 401)
+
+    def test_snapshot_has_exactly_the_latest_fourteen_calendar_days_for_the_owner(self):
+        for offset in range(16):
+            LunchEntry.objects.create(owner=self.owner.user, date=TODAY - timedelta(days=offset), meal=f"{offset}")
+        LunchEntry.objects.create(owner=self.owner.user, date=TODAY + timedelta(days=1), meal="future")
+        LunchEntry.objects.create(owner=self.other.user, date=TODAY, meal="other")
+        response = self._data(self._pair())
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        entries = response.json()["entries"]
+        self.assertEqual([entry["meal"] for entry in entries], [str(offset) for offset in range(14)])
+        self.assertEqual(set(entries[0]), {"date", "meal", "comment", "photo", "version"})
+
+    def test_database_generates_distinct_versions_for_legacy_inserts(self):
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO lunch_lunchentry (owner_id, date, meal, comment) VALUES (%s, %s, %s, %s)",
+                [(self.owner.user_id, TODAY - timedelta(days=offset), "Nudeln", "") for offset in range(2)],
+            )
+        self.assertEqual(len(set(LunchEntry.objects.values_list("version", flat=True))), 2)
+
+    def test_save_replay_conflict_photo_normalization_and_delete_replay(self):
+        token = self._pair()
+        dish = Dish.objects.create(owner=self.owner.user, name="Suppe", photo=b"dish-photo")
+        raw = base64.b64encode(image_bytes()).decode()
+        create = self._save_payload(photo=raw)
+
+        response = self._post("save", create, token)
+        self.assertEqual(response.status_code, 200)
+        created = response.json()
+        self.assertEqual(self._post("save", create, token).json(), created)
+        self.assertEqual(self._post("save", {**create, "meal": "Anders"}, token).status_code, 409)
+        self.assertEqual(self._post("save", {**create, "request_id": str(uuid4())}, token).status_code, 409)
+
+        entry = LunchEntry.objects.get()
+        self.assertEqual(entry.dish, dish)
+        self.assertEqual(created["version"], str(entry.version))
+        synced = self._data(token).json()["entries"][0]
+        self.assertNotEqual(synced["photo"], raw)
+        with Image.open(BytesIO(base64.b64decode(synced["photo"]))) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertEqual(image.mode, "RGB")
+
+        update = self._save_payload(photo=synced["photo"], comment="Bearbeitet", version=created["version"])
+        with patch("lunch.mobile.normalize_dish_photo") as normalize:
+            response = self._post("save", update, token)
+            self.assertEqual(response.status_code, 200)
+            normalize.assert_not_called()
+        updated = response.json()
+        self.assertNotEqual(updated["version"], created["version"])
+        self.assertEqual(self._data(token).json()["entries"][0]["photo"], synced["photo"])
+        self.assertEqual(self._post("save", create, token).json(), created)
+
+        delete = {"date": create["date"], "version": created["version"], "request_id": str(uuid4())}
+        self.assertEqual(self._post("delete", delete, token).status_code, 409)
+        delete["version"] = updated["version"]
+        response = self._post("delete", delete, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._post("delete", delete, token).json(), response.json())
+        self.assertFalse(LunchEntry.objects.exists())
+        self.assertEqual(bytes(Dish.objects.get(pk=dish.pk).photo), b"dish-photo")
+        self.assertEqual(MobileWrite.objects.count(), 3)
+
+        recreated = self._post("save", self._save_payload(), token)
+        self.assertEqual(recreated.status_code, 200)
+        self.assertEqual(self._post("delete", delete, token).status_code, 200)
+        self.assertEqual(LunchEntry.objects.count(), 1)
+
+    def test_bad_image_is_rejected_and_an_old_pending_change_is_accepted(self):
+        token = self._pair()
+        invalid = self._save_payload(photo=base64.b64encode(b"not an image").decode())
+        self.assertEqual(self._post("save", invalid, token).status_code, 400)
+        self.assertFalse(LunchEntry.objects.exists())
+        old = self._save_payload(date=(TODAY - timedelta(days=18)).isoformat())
+        self.assertEqual(self._post("save", old, token).status_code, 200)
+        self.assertEqual(self._data(token).json()["entries"], [])
+        self.assertTrue(LunchEntry.objects.filter(date=old["date"]).exists())
+
+    def test_web_photo_upload_and_confirmed_delete(self):
+        response = self.browser.post(reverse("lunch:create"), {
+            "date": TODAY.isoformat(), "meal": "Suppe", "comment": "Kartoffeln", "save_dish": "1",
+            "upload": SimpleUploadedFile("photo.png", image_bytes(), content_type="image/png"),
+        }, secure=True)
+        self.assertEqual(response.status_code, 302)
+        entry = LunchEntry.objects.get()
+        dish = entry.dish
+        photo = reverse("lunch:photo", args=[entry.pk])
+        delete = reverse("lunch:delete", args=[entry.pk])
+        overview = self.browser.get(reverse("lunch:overview"), secure=True)
+        self.assertContains(overview, photo)
+        response = self.browser.get(photo, secure=True)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(self._sign_in(self.other).get(photo, secure=True).status_code, 404)
+        self.assertEqual(self._sign_in(self.other).get(delete, secure=True).status_code, 404)
+        self.assertContains(self.browser.get(delete, secure=True), "Eintrag endgültig löschen")
+        self.assertEqual(self.browser.post(delete, {}, secure=True).status_code, 409)
+        self.assertEqual(self.browser.post(delete, {"version": str(entry.version)}, secure=True).status_code, 302)
+        self.assertEqual(self.browser.get(photo, secure=True).status_code, 404)
+        self.assertTrue(Dish.objects.filter(pk=dish.pk).exists())
+
+    def test_web_edit_tracks_revision_and_can_remove_only_the_entry_photo(self):
+        token = self._pair()
+        encode = base64.b64encode(image_bytes()).decode()
+        response = self._post("save", self._save_payload(photo=encode), token)
+        version = response.json()["version"]
+        entry = LunchEntry.objects.get()
+        edit = reverse("lunch:edit", args=[entry.pk])
+        stale = {"date": TODAY.isoformat(), "meal": "Vorher", "revision": str(uuid4()), "remove_photo": "on"}
+        self.assertContains(self.browser.post(edit, stale, secure=True), "inzwischen geändert")
+        self.assertEqual(str(LunchEntry.objects.get().version), version)
+        self.assertEqual(self.browser.post(edit, {**stale, "revision": version}, secure=True).status_code, 302)
+        entry.refresh_from_db()
+        self.assertIsNone(entry.photo)
+        self.assertNotEqual(str(entry.version), version)
+        stale_mobile = self._save_payload(version=version, photo=encode)
+        self.assertEqual(self._post("save", stale_mobile, token).status_code, 409)
+
+    def test_apk_download_is_only_advertised_when_available_and_protected(self):
+        url = reverse("lunch:mobile_download")
+        manage = reverse("lunch:mobile_manage")
+        with TemporaryDirectory() as directory:
+            apk = Path(directory) / "rainer-lunch.apk"
+            with patch("lunch.mobile.APK_PATH", apk):
+                self.assertNotContains(self.browser.get(manage, secure=True), url)
+                self.assertEqual(self.browser.get(url, secure=True).status_code, 404)
+                apk.write_bytes(b"test package")
+                self.assertContains(self.browser.get(manage, secure=True), url)
+                self.assertEqual(self.api.get(url, secure=True).status_code, 302)
+                response = self.browser.get(url, secure=True)
+                self.assertEqual(response.headers["Content-Type"], "application/vnd.android.package-archive")
+                self.assertEqual(b"".join(response.streaming_content), b"test package")
+                self.assertIn("no-store", response.headers["Cache-Control"])
+                response.close()
+
+
+class MobileLunchMigrationTests(TransactionTestCase):
+    def test_existing_entries_receive_distinct_revisions(self):
+        migrate_from = [("lunch", "0004_seed_dishes")]
+        migrate_to = [("lunch", "0005_lunchentry_mobile")]
+        executor = MigrationExecutor(connection)
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(migrate_to))
+        executor.migrate(migrate_from)
+        old_apps = executor.loader.project_state(migrate_from).apps
+        owner = old_apps.get_model("auth", "User").objects.create(username="historical")
+        for offset in range(2):
+            old_apps.get_model("lunch", "LunchEntry").objects.create(
+                owner=owner, date=TODAY - timedelta(days=offset), meal="Nudeln",
+            )
+
+        MigrationExecutor(connection).migrate(migrate_to)
+
+        self.assertEqual(len(set(LunchEntry.objects.values_list("version", flat=True))), 2)
+        self.assertEqual(LunchEntry.objects.filter(photo__isnull=True).count(), 2)

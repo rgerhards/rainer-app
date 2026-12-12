@@ -1,0 +1,846 @@
+package net.gerhards.rainer.lunch;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private static final int PAPER = Color.rgb(249, 246, 238);
+    private static final int WHITE = Color.rgb(255, 253, 247);
+    private static final int INK = Color.rgb(30, 47, 42);
+    private static final int MUTED = Color.rgb(82, 98, 91);
+    private static final int GREEN = Color.rgb(29, 82, 66);
+    private static final int MINT = Color.rgb(228, 239, 230);
+    private static final int LINE = Color.rgb(222, 225, 214);
+    private static final int AMBER = Color.rgb(121, 71, 19);
+    private static final int AMBER_BG = Color.rgb(253, 238, 215);
+    private static final int DANGER = Color.rgb(145, 44, 37);
+    private static final int PICK_PHOTO = 41;
+    private static final int TAKE_PHOTO = 42;
+    private static final String PAIR_PAGE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
+    private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE", Locale.GERMANY);
+    private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY);
+    private static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMANY);
+
+    private final ExecutorService networkWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService photoWorker = Executors.newSingleThreadExecutor();
+    private final ConnectivityManager.NetworkCallback connectivity =
+            new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    runOnUiThread(() -> {
+                        if (started && !isDestroyed() && !isFinishing()) requestSync(false);
+                    });
+                }
+
+                @Override public void onLost(Network network) {
+                    runOnUiThread(() -> {
+                        if (started && !isDestroyed() && !isFinishing()) renderSync();
+                    });
+                }
+            };
+    private Store store;
+    private ConnectivityManager connections;
+    private LinearLayout home;
+    private LinearLayout status;
+    private LinearLayout dateChips;
+    private LinearLayout featured;
+    private LinearLayout history;
+    private HorizontalScrollView dateScroll;
+    private LocalDate today;
+    private LocalDate selected;
+    private boolean started;
+    private boolean observingNetwork;
+    private boolean syncing;
+    private boolean syncAgain;
+    private boolean pairing;
+    private Dialog pairingDialog;
+    private Dialog editorDialog;
+    private LocalDate editingDate;
+    private String editingVersion;
+    private EditText mealInput;
+    private EditText commentInput;
+    private ImageView editorImage;
+    private TextView editorMessage;
+    private Button editorSave;
+    private String editedPhoto = "";
+    private String captureName;
+    private boolean loadingPhoto;
+    private int editorRevision;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        store = new Store(this);
+        connections = getSystemService(ConnectivityManager.class);
+        today = LocalDate.now(BERLIN);
+        selected = state == null ? today : restoredDate(state.getString("selected"));
+        buildHome();
+
+        if (state != null && state.containsKey("editing")) {
+            captureName = state.getString("capture");
+            openEditor(restoredDate(state.getString("editing")));
+            if (editorDialog != null) {
+                editingVersion = state.getString("editingVersion", editingVersion);
+                mealInput.setText(state.getString("meal", ""));
+                commentInput.setText(state.getString("comment", ""));
+                Object retained = getLastNonConfigurationInstance();
+                if (retained instanceof String) {
+                    editedPhoto = (String) retained;
+                    refreshEditorPhoto();
+                } else if (state.getBoolean("removePhoto")) {
+                    editedPhoto = "";
+                    refreshEditorPhoto();
+                }
+            }
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        if (connections != null) {
+            try {
+                connections.registerDefaultNetworkCallback(connectivity);
+                observingNetwork = true;
+            } catch (SecurityException ignored) {
+                // Foreground and manual sync remain available.
+            }
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        LocalDate current = LocalDate.now(BERLIN);
+        if (!today.equals(current)) {
+            if (selected.equals(today) || selected.isBefore(current.minusDays(13))) selected = current;
+            today = current;
+        }
+        renderHome();
+        requestSync(false);
+    }
+
+    @Override protected void onStop() {
+        started = false;
+        if (observingNetwork) {
+            connections.unregisterNetworkCallback(connectivity);
+            observingNetwork = false;
+        }
+        super.onStop();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putString("selected", selected.toString());
+        if (editorDialog != null && editorDialog.isShowing()) {
+            state.putString("editing", editingDate.toString());
+            state.putString("meal", mealInput.getText().toString());
+            state.putString("comment", commentInput.getText().toString());
+            state.putBoolean("removePhoto", editedPhoto.isEmpty());
+            state.putString("capture", captureName);
+            state.putString("editingVersion", editingVersion);
+        }
+        super.onSaveInstanceState(state);
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return editorDialog == null ? null : editedPhoto;
+    }
+
+    @Override protected void onDestroy() {
+        if (editorDialog != null) editorDialog.dismiss();
+        if (pairingDialog != null) pairingDialog.dismiss();
+        networkWorker.shutdown();
+        photoWorker.shutdown();
+        super.onDestroy();
+    }
+
+    private LocalDate restoredDate(String stored) {
+        LocalDate date = stored == null ? today : LocalDate.parse(stored);
+        return date.isAfter(today) || date.isBefore(today.minusDays(13)) ? today : date;
+    }
+
+    private void buildHome() {
+        Window window = getWindow();
+        window.setStatusBarColor(PAPER);
+        window.setNavigationBarColor(PAPER);
+        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        window.getDecorView().setSystemUiVisibility(flags);
+
+        ScrollView root = new ScrollView(this);
+        root.setBackgroundColor(PAPER);
+        root.setFillViewport(true);
+        root.setClipToPadding(false);
+        FrameLayoutWithInsets content = new FrameLayoutWithInsets();
+        home = vertical();
+        home.setPadding(dp(20), dp(12), dp(20), dp(28));
+        content.addView(home);
+        root.addView(content);
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        }
+        setContentView(root);
+
+        add(home, text("Mittagessen", 38, INK, true), 0);
+        status = vertical();
+        add(home, status, 15);
+        add(home, text("Tag auswählen", 18, INK, true), 23);
+        dateScroll = new HorizontalScrollView(this);
+        dateScroll.setHorizontalScrollBarEnabled(false);
+        dateChips = horizontal();
+        dateScroll.addView(dateChips);
+        add(home, dateScroll, 8);
+
+        featured = vertical();
+        add(home, featured, 18);
+        add(home, text("Letzte 14 Tage", 21, INK, true), 26);
+        history = vertical();
+        add(home, history, 9);
+        renderHome();
+        dateScroll.post(() -> {
+            int index = (int) java.time.temporal.ChronoUnit.DAYS.between(selected, today);
+            View chip = dateChips.getChildAt(index);
+            if (chip != null) dateScroll.scrollTo(Math.max(0, chip.getLeft() - dp(16)), 0);
+        });
+    }
+
+    private void renderHome() {
+        if (status == null) return;
+        renderSync();
+        renderDays();
+        List<JSONObject> latestEntries = store.entries();
+        renderFeatured(findEntry(latestEntries, selected));
+        history.removeAllViews();
+        for (int offset = 0; offset < 14; offset++) {
+            LocalDate date = today.minusDays(offset);
+            JSONObject entry = findEntry(latestEntries, date);
+            boolean conflict = store.conflict(date.toString());
+            if (entry != null || conflict) add(history, historyRow(date, entry, conflict), 5);
+        }
+        if (history.getChildCount() == 0) {
+            TextView empty = text("Für diesen Zeitraum gibt es noch keine Einträge.", 15, MUTED, false);
+            add(history, empty, 3);
+        }
+    }
+
+    private void renderSync() {
+        status.removeAllViews();
+        status.setPadding(dp(14), dp(9), dp(9), dp(9));
+        boolean online = online();
+        boolean paired = store.paired();
+        boolean attention = !online || store.pending();
+        status.setBackground(shape(attention ? AMBER_BG : MINT, 17, Color.TRANSPARENT));
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout copy = vertical();
+        String heading;
+        String detail;
+        if (!paired) {
+            heading = "Gerät noch nicht gekoppelt";
+            detail = "Einmal koppeln. Danach kannst du auch offline eintragen.";
+        } else if (syncing) {
+            heading = "Abgleich läuft";
+            detail = null;
+        } else if (!online) {
+            heading = "Offline";
+            detail = store.pending() ? "Änderungen sind auf diesem Gerät gespeichert." : "Einträge sind weiterhin verfügbar.";
+        } else {
+            heading = store.pending() ? "Abgleich ausstehend" : "Gerät gekoppelt";
+            detail = store.status();
+        }
+
+        add(copy, text(heading, 14, attention ? AMBER : GREEN, true), 0);
+        if (detail != null && !detail.isEmpty() && !detail.equals(heading)) {
+            add(copy, text(detail, 13, MUTED, false), 3);
+        }
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        Button action = button(paired ? "Abgleichen" : "Koppeln", false,
+                paired ? view -> requestSync(true) : view -> showPairing());
+        action.setEnabled(!syncing && !pairing);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
+        actionParams.setMarginStart(dp(6));
+        row.addView(action, actionParams);
+        add(status, row, 0);
+    }
+
+    private void renderDays() {
+        int position = dateScroll.getScrollX();
+        dateChips.removeAllViews();
+        for (int offset = 0; offset < 14; offset++) {
+            LocalDate date = today.minusDays(offset);
+            boolean active = selected.equals(date);
+            String day = offset == 0 ? "Heute" : offset == 1 ? "Gestern" : DAY.format(date);
+            TextView chip = text(day + "\n" + SHORT.format(date), 13, active ? WHITE : INK, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinHeight(dp(58));
+            chip.setMinWidth(dp(62));
+            chip.setPadding(dp(9), dp(6), dp(9), dp(6));
+            chip.setBackground(clickable(active ? GREEN : WHITE, 13, active ? GREEN : LINE));
+            chip.setContentDescription((offset == 0 ? "Heute, " : "") + LONG.format(date));
+            chip.setFocusable(true);
+            chip.setSelected(active);
+            chip.setOnClickListener(v -> {
+                selected = date;
+                renderHome();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.setMarginEnd(dp(6));
+            dateChips.addView(chip, params);
+        }
+        dateScroll.post(() -> dateScroll.scrollTo(position, 0));
+    }
+
+    private void renderFeatured(JSONObject entry) {
+        featured.removeAllViews();
+        featured.setBackground(shape(WHITE, 22, LINE));
+        featured.setPadding(dp(17), dp(16), dp(17), dp(15));
+        boolean conflict = store.conflict(selected.toString());
+        TextView date = text(LONG.format(selected), 14, GREEN, true);
+        add(featured, date, 0);
+        if (entry == null) {
+            add(featured, text("Kein Eintrag", 25, INK, true), 4);
+        } else {
+            add(featured, text(entry.optString("meal"), 26, INK, true), 4);
+            String comment = entry.optString("comment");
+            if (!comment.isEmpty()) add(featured, text(comment, 15, MUTED, false), 7);
+            String photo = entry.optString("photo");
+            if (!photo.isEmpty()) {
+                ImageView image = image();
+                if (Photo.show(image, photo)) {
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(135));
+                    params.topMargin = dp(12);
+                    featured.addView(image, params);
+                }
+            }
+        }
+        if (conflict) {
+            TextView warning = text("Konflikt beim Abgleich", 15, AMBER, true);
+            add(featured, warning, 12);
+            add(featured, text("Für diesen Tag wurde auch in der Web-App eine Änderung gespeichert.", 14, MUTED, false), 3);
+            add(featured, button("Web-Version übernehmen", false, view -> askDiscard(selected)), 9);
+        } else if (store.paired()) {
+            final LocalDate dateToEdit = selected;
+            add(featured, button(entry == null ? "Eintragen" : "Bearbeiten", true,
+                    view -> openEditor(dateToEdit)), 12);
+        }
+    }
+
+    private View historyRow(LocalDate date, JSONObject entry, boolean conflict) {
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(57));
+        row.setPadding(dp(13), dp(8), dp(10), dp(8));
+        row.setBackground(clickable(WHITE, 13, LINE));
+        View label = text(SHORT.format(date), 14, MUTED, true);
+        row.addView(label, new LinearLayout.LayoutParams(dp(54), -2));
+        LinearLayout copy = vertical();
+        TextView title = text(entry == null ? "Mittagessen" : entry.optString("meal"), 16, INK, true);
+        title.setMaxLines(2);
+        add(copy, title, 0);
+        if (conflict) add(copy, text("Abgleichkonflikt", 13, AMBER, false), 2);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = text("›", 23, GREEN, false);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(arrow);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
+            selected = date;
+            renderHome();
+            if (conflict) featured.requestRectangleOnScreen(new android.graphics.Rect(0, 0,
+                    featured.getWidth(), featured.getHeight()), false);
+            else openEditor(date);
+        });
+        return row;
+    }
+
+    private JSONObject findEntry(List<JSONObject> entries, LocalDate date) {
+        String key = date.toString();
+        for (JSONObject entry : entries) {
+            if (entry.optString("date").equals(key)) return entry;
+        }
+        return null;
+    }
+
+    private String stateVersion(JSONObject entry) {
+        return entry == null ? "" : entry.optString("version");
+    }
+
+    private void openEditor(LocalDate date) {
+        if (editorDialog != null) return;
+        if (store.conflict(date.toString())) {
+            askDiscard(date);
+            return;
+        }
+        editingDate = date;
+        JSONObject existing = findEntry(store.entries(), date);
+        editingVersion = stateVersion(existing);
+        editedPhoto = existing == null ? "" : existing.optString("photo");
+        loadingPhoto = false;
+        editorRevision += 1;
+        editorDialog = new Dialog(this);
+        LinearLayout sheet = vertical();
+        sheet.setPadding(dp(18), dp(16), dp(18), dp(12));
+        sheet.setBackground(shape(WHITE, 24, LINE));
+
+        LinearLayout fields = vertical();
+        add(fields, text(LONG.format(date), 14, GREEN, true), 0);
+        add(fields, text(existing == null ? "Mittagessen eintragen" : "Mittagessen bearbeiten", 25, INK, true), 4);
+        mealInput = field("Gericht", "Was gab es zum Mittagessen?", existing == null ? "" : existing.optString("meal"), 2, fields);
+        commentInput = field("Kommentar", "Optional", existing == null ? "" : existing.optString("comment"), 3, fields);
+        add(fields, text("Foto", 15, INK, true), 14);
+        editorImage = image();
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, dp(140));
+        previewParams.topMargin = dp(6);
+        fields.addView(editorImage, previewParams);
+        refreshEditorPhoto();
+        add(fields, button("Foto aufnehmen oder auswählen", false, view -> choosePhoto()), 6);
+        editorMessage = text("", 14, DANGER, false);
+        editorMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(fields, editorMessage, 6);
+        if (existing != null) add(fields, button("Eintrag löschen", false, view -> askDelete(date)), 4);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(fields);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout actions = horizontal();
+        actions.setGravity(Gravity.END);
+        actions.addView(button("Abbrechen", false, v -> editorDialog.dismiss()));
+        editorSave = button("Speichern", true, v -> saveEditor());
+        actions.addView(editorSave);
+        add(sheet, actions, 8);
+
+        editorDialog.setContentView(sheet);
+        editorDialog.setOnDismissListener(dialog -> {
+            editorRevision += 1;
+            editorDialog = null;
+            editingDate = null;
+        });
+        sheet.setFocusableInTouchMode(true);
+        editorDialog.show();
+        sheet.requestFocus();
+        Window window = editorDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(510)),
+                    dp(Math.min(getResources().getConfiguration().screenHeightDp - 40, 590)));
+        }
+    }
+
+    private ImageView image() {
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(shape(MINT, 12, Color.TRANSPARENT));
+        image.setClipToOutline(true);
+        image.setContentDescription("Foto zum Mittagessen");
+        return image;
+    }
+
+    private void refreshEditorPhoto() {
+        boolean shown = editorImage != null && Photo.show(editorImage, editedPhoto);
+        if (editorImage != null) editorImage.setVisibility(shown ? View.VISIBLE : View.GONE);
+    }
+
+    private void saveEditor() {
+        if (loadingPhoto || editingDate == null) return;
+        String meal = mealInput.getText().toString().trim();
+        if (meal.isEmpty()) {
+            mealInput.setError("Bitte gib ein Gericht ein.");
+            mealInput.requestFocus();
+            return;
+        }
+        if (store.conflict(editingDate.toString())) {
+            editorMessage.setText("Der Web-Eintrag hat sich geändert. Schließe das Formular, um den Konflikt zu prüfen.");
+            return;
+        }
+        try {
+            store.save(editingDate.toString(), meal, commentInput.getText().toString().trim(),
+                    editedPhoto, editingVersion);
+        } catch (IllegalStateException error) {
+            editorMessage.setText(error.getMessage());
+            return;
+        }
+        editorDialog.dismiss();
+        renderHome();
+        requestSync(true);
+    }
+
+    private void askDelete(LocalDate date) {
+        String expectedVersion = editingVersion;
+        new AlertDialog.Builder(this)
+                .setTitle("Mittagessen löschen?")
+                .setMessage(LONG.format(date))
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Löschen", (dialog, button) -> {
+                    try {
+                        store.delete(date.toString(), expectedVersion);
+                    } catch (IllegalStateException error) {
+                        editorMessage.setText(error.getMessage());
+                        return;
+                    }
+                    if (editorDialog != null) editorDialog.dismiss();
+                    renderHome();
+                    requestSync(true);
+                })
+                .show();
+    }
+
+    private void askDiscard(LocalDate date) {
+        new AlertDialog.Builder(this)
+                .setTitle("Web-Version übernehmen?")
+                .setMessage("Deine noch nicht abgeglichene Änderung für diesen Tag wird verworfen.")
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Übernehmen", (dialog, button) -> {
+                    try {
+                        store.discard(date.toString());
+                        renderHome();
+                        requestSync(true);
+                    } catch (IllegalStateException error) {
+                        tell(error.getMessage());
+                    }
+                }).show();
+    }
+
+    private void showPairing() {
+        if (pairing || pairingDialog != null) return;
+        LinearLayout form = vertical();
+        form.setPadding(dp(20), dp(6), dp(20), dp(4));
+        add(form, text("Erzeuge in der Web-App unter Mittagessen einen einmaligen Kopplungscode.", 15, MUTED, false), 0);
+        add(form, button("Kopplung in der Web-App öffnen", false,
+                v -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PAIR_PAGE)));
+                    } catch (ActivityNotFoundException unavailable) {
+                        tell("Auf diesem Gerät ist kein Browser verfügbar.");
+                    }
+                }), 5);
+        EditText code = field("Kopplungscode", "XXXXX-XXXXX", "", 1, form);
+        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        code.setFilters(new InputFilter[] { new InputFilter.AllCaps(), new InputFilter.LengthFilter(11) });
+        TextView message = text("", 14, DANGER, false);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(form, message, 6);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Gerät koppeln")
+                .setView(form)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Koppeln", null)
+                .create();
+        pairingDialog = dialog;
+        dialog.setOnDismissListener(ignored -> pairingDialog = null);
+        dialog.setOnShowListener(ignored -> {
+            Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            submit.setOnClickListener(view -> {
+                String value = code.getText().toString().trim();
+                if (!value.matches("[0-9A-Z]{5}-?[0-9A-Z]{5}")) {
+                    code.setError("Der Code besteht aus zehn Zeichen.");
+                    return;
+                }
+                if (!online()) {
+                    message.setText("Für die Kopplung brauchst du eine Internetverbindung.");
+                    return;
+                }
+                pairing = true;
+                dialog.setCancelable(false);
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+                submit.setEnabled(false);
+                message.setText("Kopplung läuft …");
+                renderSync();
+                networkWorker.execute(() -> {
+                    Exception failure = null;
+                    try {
+                        store.pair(value);
+                    } catch (Exception error) {
+                        failure = error;
+                    }
+                    final boolean succeeded = failure == null;
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        pairing = false;
+                        renderSync();
+                        if (succeeded) {
+                            dialog.dismiss();
+                            requestSync(false);
+                        } else {
+                            dialog.setCancelable(true);
+                            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                            submit.setEnabled(true);
+                            String statusText = store.status();
+                            message.setText(statusText == null || statusText.isEmpty()
+                                    ? "Kopplung fehlgeschlagen. Prüfe den Code und versuche es erneut."
+                                    : statusText);
+                        }
+                    });
+                });
+            });
+        });
+        dialog.show();
+    }
+
+    private void requestSync(boolean userAction) {
+        if (!store.paired() || pairing || !online()) return;
+        if (syncing) {
+            syncAgain = syncAgain || userAction;
+            return;
+        }
+        syncing = true;
+        renderSync();
+        networkWorker.execute(() -> {
+            try {
+                store.sync();
+            } catch (Exception failure) {
+                // Store exposes the user-facing result via status().
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                syncing = false;
+                renderHome();
+                if (syncAgain) {
+                    syncAgain = false;
+                    requestSync(false);
+                }
+            });
+        });
+    }
+
+    private boolean online() {
+        if (connections == null) return true;
+        try {
+            NetworkCapabilities caps = connections.getNetworkCapabilities(connections.getActiveNetwork());
+            return caps != null;
+        } catch (SecurityException noPermission) {
+            return true;
+        }
+    }
+
+    private void choosePhoto() {
+        List<String> options = new ArrayList<>();
+        options.add("Kamera öffnen");
+        options.add("Bild auswählen");
+        if (!editedPhoto.isEmpty()) options.add("Foto entfernen");
+        new AlertDialog.Builder(this).setTitle("Foto zum Mittagessen")
+                .setItems(options.toArray(new String[0]), (dialog, which) -> {
+                    if (which == 0) takePhoto();
+                    else if (which == 1) pickPhoto();
+                    else {
+                        editedPhoto = "";
+                        refreshEditorPhoto();
+                        editorMessage.setText("");
+                    }
+                }).show();
+    }
+
+    private void pickPhoto() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.setType("image/*");
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(picker, PICK_PHOTO);
+        } catch (ActivityNotFoundException unavailable) {
+            tell("Auf diesem Gerät ist keine Bildauswahl verfügbar.");
+        }
+    }
+
+    private void takePhoto() {
+        captureName = Photo.captureName();
+        try {
+            startActivityForResult(Photo.cameraIntent(this, captureName), TAKE_PHOTO);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Photo.clearCapture(this, captureName);
+            captureName = null;
+            tell("Auf diesem Gerät ist keine Kamera-App verfügbar.");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_PHOTO && requestCode != TAKE_PHOTO) return;
+        final String capture = requestCode == TAKE_PHOTO ? captureName : null;
+        captureName = null;
+        if (resultCode != RESULT_OK || editorDialog == null) {
+            Photo.clearCapture(this, capture);
+            return;
+        }
+        loadingPhoto = true;
+        int revision = editorRevision;
+        editorSave.setEnabled(false);
+        editorMessage.setText("Foto wird vorbereitet …");
+        photoWorker.execute(() -> {
+            String result = null;
+            try {
+                result = requestCode == TAKE_PHOTO ? Photo.fromCamera(this, capture, data)
+                        : Photo.fromDocument(this, data == null ? null : data.getData());
+            } catch (Exception failure) {
+                // A failed import keeps the previous photo.
+            } finally {
+                Photo.clearCapture(this, capture);
+            }
+            final String image = result;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing() || editorDialog == null || revision != editorRevision) return;
+                loadingPhoto = false;
+                editorSave.setEnabled(true);
+                if (image == null) {
+                    editorMessage.setText("Das Foto konnte nicht geladen werden.");
+                } else {
+                    editedPhoto = image;
+                    editorMessage.setText("");
+                    refreshEditorPhoto();
+                }
+            });
+        });
+    }
+
+    private EditText field(String label, String hint, String value, int lines, LinearLayout parent) {
+        TextView caption = text(label, 15, INK, true);
+        add(parent, caption, 13);
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
+        caption.setLabelFor(input.getId());
+        input.setTextColor(INK);
+        input.setTextSize(16);
+        input.setHintTextColor(MUTED);
+        input.setText(value);
+        input.setHint(hint);
+        input.setSingleLine(lines == 1);
+        input.setMinLines(lines);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                | (lines > 1 ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        input.setPadding(dp(11), dp(9), dp(11), dp(9));
+        input.setBackground(shape(PAPER, 10, LINE));
+        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(2000) });
+        add(parent, input, 5);
+        return input;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextColor(color);
+        view.setTextSize(size);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private Button button(String label, boolean primary, View.OnClickListener action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(primary ? WHITE : GREEN);
+        button.setMinHeight(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setMinWidth(dp(48));
+        button.setPadding(dp(12), dp(3), dp(12), dp(3));
+        button.setBackground(clickable(primary ? GREEN : MINT, 11, Color.TRANSPARENT));
+        button.setOnClickListener(action);
+        return button;
+    }
+
+    private GradientDrawable shape(int color, int radius, int stroke) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radius));
+        if (stroke != Color.TRANSPARENT) background.setStroke(dp(1), stroke);
+        return background;
+    }
+
+    private RippleDrawable clickable(int color, int radius, int stroke) {
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(45, 70, 127, 100)),
+                shape(color, radius, stroke), shape(Color.WHITE, radius, Color.TRANSPARENT));
+    }
+
+    private LinearLayout vertical() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private LinearLayout horizontal() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        return layout;
+    }
+
+    private void add(LinearLayout layout, View view, int topDp) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(topDp);
+        layout.addView(view, params);
+    }
+
+    private void tell(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private final class FrameLayoutWithInsets extends android.widget.FrameLayout {
+        FrameLayoutWithInsets() {
+            super(MainActivity.this);
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = View.MeasureSpec.getSize(widthSpec);
+            int contentWidth = Math.min(width, dp(600));
+            View content = getChildAt(0);
+            content.measure(View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY), heightSpec);
+            setMeasuredDimension(width, content.getMeasuredHeight());
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            View content = getChildAt(0);
+            int start = (right - left - content.getMeasuredWidth()) / 2;
+            content.layout(start, 0, start + content.getMeasuredWidth(), content.getMeasuredHeight());
+        }
+    }
+}

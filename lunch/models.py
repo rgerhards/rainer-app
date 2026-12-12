@@ -1,7 +1,10 @@
 from hashlib import sha256
+from uuid import uuid4
 
 from django.conf import settings
 from django.db import models
+
+from .db import EntryVersion
 
 
 def normalize_line_endings(value):
@@ -46,9 +49,32 @@ class LunchEntry(models.Model):
     meal = models.TextField(max_length=2000)
     comment = models.TextField(max_length=2000, blank=True)
     dish = models.ForeignKey(Dish, on_delete=models.SET_NULL, null=True, blank=True)
+    photo = models.BinaryField(null=True, blank=True)
+    version = models.UUIDField(default=uuid4, db_default=EntryVersion(), editable=False)
 
     class Meta:
         ordering = ["-date"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "date"], name="lunch_entry_owner_date"),
+        ]
+
+
+class MobileDevice(models.Model):
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    account_epoch = models.PositiveBigIntegerField()
+    code_digest = models.CharField(max_length=64, unique=True, null=True)
+    expires_at = models.DateTimeField()
+    token_digest = models.CharField(max_length=64, unique=True, null=True)
+    paired_at = models.DateTimeField(null=True)
+
+
+class MobileWrite(models.Model):
+    device = models.ForeignKey(MobileDevice, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    digest = models.CharField(max_length=64)
+    version = models.UUIDField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["device", "request_id"], name="lunch_mobile_write_device_request"),
         ]

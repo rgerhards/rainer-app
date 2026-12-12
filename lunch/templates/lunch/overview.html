@@ -9,6 +9,7 @@
 <header class="page-heading"><h1>Mittagessen</h1></header>
 <nav class="page-actions lunch-navigation" aria-label="Mittagessen">
   <a class="button secondary" href="{% url 'lunch:dishes' %}">Meine Gerichte</a>
+  <a class="button secondary" href="{% url 'lunch:mobile_manage' %}">Android-App</a>
 </nav>
 
 <section class="card lunch-card" aria-labelledby="lunch-new">
@@ -49,7 +50,11 @@
       {% for entry in page %}
         <li>
           <div class="lunch-entry-summary">
-            {% if entry.has_dish_photo %}
+            {% if entry.has_photo %}
+              <a href="{% url 'lunch:photo' entry.pk %}">
+                <img class="lunch-meal-photo" src="{% url 'lunch:photo' entry.pk %}" width="48" height="48" alt="Foto des Mittagessens öffnen" loading="lazy" decoding="async">
+              </a>
+            {% elif entry.has_dish_photo %}
               <img class="lunch-meal-photo" src="{% url 'lunch:dish_thumbnail' entry.dish_id %}" width="48" height="48" alt="" loading="lazy" decoding="async">
             {% endif %}
             <div class="lunch-entry-text">

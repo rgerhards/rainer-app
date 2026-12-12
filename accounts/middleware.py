@@ -18,6 +18,7 @@ class AccountAccessMiddleware:
     emergency_views = {
         "login", "security", "emergency", "webauthn_begin", "webauthn_complete", "logout",
     }
+    lunch_mobile_views = {"mobile_pair", "mobile_data", "mobile_save", "mobile_delete"}
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -33,6 +34,8 @@ class AccountAccessMiddleware:
         # Django's runserver static-file handler sits outside application middleware.
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
+        if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
+            return None
 
         if request.user.is_authenticated:
             account = Account.objects.filter(user=request.user).first()

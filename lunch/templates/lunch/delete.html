@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Mittagessen löschen · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Mittagessen löschen</h1></header>
+<section class="card">
+  {% if conflict %}
+    <p role="alert">Der Eintrag wurde inzwischen geändert. Prüfe ihn vor dem Löschen.</p>
+  {% endif %}
+  <p>Den Eintrag vom {{ entry.date|date:"d.m.Y" }} samt Kommentar und Foto löschen?</p>
+  <p>{{ entry.meal }}</p>
+  {% if entry.comment %}<p>{{ entry.comment }}</p>{% endif %}
+  <form method="post" class="page-actions">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ entry.version }}">
+    <button class="button primary" type="submit">Eintrag endgültig löschen</button>
+    <a class="button secondary" href="{% url 'lunch:edit' entry.pk %}">Abbrechen</a>
+  </form>
+</section>
+{% endblock %}
