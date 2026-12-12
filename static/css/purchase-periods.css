@@ -20,6 +20,8 @@
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .purchase-period-controls {
@@ -28,6 +30,7 @@
 
 .purchase-period-controls label {
   display: grid;
+  max-width: 100%;
   gap: 4px;
 }
 
