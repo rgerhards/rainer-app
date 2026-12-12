@@ -183,7 +183,7 @@ class TimelineImportTest(TestCase):
         later = {"position": {"LatLng": "9°, 19°", "timestamp": "2026-03-16T08:00:00+02:00"}}
         self.load({"semanticSegments": [path, visit], "rawSignals": [POS, later]})
         private_point = {"position": {"LatLng": "41°, 21°", "timestamp": "2026-03-17T08:00:00+02:00"}}
-        self.load({"rawSignals": [private_point]}, self.other)
+        self.load({"semanticSegments": [], "rawSignals": [private_point]}, self.other)
         self.log_in(self.owner)
         overview = reverse("timeline:overview")
         previous = self.client.get(overview, {"tag": "2026-03-14"})
