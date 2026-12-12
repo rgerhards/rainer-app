@@ -88,11 +88,20 @@ class WorkoutTests(TestCase):
         self.assertFalse(route.pending)
         preview = reverse("health:route_preview", args=[route.measurement_id])
         download = reverse("health:route_download", args=[route.measurement_id])
+        geometry = reverse("health:route_geometry", args=[route.measurement_id])
         result = self.client.get(self.list_url, secure=True)
-        for text in ("Wandern", "Yoga", "52,5 min", "4,5 km", preview, download):
+        for text in ("Wandern", "Yoga", "52,5 min", "4,5 km", preview, download, geometry):
             self.assertContains(result, text)
+        self.assertContains(result, "data-training-map-tiles checked")
+        self.assertIn("https://tile.openstreetmap.org", result.headers["Content-Security-Policy"])
         self.assertNotContains(result, "8123456789")
         self.assertNotContains(result, "LatitudeDegrees")
+        self.assertNotContains(result, "49.1")
+        self.assertNotContains(result, "https://tile.openstreetmap.org")
+        map_data = self.client.get(geometry, secure=True)
+        self.assertEqual(map_data.json(), {"segments": [[[49.1, 9.2], [49.2, 9.3]]], "sampled": False})
+        self.assertIn("no-store", map_data.headers["Cache-Control"])
+        self.assertNotIn("https://tile.openstreetmap.org", map_data.headers["Content-Security-Policy"])
         image = self.client.get(preview, secure=True)
         self.assertEqual(image.headers["Content-Type"], "image/png")
         self.assertTrue(image.content.startswith(b"\x89PNG"))
@@ -103,11 +112,24 @@ class WorkoutTests(TestCase):
         other = get_user_model().objects.create_user("other")
         Account.objects.create(user=other)
         self.login(other)
-        for url in (preview, download):
+        for url in (preview, download, geometry):
             self.assertEqual(self.client.get(url, secure=True).status_code, 404)
         self.login(self.user)
         self.client.post(reverse("health:remove"), secure=True)
         self.assertFalse(ExerciseRoute.objects.exists())
+        self.assertEqual(self.client.get(geometry, secure=True).status_code, 404)
+
+    def test_map_geometry_is_bounded_and_preserves_segment_breaks(self):
+        first = "".join(trackpoint(latitude, 9) for latitude in (51, 52, 53))
+        second = "".join(trackpoint(latitude, 10) for latitude in (54, 55, 56))
+        self.export.return_value = tcx(f"<Lap><Track>{first}</Track><Track>{second}</Track></Lap>")
+        self.assertTrue(self.run_sync(self.workout())[0])
+        url = reverse("health:route_geometry", args=[ExerciseRoute.objects.get().measurement_id])
+        with patch("health.training.MAP_POINT_LIMIT", 4):
+            data = self.client.get(url, secure=True).json()
+        self.assertEqual(data, {"segments": [[[51, 9], [52, 9]], [[54, 10], [56, 10]]], "sampled": True})
+        self.client.logout()
+        self.assertEqual(self.client.get(url, secure=True).status_code, 302)
 
     def test_regrant_revisits_only_exercise_and_keeps_old_summaries(self):
         self.connection.routes_authorized = False

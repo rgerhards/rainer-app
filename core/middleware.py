@@ -8,7 +8,7 @@ class BrowserPolicy:
             response.status_code == 200 and request.resolver_match is not None
             and request.method in {"GET", "HEAD"}
             and request.resolver_match.view_name in {
-                "tracks:detail", "vacations:detail", "timeline:detail", "timeline:overview",
+                "tracks:detail", "vacations:detail", "timeline:detail", "timeline:overview", "health:training",
             }
         )
         image_sources = "'self' data:"

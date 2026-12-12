@@ -1,7 +1,15 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Trainings und GPS-Tracks · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'health/training.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'health/training.css' %}">
+{% if has_route_maps %}
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'js/map-background.js' %}" defer></script>
+  <script src="{% static 'health/training-map.js' %}" defer></script>
+{% endif %}
+{% endblock %}
 {% block content %}
 <header class="page-heading">
   <div>
@@ -68,11 +76,24 @@
           {% elif not connection.routes_authorized %}
             <p>Archivkopie · GPS-Abruf deaktiviert</p>
           {% endif %}
-          <details>
+          <details data-training-route="{% url 'health:route_geometry' row.pk %}">
             <summary>GPS-Track ansehen</summary>
-            <img src="{% url 'health:route_preview' row.pk %}" loading="lazy" width="960" height="480" alt="Streckenskizze mit Start in Grün und Ziel in Orange">
+            <div class="training-map" data-training-map role="region" aria-label="Trainingsstrecke" hidden></div>
+            <p data-training-map-status role="status" hidden></p>
+            <div class="training-map-actions" data-training-map-actions hidden>
+              <button class="button secondary" data-training-map-reset type="button">Strecke einpassen</button>
+              <label class="checkbox" hidden>
+                <input type="checkbox" data-training-map-tiles checked autocomplete="off" aria-describedby="route-privacy-{{ row.pk }}">
+                OpenStreetMap-Hintergrund
+              </label>
+            </div>
+            <p data-training-map-privacy id="route-privacy-{{ row.pk }}" hidden>Beim Laden des Kartenhintergrunds erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+            <p data-training-map-tile-status role="status" hidden></p>
+            <p data-training-map-sampled hidden>Bei langen Strecken zeigt die Karte eine Auswahl der Punkte. Der TCX-Download enthält die vollständige Aufzeichnung.</p>
+            <noscript><img src="{% url 'health:route_preview' row.pk %}" loading="lazy" width="960" height="480" alt="Streckenskizze mit Start in Grün und Ziel in Orange"></noscript>
             <div class="training-footer">
-              <p>Start in Grün · Ziel in Orange · Norden oben</p>
+              <p>Start in Grün · Ziel in Orange</p>
+              <a class="button secondary" href="{% url 'health:route_preview' row.pk %}">Streckenskizze öffnen</a>
               <a class="button secondary" href="{% url 'health:route_download' row.pk %}">TCX herunterladen</a>
             </div>
           </details>

@@ -22,6 +22,19 @@
 .training details { border-top: 1px solid var(--line); }
 .training summary { color: var(--green); font-weight: 650; min-height: 44px; padding-top: 12px; }
 .training img { display: block; width: 100%; max-width: 960px; height: auto; margin: 10px auto; border-radius: 12px; }
+.training-map {
+  height: clamp(17rem, 55vh, 30rem);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #e9eee9;
+}
+.training-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
 .training-footer { margin-top: 10px; }
 .health-consent, .health-consent form, .health-consent aside { display: grid; gap: 14px; }
 .health-consent { max-width: 800px; padding: clamp(16px, 3vw, 32px); }

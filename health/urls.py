@@ -8,6 +8,7 @@ urlpatterns = [
     path("messverlauf/", views.measurements, name="measurements"),
     path("archiv/", views.archive, name="archive"),
     path("trainings/", training.overview, name="training"),
+    path("trainings/<int:pk>/strecke.json", training.geometry, name="route_geometry"),
     path("trainings/<int:pk>/strecke.png", training.preview, name="route_preview"),
     path("trainings/<int:pk>/training.tcx", training.download, name="route_download"),
     path("diagramme/", views.archive_charts, name="archive_charts"),

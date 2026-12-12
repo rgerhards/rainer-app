@@ -1,4 +1,4 @@
-"""Private training summaries and local TCX previews, independent of third-party map tiles."""
+"""Private training summaries and route data derived from archived TCX files."""
 from calendar import monthrange
 from datetime import date, timedelta
 from io import BytesIO
@@ -7,7 +7,7 @@ from math import cos, radians
 from cryptography.fernet import InvalidToken
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -21,6 +21,9 @@ from .archive_sync import FIRST_SUPPORTED_DAY
 from .google import Error, HealthError, data_cipher, decrypt
 from .models import ArchiveMeasurement, ExerciseRoute, GoogleHealthConnection
 from .tcx import parse_tcx
+
+
+MAP_POINT_LIMIT = 4000
 
 
 @sensitive_variables()
@@ -71,6 +74,7 @@ def overview(request):
     )
     return render(request, "health/training.html", {
         "connection": connection, "rows": rows, "month": month, "current": current,
+        "has_route_maps": any(row["has_file"] for row in rows),
         "previous": month - timedelta(days=1) if month > FIRST_SUPPORTED_DAY else None,
         "following": month + timedelta(days=32) if month < current else None,
         "counts": counts, "error": error,
@@ -98,6 +102,38 @@ def download(request, pk):
     response = HttpResponse(route_content(request.user, pk), content_type="application/tcx+xml")
     response.headers["Content-Disposition"] = f'attachment; filename="training-{pk}.tcx"'
     return response
+
+
+@sensitive_variables()
+def _route_segments(user, pk):
+    try:
+        segments = parse_tcx(route_content(user, pk))
+    except HealthError:
+        raise Http404 from None
+    if not segments:
+        raise Http404
+    return segments
+
+
+@login_required
+@require_safe
+@never_cache
+@sensitive_variables()
+def geometry(request, pk):
+    segments = _route_segments(request.user, pk)
+    point_count = sum(map(len, segments))
+    if point_count > MAP_POINT_LIMIT:
+        # Sample across the whole route, preserving its start, finish and segment breaks.
+        selected = {i * (point_count - 1) // (MAP_POINT_LIMIT - 1) for i in range(MAP_POINT_LIMIT)}
+        sampled = []
+        offset = 0
+        for segment in segments:
+            kept = [point for index, point in enumerate(segment, offset) if index in selected]
+            if kept:
+                sampled.append(kept)
+            offset += len(segment)
+        segments = sampled
+    return JsonResponse({"segments": segments, "sampled": point_count > MAP_POINT_LIMIT})
 
 
 @sensitive_variables()
@@ -137,10 +173,4 @@ def sketch(segments):
 @never_cache
 @sensitive_variables()
 def preview(request, pk):
-    try:
-        segments = parse_tcx(route_content(request.user, pk))
-    except HealthError:
-        raise Http404 from None
-    if not segments:
-        raise Http404
-    return HttpResponse(sketch(segments), content_type="image/png")
+    return HttpResponse(sketch(_route_segments(request.user, pk)), content_type="image/png")
