@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Trainings und GPS-Tracks · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'health/training.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <p class="eyebrow">Google Health</p>
+    <h1>Trainings und GPS-Tracks</h1>
+  </div>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:archive_charts' %}?typ=exercise">Diagramme</a>
+    <a class="button secondary" href="{% url 'health:overview' %}">Gesundheit</a>
+  </div>
+</header>
+
+<section class="card training-sync" aria-label="GPS-Abruf">
+  <div>
+    <h2>{{ counts.archived }} {% if counts.archived == 1 %}GPS-Track{% else %}GPS-Tracks{% endif %} im Archiv</h2>
+    {% if connection.routes_authorized %}
+      <p>Der Abruf ergänzt ältere Trainings schrittweise. Noch offen: {{ counts.pending }}.</p>
+      {% if counts.failed %}<p>Bei {{ counts.failed }} Abrufen gab es Probleme. Rainer versucht es später erneut.</p>{% endif %}
+    {% else %}
+      <p>Für neue GPS-Tracks Google Health erneut verbinden und die zusätzliche Freigabe für Trainingsrouten auswählen.</p>
+    {% endif %}
+  </div>
+  {% if connection.routes_authorized %}
+    <form method="post" action="{% url 'health:sync' %}">
+      {% csrf_token %}
+      <button class="button primary" type="submit">Messwerte abrufen</button>
+    </form>
+  {% else %}
+    <a class="button primary" href="{% url 'health:disclosure' %}">GPS-Tracks freigeben</a>
+  {% endif %}
+</section>
+<nav class="training-month" aria-label="Trainingsmonat">
+  <div class="page-actions">
+    {% if previous %}<a class="button square secondary" href="?monat={{ previous|date:'Y-m' }}" aria-label="Vorheriger Monat">‹</a>{% endif %}
+    <h2>{{ month|date:"F Y" }}</h2>
+    {% if following %}<a class="button square secondary" href="?monat={{ following|date:'Y-m' }}" aria-label="Nächster Monat">›</a>{% endif %}
+  </div>
+  <form method="get" class="page-actions">
+    <input type="month" aria-label="Monat" name="monat" value="{{ month|date:'Y-m' }}" min="2009-01" max="{{ current|date:'Y-m' }}" required>
+    <button class="button secondary" type="submit">Anzeigen</button>
+  </form>
+</nav>
+{% if error %}
+  <p class="notice warning">{{ error }}</p>
+{% else %}
+  <div class="training-list">
+    {% for row in rows %}
+      <article class="card training" id="training-{{ row.pk }}">
+        <div class="training-summary">
+          <div>
+            <p class="eyebrow">{{ row.day|date:"D, j. F" }}</p>
+            <h3>{{ row.activity|default:"Training" }}</h3>
+            <p>{{ row.started_at|date:"H:i" }} – {{ row.ended_at|date:"H:i T" }}{% if row.origin %} · {{ row.origin }}{% endif %}</p>
+          </div>
+          <dl>
+            {% for label, value, unit in row.metrics %}
+              <div><dt>{{ label }}</dt><dd>{{ value }} {{ unit }}</dd></div>
+            {% endfor %}
+          </dl>
+        </div>
+        {% if row.has_file %}
+          {% if row.route.pending or row.route.file_revision != row.route.revision %}
+            <p>Ältere Archivkopie · {% if row.route.last_error %}Aktualisierung fehlgeschlagen{% elif row.route.pending %}Aktualisierung steht aus{% else %}Google liefert keine aktuellen GPS-Punkte{% endif %}</p>
+          {% elif not connection.routes_authorized %}
+            <p>Archivkopie · GPS-Abruf deaktiviert</p>
+          {% endif %}
+          <details>
+            <summary>GPS-Track ansehen</summary>
+            <img src="{% url 'health:route_preview' row.pk %}" loading="lazy" width="960" height="480" alt="Streckenskizze mit Start in Grün und Ziel in Orange">
+            <div class="training-footer">
+              <p>Start in Grün · Ziel in Orange · Norden oben</p>
+              <a class="button secondary" href="{% url 'health:route_download' row.pk %}">TCX herunterladen</a>
+            </div>
+          </details>
+        {% elif row.route.last_error %}
+          <p>GPS-Abruf fehlgeschlagen. {% if row.route.last_error == "access" %}Bitte die Google-Freigabe prüfen.{% endif %}</p>
+        {% elif row.route.pending and connection.routes_authorized %}
+          <p>GPS-Track zum Abruf vorgemerkt</p>
+        {% elif row.route or row.has_gps == False %}
+          <p>Keine GPS-Punkte verfügbar</p>
+        {% elif row.has_gps %}
+          <p>GPS-Track bei Google gemeldet</p>
+        {% endif %}
+      </article>
+    {% empty %}
+      <p class="card empty">Für diesen Monat sind noch keine Trainings archiviert.</p>
+    {% endfor %}
+  </div>
+  <p class="training-note">Die Zuordnung zum Tag folgt dem Ort des Trainings. Uhrzeiten in deutscher Ortszeit.</p>
+{% endif %}
+{% endblock %}

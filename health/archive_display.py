@@ -1,9 +1,10 @@
 import json
+import re
 from decimal import Decimal
 
 from django.views.decorators.debug import sensitive_variables
 
-from .archive_api import METRICS
+from .archive_api import METRICS, physical_time
 from .google import decrypt
 
 
@@ -24,6 +25,11 @@ def display_point(spec, record, cipher):
         return value.replace("T", " ").removesuffix("Z") + " UTC" if value.endswith("Z") else value.replace("T", " ")
 
     metrics = []
+    if spec.mode == "exercise" and isinstance(payload.get("activeDuration"), str):
+        duration = payload["activeDuration"]
+        if re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,9})?s", duration):
+            minutes = round(Decimal(duration[:-1]) / 60, 1)
+            metrics.append(("Aktivzeit", str(minutes).removesuffix(".0").replace(".", ","), "min"))
     for field, label, unit in METRICS[spec.key]:
         if field in payload["metrics"]:
             value = Decimal(payload["metrics"][field])
@@ -41,6 +47,9 @@ def display_point(spec, record, cipher):
     if spec.mode in {"hourly", "daily"}:
         origin = "Von Google Health zusammengeführt"
     return {
-        "start": stamp(start), "end": stamp(end), "metrics": metrics, "origin": origin,
+        "pk": record.pk, "start": stamp(start), "end": stamp(end), "metrics": metrics, "origin": origin,
+        "has_gps": payload.get("hasGps"),
+        "started_at": physical_time(start) if spec.mode == "exercise" else None,
+        "ended_at": physical_time(end) if spec.mode == "exercise" else None,
         "activity": payload.get("displayName") or payload.get("exerciseType"), "estimated": payload.get("estimated"),
     }

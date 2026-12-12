@@ -11,11 +11,13 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .archive_api import STREAMS, archive_key, parse_point, request_page
+from .exercise_routes import download_route, due_routes, enqueue_routes
 from .google import GOOGLE_USER_ID, SYNC_SECONDS, Error, HealthError, decrypt
 from .models import ArchiveMeasurement, ArchiveStream
 from .sync import current_connection, store_weights
 
 PAGE_BUDGET = 26
+ROUTE_BUDGET = 4
 WINDOW_PAGE_LIMIT = 250
 WINDOW_RESTART_LIMIT = 3
 BLOCKED_ERRORS = {Error.PAGE_BLOCKED, Error.WINDOW_SIZE}
@@ -204,7 +206,7 @@ def save_page(connection, stream, spec, window, points, next_token, cipher, inde
         if points:
             store_weights(current, points.values(), cipher)
     else:
-        ArchiveMeasurement.objects.bulk_create(
+        records = ArchiveMeasurement.objects.bulk_create(
             [
                 ArchiveMeasurement(
                     stream=stream, source_key=point.key,
@@ -216,6 +218,8 @@ def save_page(connection, stream, spec, window, points, next_token, cipher, inde
             batch_size=500, update_conflicts=True,
             unique_fields=["stream", "source_key"], update_fields=["day_key", "encrypted_payload"],
         )
+        if spec.mode == "exercise":
+            enqueue_routes(records, points, cipher, authorized=current.routes_authorized)
     stream.encrypted_page_token = cipher.encrypt(next_token.encode()) if next_token else None
     stream.last_attempted_at = now
     stream.last_error = ""
@@ -311,10 +315,34 @@ def synchronize_archive(connection, client, retry_blocked=False):
             return False, ACCESS_CHANGED
         pending = deque(streams)
         historical = False
+        route_attempts = 0
         while attempts < PAGE_BUDGET:
             if time.monotonic() >= deadline:
                 missed_budget = True
                 break
+            if not pending and not error and not route_attempts:
+                # Only spend requests on GPS after current measurements. If no
+                # exports were due, look again after the first historical pass.
+                routes = due_routes(connection, min(ROUTE_BUDGET, PAGE_BUDGET - attempts), retry_blocked)
+                if routes and access_token is None:
+                    access_token, refresh_token = client.refresh_access(session, connection.encrypted_refresh_token)
+                    if not save_refresh_token(connection, refresh_token):
+                        return False, ACCESS_CHANGED
+                for route in routes:
+                    attempts += 1
+                    route_attempts += 1
+                    try:
+                        if not download_route(connection, route, session, access_token, client.cipher, deadline):
+                            return False, ACCESS_CHANGED
+                    except HealthError as failure:
+                        if failure.kind == Error.LIMIT:
+                            missed_budget = True
+                        else:
+                            error = failure
+                        break
+                    processed += 1
+                if attempts >= PAGE_BUDGET or error or missed_budget:
+                    break
             if not pending:
                 if historical or error:
                     break

@@ -28,6 +28,7 @@ class GoogleHealthConnection(models.Model):
     last_count = models.PositiveIntegerField(default=0)
     last_error = models.CharField(max_length=20, choices=Error.choices, blank=True)
     archive_authorized = models.BooleanField(default=False)
+    routes_authorized = models.BooleanField(default=False)
     encrypted_archive_key = models.BinaryField(null=True)
     retry_at = models.DateTimeField(null=True)
 
@@ -40,6 +41,7 @@ class GoogleHealthAuthorization(models.Model):
     expires_at = models.DateTimeField()
     consumed = models.BooleanField(default=False)
     archive_consent = models.BooleanField(default=False)
+    routes_consent = models.BooleanField(default=False)
 
 
 class WeightMeasurement(models.Model):
@@ -93,3 +95,15 @@ class ArchiveMeasurement(models.Model):
             models.UniqueConstraint(fields=["stream", "source_key"], name="health_archive_source"),
         ]
         indexes = [models.Index(fields=["stream", "day_key", "id"], name="health_archive_day")]
+
+
+class ExerciseRoute(models.Model):
+    """Keep the original export out of the hot path for charts and exercise summaries."""
+    measurement = models.OneToOneField(ArchiveMeasurement, on_delete=models.CASCADE, related_name="route")
+    encrypted_identifier = models.BinaryField()
+    revision = models.CharField(max_length=64)
+    file_revision = models.CharField(max_length=64, blank=True)
+    encrypted_tcx = models.BinaryField(null=True)
+    pending = models.BooleanField(default=True)
+    retry_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=20, blank=True)

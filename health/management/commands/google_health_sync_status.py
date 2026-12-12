@@ -7,7 +7,7 @@ from django.utils import timezone
 from health.archive_api import STREAMS
 from health.archive_sync import BLOCKED_ERRORS, archive_start, fresh_cutoff, fresh_target, refresh_due
 from health.google import HealthError
-from health.models import ArchiveStream, GoogleHealthConnection
+from health.models import ArchiveStream, ExerciseRoute, GoogleHealthConnection
 from health.sync import SYNC_LEASE
 
 
@@ -22,7 +22,7 @@ class Command(BaseCommand):
             owner__username=options["username"], owner__is_active=True, owner__account__emergency=False,
         ).values(
             "id", "archive_authorized", "last_started_at", "last_succeeded_at", "last_error", "retry_at",
-            "sync_id",
+            "sync_id", "routes_authorized",
         ).first()
         if connection is None or not connection["archive_authorized"]:
             raise CommandError("Aktive Archivfreigabe für ein persönliches Zielkonto erforderlich.")
@@ -41,12 +41,19 @@ class Command(BaseCommand):
             )
         }
         streams = [stream_status(kind, stored.get(kind, {}), start, now) for kind in STREAMS]
+        pending_routes = ExerciseRoute.objects.filter(
+            measurement__stream__connection_id=connection["id"], pending=True,
+        ) if connection["routes_authorized"] else ExerciseRoute.objects.none()
+        remaining = pending_routes.count()
         self.stdout.write(json.dumps({
             "archive_start": start,
             "fresh_target_exclusive": fresh_target(now),
             "fresh_cutoff": fresh_cutoff(now),
             "as_of": now,
-            "history_complete": all(stream["history_complete"] for stream in streams),
+            "history_complete": not remaining and all(stream["history_complete"] for stream in streams),
+            "routes_authorized": connection["routes_authorized"],
+            "pending_routes": remaining,
+            "failed_routes": pending_routes.exclude(last_error="").count(),
             "any_blocked": any(stream["blocked"] for stream in streams),
             "any_refresh_due": any(stream["refresh_due"] for stream in streams),
             "last_started_at": connection["last_started_at"],

@@ -6,8 +6,10 @@
 <header class="page-heading">
   <div>
     <h1>Tracks</h1>
-    <p>{{ track_count }} importierte Aufzeichnungen</p>
+    <p>{{ track_count }} importierte Aufzeichnungen (GPX)</p>
   </div>
+  {% url 'health:training' as training_url %}
+  {% if training_url %}<a class="button secondary" href="{{ training_url }}">Google Health · Trainings und GPS-Tracks</a>{% endif %}
 </header>
 
 {% if page.object_list %}

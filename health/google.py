@@ -33,6 +33,7 @@ SCOPES = (
     "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
     "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
 )
+LOCATION_SCOPE = "https://www.googleapis.com/auth/googlehealth.location.readonly"
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 API = "https://health.googleapis.com/v4"
@@ -67,6 +68,10 @@ def decrypt(cipher, encrypted):
         raise HealthError(Error.CONFIG) from None
 
 
+def authorization_scopes(routes_consent):
+    return (*SCOPES, LOCATION_SCOPE) if routes_consent else SCOPES
+
+
 @dataclass(frozen=True)
 class Client:
     client_id: str
@@ -88,7 +93,7 @@ class Client:
         return cls(client_id, secret, data_cipher())
 
     @sensitive_variables()
-    def flow(self, verifier, state):
+    def flow(self, verifier, state, *, routes_consent=False):
         return Flow.from_client_config(
             {"web": {
                 "client_id": self.client_id,
@@ -96,7 +101,7 @@ class Client:
                 "auth_uri": AUTH_URI,
                 "token_uri": TOKEN_URI,
             }},
-            scopes=SCOPES,
+            scopes=authorization_scopes(routes_consent),
             redirect_uri=settings.WEBAUTHN_ORIGIN + reverse("health:oauth_callback"),
             state=state,
             code_verifier=verifier,
@@ -104,15 +109,15 @@ class Client:
         )
 
     @sensitive_variables()
-    def authorization_url(self, verifier, state):
-        flow = self.flow(verifier, state)
+    def authorization_url(self, verifier, state, *, routes_consent=False):
+        flow = self.flow(verifier, state, routes_consent=routes_consent)
         with flow.oauth2session:
             url, _ = flow.authorization_url(access_type="offline", prompt="consent select_account")
         return url
 
     @sensitive_variables()
-    def authorize(self, verifier, state, code):
-        flow = self.flow(verifier, state)
+    def authorize(self, verifier, state, code, *, routes_consent=False):
+        flow = self.flow(verifier, state, routes_consent=routes_consent)
         try:
             with flow.oauth2session:
                 token = flow.fetch_token(code=code, timeout=TIMEOUT)
@@ -127,7 +132,8 @@ class Client:
             granted = token.get("scope")
             if isinstance(granted, str):
                 granted = granted.split()
-            if not isinstance(granted, (list, tuple)) or not set(SCOPES).issubset(granted):
+            required = set(authorization_scopes(routes_consent))
+            if not isinstance(granted, (list, tuple)) or not required.issubset(granted):
                 raise HealthError(Error.ACCESS)
             with requests.Session() as session:
                 google_user_id = get_json(session, access_token, "users/me/identity")["healthUserId"]

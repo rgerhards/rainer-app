@@ -1,0 +1,31 @@
+.training-sync, .training-month, .training-summary, .training-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.training-sync, .training { padding: clamp(16px, 2vw, 24px); }
+.training-sync { background: var(--mint); }
+.training-sync h2 { font-size: 1.15rem; margin-bottom: 4px; }
+.training-sync > div { flex: 1 1 340px; }
+.training-month { margin: 24px 0 16px; }
+.training-month .page-actions { align-items: center; gap: 12px; }
+.training-list { display: grid; gap: 12px; }
+.training { scroll-margin-block: 16px; overflow-wrap: anywhere; }
+.training:target { border-color: var(--focus); }
+.training h3 { font-size: 1.25rem; margin-bottom: 3px; }
+.training dl { display: flex; flex-wrap: wrap; margin: 0; gap: 12px 32px; }
+.training dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.training dt, .training p:not(.eyebrow), .training-note, .training-sync p { font-size: .9rem; color: var(--muted); }
+.training > p, .training details, .training-note { margin-top: 12px; }
+.training details { border-top: 1px solid var(--line); }
+.training summary { color: var(--green); font-weight: 650; min-height: 44px; padding-top: 12px; }
+.training img { display: block; width: 100%; max-width: 960px; height: auto; margin: 10px auto; border-radius: 12px; }
+.training-footer { margin-top: 10px; }
+.health-consent, .health-consent form, .health-consent aside { display: grid; gap: 14px; }
+.health-consent { max-width: 800px; padding: clamp(16px, 3vw, 32px); }
+.health-consent aside { background: var(--mint); border-radius: 12px; padding: 16px; }
+.health-consent ul { padding-left: 1.3em; }
+.health-consent .detail-actions { padding: 0; align-items: end; }
+.health-consent input { accent-color: var(--green); }

@@ -207,6 +207,8 @@ class ArchivePoint:
     key: str
     day: date
     payload: dict
+    route_id: str = ""
+    route_revision: str = ""
 
     @sensitive_variables()
     def encrypt(self, cipher):
@@ -257,6 +259,13 @@ def parse_point(index_secret, google_id, spec, point, start, end):
         for field in ("displayName", "exerciseType", "activeDuration", "type", "estimated", "measurementMethod"):
             if field in value:
                 payload[field] = value[field]
+        if spec.mode == "exercise":
+            metadata = value.get("exerciseMetadata") or {}
+            if isinstance(metadata, dict) and isinstance(metadata.get("hasGps"), bool):
+                payload["hasGps"] = metadata["hasGps"]
+            if payload.get("hasGps") and name and identifier.isascii() and identifier.isdigit():
+                revision = archive_key(index_secret, "route", str(value.get("updateTime") or ""))
+                return ArchivePoint(key, day, payload, identifier, revision)
         return ArchivePoint(key, day, payload)
     except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError, OverflowError):
         raise HealthError(Error.RESPONSE) from None

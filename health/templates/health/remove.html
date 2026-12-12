@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-heading"><h1>Verbindung und Daten entfernen</h1></header>
 <section class="card" aria-label="Löschung bestätigen">
-  <p>Rainer löscht die Verbindung, den Zugriffsschlüssel und das gesamte lokale Gesundheitsarchiv einschließlich deiner Gewichtsmessungen. Die Originaldaten bleiben in Google Health. Die Google-Freigabe kannst du in deinem Google-Konto widerrufen.</p>
+  <p>Rainer löscht die Verbindung, den Zugriffsschlüssel und das gesamte lokale Gesundheitsarchiv einschließlich deiner Gewichtsmessungen, Trainings und GPS-Tracks. Die Originaldaten bleiben in Google Health. Die Google-Freigabe kannst du in deinem Google-Konto widerrufen.</p>
   <div class="detail-actions">
     <form method="post" action="{% url 'health:remove' %}">
       {% csrf_token %}

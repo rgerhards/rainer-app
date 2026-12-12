@@ -180,7 +180,8 @@ def archive_charts(request):
 @login_required
 @require_safe
 def disclosure(request):
-    return render(request, "health/connect.html")
+    routes_authorized = GoogleHealthConnection.objects.filter(owner=request.user, routes_authorized=True).exists()
+    return render(request, "health/connect.html", {"routes_authorized": routes_authorized})
 
 
 @login_required
@@ -198,7 +199,8 @@ def connect(request):
 
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
-    auth_url = client.authorization_url(verifier, state)
+    routes_consent = request.POST.get("routes_consent") == "1"
+    auth_url = client.authorization_url(verifier, state, routes_consent=routes_consent)
     GoogleHealthAuthorization.objects.update_or_create(owner=request.user, defaults={
         "state_hash": digest(state),
         "session_hash": digest(request.session.session_key),
@@ -206,6 +208,7 @@ def connect(request):
         "expires_at": timezone.now() + AUTHORIZATION_LIFETIME,
         "consumed": False,
         "archive_consent": True,
+        "routes_consent": routes_consent,
     })
     response = render(request, "health/connect.html", {"auth_url": auth_url})
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -248,15 +251,21 @@ def save_connection(request, authorization, client, google_user_id, encrypted_to
         return "Dieses Rainer-Konto ist bereits mit einem anderen Google-Health-Konto verbunden."
     if connection is None:
         connection = GoogleHealthConnection(owner=request.user)
+    grant_routes = pending.routes_consent and not connection.routes_authorized
     connection.encrypted_google_user_id = client.cipher.encrypt(google_user_id.encode())
     connection.encrypted_refresh_token = encrypted_token
     connection.archive_authorized = True
+    connection.routes_authorized = pending.routes_consent
     if not connection.encrypted_archive_key:
         connection.encrypted_archive_key = client.cipher.encrypt(secrets.token_hex(32).encode())
     connection.sync_id = None
     connection.last_error = ""
     connection.retry_at = None
     connection.save()
+    if grant_routes:
+        from .exercise_routes import restart_exercise_history
+
+        restart_exercise_history(connection)
     return ""
 
 
@@ -284,7 +293,9 @@ def oauth_callback(request):
     try:
         client = Client.from_env()
         verifier = decrypt(client.cipher, authorization.encrypted_verifier)
-        google_user_id, encrypted_token = client.authorize(verifier, state, codes[0])
+        google_user_id, encrypted_token = client.authorize(
+            verifier, state, codes[0], routes_consent=authorization.routes_consent,
+        )
         error = save_connection(request, authorization, client, google_user_id, encrypted_token)
     except HealthError as exc:
         clear_attempt(authorization)
