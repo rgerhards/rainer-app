@@ -1,7 +1,7 @@
 .lunch-card { max-width: 720px; padding: 18px; }
 .lunch-card h2 { margin-bottom: 8px; }
 .lunch-card > p { margin-bottom: 12px; }
-.lunch-form { display: grid; gap: 12px; }
+.lunch-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .lunch-form label { display: block; margin-bottom: 4px; }
 .lunch-form input { max-width: 100%; }
 .lunch-form textarea { width: 100%; resize: vertical; }
