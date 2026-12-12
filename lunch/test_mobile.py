@@ -253,7 +253,7 @@ class MobileLunchTests(TestCase):
                 self.assertEqual(response.headers["Content-Type"], "application/vnd.android.package-archive")
                 self.assertEqual(b"".join(response.streaming_content), b"test package")
                 self.assertIn("no-store", response.headers["Cache-Control"])
-                response.close()
+                self.assertTrue(response.closed)
 
 
 class MobileLunchMigrationTests(TransactionTestCase):
