@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Zeitachse · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'timeline/detail.css' %}">
+{% if map_segments %}
+  <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+  <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+  <script src="{% static 'js/map-background.js' %}" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}" defer></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Zeitachse</h1>
+  <a class="button secondary" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
+</header>
+
+<section class="card timeline-day" aria-labelledby="timeline-day-heading">
+  <h2 id="timeline-day-heading"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></h2>
+  <nav class="timeline-day-navigation" aria-label="Tagesauswahl">
+    {% if previous_day %}<a class="button secondary" href="?tag={{ previous_day|date:'Y-m-d' }}" rel="prev">Vortag</a>{% endif %}
+    {% if next_day %}<a class="button secondary" href="?tag={{ next_day|date:'Y-m-d' }}" rel="next">Folgetag</a>{% endif %}
+    {% if day != today %}<a class="button secondary" href="?tag={{ today|date:'Y-m-d' }}">Heute</a>{% endif %}
+  </nav>
+  <div class="timeline-day-forms">
+    <form method="get" action="{% url 'timeline:overview' %}">
+      {{ day_form.tag.errors }}
+      {{ day_form.tag.label_tag }} {{ day_form.tag }}
+      <button class="button secondary" type="submit">Datum öffnen</button>
+    </form>
+    <form method="get" action="{% url 'timeline:overview' %}">
+      {{ month_form.monat.errors }} {{ month_form.jahr.errors }}
+      {{ month_form.monat.label_tag }} {{ month_form.monat }}
+      {{ month_form.jahr.label_tag }} {{ month_form.jahr }}
+      <button class="button secondary" type="submit">Monat öffnen</button>
+    </form>
+  </div>
+  {% if map_segments %}
+    <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
+    <div class="timeline-map-actions">
+      <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
+      <label class="checkbox" hidden>
+        <input id="timeline-map-tiles" type="checkbox" checked autocomplete="off" data-remember-background aria-describedby="timeline-map-privacy">
+        OpenStreetMap-Hintergrund
+      </label>
+    </div>
+    <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+    <p id="timeline-map-status" role="status" hidden></p>
+    {{ map_segments|json_script:"timeline-map-points" }}
+    <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>
+  {% else %}
+    <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>
+  {% endif %}
+  {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt. Die vollständigen Daten stehen unter „Einträge und Exporte“.</p>{% endif %}
+</section>
+{% endblock %}

@@ -4,8 +4,13 @@
 {% block content %}
 <h1>{% if reauth %}Anmeldung bestätigen{% else %}Anmelden{% endif %}</h1>
 <section>
-  <h2>Sicherheitsschlüssel</h2>
-  {% include "accounts/key_form.html" with purpose="login" caption="Mit Sicherheitsschlüssel anmelden" %}
+  {% if request.account.emergency %}
+    <h2>Sicherheitsschlüssel</h2>
+    {% include "accounts/key_form.html" with purpose="login" caption="Mit Sicherheitsschlüssel anmelden" hardware=True %}
+  {% else %}
+    <h2>Passkey oder Sicherheitsschlüssel</h2>
+    {% include "accounts/key_form.html" with purpose="login" caption="Mit Passkey oder Sicherheitsschlüssel anmelden" %}
+  {% endif %}
 </section>
 <section>
   <h2>Passwort und Authenticator-App</h2>

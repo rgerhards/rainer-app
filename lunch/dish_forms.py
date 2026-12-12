@@ -1,8 +1,9 @@
 from django import forms
 from django.db import IntegrityError, transaction
 
-from core.images import ACCEPT, normalize_photo
+from core.images import ACCEPT
 
+from .images import normalize_dish_photo
 from .models import Dish
 
 
@@ -44,8 +45,7 @@ class DishForm(forms.ModelForm):
     def clean_upload(self):
         upload = self.cleaned_data["upload"]
         if upload:
-            _, normalized = normalize_photo(upload)
-            return normalized
+            return normalize_dish_photo(upload)
         return None
 
     def clean(self):

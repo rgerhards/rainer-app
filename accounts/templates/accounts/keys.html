@@ -3,19 +3,24 @@
   {% for key in keys %}
   <li>
     <strong>{{ key.label }}</strong>
+    <span>{% if key.backup_eligible %}Synchronisierbarer Passkey{% else %}Sicherheitsschlüssel{% endif %}</span>
     {% if key.tested_at %}
     <span>Bestätigt</span>
     {% else %}
     <span>Registriert – Prüfung ausstehend</span>
       {% if can_test %}
-      {% include "accounts/key_form.html" with purpose="test" caption="Sicherheitsschlüssel prüfen" %}
+        {% if key.backup_eligible %}
+          {% include "accounts/key_form.html" with purpose="test" caption="Passkey prüfen" hardware=False %}
+        {% else %}
+          {% include "accounts/key_form.html" with purpose="test" caption="Sicherheitsschlüssel prüfen" hardware=True %}
+        {% endif %}
       {% endif %}
     {% endif %}
     {% if fresh %}
     <form method="post">
       {% csrf_token %}
       <input type="hidden" name="key" value="{{ key.pk }}">
-      <button type="submit" name="action" value="revoke_key">Sicherheitsschlüssel sperren</button>
+      <button type="submit" name="action" value="revoke_key">{% if key.backup_eligible %}Passkey sperren{% else %}Sicherheitsschlüssel sperren{% endif %}</button>
     </form>
     {% endif %}
   </li>

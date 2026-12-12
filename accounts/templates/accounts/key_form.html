@@ -1,10 +1,12 @@
 <form method="post" data-webauthn="{{ purpose }}"
       data-begin="{% url 'accounts:webauthn_begin' purpose %}"
-      data-complete="{% url 'accounts:webauthn_complete' purpose %}">
+      data-complete="{% url 'accounts:webauthn_complete' purpose %}"
+      {% if hardware %}data-hardware{% endif %}>
   {% csrf_token %}
   {% if purpose == 'register' %}
-  <p><label for="key-label">Name des Sicherheitsschlüssels</label>
-    <input id="key-label" name="label" maxlength="80" required></p>
+  <input type="hidden" name="kind" value="{% if hardware %}hardware{% else %}passkey{% endif %}">
+  <p><label for="{% if hardware %}key-label{% else %}passkey-label{% endif %}">{% if hardware %}Name des Sicherheitsschlüssels{% else %}Name des Passkeys{% endif %}</label>
+    <input id="{% if hardware %}key-label{% else %}passkey-label{% endif %}" name="label" maxlength="80" required></p>
   {% elif purpose == 'test' %}
   <input type="hidden" name="key" value="{{ key.pk }}">
   {% endif %}

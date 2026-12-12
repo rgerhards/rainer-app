@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import json
 
 from django.contrib.auth.decorators import login_required
@@ -5,14 +6,15 @@ from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from .forms import TimelineSearch
+from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
 from .inspect_google import SEGMENT_KINDS
-from .maps import map_segments
+from .maps import day_map_segments, map_segments, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
-from .queries import records_in_period
+from .queries import latest_map_day, records_in_period
 
 
 MAP_POINT_LIMIT = 2000
@@ -22,6 +24,49 @@ MAP_POINT_LIMIT = 2000
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
 def overview(request):
+    if request.method == "POST":
+        return _records(request)
+
+    today = timezone.localdate()
+    day_form = TimelineDay(request.GET if "tag" in request.GET else None)
+    month_submitted = "monat" in request.GET or "jahr" in request.GET
+    month_form = TimelineMonth(request.GET if month_submitted else None)
+    day = None
+    if day_form.is_bound and day_form.is_valid():
+        day = day_form.cleaned_data["tag"]
+    if month_form.is_bound and month_form.is_valid():
+        day = date(month_form.cleaned_data["jahr"], month_form.cleaned_data["monat"], 1)
+    use_default = day is None
+    if use_default:
+        latest = latest_map_day(request.user)
+        day = latest if latest and FIRST_MAP_DAY <= latest <= LAST_MAP_DAY else today
+
+    segments, limited = day_map_segments(request.user, day)
+    if use_default and latest and not segments and not limited and day > FIRST_MAP_DAY:
+        previous_day = previous_drawable_day(request.user, day)
+        if previous_day and previous_day >= FIRST_MAP_DAY:
+            day = previous_day
+            segments, limited = day_map_segments(request.user, day)
+    if not day_form.is_bound:
+        day_form = TimelineDay(initial={"tag": day})
+    if not month_form.is_bound:
+        month_form = TimelineMonth(initial={"jahr": day.year, "monat": day.month})
+    return render(request, "timeline/day.html", {
+        "day": day, "today": today, "day_form": day_form, "month_form": month_form,
+        "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
+        "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
+        "map_segments": segments, "map_is_limited": limited,
+    })
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+def records(request):
+    return _records(request)
+
+
+def _records(request):
     records = TimelineRecord.objects.filter(owner=request.user)
     filters_submitted = request.method == "POST"
     form = TimelineSearch(request.POST if filters_submitted else {})
@@ -54,7 +99,7 @@ def overview(request):
         records = records.none()
     page_number = request.POST.get("seite")
     page = Paginator(records.order_by(F("started_at").desc(nulls_last=True), "-pk"), 25).get_page(page_number)
-    return render(request, "timeline/overview.html", {
+    return render(request, "timeline/records.html", {
         "form": form, "page": page,
         "sources": TimelineSource.objects.filter(owner=request.user).defer("original").order_by("-imported_at")[:10],
     })

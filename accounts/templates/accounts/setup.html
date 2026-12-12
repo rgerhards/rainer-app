@@ -34,14 +34,18 @@
   {% endif %}
 </section>
 <section>
-  <h2>Sicherheitsschlüssel</h2>
   {% if enrollment.account.emergency %}
+  <h2>Sicherheitsschlüssel</h2>
   <p>Registriere und prüfe zwei physisch getrennte, ausschließlich für dieses Konto vorgesehene Sicherheitsschlüssel. Bewahre sie an verschiedenen Orten auf.</p>
   {% else %}
-  <p>Du kannst einen Sicherheitsschlüssel jetzt oder später unter „Kontosicherheit“ registrieren. Die separate Prüfung kannst du auch nach der Kontoaktivierung durchführen.</p>
+  <h2>Passkeys und Sicherheitsschlüssel</h2>
+  <p>Du kannst einen synchronisierbaren Passkey oder einen Sicherheitsschlüssel jetzt oder später unter „Kontosicherheit“ registrieren. Die Prüfung ist auch nach der Kontoaktivierung möglich.</p>
   {% endif %}
   {% include "accounts/keys.html" with can_test=True %}
-  {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
+  {% if not enrollment.account.emergency %}
+    {% include "accounts/key_form.html" with purpose="register" caption="Passkey registrieren" %}
+  {% endif %}
+  {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" hardware=True %}
 </section>
 {% endif %}
 {% endblock %}

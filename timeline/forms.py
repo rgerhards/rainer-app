@@ -1,4 +1,7 @@
+from datetime import date
+
 from django import forms
+from django.core.validators import MaxValueValidator, MinValueValidator
 
 
 KIND_LABELS = {
@@ -12,6 +15,27 @@ KIND_LABELS = {
     "profile": "Standortprofil",
     "unknown": "Unbekannter Datentyp",
 }
+
+
+FIRST_MAP_DAY = date(2, 1, 1)
+LAST_MAP_DAY = date(9998, 12, 31)
+MONTHS = (
+    (1, "Januar"), (2, "Februar"), (3, "März"), (4, "April"), (5, "Mai"), (6, "Juni"),
+    (7, "Juli"), (8, "August"), (9, "September"), (10, "Oktober"), (11, "November"), (12, "Dezember"),
+)
+
+
+class TimelineDay(forms.Form):
+    tag = forms.DateField(
+        label="Datum", input_formats=["%Y-%m-%d"],
+        validators=[MinValueValidator(FIRST_MAP_DAY), MaxValueValidator(LAST_MAP_DAY)],
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    )
+
+
+class TimelineMonth(forms.Form):
+    monat = forms.TypedChoiceField(label="Monat", choices=MONTHS, coerce=int)
+    jahr = forms.IntegerField(label="Jahr", min_value=FIRST_MAP_DAY.year, max_value=LAST_MAP_DAY.year)
 
 
 class TimelineSearch(forms.Form):

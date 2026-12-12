@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
@@ -23,7 +24,10 @@ def _render_overview(request, form):
     active_filter = request.GET.get("ansicht", "alle")
     if active_filter not in HISTORY_FILTERS:
         active_filter = "alle"
-    history = entries if active_filter == "alle" else repeated_meals(entries, active_filter)
+    if active_filter == "alle":
+        history = entries.annotate(has_dish_photo=Q(dish__owner=request.user, dish__photo__isnull=False))
+    else:
+        history = repeated_meals(entries, active_filter)
     return render(request, "lunch/overview.html", {
         "form": form,
         "today_entry": entries.filter(date=form.today).only("pk").first(),

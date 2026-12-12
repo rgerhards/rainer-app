@@ -35,6 +35,7 @@ class SecurityKey(models.Model):
     credential_hash = models.CharField(max_length=64, unique=True)
     credential = models.BinaryField()
     counter = models.PositiveBigIntegerField(default=0)
+    backup_eligible = models.BooleanField(default=False)
     label = models.CharField(max_length=80)
     tested_at = models.DateTimeField(null=True)
     revoked = models.BooleanField(default=False)

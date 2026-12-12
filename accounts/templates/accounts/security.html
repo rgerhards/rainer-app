@@ -4,18 +4,26 @@
 {% block content %}
 <h1>Kontosicherheit</h1>
 <section>
+  {% if request.account.emergency %}
   <h2>Sicherheitsschlüssel</h2>
-  <p>Registriere einen Sicherheitsschlüssel und prüfe ihn anschließend. Erst nach erfolgreicher Prüfung kannst du ihn zur Anmeldung verwenden.</p>
+  <p>Registriere und prüfe den Sicherheitsschlüssel, bevor du ihn zur Anmeldung verwendest.</p>
+  {% else %}
+  <h2>Passkeys und Sicherheitsschlüssel</h2>
+  <p>Für einen synchronisierbaren Passkey wähle im Browser einen Passwortmanager wie den Google Passwortmanager. Prüfe den Passkey oder Sicherheitsschlüssel nach der Registrierung, um ihn zur Anmeldung zu aktivieren.</p>
+  {% endif %}
   {% include "accounts/keys.html" with can_test=fresh %}
   {% if fresh %}
-    {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" %}
+    {% if not request.account.emergency %}
+      {% include "accounts/key_form.html" with purpose="register" caption="Passkey registrieren" %}
+    {% endif %}
+    {% include "accounts/key_form.html" with purpose="register" caption="Sicherheitsschlüssel registrieren" hardware=True %}
   {% else %}
     <p><a href="{% url 'accounts:login' %}">Für Änderungen erneut anmelden</a></p>
   {% endif %}
 </section>
 <section>
   <h2>Passwort und Authenticator-App</h2>
-  {% if yubikey_verified %}
+  {% if webauthn_verified %}
   <form method="post">
     {% csrf_token %}
     {{ password_form.as_p }}
@@ -30,7 +38,7 @@
     </form>
   {% endif %}
   {% else %}
-    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut mit Sicherheitsschlüssel anmelden</a></p>
+    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut {% if request.account.emergency %}mit Sicherheitsschlüssel{% else %}mit Passkey oder Sicherheitsschlüssel{% endif %} anmelden</a></p>
   {% endif %}
 </section>
 {% endblock %}

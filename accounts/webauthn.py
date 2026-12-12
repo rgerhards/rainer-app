@@ -46,8 +46,8 @@ REJECTION_MESSAGES = {
     "rate_limited": "Zu viele Anfragen. Bitte später erneut versuchen.",
     "invalid_label": "Gib dem Sicherheitsschlüssel einen Namen.",
     "challenge_unavailable": "Der Vorgang ist nicht mehr gültig. Bitte starte ihn erneut.",
+    "backup_eligibility": "Wähle für einen synchronisierbaren Passkey einen unterstützten Passwortmanager.",
 }
-BACKUP_FLAGS = AuthenticatorData.FLAG.BE | AuthenticatorData.FLAG.BS
 CEREMONY_ERRORS = (
     AssertionError, KeyError, TypeError, ValueError, IndexError,
     OSError, AttributeError, RecursionError, RequestDataTooBig,
@@ -140,6 +140,12 @@ def begin(request, purpose):
             label = body.get("label", "").strip()
             if not 1 <= len(label) <= 80:
                 return rejected("invalid_label")
+            kind = body.get("kind", "hardware")
+            if kind not in ("hardware", "passkey"):
+                return rejected()
+            backup_eligible = kind == "passkey"
+            if account.emergency and backup_eligible:
+                return rejected("forbidden", 403)
             keys = SecurityKey.objects.filter(revoked=False)
             if enrollment is not None:
                 keys = keys.exclude(account=account, enrollment__isnull=True)
@@ -151,9 +157,12 @@ def begin(request, purpose):
                 credentials=[AttestedCredentialData(bytes(key.credential)) for key in keys],
                 user_verification=UV_REQUIRED,
                 resident_key_requirement=ResidentKeyRequirement.REQUIRED,
-                authenticator_attachment=AuthenticatorAttachment.CROSS_PLATFORM,
+                authenticator_attachment=(
+                    None if backup_eligible else AuthenticatorAttachment.CROSS_PLATFORM
+                ),
             )
             details["label"] = label
+            details["backup_eligible"] = backup_eligible
         else:
             if purpose == "test":
                 key = candidate_keys(account, enrollment).filter(
@@ -196,18 +205,31 @@ def check_client_data(client_data):
         raise ValueError("Embedded WebAuthn is disabled.")
 
 
+def backup_eligibility(data):
+    eligible = bool(data.flags & AuthenticatorData.FLAG.BE)
+    if not eligible and data.flags & AuthenticatorData.FLAG.BS:
+        raise ValueError("Invalid credential backup flags.")
+    return eligible
+
+
 def register(account, enrollment, details, credential):
+    expected_eligibility = details.get("backup_eligible", False)
+    if account.emergency and expected_eligibility:
+        return rejected("forbidden", 403)
     response = RegistrationResponse.from_dict(credential)
     check_client_data(response.response.client_data)
     data = server().register_complete(details["state"], response)
-    hardware_key = data.credential_data
-    if data.flags & BACKUP_FLAGS or hardware_key.credential_id != response.raw_id:
-        raise ValueError("Invalid hardware credential.")
+    registered_credential = data.credential_data
+    if registered_credential.credential_id != response.raw_id:
+        raise ValueError("The credential ID does not match.")
+    eligible = backup_eligibility(data)
+    if eligible != expected_eligibility:
+        return rejected("backup_eligibility" if expected_eligibility else "rejected")
     with transaction.atomic():
         SecurityKey.objects.create(
-            account=account, enrollment=enrollment, credential=bytes(hardware_key),
-            credential_hash=digest(hardware_key.credential_id), counter=data.counter,
-            label=details["label"],
+            account=account, enrollment=enrollment, credential=bytes(registered_credential),
+            credential_hash=digest(registered_credential.credential_id), counter=data.counter,
+            label=details["label"], backup_eligible=eligible,
         )
     audit("key_registered_pending", account, account)
 
@@ -220,10 +242,16 @@ def verified_assertion(response, state, account, key):
         state, [AttestedCredentialData(bytes(key.credential))], response,
     )
     data = response.response.authenticator_data
-    if data.flags & BACKUP_FLAGS or (
+    eligible = backup_eligibility(data)
+    if eligible != key.backup_eligible or (account.emergency and eligible):
+        raise ValueError("The credential backup eligibility is invalid.")
+    # Copies of a synced credential need not share a signature counter.
+    if eligible:
+        return
+    if (
         (key.counter or data.counter) and data.counter <= key.counter
     ):
-        raise ValueError("The key counter or backup flags are invalid.")
+        raise ValueError("The key counter is invalid.")
     key.counter = data.counter
     key.save(update_fields=["counter"])
 
@@ -270,8 +298,9 @@ def resolve_login(request, details, response):
         ):
             return rejected()
         verified_assertion(response, details["state"], account, key)
-        audit("login_yubikey", account, account)
-    start_authenticated_session(request, account, "yubikey")
+        method = "passkey" if key.backup_eligible else "yubikey"
+        audit("login_passkey" if key.backup_eligible else "login_yubikey", account, account)
+    start_authenticated_session(request, account, method)
     destination = "accounts:emergency" if account.emergency else "accounts:security"
     if details["account"] is None and not account.emergency:
         return JsonResponse({"redirect": reverse(settings.LOGIN_REDIRECT_URL)})
@@ -298,7 +327,9 @@ def complete(request, purpose):
             if account is None:
                 return rejected("forbidden", 403)
             if purpose == "register":
-                register(account, enrollment, details, body["credential"])
+                failure = register(account, enrollment, details, body["credential"])
+                if failure is not None:
+                    return failure
             elif purpose == "test":
                 key = candidate_keys(account, enrollment).get(
                     pk=details["key"], tested_at__isnull=True

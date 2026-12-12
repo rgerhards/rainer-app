@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% load timeline_labels %}
-{% block title %}Zeitachse · Rainer{% endblock %}
+{% block title %}Zeitachseneinträge · Rainer{% endblock %}
 {% block content %}
-<header class="page-header"><h1>Zeitachse</h1></header>
-<form method="post" class="card" id="timeline-search">
+<header class="page-header">
+  <p><a href="{% url 'timeline:overview' %}">Tageskarte</a></p>
+  <h1>Zeitachseneinträge</h1>
+</header>
+<form action="{% url 'timeline:records' %}" method="post" class="card" id="timeline-search">
   {% csrf_token %}
   {{ form.as_p }}
   <button type="submit">Suchen</button>

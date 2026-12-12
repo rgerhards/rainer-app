@@ -6,7 +6,10 @@ class BrowserPolicy:
         response = self.get_response(request)
         map_page = (
             response.status_code == 200 and request.resolver_match is not None
-            and request.resolver_match.view_name in {"tracks:detail", "vacations:detail", "timeline:detail"}
+            and request.method in {"GET", "HEAD"}
+            and request.resolver_match.view_name in {
+                "tracks:detail", "vacations:detail", "timeline:detail", "timeline:overview",
+            }
         )
         image_sources = "'self' data:"
         if map_page:

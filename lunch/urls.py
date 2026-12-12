@@ -13,4 +13,5 @@ urlpatterns = [
     path("gerichte/<int:pk>/", dish_views.dish_detail, name="dish_detail"),
     path("gerichte/<int:pk>/bearbeiten/", dish_views.dish_edit, name="dish_edit"),
     path("gerichte/<int:pk>/foto/", dish_views.dish_photo, name="dish_photo"),
+    path("gerichte/<int:pk>/vorschau/", dish_views.dish_photo, {"thumbnail": True}, name="dish_thumbnail"),
 ]

@@ -1,3 +1,18 @@
+from datetime import time, timedelta
+from itertools import groupby
+
+from django.db.models import Exists, OuterRef
+from django.db.models.functions import Coalesce, Greatest, Least
+
+from .inspect_google import _field, _local_time, _timestamp
+from .models import TimelinePoint, TimelineRecord
+from .queries import DAY_MAP_KINDS, records_in_period
+
+
+DAY_RECORD_LIMIT = 500
+DAY_POINT_LIMIT = 5000
+
+
 def map_segments(kind, points):
     """Keep source order and avoid joining points across recording gaps."""
     segments = []
@@ -15,3 +30,112 @@ def map_segments(kind, points):
         segments[-1].append([point.latitude, point.longitude])
         previous = point
     return segments
+
+
+def _point_day(record, point):
+    if record.kind == "position":
+        return record.local_start
+    if record.kind == "activity" and point.ordinal < 2:
+        return record.local_start if point.ordinal == 0 else record.local_end
+    payload = record.payload or {}
+    if record.kind == "activity":
+        value = _field(payload, "activity", "parking", "startTime")
+    else:
+        path = payload.get("timelinePath")
+        value = _field(path[point.ordinal], "time") if isinstance(path, list) and point.ordinal < len(path) else None
+    timestamp = _timestamp(value)
+    if timestamp is not None:
+        start_offset = payload.get("startTimeTimezoneUtcOffsetMinutes")
+        end_offset = payload.get("endTimeTimezoneUtcOffsetMinutes")
+        if start_offset is None:
+            timestamp = _local_time(payload, "end", timestamp)
+        elif end_offset in (None, start_offset):
+            timestamp = _local_time(payload, "start", timestamp)
+        elif value.endswith("Z"):
+            # UTC-only point times do not identify where the recorded offset changed.
+            boundaries = [
+                (abs(timestamp - boundary), prefix)
+                for prefix, boundary in (("start", record.started_at), ("end", record.ended_at))
+                if boundary is not None
+            ]
+            if boundaries:
+                _, nearest = min(boundaries, key=lambda boundary: boundary[0])
+                timestamp = _local_time(payload, nearest, timestamp)
+        return timestamp.date()
+    if record.local_end in (None, record.local_start):
+        return record.local_start
+    if record.local_start is None:
+        return record.local_end
+    return None
+
+
+def _points_for_day(record, points, day):
+    if record.kind == "visit":
+        return points if day <= _last_visit_day(record) else ()
+    return (point for point in points if _point_day(record, point) == day)
+
+
+def _last_visit_day(record):
+    payload = record.payload or {}
+    last_day = max(day for day in (record.local_start, record.local_end) if day is not None)
+    local_end = _local_time(payload, "end", _timestamp(payload.get("endTime")))
+    # A stay ending exactly at midnight does not continue into that day.
+    if record.local_start != last_day == record.local_end and local_end is not None and local_end.time() == time.min:
+        return last_day - timedelta(days=1)
+    return last_day
+
+
+def _day_segments_for_records(owned, day):
+    has_points = Exists(TimelinePoint.objects.filter(record_id=OuterRef("pk")))
+    ids = list(owned.filter(has_points).order_by("started_at", "pk").values_list(
+        "pk", flat=True,
+    )[:DAY_RECORD_LIMIT + 1])
+    records = owned.in_bulk(ids[:DAY_RECORD_LIMIT])
+    points = list(TimelinePoint.objects.filter(record_id__in=records).order_by(
+        "record_id", "ordinal",
+    )[:DAY_POINT_LIMIT + 1])
+    segments = []
+    has_path = False
+    for record_id, group in groupby(points[:DAY_POINT_LIMIT], key=lambda point: point.record_id):
+        record = records[record_id]
+        record_segments = map_segments(record.kind, _points_for_day(record, group, day))
+        has_path |= record.kind == "timelinePath" and bool(record_segments)
+        segments.extend(record_segments)
+    return segments, len(ids) > DAY_RECORD_LIMIT or len(points) > DAY_POINT_LIMIT, has_path
+
+
+def day_map_segments(owner, day):
+    """Return bounded day geometry, separated by source record and point continuity."""
+    owned = records_in_period(TimelineRecord.objects.filter(owner=owner, kind__in=DAY_MAP_KINDS), day, day)
+    segments, limited, has_path = _day_segments_for_records(owned.exclude(kind="position"), day)
+    if not has_path:
+        locations, locations_limited, _ = _day_segments_for_records(owned.filter(kind="position").defer("payload"), day)
+        segments.extend(locations)
+        limited |= locations_limited
+    return segments, limited
+
+
+def previous_drawable_day(owner, before):
+    """Find the newest actual point date when the newest record ends on an empty day."""
+    records = TimelineRecord.objects.filter(owner=owner, kind__in=DAY_MAP_KINDS).filter(
+        Exists(TimelinePoint.objects.filter(record_id=OuterRef("pk"))),
+    ).alias(
+        first_day=Least(Coalesce("local_start", "local_end"), Coalesce("local_end", "local_start")),
+        last_day=Greatest(Coalesce("local_start", "local_end"), Coalesce("local_end", "local_start")),
+    ).filter(first_day__lt=before).order_by("-last_day", "pk")
+    latest = None
+    for record in records.iterator(chunk_size=10):
+        dates = [day for day in (record.local_start, record.local_end) if day is not None]
+        first_day, last_day = min(dates), max(dates)
+        if latest and last_day <= latest:
+            break
+        if record.kind == "visit":
+            candidate = min(_last_visit_day(record), before - timedelta(days=1))
+        else:
+            candidate = max((
+                day for point in record.points.iterator(chunk_size=250)
+                if (day := _point_day(record, point)) is not None and first_day <= day <= last_day and day < before
+            ), default=None)
+        if candidate and first_day <= candidate and (latest is None or latest < candidate):
+            latest = candidate
+    return latest

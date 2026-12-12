@@ -2,12 +2,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
+from PIL import Image
 
 from .dish_forms import DishForm
+from .images import dish_photo_variant
 from .models import Dish
 
 
@@ -59,8 +61,12 @@ def _dish_form(request, dish):
 @login_required
 @require_safe
 @never_cache
-def dish_photo(request, pk):
+def dish_photo(request, pk, *, thumbnail=False):
     dish = get_object_or_404(
         Dish.objects.only("photo"), owner=request.user, pk=pk, photo__isnull=False,
     )
-    return HttpResponse(bytes(dish.photo), content_type="image/jpeg")
+    try:
+        photo = dish_photo_variant(bytes(dish.photo), thumbnail=thumbnail)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+        raise Http404 from error
+    return HttpResponse(photo, content_type="image/jpeg")

@@ -165,7 +165,7 @@ def enrollment_ready(enrollment):
     if not enrollment.account.emergency:
         return True
     count = SecurityKey.objects.filter(
-        enrollment=enrollment, tested_at__isnull=False, revoked=False
+        enrollment=enrollment, tested_at__isnull=False, revoked=False, backup_eligible=False,
     ).count()
     return count >= enrollment.account.required_keys
 
@@ -248,8 +248,12 @@ def setup(request):
     })
 
 
+def fresh_webauthn(request, account):
+    return fresh(request, "yubikey") or (not account.emergency and fresh(request, "passkey"))
+
+
 def security_post(request, action, account, password_form, totp_form):
-    if action in {"password", "totp_start", "totp_verify"} and not fresh(request, "yubikey"):
+    if action in {"password", "totp_start", "totp_verify"} and not fresh_webauthn(request, account):
         return HttpResponseForbidden()
     if action == "password" and password_form.is_valid():
         account.user.set_password(password_form.cleaned_data["password"])
@@ -281,8 +285,12 @@ def security_post(request, action, account, password_form, totp_form):
             return HttpResponseForbidden()
         keys = account.securitykey_set.filter(enrollment__isnull=True, revoked=False)
         key = keys.filter(pk=int(key_id)).first()
+        tested_keys = keys.filter(tested_at__isnull=False)
+        if account.emergency:
+            tested_keys = tested_keys.filter(backup_eligible=False)
         if key and (not key.tested_at or fresh(request, "password_totp") or
-                    keys.filter(tested_at__isnull=False).count() > account.required_keys):
+                    (account.emergency and key.backup_eligible) or
+                    tested_keys.count() > account.required_keys):
             key.revoked = True
             key.save(update_fields=["revoked"])
             audit("key_revoked", account, account)
@@ -314,14 +322,14 @@ def security(request):
         if result is not None:
             return result
     pending = request.session.get("pending_totp")
-    yubikey_verified = fresh(request, "yubikey")
+    webauthn_verified = fresh_webauthn(request, request.account)
     return render(request, "accounts/security.html", {
         "password_form": password_form, "totp_form": totp_form,
-        "seed": totp_seed(pending.encode("ascii")) if pending and yubikey_verified else None,
+        "seed": totp_seed(pending.encode("ascii")) if pending and webauthn_verified else None,
         "keys": request.account.securitykey_set.filter(
             enrollment__isnull=True, revoked=False
         ).order_by("pk"),
-        "fresh": fresh(request), "yubikey_verified": yubikey_verified,
+        "fresh": fresh(request), "webauthn_verified": webauthn_verified,
     })
 
 

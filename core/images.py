@@ -10,7 +10,33 @@ FORMATS = ("JPEG", "PNG", "WEBP")
 ACCEPT = "image/jpeg,image/png,image/webp"
 
 
-def normalize_photo(uploaded):
+def render_jpeg(image, *, max_edge, max_bytes=None):
+    """Render a correctly oriented, metadata-free JPEG within the requested limits."""
+    oriented = ImageOps.exif_transpose(image)
+    oriented.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    if "A" in oriented.getbands() or "transparency" in oriented.info:
+        transparent = oriented.convert("RGBA")
+        rgb = Image.new("RGB", oriented.size, "white")
+        rgb.paste(transparent, mask=transparent.getchannel("A"))
+    else:
+        rgb = oriented.convert("RGB")
+    rgb.info.clear()
+
+    while True:
+        for quality in (88, 82, 75):
+            output = BytesIO()
+            rgb.save(output, format="JPEG", quality=quality, optimize=True)
+            if max_bytes is None or output.tell() <= max_bytes:
+                return output.getvalue()
+        if rgb.size == (1, 1):
+            raise ValueError("The JPEG size limit is too small")
+        rgb.thumbnail(
+            (max(1, rgb.width * 4 // 5), max(1, rgb.height * 4 // 5)),
+            Image.Resampling.LANCZOS,
+        )
+
+
+def normalize_photo(uploaded, *, max_edge=2400, max_bytes=None):
     """Return original bytes and a resized JPEG without image metadata."""
     if uploaded.size > MAX_UPLOAD_BYTES:
         raise forms.ValidationError("Das Bild darf höchstens 12 MB groß sein.")
@@ -24,17 +50,6 @@ def normalize_photo(uploaded):
             if getattr(image, "is_animated", False):
                 raise forms.ValidationError("Bitte wähle ein einzelnes Bild ohne Animation.")
 
-            oriented = ImageOps.exif_transpose(image)
-            oriented.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-            if "A" in oriented.getbands() or "transparency" in oriented.info:
-                transparent = oriented.convert("RGBA")
-                rgb = Image.new("RGB", oriented.size, "white")
-                rgb.paste(transparent, mask=transparent.getchannel("A"))
-            else:
-                rgb = oriented.convert("RGB")
-            rgb.info.clear()
-            output = BytesIO()
-            rgb.save(output, format="JPEG", quality=88, optimize=True)
-            return original, output.getvalue()
+            return original, render_jpeg(image, max_edge=max_edge, max_bytes=max_bytes)
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise forms.ValidationError("Bitte wähle eine lesbare JPEG-, PNG- oder WebP-Datei.") from error

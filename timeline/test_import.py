@@ -146,7 +146,7 @@ class TimelineImportTest(TestCase):
         self.assertEqual(locations_for_period(self.owner, local_day, local_day).get().local_start, local_day)
         self.assertFalse(locations_for_period(self.owner, DAY, DAY).exists())
 
-    def test_map_data_and_tile_permission_are_limited_to_the_detail_page(self):
+    def test_map_data_and_tile_permission_are_limited_to_map_pages(self):
         memory = {"startTime": START, "endTime": END, "timelineMemory": {}}
         self.load({"semanticSegments": [PATH, memory]})
         self.log_in(self.owner)
@@ -163,7 +163,77 @@ class TimelineImportTest(TestCase):
         detail_without_points = self.client.get(reverse("timeline:detail", args=[memory.pk]))
         self.assertNotContains(detail_without_points, 'id="timeline-map"')
         overview = self.client.get(reverse("timeline:overview"))
-        self.assertNotIn("https://tile.openstreetmap.org", overview.headers["Content-Security-Policy"])
+        self.assertIn("https://tile.openstreetmap.org", overview.headers["Content-Security-Policy"])
+        records = self.client.get(reverse("timeline:records"))
+        self.assertNotIn("https://tile.openstreetmap.org", records.headers["Content-Security-Policy"])
+
+    def test_day_map_filters_source_local_days_and_uses_raw_points_without_a_path(self):
+        start = "2026-03-14T20:50:00Z"
+        end = "2026-03-15T00:10:00Z"
+        path = {
+            "startTime": start, "endTime": end,
+            "startTimeTimezoneUtcOffsetMinutes": 120, "endTimeTimezoneUtcOffsetMinutes": 120,
+            "timelinePath": [
+                {"point": "1°, 11°", "time": start},
+                {"point": "2°, 12°", "time": "2026-03-14T22:00:00Z"},
+                {"point": "3°, 13°", "time": end},
+            ],
+        }
+        visit = VISIT | {"startTime": "2026-03-15T23:40:00+02:00", "endTime": "2026-03-16T00:00:00+02:00"}
+        later = {"position": {"LatLng": "9°, 19°", "timestamp": "2026-03-16T08:00:00+02:00"}}
+        self.load({"semanticSegments": [path, visit], "rawSignals": [POS, later]})
+        private_point = {"position": {"LatLng": "41°, 21°", "timestamp": "2026-03-17T08:00:00+02:00"}}
+        self.load({"rawSignals": [private_point]}, self.other)
+        self.log_in(self.owner)
+        overview = reverse("timeline:overview")
+        previous = self.client.get(overview, {"tag": "2026-03-14"})
+        self.assertEqual(previous.context["map_segments"], [[[1.0, 11.0]]])
+        day = self.client.get(overview, {"tag": "2026-03-15"})
+        self.assertEqual(day.context["map_segments"], [[[2.0, 12.0], [3.0, 13.0]], [[-10.05, 12.25]]])
+        self.assertContains(day, '?tag=2026-03-14" rel="prev"')
+        self.assertContains(day, '?tag=2026-03-16" rel="next"')
+        self.assertContains(day, 'id="timeline-map-tiles" type="checkbox" checked')
+        self.assertContains(day, reverse("timeline:records"))
+        self.assertIn("no-store", day.headers["Cache-Control"])
+        default = self.client.get(overview)
+        self.assertEqual(default.context["day"], date(2026, 3, 16))
+        self.assertEqual(default.context["map_segments"], [[[9.0, 19.0]]])
+        only_other = self.client.get(overview, {"tag": "2026-03-17"})
+        self.assertEqual(only_other.context["map_segments"], [])
+        self.assertNotContains(only_other, 'id="timeline-map-points"')
+
+    def test_default_uses_latest_actual_point_day_and_month_navigation(self):
+        path = PATH | {"endTime": "2026-03-20T00:00:00+02:00"}
+        self.load({"semanticSegments": [path]})
+        self.log_in(self.owner)
+        overview = reverse("timeline:overview")
+        response = self.client.get(overview)
+        self.assertEqual(response.context["day"], DAY)
+        self.assertTrue(response.context["map_segments"])
+        month = self.client.get(overview, {"monat": 2, "jahr": 2024})
+        self.assertEqual(month.context["day"], date(2024, 2, 1))
+        leap_day = self.client.get(overview, {"tag": "2024-02-29"})
+        self.assertEqual(leap_day.context["next_day"], date(2024, 3, 1))
+        invalid = self.client.get(overview, {"tag": "2025-02-29"})
+        self.assertTrue(invalid.context["day_form"].errors)
+
+    def test_day_map_handles_offset_changes_with_utc_and_local_point_times(self):
+        path = {
+            "startTime": "2026-03-14T20:00:00Z", "endTime": "2026-03-15T03:00:00Z",
+            "startTimeTimezoneUtcOffsetMinutes": 120, "endTimeTimezoneUtcOffsetMinutes": -120,
+            "timelinePath": [
+                {"point": "1°, 11°", "time": "2026-03-15T00:00:00+03:00"},
+                {"point": "2°, 12°", "time": "2026-03-14T22:30:00Z"},
+                {"point": "3°, 13°", "time": "2026-03-15T00:30:00Z"},
+            ],
+        }
+        self.load({"semanticSegments": [path]})
+        self.log_in(self.owner)
+        overview = reverse("timeline:overview")
+        first = self.client.get(overview, {"tag": "2026-03-14"})
+        second = self.client.get(overview, {"tag": "2026-03-15"})
+        self.assertEqual(first.context["map_segments"], [[[3.0, 13.0]]])
+        self.assertEqual(second.context["map_segments"], [[[1.0, 11.0], [2.0, 12.0]]])
 
     def test_large_path_map_follows_point_page_without_losing_points(self):
         path = PATH | {"timelinePath": [

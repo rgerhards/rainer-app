@@ -1,4 +1,6 @@
+from datetime import date
 from io import BytesIO
+from random import Random
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -9,7 +11,7 @@ from PIL import Image
 
 from accounts.models import Account
 
-from .models import Dish
+from .models import Dish, LunchEntry
 
 
 def _photo(color):
@@ -84,10 +86,14 @@ class DishPageTests(TestCase):
         photo.seek(0)
         self.assertEqual(self.client.post(self.create_url, {"name": "Suppe", "upload": photo}).status_code, 302)
         dish = Dish.objects.get()
+        LunchEntry.objects.create(owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Suppe")
         edit_url = reverse("lunch:dish_edit", args=[dish.pk])
         detail_url = reverse("lunch:dish_detail", args=[dish.pk])
         photo_url = reverse("lunch:dish_photo", args=[dish.pk])
+        thumbnail_url = reverse("lunch:dish_thumbnail", args=[dish.pk])
+        overview_url = reverse("lunch:overview")
         self.assertContains(self.client.get(detail_url), f'src="{photo_url}"')
+        self.assertContains(self.client.get(overview_url), f'src="{thumbnail_url}"')
         self.assertContains(self.client.get(edit_url), "Vorhandenes Foto entfernen")
         photo_response = self.client.get(photo_url)
         self.assertNotEqual(photo_response.content, original)
@@ -97,13 +103,68 @@ class DishPageTests(TestCase):
         with Image.open(BytesIO(photo_response.content)) as served:
             self.assertEqual((served.format, served.size), ("JPEG", (3, 4)))
             self.assertFalse(served.getexif())
+        thumbnail = self.client.get(thumbnail_url)
+        self.assertIn("no-store", thumbnail.headers["Cache-Control"])
+        self.assertIn("private", thumbnail.headers["Cache-Control"])
+        with Image.open(BytesIO(thumbnail.content)) as served:
+            self.assertEqual((served.format, served.size), ("JPEG", (3, 4)))
         self.assertRedirects(self.client.post(edit_url, {"name": "Rote Suppe"}), detail_url)
         self.assertEqual(self.client.get(photo_url).content, photo_response.content)
         self.assertRedirects(self.client.post(edit_url, {"name": "Suppe", "upload": _photo("blue")}), detail_url)
         self.assertNotEqual(self.client.get(photo_url).content, photo_response.content)
+        self.assertNotEqual(self.client.get(thumbnail_url).content, thumbnail.content)
         self.assertRedirects(self.client.post(edit_url, {"name": "Suppe", "remove_photo": "on"}), detail_url)
         self.assertEqual(self.client.get(photo_url).status_code, 404)
+        self.assertEqual(self.client.get(thumbnail_url).status_code, 404)
         self.assertNotContains(self.client.get(detail_url), f'src="{photo_url}"')
+        self.assertNotContains(self.client.get(overview_url), f'src="{thumbnail_url}"')
+
+    def test_existing_large_photo_is_optimized_on_request_and_retained_in_database(self):
+        size = (2400, 2048)
+        output = BytesIO()
+        Image.frombytes("RGB", size, Random(42).randbytes(size[0] * size[1] * 3)).save(
+            output, "JPEG", quality=88, optimize=True,
+        )
+        stored = output.getvalue()
+        self.assertGreater(len(stored), 600_000)
+        dish = Dish.objects.create(owner=self.owner.user, name="Pizza", photo=stored)
+        LunchEntry.objects.create(owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Pizza")
+        overview = self.client.get(reverse("lunch:overview"))
+        thumbnail_url = reverse("lunch:dish_thumbnail", args=[dish.pk])
+        self.assertContains(overview, f'src="{thumbnail_url}"')
+        for route, max_edge in (("dish_photo", 2048), ("dish_thumbnail", 96)):
+            response = self.client.get(reverse(f"lunch:{route}", args=[dish.pk]))
+            self.assertEqual(response.status_code, 200)
+            self.assertLessEqual(len(response.content), 600_000)
+            with Image.open(BytesIO(response.content)) as served:
+                self.assertEqual(served.format, "JPEG")
+                self.assertLessEqual(max(served.size), max_edge)
+        dish.refresh_from_db()
+        self.assertEqual(bytes(dish.photo), stored)
+
+        upload = SimpleUploadedFile("pizza.jpg", stored, content_type="image/jpeg")
+        self.assertEqual(self.client.post(self.create_url, {"name": "Neue Pizza", "upload": upload}).status_code, 302)
+        created = Dish.objects.get(name="Neue Pizza")
+        self.assertLessEqual(len(created.photo), 600_000)
+        with Image.open(BytesIO(created.photo)) as served:
+            self.assertLessEqual(max(served.size), 2048)
+        self.assertEqual(
+            self.client.get(reverse("lunch:dish_photo", args=[created.pk])).content,
+            bytes(created.photo),
+        )
+
+    def test_transparent_photo_is_flattened_without_enlarging_it(self):
+        output = BytesIO()
+        Image.new("RGBA", (30, 70), (0, 0, 0, 0)).save(output, "PNG")
+        upload = SimpleUploadedFile("foto.png", output.getvalue(), content_type="image/png")
+        self.assertEqual(self.client.post(self.create_url, {"name": "Pasta", "upload": upload}).status_code, 302)
+        dish = Dish.objects.get()
+        for route in ("dish_photo", "dish_thumbnail"):
+            response = self.client.get(reverse(f"lunch:{route}", args=[dish.pk]))
+            self.assertEqual(response.status_code, 200)
+            with Image.open(BytesIO(response.content)) as served:
+                self.assertEqual((served.format, served.size), ("JPEG", (30, 70)))
+                self.assertEqual(served.getpixel((0, 0)), (255, 255, 255))
 
     def test_invalid_images_do_not_replace_photo(self):
         self.client.post(self.create_url, {"name": "Suppe", "upload": _photo("red")})
@@ -125,8 +186,11 @@ class DishPageTests(TestCase):
 
     def test_other_accounts_cannot_view_or_change_dishes(self):
         dish = Dish.objects.create(owner=self.other.user, name="Privates Gericht", photo=b"jpeg")
-        urls = [reverse(f"lunch:{route}", args=[dish.pk]) for route in ("dish_detail", "dish_photo", "dish_edit")]
+        routes = ("dish_detail", "dish_photo", "dish_thumbnail", "dish_edit")
+        urls = [reverse(f"lunch:{route}", args=[dish.pk]) for route in routes]
         self.assertNotContains(self.client.get(self.list_url), dish.name)
+        LunchEntry.objects.create(owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Eigener Eintrag")
+        self.assertNotContains(self.client.get(reverse("lunch:overview")), f'src="{urls[2]}"')
         for url in urls:
             self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(urls[-1], {"name": "Geändert"}).status_code, 404)

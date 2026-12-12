@@ -339,6 +339,106 @@ class WebAuthnTests(TestCase):
                 self.assertEqual(self.complete("register", payload).status_code, 400)
         self.assertEqual(SecurityKey.objects.count(), 0)
 
+    def test_synced_passkey_can_be_registered_verified_and_used_for_login(self):
+        account = account_fixture("existing-user")
+        browser = https_client()
+        self.assertRedirects(password_login(browser, account), reverse("home"),
+                             fetch_redirect_response=False)
+        security_url = reverse("accounts:security")
+        self.assertContains(browser.get(security_url, secure=True), "Passkey registrieren")
+
+        options = self.begin("register", {"label": "Passwortmanager", "kind": "passkey"}, browser)
+        selection = options["publicKey"]["authenticatorSelection"]
+        self.assertNotIn("authenticatorAttachment", selection)
+        self.assertEqual(selection["residentKey"], "required")
+        self.assertEqual(selection["userVerification"], "required")
+
+        eligible = UP_UV | AuthenticatorData.FLAG.BE
+        backed_up = eligible | AuthenticatorData.FLAG.BS
+        response = self.complete("register", self.device.registration(options, flags=eligible), browser)
+        self.assertEqual(response.status_code, 200, response.content)
+        key = SecurityKey.objects.get(account=account)
+        self.assertTrue(key.backup_eligible)
+        self.assertIsNone(key.tested_at)
+        security = browser.get(security_url, secure=True)
+        self.assertContains(security, "Passkey prüfen")
+        self.assertContains(security, "Synchronisierbarer Passkey")
+        handle = websafe_encode(account.handle.bytes)
+
+        login_browser = https_client()
+        options = self.begin("login", browser=login_browser)
+        pending = self.device.assertion(options, counter=0, flags=backed_up, user_handle=handle)
+        self.assertEqual(self.complete("login", pending, login_browser).status_code, 400)
+        self.assertNotIn("_auth_user_id", login_browser.session)
+
+        options = self.begin("test", {"key": key.pk}, browser)
+        check = self.device.assertion(options, counter=10, flags=backed_up, user_handle=handle)
+        self.assertEqual(self.complete("test", check, browser).json(), {"redirect": reverse("accounts:login")})
+        key.refresh_from_db()
+        self.assertIsNotNone(key.tested_at)
+
+        for flags in (UP_UV, UP_UV | AuthenticatorData.FLAG.BS,
+                      AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.BE):
+            with self.subTest(flags=flags):
+                options = self.begin("login", browser=login_browser)
+                invalid = self.device.assertion(options, counter=11, flags=flags, user_handle=handle)
+                self.assertEqual(self.complete("login", invalid, login_browser).status_code, 400)
+                self.assertNotIn("_auth_user_id", login_browser.session)
+
+        # Another copy can use a smaller counter and report a changed backup state.
+        options = self.begin("login", browser=login_browser)
+        self.assertFalse(options["publicKey"].get("allowCredentials"))
+        signed = self.device.assertion(options, counter=0, flags=eligible, user_handle=handle)
+        self.assertEqual(self.complete("login", signed, login_browser).json(), {"redirect": reverse("home")})
+        self.assertEqual(login_browser.session["auth_method"], "passkey")
+        self.assertTrue(account.security_events.filter(action="login_passkey").exists())
+        self.assertContains(login_browser.get(security_url, secure=True), "Passwort ändern")
+        self.assertEqual(self.complete("login", signed, login_browser).json()["code"],
+                         "challenge_unavailable")
+
+    def test_synced_registration_rejects_a_device_bound_credential_and_invalid_backup_flags(self):
+        for flags in (UP_UV, UP_UV | AuthenticatorData.FLAG.BS,
+                      AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.BE):
+            with self.subTest(flags=flags):
+                options = self.begin("register", {"label": "Passkey", "kind": "passkey"})
+                payload = self.device.registration(options, flags=flags)
+                self.assertEqual(self.complete("register", payload).status_code, 400)
+        self.assertFalse(SecurityKey.objects.exists())
+
+    def test_emergency_account_only_accepts_device_bound_security_keys(self):
+        account = account_fixture("not-admin")
+        browser = https_client()
+        self.assertRedirects(password_login(browser, account), reverse("accounts:emergency"),
+                             fetch_redirect_response=False)
+        security = browser.get(reverse("accounts:security"), secure=True)
+        self.assertNotContains(security, "Passkey registrieren")
+        begin = browser.post(
+            reverse("accounts:webauthn_begin", args=["register"]),
+            {"label": "Passkey", "kind": "passkey"},
+            secure=True, content_type="application/json",
+        )
+        self.assertEqual(begin.status_code, 403)
+
+        flags = UP_UV | AuthenticatorData.FLAG.BE | AuthenticatorData.FLAG.BS
+        options = self.begin("register", {"label": "Schlüssel"}, browser)
+        payload = self.device.registration(options, flags=flags)
+        self.assertEqual(self.complete("register", payload, browser).status_code, 400)
+        self.assertFalse(account.securitykey_set.exists())
+
+        # Enforce the emergency policy when verifying an assertion as well.
+        SecurityKey.objects.create(
+            account=account, label="Nicht zulässiger Passkey", backup_eligible=True,
+            credential=bytes(self.device.credential_data(bytes(16))),
+            credential_hash=digest(self.device.raw_id), tested_at=timezone.now(),
+        )
+        login_browser = https_client()
+        options = self.begin("login", browser=login_browser)
+        payload = self.device.assertion(
+            options, counter=0, flags=flags, user_handle=websafe_encode(account.handle.bytes),
+        )
+        self.assertEqual(self.complete("login", payload, login_browser).status_code, 400)
+        self.assertNotIn("_auth_user_id", login_browser.session)
+
     def test_existing_key_login_preserves_backup_and_counter_checks(self):
         account = account_fixture("existing-user")
         key = SecurityKey.objects.create(

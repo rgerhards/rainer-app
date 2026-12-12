@@ -15,7 +15,7 @@
       return [latitude, wrapped];
     });
   });
-  const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: false});
+  const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: false, preferCanvas: true});
   map.attributionControl.setPrefix(false);
   const bounds = L.latLngBounds(segments.flat());
   const fitPoints = () => map.fitBounds(bounds, {padding: [24, 24], maxZoom: 16});
@@ -36,7 +36,21 @@
   const reset = document.getElementById("timeline-map-reset");
   reset.addEventListener("click", fitPoints);
   reset.hidden = false;
-  window.enableOptionalMapBackground(
-    map, document.getElementById("timeline-map-tiles"), document.getElementById("timeline-map-status"),
-  );
+  const toggle = document.getElementById("timeline-map-tiles");
+  if (toggle.hasAttribute("data-remember-background")) {
+    const preference = "timeline-day-background";
+    try {
+      toggle.checked = sessionStorage.getItem(preference) !== "off";
+      toggle.addEventListener("change", () => {
+        try {
+          sessionStorage.setItem(preference, toggle.checked ? "on" : "off");
+        } catch {
+          // The switch works on this page even when storage is disabled.
+        }
+      });
+    } catch {
+      // Use the initial checkbox state when storage is disabled.
+    }
+  }
+  window.enableOptionalMapBackground(map, toggle, document.getElementById("timeline-map-status"));
 })();
