@@ -74,6 +74,10 @@ Die Startseite zeigt den zuletzt verfügbaren deutschen Gasspeicherfüllstand un
 
 Das Einkaufsmodul unterstützt private PDF-Dateien, den JSON-Import von hier gelesenen Gmail-Bons und einen getrennten Gmail-OAuth-Abruf. Die Produktpreisliste sortiert Artikel nach beobachteter Preisänderung und führt zu Verlauf und Belegen. Unbekannte Packungsinhalte sind bei Vergleichen je Verkaufseinheit ausdrücklich gekennzeichnet.
 
+### Mobil als installierbare Web-App
+
+Die App lässt sich auf dem Telefon als Web-App installieren und zeigt zuletzt besuchte Seiten aller Module auch offline an. Im Browser bleibt sie ohne Installation voll nutzbar. Details und Hinweise für neue Module stehen in [docs/pwa.md](docs/pwa.md).
+
 ### Tests
 
 In einer getrennten Linux-Test-VM die Produktionsabhängigkeiten und die PDF-Werkzeuge wie in der Betriebsanleitung installieren. Eine eigene PostgreSQL-Testrolle mit CREATEDB verwenden, da Django für die Tests eine temporäre Datenbank anlegt. Die lokalen Umgebungsvariablen wie für die Anwendung setzen. Für isolierte Tests sind zufällig generierte Schlüssel und ein Test-Origin geeignet.
