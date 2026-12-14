@@ -6,8 +6,10 @@ URL-Präfix des Moduls offline bereit (siehe docs/pwa.md).
 """
 import hashlib
 import json
+from pathlib import Path
 
 from django.conf import settings
+from django.contrib.staticfiles import finders
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.templatetags.static import static
@@ -78,7 +80,7 @@ def _worker_config():
         "shell": shell,
         "offlinePage": reverse("pwa_offline"),
         "home": reverse("home"),
-        "loginPrefix": reverse(settings.LOGIN_URL),
+        "loginPath": reverse(settings.LOGIN_URL),
         "prefixes": list(offline_prefixes()),
         "staticPrefix": settings.STATIC_URL,
         "maxAgeDays": OFFLINE_DAYS,
@@ -92,9 +94,14 @@ def _worker_config():
 def service_worker(request):
     config = _worker_config()
     script = render_to_string("pwa/sw.js", {"config": json.dumps(config, ensure_ascii=False)})
-    # Jede Änderung an Skript, Modulliste oder statischen Dateinamen ergibt eine
+    # Jede Änderung an Skript, Modulliste oder Inhalt der App-Hülle ergibt eine
     # neue Version; der Browser installiert den Worker dann neu.
-    version = hashlib.sha256(script.encode()).hexdigest()[:12]
+    version = hashlib.sha256(script.encode())
+    for path in SHELL_ASSETS:
+        found = finders.find(path)
+        if found:
+            version.update(Path(found).read_bytes())
+    version = version.hexdigest()[:12]
     script = script.replace("__VERSION__", version)
     response = HttpResponse(script, content_type="text/javascript; charset=utf-8")
     response["Cache-Control"] = "no-cache"

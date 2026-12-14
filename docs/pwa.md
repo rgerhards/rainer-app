@@ -34,9 +34,15 @@ Seiten angemeldeter Konten.
   Eingaben bleiben im Formular stehen.
 - **Abmelden** sendet `Clear-Site-Data: "cache", "storage"` und löscht damit
   Vorrat und Worker. Leitet eine Seite online zur Anmeldung um (Sitzung
-  abgelaufen, Konto gesperrt), löscht der Worker den Vorrat ebenfalls.
-- **Updates**: Die Worker-Version ist ein Hash über Skript, Modulliste und
-  statische Dateinamen. Jede Auslieferung mit Änderungen ersetzt den Worker.
+  abgelaufen, Konto gesperrt) oder wird die Anmeldeseite geöffnet, löscht der
+  Worker den Vorrat ebenfalls. Ohne Netz bleibt der Vorrat bis zu 14 Tage auf
+  dem Gerät, auch wenn die Sitzung (8 Stunden) inzwischen abgelaufen ist; das
+  ist der Zweck des Offline-Lesens. Für besonders schützenswerte Module
+  `offline=False` setzen.
+- **Statische Dateien** kommen sofort aus dem Vorrat und werden im Hintergrund
+  aktualisiert.
+- **Updates**: Die Worker-Version ist ein Hash über Skript, Modulliste und den
+  Inhalt der App-Hülle (CSS, Skripte, Symbole). Jede Auslieferung mit Änderungen ersetzt den Worker.
 
 ## Neue Module
 

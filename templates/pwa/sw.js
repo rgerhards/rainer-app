@@ -34,7 +34,12 @@ self.addEventListener("message", event => {
   }
 });
 
+// Jede Löschung erhöht die Generation; ältere, noch laufende Schreibvorgänge
+// verwerfen ihr Ergebnis, damit nach dem Abmelden nichts zurückkehrt.
+let generation = 0;
+
 function clearPersonalData() {
+  generation += 1;
   return Promise.all([caches.delete(PAGE_CACHE), caches.delete(IMAGE_CACHE)]);
 }
 
@@ -60,13 +65,16 @@ async function prune(name, limit) {
     .map(entry => cache.delete(entry.request)));
 }
 
-async function store(name, request, response, extra = {}) {
+async function store(name, request, response, started, extra = {}) {
   const headers = new Headers(response.headers);
   headers.set("X-Rainer-Saved", String(Date.now()));
   for (const [key, value] of Object.entries(extra)) {
     headers.set(key, value);
   }
   const body = await response.blob();
+  if (started !== generation) {
+    return;
+  }
   const cache = await caches.open(name);
   await cache.put(request, new Response(body, {status: response.status, statusText: response.statusText, headers}));
 }
@@ -84,17 +92,19 @@ async function navigate(event) {
   const request = event.request;
   const url = new URL(request.url);
   const cacheable = offlineAllowed(url.pathname);
+  const started = generation;
   try {
     const response = await fetch(request);
     const final = new URL(response.url || request.url);
-    if (response.redirected && final.pathname.startsWith(CONFIG.loginPrefix)) {
-      // Sitzung abgelaufen oder beendet: keine persönlichen Daten mehr vorhalten.
+    if (final.pathname === CONFIG.loginPath) {
+      // Anmeldeseite: Sitzung abgelaufen, beendet oder Kontowechsel. Keine
+      // persönlichen Daten eines vorherigen Kontos mehr vorhalten.
       await clearPersonalData();
     } else if (cacheable && response.ok && !response.redirected
         && (response.headers.get("Content-Type") || "").startsWith("text/html")) {
       const copy = response.clone();
       event.waitUntil(copy.text().then(html => store(
-        PAGE_CACHE, request.url, new Response(html, copy),
+        PAGE_CACHE, request.url, new Response(html, copy), started,
         {"X-Rainer-Title": encodeURIComponent(pageTitle(html))},
       )));
     }
@@ -112,10 +122,16 @@ async function navigate(event) {
 
 async function image(event) {
   const request = event.request;
+  const started = generation;
   try {
     const response = await fetch(request);
-    if (response.ok && response.type === "basic") {
-      event.waitUntil(store(IMAGE_CACHE, request.url, response.clone()));
+    if (response.redirected) {
+      if (new URL(response.url).pathname === CONFIG.loginPath) {
+        await clearPersonalData();
+      }
+    } else if (response.ok && response.type === "basic"
+        && (response.headers.get("Content-Type") || "").startsWith("image/")) {
+      event.waitUntil(store(IMAGE_CACHE, request.url, response.clone(), started));
     }
     return response;
   } catch (error) {
@@ -124,17 +140,23 @@ async function image(event) {
   }
 }
 
-async function shell(request) {
-  const cached = await caches.match(request, {cacheName: SHELL_CACHE});
+// Statische Dateien: sofort aus dem Vorrat, im Hintergrund aktualisiert
+// (stale-while-revalidate), damit geänderte Dateien beim nächsten Aufruf greifen.
+async function shell(event) {
+  const request = event.request;
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(request);
+  const update = fetch(request).then(async response => {
+    if (response.ok && !response.redirected) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  });
   if (cached) {
+    event.waitUntil(update.catch(() => {}));
     return cached;
   }
-  const response = await fetch(request);
-  if (response.ok) {
-    const cache = await caches.open(SHELL_CACHE);
-    await cache.put(request, response.clone());
-  }
-  return response;
+  return update;
 }
 
 self.addEventListener("fetch", event => {
@@ -149,7 +171,7 @@ self.addEventListener("fetch", event => {
   if (request.mode === "navigate") {
     event.respondWith(navigate(event));
   } else if (url.pathname.startsWith(CONFIG.staticPrefix)) {
-    event.respondWith(shell(request));
+    event.respondWith(shell(event));
   } else if (request.destination === "image" && offlineAllowed(url.pathname)) {
     event.respondWith(image(event));
   }

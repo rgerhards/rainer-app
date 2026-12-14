@@ -50,10 +50,11 @@
 
   document.addEventListener("submit", event => {
     const form = event.target;
-    if (form.matches(".logout-form") && navigator.serviceWorker && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage("rainer:clear");
-    }
     if (navigator.onLine) {
+      if (form.matches(".logout-form") && navigator.serviceWorker && navigator.serviceWorker.controller) {
+        // Zusätzlich zu Clear-Site-Data, das nicht jeder Browser umsetzt.
+        navigator.serviceWorker.controller.postMessage("rainer:clear");
+      }
       return;
     }
     event.preventDefault();

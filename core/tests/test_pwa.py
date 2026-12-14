@@ -51,7 +51,7 @@ class PwaTests(TestCase):
         script = response.content.decode()
         self.assertNotIn("__VERSION__", script)
         config = json.loads(script.split("const CONFIG = ", 1)[1].split(";\n", 1)[0])
-        self.assertEqual(config["loginPrefix"], reverse("accounts:login"))
+        self.assertEqual(config["loginPath"], reverse("accounts:login"))
         self.assertEqual(config["prefixes"], [f"/{module.url_prefix}" for module in modules.enabled_modules()])
         self.assertNotIn("/anmeldung/", config["prefixes"])
         self.assertIn(reverse("pwa_offline"), config["shell"])
