@@ -9,7 +9,7 @@
     satellite: () => L.tileLayer(
       `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-${satelliteYear}_3857/default/g/{z}/{y}/{x}.jpg`,
       {
-        attribution: `<a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH `
+        attribution: `<a href="https://cloudless.eox.at">EOxCloudless</a> by <a href="https://eox.at">EOX IT Services GmbH</a> `
           + `(Contains modified Copernicus Sentinel data ${satelliteYear})`,
         maxNativeZoom: 15,
         maxZoom: 19,
