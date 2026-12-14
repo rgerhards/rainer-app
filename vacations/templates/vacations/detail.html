@@ -34,12 +34,9 @@
   <div class="page-actions vacation-map-actions">
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
     <button id="vacation-map-pick" class="button secondary" type="button" aria-pressed="false" hidden>Ort auf der Karte wählen</button>
-    <label class="checkbox" hidden>
-      <input id="vacation-map-tiles" type="checkbox" checked autocomplete="off" aria-describedby="vacation-map-privacy">
-      OpenStreetMap-Hintergrund
-    </label>
+    {% include "map_background.html" with control_id="vacation-map-tiles" name="vacation-map-background" describedby="vacation-map-privacy" only %}
   </div>
-  <p id="vacation-map-privacy">Der Kartenhintergrund ist standardmäßig eingeschaltet. Beim Laden der Kacheln erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+  <p id="vacation-map-privacy">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet, alternativ ein Satellitenbild von EOX (Sentinel-2). Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
   <p id="vacation-map-status" role="status" hidden></p>
   <p id="vacation-map-pick-status" role="status" hidden></p>
   {{ markers|json_script:"vacation-map-places" }}

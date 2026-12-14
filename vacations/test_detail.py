@@ -116,8 +116,8 @@ class VacationDetailTests(TestCase):
         )
         response = self.client.get(self.detail_url)
         self.assertContains(response, "Ort &lt;A&gt;")
-        self.assertContains(response, 'id="vacation-map-tiles" type="checkbox" checked')
-        self.assertContains(response, "Der Kartenhintergrund ist standardmäßig eingeschaltet.")
+        self.assertContains(response, 'id="vacation-map-tiles" data-map-background')
+        self.assertContains(response, "Standardmäßig ist die OpenStreetMap-Karte eingeschaltet")
         self.assertContains(response, "vendor/leaflet/leaflet.js")
         self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
         self.assertEqual(self.markers(response), [
@@ -204,7 +204,7 @@ class VacationDetailTests(TestCase):
         self.assertContains(response, "Google-Maps-Zeitachse")
         self.assertContains(response, "Die Karte zeigt einen Ausschnitt")
         self.assertContains(response, "vor der Reise beginnen oder danach enden")
-        self.assertContains(response, 'id="vacation-map-tiles" type="checkbox" checked')
+        self.assertContains(response, 'id="vacation-map-tiles" data-map-background')
         self.assertEqual(self.markers(response), [])
         by_url = {entry["url"]: entry for entry in self.markers(response, "vacation-map-timeline")}
         expected = {
