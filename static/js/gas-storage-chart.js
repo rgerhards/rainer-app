@@ -35,6 +35,8 @@
         `Der Füllstand lag bei ${valueLabel(first)} und ${valueLabel(last)}. Im Zeitraum schwankte er zwischen ${percent.format(min / 100)} und ${percent.format(max / 100)}.`
       );
 
+      const tone = name => getComputedStyle(canvas).getPropertyValue(name).trim();
+
       function draw() {
         const {width, height} = canvas.getBoundingClientRect();
         const scale = window.devicePixelRatio || 1;
@@ -52,8 +54,8 @@
 
         context.textBaseline = "middle";
         context.textAlign = "right";
-        context.strokeStyle = "#dce3db";
-        context.fillStyle = "#52635a";
+        context.strokeStyle = tone("--chart-grid");
+        context.fillStyle = tone("--chart-label");
         for (const tick of ticks) {
           const line = y(tick);
           context.beginPath();
@@ -69,7 +71,7 @@
         context.fillText(shortDate.format(last.time), right, height - 8);
 
         context.beginPath();
-        context.strokeStyle = "#216449";
+        context.strokeStyle = tone("--chart-series");
         context.lineWidth = 2.5;
         points.forEach(({time, value}, index) => {
           if (index && time - points[index - 1].time <= day) {
@@ -79,7 +81,7 @@
           }
         });
         context.stroke();
-        context.fillStyle = "#216449";
+        context.fillStyle = tone("--chart-series");
         points.forEach(({time, value}, index) => {
           const isolated = (index === 0 || time - points[index - 1].time > day) &&
             (index === points.length - 1 || points[index + 1].time - time > day);
@@ -94,6 +96,7 @@
       if (duration > 0) {
         canvas.closest("figure").hidden = false;
         new ResizeObserver(draw).observe(canvas);
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
       }
     }
   }

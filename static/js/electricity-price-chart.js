@@ -32,6 +32,8 @@
       });
       const decimal = new Intl.NumberFormat("de-DE", {maximumFractionDigits: 2});
 
+      const tone = name => getComputedStyle(canvas).getPropertyValue(name).trim();
+
       function draw() {
         const {width, height} = canvas.getBoundingClientRect();
         const scale = window.devicePixelRatio || 1;
@@ -50,11 +52,11 @@
         const y = value => bottom - (bottom - top) * (value - lower) / (upper - lower);
         context.textBaseline = "middle";
         context.textAlign = "right";
-        context.fillStyle = "#52635a";
+        context.fillStyle = tone("--chart-label");
 
         if (forecast) {
           let coveredUntil = start;
-          context.fillStyle = "#edf0ed";
+          context.fillStyle = tone("--chart-band");
           for (const point of points) {
             if (point.start > coveredUntil) {
               context.fillRect(x(coveredUntil), top, x(point.start) - x(coveredUntil), bottom - top);
@@ -64,13 +66,13 @@
           if (coveredUntil < end) {
             context.fillRect(x(coveredUntil), top, x(end) - x(coveredUntil), bottom - top);
           }
-          context.fillStyle = "#52635a";
+          context.fillStyle = tone("--chart-label");
         }
 
         for (let tick = lower; tick <= upper + step / 100; tick += step) {
           const value = y(tick);
           context.beginPath();
-          context.strokeStyle = Math.abs(tick) < step / 100 ? "#9aa9a0" : "#dce3db";
+          context.strokeStyle = Math.abs(tick) < step / 100 ? tone("--chart-zero") : tone("--chart-grid");
           context.moveTo(left, value);
           context.lineTo(right, value);
           context.stroke();
@@ -107,7 +109,7 @@
           } else {
             if (previous) context.stroke();
             context.beginPath();
-            context.strokeStyle = point.future ? "#52635a" : "#216449";
+            context.strokeStyle = point.future ? tone("--chart-forecast") : tone("--chart-series");
             context.setLineDash(point.future ? [5, 3] : []);
             context.moveTo(x(point.start), y(point.value));
           }
@@ -119,6 +121,7 @@
 
       canvas.closest("figure").hidden = false;
       new ResizeObserver(draw).observe(canvas);
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
     }
   }
 }

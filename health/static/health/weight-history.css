@@ -88,3 +88,7 @@
 @media (max-width: 520px) {
   .weight-chart { padding-inline: 12px; }
 }
+
+@media (prefers-color-scheme: dark) {
+  .weight-chart { --measurement-color: #8fb6ec; --average-color: #f08a80; }
+}

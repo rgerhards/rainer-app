@@ -1,8 +1,8 @@
 .timeline-map {
   height: clamp(17rem, 55vh, 30rem);
-  border: 1px solid #d5dad4;
+  border: 1px solid var(--line);
   border-radius: 0.75rem;
-  background: #e9eee9;
+  background: var(--map-placeholder);
 }
 
 .timeline-map-actions {
@@ -29,8 +29,8 @@
   vertical-align: middle;
 }
 
-.timeline-source-tracks::before { border-block-start: 4px solid #12735b; }
-.timeline-source-health::before { border-block-start: 4px dashed #7145a0; }
+.timeline-source-tracks::before { border-block-start: 4px solid var(--route-tracks, #12735b); }
+.timeline-source-health::before { border-block-start: 4px dashed var(--route-health, #7145a0); }
 
 .timeline-day-navigation,
 .timeline-day-forms,

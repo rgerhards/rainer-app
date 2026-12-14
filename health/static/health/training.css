@@ -26,7 +26,7 @@
   height: clamp(17rem, 55vh, 30rem);
   border: 1px solid var(--line);
   border-radius: 0.75rem;
-  background: #e9eee9;
+  background: var(--map-placeholder);
 }
 .training-map-actions {
   display: flex;

@@ -5,14 +5,13 @@
 .lunch-form label { display: block; margin-bottom: 4px; }
 .lunch-form input { max-width: 100%; }
 .lunch-form textarea { width: 100%; resize: vertical; }
-.lunch-navigation { margin-bottom: 12px; }
 .lunch-dish-suggestions { margin-top: 6px; }
 .lunch-dish-suggestions select { max-width: 100%; }
 .lunch-dish-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .lunch-dish-buttons .button { min-height: 44px; max-width: 100%; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lunch-history { max-width: 900px; margin-top: 28px; }
 .lunch-history h2 { margin-bottom: 10px; }
-.lunch-history .page-actions, .lunch-history-note { margin-bottom: 12px; }
+.lunch-history .page-actions, .lunch-history .segmented, .lunch-history-note { margin-bottom: 12px; }
 .lunch-history-note p { margin-bottom: 4px; }
 .lunch-entries { list-style: none; margin: 0; padding: 0; }
 .lunch-entries li {
@@ -20,11 +19,11 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px 24px;
+  gap: 10px 16px;
   padding: 14px 18px;
 }
 .lunch-entries li + li { border-top: 1px solid var(--line); }
-.lunch-entry-summary { display: flex; gap: 12px; align-items: flex-start; flex: 1 1 230px; min-width: 0; }
+.lunch-entry-summary { display: flex; gap: 12px; align-items: flex-start; flex: 1 1 11rem; min-width: 0; }
 .lunch-entry-text { min-width: 0; }
 .lunch-meal-photo { flex: none; width: 48px; height: 48px; border-radius: 6px; object-fit: cover; }
 .lunch-entries time { font-weight: 650; }
