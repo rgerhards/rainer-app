@@ -1,5 +1,8 @@
 # Betrieb der persönlichen Assistenz-App
 
+Für laufende Releases auf grfcloud gilt die [Anleitung für lokale Testbench, Merge und Deployment](RELEASE.md).
+Die folgenden manuellen Angaben beschreiben die Einrichtung.
+
 ## Containerbetrieb
 
 Das Dockerfile im Repository-Stamm erstellt das Linux-Image für den Compose-Dienst `app`. Es sammelt statische Dateien beim Build. Zur Laufzeit liefert WhiteNoise sie aus. Gunicorn lauscht innerhalb des Containers auf Port 8137 und läuft mit UID und GID 10001. Der Reverse Proxy übernimmt HTTPS und ist der einzige Zugang zum Webdienst.

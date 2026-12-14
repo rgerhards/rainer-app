@@ -446,6 +446,12 @@ class AgentTokenManagementTests(Data):
         self.assertFalse(AgentToken.objects.exists())
 
 
+class OfflineTests(Data):
+    def test_finance_pages_are_not_cached_offline(self):
+        from core.modules import offline_prefixes
+        self.assertNotIn("/geldanlagen/", offline_prefixes())
+
+
 class DashboardTests(Data):
     def test_total_card_is_opt_in(self):
         asset = self.asset()

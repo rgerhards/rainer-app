@@ -88,7 +88,10 @@ def logout_view(request):
     if request.account:
         audit("logout", request.account, request.account)
     logout(request)
-    return redirect("accounts:login")
+    response = redirect("accounts:login")
+    # Entfernt offline gespeicherte Seiten und den Service Worker der Web-App.
+    response["Clear-Site-Data"] = '"cache", "storage"'
+    return response
 
 
 def set_enrollment_session(request, enrollment):

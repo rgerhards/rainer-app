@@ -16,7 +16,7 @@ if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
 
 from .models import Vacation, VacationSource
-from .world_map import _map_data, map_for_owner
+from .world_map import HEIGHT, WIDTH, WORLD, _map_data, _render, _view, map_for_owner
 
 
 class VacationWorldMapTests(TestCase):
@@ -113,3 +113,39 @@ class VacationWorldMapTests(TestCase):
         overlap.delete()
         track.delete()
         self.assertEqual(map_for_owner(self.owner.user).track_count, 0)
+
+
+class VacationWorldMapViewTests(TestCase):
+    def assertInside(self, view, lat, lon, margin=0):
+        x, y = view.project(lat, lon)
+        self.assertTrue(margin <= x <= WIDTH - margin and margin <= y <= HEIGHT - margin, (lat, lon, x, y))
+
+    def test_view_fits_all_places_instead_of_whole_world(self):
+        places = [(51.45, 7.01), (39.57, 2.65), (60.39, 5.32)]
+        view = _view(places)
+        self.assertIsNot(view, WORLD)
+        for lat, lon in places:
+            self.assertInside(view, lat, lon, margin=40)
+        west, east = view.lon_range()
+        south, north = view.lat_range()
+        self.assertLess(east - west, 90)
+        self.assertLess(north - south, 60)
+
+    def test_single_place_is_centered_with_minimum_surroundings(self):
+        view = _view([(51.45, 7.01)])
+        self.assertEqual(view.project(51.45, 7.01), (WIDTH // 2, HEIGHT // 2))
+        west, east = view.lon_range()
+        self.assertGreaterEqual(east - west, 30)
+        self.assertLess(east - west, 60)
+
+    def test_view_stays_within_world_and_falls_back_when_places_span_it(self):
+        polar = _view([(85.0, 0.0)])
+        self.assertLessEqual(polar.lat_range()[1], 90)
+        self.assertInside(polar, 85.0, 0.0)
+        self.assertIs(_view([(-33.9, 151.2), (61.2, -149.9)]), WORLD)
+        self.assertIs(_view([]), WORLD)
+
+    def test_render_keeps_image_size_and_marks_place(self):
+        image = Image.open(BytesIO(_render([(51.45, 7.01)], [])))
+        self.assertEqual(image.size, (WIDTH, HEIGHT))
+        self.assertEqual(image.convert("RGB").getpixel((WIDTH // 2, HEIGHT // 2)), (0x94, 0x3D, 0x22))

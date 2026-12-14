@@ -3,6 +3,7 @@ from collections import defaultdict
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+from math import cos, radians
 from pathlib import Path
 
 from django.apps import apps
@@ -14,7 +15,10 @@ from .models import Vacation, VacationStop, VacationWorldMap
 
 WIDTH, HEIGHT = 960, 500
 PADDING = 12
-RENDER_VERSION = 1
+RENDER_VERSION = 2
+# Cropped views: margin around the places, and the smallest width shown so a
+# single place still has recognizable surroundings (the 110m land data is coarse).
+MARGIN_SHARE, MIN_MARGIN, MIN_WIDTH = 0.15, 2.0, 30.0
 SUMMARY_FIELDS = ("revision", "trip_count", "manual_count", "track_count")
 LAND_FILE = Path(__file__).with_name("natural-earth-110m-land.json")
 
@@ -72,38 +76,88 @@ def _map_data(owner):
     )
 
 
-def _project(lat, lon):
-    return (
-        round(PADDING + (lon + 180) * (WIDTH - 2 * PADDING) / 360),
-        round(PADDING + (90 - lat) * (HEIGHT - 2 * PADDING) / 180),
-    )
+class _View:
+    """Equirectangular view onto a section of the world, filling WIDTH x HEIGHT."""
+
+    def __init__(self, west, north, width, height, k=1.0, padding=0):
+        self.west, self.north, self.width, self.height, self.k = west, north, width, height, k
+        self.padding = padding
+        self.scale_x = (WIDTH - 2 * padding) / width
+        self.scale_y = (HEIGHT - 2 * padding) / height
+
+    def project(self, lat, lon):
+        return (
+            round(self.padding + (lon * self.k - self.west) * self.scale_x),
+            round(self.padding + (self.north - lat) * self.scale_y),
+        )
+
+    def lon_range(self):
+        return self.west / self.k, (self.west + self.width) / self.k
+
+    def lat_range(self):
+        return self.north - self.height, self.north
 
 
-@lru_cache(maxsize=1)
-def _base_map():
+WORLD = _View(-180, 90, 360, 180, padding=PADDING)
+
+
+def _view(points):
+    """Smallest view, at the image's aspect ratio, that shows all places with a margin."""
+    if not points:
+        return WORLD
+    lats = [lat for lat, _ in points]
+    lons = [lon for _, lon in points]
+    # Shrink longitudes by the cosine of the middle latitude so shapes keep their proportions.
+    k = cos(radians(max(-60.0, min(60.0, (min(lats) + max(lats)) / 2))))
+    west, east = min(lons) * k, max(lons) * k
+    south, north = min(lats), max(lats)
+    margin = max(MARGIN_SHARE * max(east - west, north - south), MIN_MARGIN)
+    width = max(east - west + 2 * margin, MIN_WIDTH)
+    height = north - south + 2 * margin
+    aspect = WIDTH / HEIGHT
+    width, height = max(width, height * aspect), max(height, width / aspect)
+    if width >= 360 * k or height >= 180:
+        return WORLD
+    center_x = min(max((west + east) / 2, -180 * k + width / 2), 180 * k - width / 2)
+    center_y = min(max((south + north) / 2, -90 + height / 2), 90 - height / 2)
+    return _View(center_x - width / 2, center_y + height / 2, width, height, k=k)
+
+
+def _grid_step(view):
+    span = view.width / view.k
+    return next(step for step in (30, 10, 5) if span / step >= 3 or step == 5)
+
+
+def _base_map(view):
     water, grid, land, shore = "#eaf3f6", "#d9e8ed", "#d1dfd3", "#9eb6ab"
     image = Image.new("RGB", (WIDTH, HEIGHT), water)
     draw = ImageDraw.Draw(image)
-    # Meridians and parallels at 30-degree intervals.
-    for lon in range(-150, 151, 30):
-        draw.line([_project(-90, lon), _project(90, lon)], fill=grid)
-    for lat in range(-60, 61, 30):
-        draw.line([_project(lat, -180), _project(lat, 180)], fill=grid)
-    for outer, *holes in json.loads(LAND_FILE.read_text(encoding="utf-8")):
-        draw.polygon([_project(lat, lon) for lon, lat in outer], fill=land, outline=shore)
+    step = _grid_step(view)
+    for lon in range(-180 + step, 180, step):
+        draw.line([view.project(-90, lon), view.project(90, lon)], fill=grid)
+    for lat in range(-90 + step, 90, step):
+        draw.line([view.project(lat, -180), view.project(lat, 180)], fill=grid)
+    for outer, *holes in _land():
+        draw.polygon([view.project(lat, lon) for lon, lat in outer], fill=land, outline=shore)
         for hole in holes:
-            draw.polygon([_project(lat, lon) for lon, lat in hole], fill=water, outline=shore)
+            draw.polygon([view.project(lat, lon) for lon, lat in hole], fill=water, outline=shore)
     return image
 
 
+@lru_cache(maxsize=1)
+def _land():
+    return json.loads(LAND_FILE.read_text(encoding="utf-8"))
+
+
 def _render(manual, track):
-    image = _base_map().copy()
+    view = _view([*manual, *track])
+    image = _base_map(view)
     draw = ImageDraw.Draw(image)
     for points, color in ((track, "#145c72"), (manual, "#943d22")):
         # Combine neighboring track endpoints at the scale of this overview.
         cells = {}
         for lat, lon in points:
-            x, y = _project(lat, lon)
+            x, y = view.project(lat, lon)
             cells.setdefault((x // 10, y // 10), (x, y))
         for x, y in cells.values():
             draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=color, outline="white", width=2)

@@ -7,11 +7,18 @@
   <meta name="theme-color" content="#ededf0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#171a1b" media="(prefers-color-scheme: dark)">
   <title>{% block title %}Rainer · Assistenz{% endblock %}</title>
+  <link rel="manifest" href="{% url 'pwa_manifest' %}">
+  <link rel="icon" href="{% static 'pwa/icon-192.png' %}" type="image/png">
+  <link rel="apple-touch-icon" href="{% static 'pwa/apple-touch-icon.png' %}">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Rainer">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
-  {% if request.user.is_authenticated %}<script src="{% static 'js/navigation.js' %}" defer></script>{% endif %}
+  {% if request.user.is_authenticated %}<script src="{% static 'js/navigation.js' %}" defer></script>
+  <script src="{% static 'js/pwa.js' %}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
 <body>
+  {% if request.user.is_authenticated %}<span id="pwa-config" hidden data-worker="{% url 'pwa_worker' %}"></span>{% endif %}
   <a class="skip-link" href="#main">Zum Inhalt</a>
   <div class="shell{% if not request.user.is_authenticated %} shell-public{% endif %}">
     <aside class="sidebar">
@@ -57,7 +64,7 @@
         <div class="sidebar-account">
           <span class="avatar" aria-hidden="true">{{ request.user.get_username|first|upper }}</span>
           <div class="account-name">{{ request.user.get_username }}</div>
-          <form method="post" action="{% url 'accounts:logout' %}">
+          <form class="logout-form" method="post" action="{% url 'accounts:logout' %}">
             {% csrf_token %}
             <button type="submit" class="logout">Abmelden</button>
           </form>

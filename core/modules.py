@@ -11,6 +11,9 @@ class Module:
     url_prefix: str
     urls: str
     dashboard_provider: str = ""
+    # Die PWA hält zuletzt besuchte Seiten des Moduls offline bereit. Module mit
+    # Daten, die nicht auf dem Telefon liegen sollen, setzen offline=False.
+    offline: bool = True
     # Rechte, die ein Agent-Zugang für dieses Modul erhalten kann: ((Schlüssel, Beschreibung), ...).
     # Schlüssel beginnen mit der Modulkennung, etwa "investments.import".
     agent_scopes: tuple = ()
@@ -22,6 +25,11 @@ def enabled_modules():
         config.assistant_module for config in apps.get_app_configs()
         if hasattr(config, "assistant_module")
     )
+
+
+def offline_prefixes():
+    """URL-Präfixe, deren Seiten der Service Worker offline vorhalten darf."""
+    return tuple(f"/{module.url_prefix}" for module in enabled_modules() if module.offline)
 
 
 def agent_scopes():

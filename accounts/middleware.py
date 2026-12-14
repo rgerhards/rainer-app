@@ -39,6 +39,9 @@ class AccountAccessMiddleware:
         # Agent-API (core.agents.agent_endpoint) prüft Token, Konto-Epoche und Ablauf selbst.
         if getattr(view, "agent_api", False):
             return None
+        if getattr(view, "account_optional", False):
+            # Manifest, Service Worker und Offline-Seite enthalten keine Kontodaten.
+            return None
 
         if request.user.is_authenticated:
             account = Account.objects.filter(user=request.user).first()

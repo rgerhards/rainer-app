@@ -31,7 +31,7 @@
       <button id="track-map-reset" class="button secondary" type="button" hidden>Strecke einpassen</button>
       {% include "map_background.html" with control_id="track-map-tiles" name="track-map-background" describedby="track-map-privacy" only %}
     </div>
-    <p id="track-map-privacy" class="track-muted">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet, alternativ ein Satellitenbild von EOX (Sentinel-2). Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+    <p id="track-map-privacy" class="track-muted">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild ist ein Satellitenbild von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="track-map-status" role="status" hidden></p>
     {{ track.segments|json_script:"track-geometry" }}
     <noscript><p>Die interaktive Streckenkarte benötigt JavaScript.</p></noscript>
