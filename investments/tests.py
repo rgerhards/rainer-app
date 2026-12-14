@@ -100,6 +100,30 @@ class PortfolioTests(Data):
         self.assertNotIn(",", drawn["y_ticks"][0]["y"])
         self.assertTrue(drawn["invested_line"])
 
+    def test_first_valuation_without_bookings_is_opening_balance(self):
+        old = self.asset(name="Altbestand")
+        Valuation.objects.create(asset=old, date=date(2025, 6, 30), value=D("10000"))
+        Valuation.objects.create(asset=old, date=date(2025, 12, 31), value=D("10500"))
+        rows = {row["year"]: row for row in Portfolio(self.user, TODAY).yearly()}
+        self.assertEqual(rows[2025]["change"], D("500"))
+        self.assertEqual(rows[2025]["net_flow"], D("10000"))
+
+    def test_value_before_first_valuation_is_invested_capital(self):
+        etf = self.asset()
+        Transaction.objects.create(asset=etf, date=date(2025, 3, 1), amount=D("1000"))
+        Valuation.objects.create(asset=etf, date=date(2026, 3, 1), value=D("1200"))
+        portfolio = Portfolio(self.user, TODAY)
+        self.assertEqual(portfolio.value_at(etf, date(2025, 12, 31)), D("1000"))
+        self.assertEqual({row["year"]: row["change"] for row in portfolio.yearly()}, {2025: D("0"), 2026: D("200")})
+
+    def test_closed_depot_counts_zero(self):
+        etf = self.asset()
+        Valuation.objects.create(asset=etf, date=date(2025, 1, 1), value=D("100"))
+        Depot.objects.filter(pk=etf.account_id).update(closed_on=date(2026, 1, 1))
+        portfolio = Portfolio(self.user, TODAY)
+        self.assertEqual(portfolio.totals().value, D("0"))
+        self.assertTrue(portfolio.positions[0].closed)
+
     def test_isin_check_digit(self):
         validate_isin("IE00B4L5Y983")
         validate_isin("DE0005140008")
@@ -286,6 +310,21 @@ class ImportTests(Data):
         ], channel="web", may_create=False)
         self.assertFalse(report.ok)
         self.assertFalse(Valuation.objects.exists())
+
+    def test_identical_bookings_in_one_file_are_kept(self):
+        self.asset(bank="comdirect", name="MSCI World")
+        row = {"typ": "buchung", "bank": "comdirect", "depot": "Depot", "anlage": "MSCI World",
+               "datum": "2026-01-02", "art": "kauf", "betrag": "50"}
+        report = importer.run_import(self.user, [row, row], channel="web")
+        self.assertEqual(report.created_transactions, 2)
+        report = importer.run_import(self.user, [row, row], channel="web")
+        self.assertEqual((report.created_transactions, report.duplicate_transactions), (0, 2))
+
+    def test_reference_with_other_data_is_a_conflict(self):
+        self.upload(self.CSV)
+        report = self.upload(self.CSV.replace(b"250,00;A1", b"260,00;A1")).context["report"]
+        self.assertEqual(len(report.conflicts), 1)
+        self.assertEqual(Transaction.objects.get().amount, D("250"))
 
     def test_value_parsing(self):
         self.assertEqual(importer.parse_decimal("1.234,5", "wert", 2), D("1234.5"))

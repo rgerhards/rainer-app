@@ -263,7 +263,7 @@ def transaction_delete(request, pk):
 @login_required
 @require_http_methods(EDIT_METHODS)
 def bulk_valuation(request):
-    assets = access.assets(request.user).filter(closed_on__isnull=True).annotate(
+    assets = access.assets(request.user).filter(closed_on__isnull=True, account__closed_on__isnull=True).annotate(
         last_date=Max("valuations__date"))
     form = BulkValuationForm(request.POST or None, assets=assets)
     if request.method == "POST" and form.is_valid():
@@ -275,7 +275,7 @@ def bulk_valuation(request):
             with transaction.atomic():
                 for asset, value in entered:
                     Valuation.objects.update_or_create(asset=asset, date=day,
-                                                       defaults={"value": value, "source": source})
+                                                       defaults={"value": value, "source": source, "quantity": None})
             messages.success(request, f"{len(entered)} Stichtagswerte zum {day:%d.%m.%Y} gespeichert.")
             return redirect(OVERVIEW)
     return render(request, "investments/bulk_valuation.html", {"form": form})
@@ -311,7 +311,7 @@ def import_view(request):
 def import_undo(request, pk):
     run = get_object_or_404(access.import_runs(request.user), pk=pk)
     removed = importer.undo(run)
-    messages.success(request, f"Import rückgängig gemacht, {removed} Einträge entfernt.")
+    messages.success(request, f"{removed} vom Import neu angelegte Einträge entfernt.")
     return redirect("investments:import")
 
 

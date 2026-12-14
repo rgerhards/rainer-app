@@ -48,7 +48,7 @@
       <tr><th scope="row"><code>isin</code></th><td>Alternativ zur Bezeichnung, bei Aktien, ETFs und Fonds empfohlen</td></tr>
       <tr><th scope="row"><code>depot_art</code>, <code>anlageklasse</code></th><td>Nur beim Neuanlegen, z. B. <code>sparvertrag</code>, <code>etf</code>, <code>gemanagter fonds</code></td></tr>
       <tr><th scope="row"><code>datum</code></th><td>Stichtag oder Buchungstag</td></tr>
-      <tr><th scope="row"><code>wert</code>, <code>stueck</code></th><td>Bei <code>wert</code>: Gesamtwert in € und optional Stückzahl</td></tr>
+      <tr><th scope="row"><code>wert</code>, <code>stueck</code></th><td>Bei <code>wert</code>: Gesamtwert in € und optional Stückzahl (Stückzahl ohne Tausenderpunkt)</td></tr>
       <tr><th scope="row"><code>art</code>, <code>betrag</code></th><td>Bei <code>buchung</code>: <code>einzahlung</code>, <code>auszahlung</code>, <code>ertrag</code> oder <code>gebuehr</code></td></tr>
       <tr><th scope="row"><code>referenz</code></th><td>Optionale Buchungskennung gegen Doppelimporte</td></tr>
       <tr><th scope="row"><code>quelle</code>, <code>notiz</code></th><td>Optional, z. B. „Depotauszug 12/2026“</td></tr>
@@ -62,6 +62,7 @@ buchung;comdirect;Depot;MSCI World ETF;IE00B4L5Y983;etf;01.12.2026;;;einzahlung;
 {% if runs %}
 <section class="card" aria-labelledby="import-history">
   <div class="card-heading"><h2 id="import-history">Letzte Importe</h2></div>
+  <p class="finance-footnote">Entfernen nimmt die von einem Import neu angelegten Werte und Buchungen zurück. Überschriebene Werte und angelegte Banken, Depots oder Anlagen bleiben bestehen.</p>
   <ul class="finance-rows">
     {% for run in runs %}
       <li class="finance-run">
@@ -72,7 +73,7 @@ buchung;comdirect;Depot;MSCI World ETF;IE00B4L5Y983;etf;01.12.2026;;;einzahlung;
         {% if run.value_count or run.transaction_count %}
         <form method="post" action="{% url 'investments:import_undo' run.pk %}">
           {% csrf_token %}
-          <button class="button subtle" type="submit">Rückgängig</button>
+          <button class="button subtle" type="submit" aria-label="Vom Import am {{ run.created_at|date:'d.m.Y H:i' }} neu angelegte Werte und Buchungen entfernen">Neue Einträge entfernen</button>
         </form>
         {% endif %}
       </li>

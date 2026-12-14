@@ -61,10 +61,11 @@ def agent_endpoint(scope):
         def wrapped(request, *args, **kwargs):
             from accounts.services import rate_limited
 
-            if rate_limited(request, "agent_api"):
-                return json_error("try_later", 429)
             token = token_from_request(request)
             if token is None:
+                # Nur Fehlversuche zählen, damit Unsinnsanfragen gültige Agenten nicht aussperren.
+                if rate_limited(request, "agent_api_invalid"):
+                    return json_error("try_later", 429)
                 return json_error("unauthorized", 401)
             if not token.has_scope(scope):
                 return json_error("forbidden", 403, f"Recht „{scope}“ fehlt.")

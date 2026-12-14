@@ -48,9 +48,7 @@ class Position:
     def gain(self):
         return self.value - self.invested + self.income if self.has_flows else None
 
-    @property
-    def closed(self):
-        return self.asset.closed_on is not None
+    closed: bool = False
 
 
 @dataclass
@@ -87,11 +85,26 @@ class Portfolio:
     def empty(self):
         return not self._values and not self._flows
 
+    @staticmethod
+    def closed_by(asset, day):
+        closed = [value for value in (asset.closed_on, asset.account.closed_on) if value]
+        return bool(closed) and min(closed) <= day
+
     def value_at(self, asset, day):
-        if asset.closed_on and asset.closed_on <= day:
+        """Letzter Stichtagswert; vor dem ersten Wert gilt das bis dahin eingezahlte Kapital."""
+        if self.closed_by(asset, day):
             return ZERO
         index = bisect_right(self._dates.get(asset.pk, []), day)
-        return self._values[asset.pk][index - 1][1] if index else ZERO
+        if index:
+            return self._values[asset.pk][index - 1][1]
+        return max(self._flows_at(asset, day)[0], ZERO)
+
+    def opening_value(self, asset, after, until):
+        """Erster Stichtagswert einer Anlage ohne Buchungen gilt als Anfangsbestand, nicht als Gewinn."""
+        if self._flows.get(asset.pk) or not self._values.get(asset.pk):
+            return ZERO
+        first_day, first_value, _ = self._values[asset.pk][0]
+        return first_value if after < first_day <= until else ZERO
 
     def _cumulative(self, asset_id):
         if asset_id not in self._cum:
@@ -125,6 +138,7 @@ class Portfolio:
         if rows:
             position.valued_on, _, position.quantity = rows[-1]
         position.value = self.value_at(asset, self.today)
+        position.closed = self.closed_by(asset, self.today)
         position.invested, position.income = self.flows_until(asset, self.today)
         position.has_flows = bool(self._flows.get(asset.pk))
         position.stale = (
@@ -207,7 +221,7 @@ class Portfolio:
             net_flow = income = ZERO
             for asset in self.assets:
                 flow, paid = self.flows_until(asset, end, after=previous_end)
-                net_flow += flow
+                net_flow += flow + self.opening_value(asset, previous_end, end)
                 income += paid
             change = end_value - start_value - net_flow + income
             base = start_value + net_flow / 2

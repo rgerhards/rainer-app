@@ -15,7 +15,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from . import access
@@ -241,6 +241,9 @@ def run_import(user, rows, *, channel, source="", token=None, may_create=True, o
                     _apply(row, resolver, run, report, overwrite, number, source)
             except ValueError as error:
                 report.errors.append({"eintrag": number, "meldung": str(error)})
+            except IntegrityError:
+                report.errors.append({"eintrag": number, "meldung":
+                                      "Gleichzeitig geänderte Daten, bitte den Import wiederholen."})
             if len(report.errors) >= 50:
                 break
         report.run_id = run.pk
@@ -274,9 +277,7 @@ def _apply(row, resolver, run, report, overwrite, number, default_source):
         elif existing.value == value and (quantity is None or existing.quantity == quantity):
             report.unchanged_values += 1
         elif overwrite:
-            existing.value, existing.source = value, source
-            if quantity is not None:
-                existing.quantity = quantity
+            existing.value, existing.source, existing.quantity = value, source, quantity
             existing.save(update_fields=["value", "quantity", "source"])
             report.updated_values += 1
         else:
@@ -290,13 +291,23 @@ def _apply(row, resolver, run, report, overwrite, number, default_source):
         raise ValueError("„art“ muss einzahlung, auszahlung, ertrag oder gebuehr sein.")
     amount = parse_decimal(row.get("betrag"), "betrag", 2)
     reference = _text(row, "referenz", 120)
-    existing = Transaction.objects.filter(asset=asset)
-    existing = existing.filter(reference=reference) if reference else existing.filter(
-        date=day, kind=TRANSACTION_KINDS[art], amount=amount)
-    if existing.exists():
+    kind = TRANSACTION_KINDS[art]
+    if reference:
+        existing = Transaction.objects.filter(asset=asset, reference=reference).first()
+        if existing and (existing.date, existing.kind, existing.amount) != (day, kind, amount):
+            report.conflicts.append({
+                "eintrag": number, "anlage": asset.name, "datum": day.isoformat(),
+                "vorhanden": f"{existing.date.isoformat()} {existing.amount}", "neu": f"Referenz {reference}",
+            })
+            return
+    else:
+        # Gleiche Buchungen innerhalb derselben Datei sind echte Wiederholungen, keine Doppelimporte.
+        existing = Transaction.objects.filter(asset=asset, date=day, kind=kind, amount=amount).exclude(
+            import_run=run).first()
+    if existing:
         report.duplicate_transactions += 1
         return
-    Transaction.objects.create(asset=asset, date=day, kind=TRANSACTION_KINDS[art], amount=amount,
+    Transaction.objects.create(asset=asset, date=day, kind=kind, amount=amount,
                                reference=reference, note=_text(row, "notiz", 200), source=source, import_run=run)
     report.created_transactions += 1
 
