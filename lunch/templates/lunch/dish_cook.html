@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Kochen: {{ dish.name }} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/dishes.css' %}"><script src="{% static 'lunch/cook-mode.js' %}" defer></script>{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'lunch:dish_detail' dish.pk %}{% if servings %}?portionen={{ servings }}{% endif %}">Zum Gericht</a>
+<header class="page-heading">
+  <h1 class="dish-name">{{ dish.name }}</h1>
+  <div class="page-actions">
+    <button class="button secondary" type="button" data-wake-lock hidden aria-pressed="false">Bildschirm anlassen</button>
+  </div>
+</header>
+<p class="dish-hint" data-wake-lock-status aria-live="polite"></p>
+<div class="cook-mode">
+  {% if ingredients %}
+    <section class="card" aria-labelledby="cook-ingredients">
+      <h2 id="cook-ingredients">Zutaten{% if servings %} für {{ servings }} Portion{{ servings|pluralize:"en" }}{% endif %}</h2>
+      <ul class="cook-list">
+        {% for item in ingredients %}
+          <li><label><input type="checkbox"> <span>{% if item.scaled %}<strong>{{ item.quantity }}</strong> {{ item.rest }}{% else %}{{ item.text }}{% endif %}</span></label></li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  {% if dish.step_lines %}
+    <section class="card" aria-labelledby="cook-steps">
+      <h2 id="cook-steps">Zubereitung</h2>
+      <ol class="cook-list cook-steps">
+        {% for step in dish.step_lines %}
+          <li><label><input type="checkbox"> <span><span class="cook-step-number">Schritt {{ forloop.counter }}</span> {{ step }}</span></label></li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -163,3 +163,29 @@ Lokaler Entwicklungsserver mit SQLite und ausschließlich synthetischen Daten
   Fokus zurück auf der Menüschaltfläche.
 - Nicht geprüft: Safari/iOS, echte Geräte, Screenreader, Gesundheitsdiagramme
   mit echten Messreihen im dunklen Erscheinungsbild.
+
+## Rezeptbibliothek am 2026-12-14
+
+Die Gerichte im Mittagessen-Modul sind zugleich die Rezepte; es gibt keine
+zweite Liste. Neu sind Zutaten (eine pro Zeile), Zubereitungsschritte,
+Portionen, Zeit, Quelle, Schlagwörter und Favoriten.
+
+- **Liste**: Suche über Name, Zutaten und Schlagwörter, `nav.segmented` für
+  Alle, Favoriten, Lange nicht gegessen und Zuletzt angelegt, Schlagwörter als
+  `.tag`-Filter mit mindestens 32 Pixeln Höhe in einer umbrechenden Zeile.
+- **Detail**: Zutaten mit Portionenrechner (Formular mit GET, funktioniert
+  ohne JavaScript; Plus/Minus als 44-Pixel-Links), nummerierte Schritte,
+  Notizen und eine Seitenkarte „Gegessen“ mit den letzten Einträgen. Auf dem
+  Telefon steht die Seitenkarte unter dem Rezept.
+- **Kochmodus**: größere Schrift, Zutaten und Schritte als abhakbare
+  Checkbox-Zeilen (48 Pixel), erledigte Zeilen werden gedämpft und
+  durchgestrichen. `cook-mode.js` hält über die Screen Wake Lock API den
+  Bildschirm an, wo der Browser das erlaubt; sonst bleibt die Schaltfläche
+  verborgen.
+- Quellen werden nur bei `http(s)://` verlinkt, mit
+  `rel="noopener noreferrer nofollow"`.
+
+Geprüft mit Chromium hell und dunkel bei 320, 390 und 1440 Pixeln über Liste,
+Suche, Detail mit Umrechnung, Kochmodus, Formular und Löschen: kein
+horizontaler Überlauf, keine JavaScript-Fehler. Nicht geprüft: Safari/iOS
+und der Wake Lock auf echten Geräten.
