@@ -21,7 +21,12 @@
 
   const readSettings = (key) => {
     try {
-      return JSON.parse(sessionStorage.getItem(key)) ?? undefined;
+      const raw = sessionStorage.getItem(key);
+      // Earlier versions stored a single choice. Keep "off" free of tile requests.
+      if (raw === "off") return {map: false, aerial: false};
+      if (raw === "satellite") return {map: false, aerial: true};
+      if (raw === "map" || raw === "on") return {map: true, aerial: false};
+      return JSON.parse(raw) ?? undefined;
     } catch {
       return undefined;
     }
@@ -49,11 +54,13 @@
     }
 
     const layers = {};
+    const failed = new Set();
     const layerFor = (kind) => {
       if (!layers[kind]) {
         layers[kind] = backgrounds[kind]();
         layers[kind].on("tileerror", () => {
           if (!map.hasLayer(layers[kind])) return;
+          failed.add(kind);
           status.textContent = "Ein Teil des Kartenhintergrunds konnte nicht geladen werden.";
           status.hidden = false;
         });
@@ -66,14 +73,15 @@
       const both = isOn("map") && isOn("aerial");
       opacityField.hidden = !both;
       opacityText.textContent = `${opacity.value} %`;
-      if (!isOn("map") && !isOn("aerial")) status.hidden = true;
       Object.keys(backgrounds).forEach((kind) => {
         if (isOn(kind)) {
           layerFor(kind).addTo(map);
         } else if (layers[kind]) {
+          failed.delete(kind);
           layers[kind].remove();
         }
       });
+      status.hidden = failed.size === 0;
       if (layers.aerial) layers.aerial.setOpacity(both ? opacity.value / 100 : 1);
       if (memoryKey) {
         storeSettings(memoryKey, {map: isOn("map"), aerial: isOn("aerial"), opacity: Number(opacity.value)});
