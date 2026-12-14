@@ -3,27 +3,77 @@
 {% block title %}Gerichte · Rainer{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'lunch:overview' %}">Zum Mittagessen</a>
+<a class="back-link" href="{% url 'lunch:overview' %}">Mittagessen</a>
 <header class="page-heading">
   <h1>Gerichte</h1>
   <div class="page-actions">
     <a class="button primary" href="{% url 'lunch:dish_create' %}">Gericht anlegen</a>
   </div>
 </header>
+
+<form method="get" class="dish-search" role="search">
+  <label for="dish-query" class="visually-hidden">Gerichte durchsuchen</label>
+  <input id="dish-query" type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Name, Zutat oder Schlagwort" autocomplete="off">
+  {% if active_view != "alle" %}<input type="hidden" name="ansicht" value="{{ active_view }}">{% endif %}
+  {% if active_tag %}<input type="hidden" name="schlagwort" value="{{ active_tag.pk }}">{% endif %}
+  <button class="button secondary" type="submit">Suchen</button>
+</form>
+
+<nav class="segmented dish-views" aria-label="Ansicht der Gerichte">
+  {% for key, label in views.items %}
+    <a href="?ansicht={{ key }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}{% if active_tag %}&amp;schlagwort={{ active_tag.pk }}{% endif %}"{% if key == active_view %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if tags %}
+  <nav class="dish-tags" aria-label="Schlagwörter">
+    {% for tag in tags %}
+      {% if tag == active_tag %}
+        <a class="tag dish-tag-active" href="?ansicht={{ active_view }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}" aria-current="true" aria-label="Filter {{ tag.name }} entfernen">{{ tag.name }} ×</a>
+      {% else %}
+        <a class="tag" href="?ansicht={{ active_view }}&amp;schlagwort={{ tag.pk }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">{{ tag.name }}</a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+{% endif %}
+
 {% if page.object_list %}
+  <p class="dish-hint">{{ page.paginator.count }} Gericht{{ page.paginator.count|pluralize:"e" }}{% if filtered %} gefunden · <a class="text-link" href="{% url 'lunch:dishes' %}">Filter zurücksetzen</a>{% endif %}</p>
   <ul class="card lunch-entries dish-list">
     {% for dish in page %}
-      <li><a class="text-link dish-name" href="{% url 'lunch:dish_detail' dish.pk %}">{{ dish.name }}</a></li>
+      <li>
+        <div class="lunch-entry-summary">
+          {% if dish.has_photo %}
+            <img class="lunch-meal-photo" src="{% url 'lunch:dish_thumbnail' dish.pk %}" width="48" height="48" alt="" loading="lazy" decoding="async">
+          {% endif %}
+          <div class="lunch-entry-text">
+            <a class="text-link dish-name" href="{% url 'lunch:dish_detail' dish.pk %}">{{ dish.name }}</a>{% if dish.favorite %} <span class="dish-favorite-mark" title="Favorit"><span class="visually-hidden">Favorit</span></span>{% endif %}
+            <p class="dish-list-meta">
+              {% if dish.total_minutes %}<span>{{ dish.total_minutes }} Min.</span>{% endif %}
+              {% if dish.eaten_count %}<span>{{ dish.eaten_count }}-mal gegessen, zuletzt {{ dish.last_eaten|date:"d.m.Y" }}</span>{% else %}<span>noch nicht gegessen</span>{% endif %}
+            </p>
+            {% if dish.tags.all %}
+              <p class="dish-list-tags">{% for tag in dish.tags.all %}<span class="tag">{{ tag.name }}</span> {% endfor %}</p>
+            {% endif %}
+          </div>
+        </div>
+      </li>
     {% endfor %}
   </ul>
   {% if page.has_other_pages %}
     <nav class="page-actions lunch-pagination" aria-label="Gerichteseiten">
-      {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number }}">Zurück</a>{% endif %}
+      {% if page.has_previous %}<a class="button secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}seite={{ page.previous_page_number }}">Zurück</a>{% endif %}
       <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number }}">Weiter</a>{% endif %}
+      {% if page.has_next %}<a class="button secondary" href="?{% if page_query %}{{ page_query }}&amp;{% endif %}seite={{ page.next_page_number }}">Weiter</a>{% endif %}
     </nav>
   {% endif %}
+{% elif filtered %}
+  <p>Keine passenden Gerichte. <a class="text-link" href="{% url 'lunch:dishes' %}">Filter zurücksetzen</a></p>
 {% else %}
   <p>Noch keine Gerichte vorhanden.</p>
 {% endif %}
+
+<nav class="page-actions dish-footer" aria-label="Weitere Aktionen">
+  <a class="button subtle" href="{% url 'lunch:dish_export_all' %}" download>Alle Rezepte exportieren</a>
+</nav>
 {% endblock %}
