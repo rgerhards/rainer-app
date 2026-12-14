@@ -3,7 +3,7 @@
   <h2 id="vacation-world-map-heading">Weltkarte</h2>
   <figure>
     <img src="{% url 'vacations:world_map_image' world_map.revision %}" width="960" height="500"
-         alt="Weltkarte mit den belegten Orten deiner Reisen">
+         alt="Kartenausschnitt mit den belegten Orten deiner Reisen">
     <figcaption>
       <strong>{{ world_map.manual_count|add:world_map.track_count }} von {{ world_map.trip_count }} Reisen mit Ortsbeleg</strong>
       <span class="vacation-map-legend">
