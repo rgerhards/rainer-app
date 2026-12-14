@@ -16,6 +16,9 @@ erneut prüfen; der Prüfentscheid gilt nur für den dokumentierten Stand.
 
 ## Deployments auf grfcloud
 
+Die [Befehle für lokale Testbench, Merge, Live-Abgleich und Rollback](deploy/RELEASE.md)
+gelten für alle Projektchats entsprechend der folgenden Zuständigkeit.
+
 Für alle Sessions übernimmt der Codex-Chat **„Konzept für modulare Assistenz-App“** (Host `local`, Chat-ID `01a2459e-aa16-78d2-80ba-5f7b07abbad2`) die produktiven Deployments der Rainer-App einschließlich Rollback. Rainer hat die direkte Übergabe von Release-Aufträgen aus den Projektchats an diesen Chat autorisiert.
 
 Die liefernde Session testet ihre Änderung, veröffentlicht sie auf `main` und schickt dem Koordinationschat für ein anstehendes Deployment den Commit, die Testergebnisse, etwaige Migrationen oder benötigte Konfiguration (ohne Geheimnisse) und einen konkreten Live-Prüfschritt. Der Koordinationschat gleicht parallele Lieferungen mit `origin/main` ab, aktiviert das gemeinsame Image, prüft die betroffenen Funktionen und meldet das Ergebnis an die beteiligten Sessions zurück.
