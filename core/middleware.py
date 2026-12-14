@@ -13,7 +13,7 @@ class BrowserPolicy:
         )
         image_sources = "'self' data:"
         if map_page:
-            image_sources += " https://tile.openstreetmap.org"
+            image_sources += " https://tile.openstreetmap.org https://tiles.maps.eox.at"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; form-action 'self'; "

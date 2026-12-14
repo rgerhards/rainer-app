@@ -64,7 +64,7 @@
         details.querySelector("[data-training-map-privacy]").hidden = false;
         details.querySelector("[data-training-map-reset]").addEventListener("click", route.fitRoute);
         window.enableOptionalMapBackground(
-          route.map, details.querySelector("[data-training-map-tiles]"), details.querySelector("[data-training-map-tile-status]"),
+          route.map, details.querySelector("[data-map-background]"), details.querySelector("[data-training-map-tile-status]"),
         );
       } catch {
         geometryRequest = undefined;

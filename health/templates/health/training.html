@@ -82,12 +82,9 @@
             <p data-training-map-status role="status" hidden></p>
             <div class="training-map-actions" data-training-map-actions hidden>
               <button class="button secondary" data-training-map-reset type="button">Strecke einpassen</button>
-              <label class="checkbox" hidden>
-                <input type="checkbox" data-training-map-tiles checked autocomplete="off" aria-describedby="route-privacy-{{ row.pk }}">
-                OpenStreetMap-Hintergrund
-              </label>
+              {% include "map_background.html" with name="route-background-" describedby="route-privacy-" suffix=row.pk only %}
             </div>
-            <p data-training-map-privacy id="route-privacy-{{ row.pk }}" hidden>Beim Laden des Kartenhintergrunds erhält OpenStreetMap deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+            <p data-training-map-privacy id="route-privacy-{{ row.pk }}" hidden>Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap oder für Satellitenbilder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
             <p data-training-map-tile-status role="status" hidden></p>
             <p data-training-map-sampled hidden>Bei langen Strecken zeigt die Karte eine Auswahl der Punkte. Der TCX-Download enthält die vollständige Aufzeichnung.</p>
             <noscript><img src="{% url 'health:route_preview' row.pk %}" loading="lazy" width="960" height="480" alt="Streckenskizze mit Start in Grün und Ziel in Orange"></noscript>

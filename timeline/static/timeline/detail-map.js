@@ -48,20 +48,5 @@
   reset.addEventListener("click", fitPoints);
   reset.hidden = false;
   const toggle = document.getElementById("timeline-map-tiles");
-  if (toggle.hasAttribute("data-remember-background")) {
-    const preference = "timeline-day-background";
-    try {
-      toggle.checked = sessionStorage.getItem(preference) !== "off";
-      toggle.addEventListener("change", () => {
-        try {
-          sessionStorage.setItem(preference, toggle.checked ? "on" : "off");
-        } catch {
-          // The switch works on this page even when storage is disabled.
-        }
-      });
-    } catch {
-      // Use the initial checkbox state when storage is disabled.
-    }
-  }
   window.enableOptionalMapBackground(map, toggle, document.getElementById("timeline-map-status"));
 })();

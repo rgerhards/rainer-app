@@ -154,8 +154,8 @@ class TimelineImportTest(TestCase):
         detail = self.client.get(reverse("timeline:detail", args=[path.pk]))
         self.assertEqual(detail.context["map_segments"], [[[-10.05, 12.25], [-10.0, 12.26]]])
         self.assertContains(detail, 'id="timeline-map-points"')
-        self.assertContains(detail, 'id="timeline-map-tiles" type="checkbox" checked')
-        self.assertContains(detail, "Der Kartenhintergrund ist standardmäßig eingeschaltet.")
+        self.assertContains(detail, 'id="timeline-map-tiles" data-map-background')
+        self.assertContains(detail, "Standardmäßig ist die OpenStreetMap-Karte eingeschaltet")
         self.assertContains(detail, "2026-03-14 22:10:00")
         self.assertIn("https://tile.openstreetmap.org", detail.headers["Content-Security-Policy"])
         self.assertNotContains(detail, "https://tile.openstreetmap.org")
@@ -166,6 +166,7 @@ class TimelineImportTest(TestCase):
         self.assertIn("https://tile.openstreetmap.org", overview.headers["Content-Security-Policy"])
         records = self.client.get(reverse("timeline:records"))
         self.assertNotIn("https://tile.openstreetmap.org", records.headers["Content-Security-Policy"])
+        self.assertNotIn("https://tiles.maps.eox.at", records.headers["Content-Security-Policy"])
 
     def test_day_map_filters_source_local_days_and_uses_raw_points_without_a_path(self):
         start = "2026-03-14T20:50:00Z"
@@ -192,7 +193,7 @@ class TimelineImportTest(TestCase):
         self.assertEqual(day.context["map_segments"], [[[2.0, 12.0], [3.0, 13.0]], [[-10.05, 12.25]]])
         self.assertContains(day, '?tag=2026-03-14" rel="prev"')
         self.assertContains(day, '?tag=2026-03-16" rel="next"')
-        self.assertContains(day, 'id="timeline-map-tiles" type="checkbox" checked')
+        self.assertContains(day, 'id="timeline-map-tiles" data-map-background')
         self.assertContains(day, reverse("timeline:records"))
         self.assertIn("no-store", day.headers["Cache-Control"])
         default = self.client.get(overview)

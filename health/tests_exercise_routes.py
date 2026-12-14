@@ -92,7 +92,7 @@ class WorkoutTests(TestCase):
         result = self.client.get(self.list_url, secure=True)
         for text in ("Wandern", "Yoga", "52,5 min", "4,5 km", preview, download, geometry):
             self.assertContains(result, text)
-        self.assertContains(result, "data-training-map-tiles checked")
+        self.assertContains(result, 'value="map" checked')
         self.assertIn("https://tile.openstreetmap.org", result.headers["Content-Security-Policy"])
         self.assertNotContains(result, "8123456789")
         self.assertNotContains(result, "LatitudeDegrees")
