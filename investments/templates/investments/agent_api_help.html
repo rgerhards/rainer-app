@@ -1,0 +1,9 @@
+<details class="card agent-help-card">
+  <summary>Schnittstelle der Geldanlagen</summary>
+  <p>Anfragen tragen den Kopf <code>Authorization: Bearer &lt;Token&gt;</code>.</p>
+  <ul>
+    <li><code>GET {{ request.scheme }}://{{ request.get_host }}{% url 'investments:agent_positions' %}</code> liefert Banken, Depots und Anlagen mit ISIN und letztem Stichtag (Leserecht).</li>
+    <li><code>POST {{ request.scheme }}://{{ request.get_host }}{% url 'investments:agent_import' %}</code> mit <code>Content-Type: application/json</code> nimmt Einträge im <a class="text-link" href="{% url 'investments:import' %}">Importformat</a> an (Importrecht). Zusätzlich <code>"nur_pruefen": true</code> für einen Probelauf und <code>"ueberschreiben": true</code>, um abweichende Stichtagswerte zu ersetzen.</li>
+  </ul>
+  <p>Die Antwort nennt neue, geänderte und doppelte Einträge, Konflikte und Fehler. Bei einem Fehler wird nichts gespeichert (Status 422). Jeder Import erscheint unter „Letzte Importe“ und lässt sich dort rückgängig machen.</p>
+</details>

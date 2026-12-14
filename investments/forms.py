@@ -1,0 +1,208 @@
+import calendar
+
+from django import forms
+from django.utils import timezone
+
+from . import access
+from .importer import MAX_BYTES
+from .models import Depot, Asset, Institution, Transaction, Valuation
+
+DATE = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+MONEY = {"inputmode": "decimal", "step": "0.01", "min": "0"}
+
+
+class OwnedForm(forms.ModelForm):
+    """ModelForm mit festem Eigentümer; Auswahllisten zeigen nur eigene Objekte."""
+
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+        if hasattr(self.instance, "owner_id") and not self.instance.owner_id:
+            self.instance.owner = user
+
+
+class InstitutionForm(OwnedForm):
+    class Meta:
+        model = Institution
+        fields = ["name", "notes"]
+        widgets = {"notes": forms.Textarea(attrs={"rows": 3})}
+
+    def clean_name(self):
+        name = self.cleaned_data["name"].strip()
+        if access.institutions(self.user).filter(name__iexact=name).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Diese Bank ist bereits angelegt.")
+        return name
+
+
+class DepotForm(OwnedForm):
+    class Meta:
+        model = Depot
+        fields = ["institution", "name", "kind", "closed_on", "notes"]
+        widgets = {"closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["institution"].queryset = access.institutions(self.user)
+        self.fields["institution"].empty_label = None
+
+
+class AssetForm(OwnedForm):
+    class Meta:
+        model = Asset
+        fields = ["account", "name", "asset_class", "isin", "monthly_rate", "closed_on", "notes"]
+        widgets = {
+            "closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3}),
+            "monthly_rate": forms.NumberInput(attrs=MONEY),
+            "isin": forms.TextInput(attrs={"autocapitalize": "characters", "spellcheck": "false"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["account"].queryset = access.depots(self.user)
+        self.fields["account"].empty_label = None
+
+    def clean_isin(self):
+        return self.cleaned_data["isin"].strip().upper()
+
+
+class ValuationForm(forms.ModelForm):
+    class Meta:
+        model = Valuation
+        fields = ["date", "value", "quantity", "source"]
+        widgets = {"date": DATE, "value": forms.NumberInput(attrs=MONEY),
+                   "quantity": forms.NumberInput(attrs={"inputmode": "decimal", "step": "any", "min": "0"})}
+
+    def __init__(self, *args, asset, **kwargs):
+        self.asset = asset
+        super().__init__(*args, **kwargs)
+        self.instance.asset = asset
+        if not self.instance.pk:
+            self.initial.setdefault("date", timezone.localdate())
+
+    def clean_date(self):
+        day = self.cleaned_data["date"]
+        if day > timezone.localdate():
+            raise forms.ValidationError("Der Stichtag darf nicht in der Zukunft liegen.")
+        if Valuation.objects.filter(asset=self.asset, date=day).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Für diesen Tag gibt es bereits einen Wert.")
+        return day
+
+
+def add_months(day, months):
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    return day.replace(year=year, month=month, day=min(day.day, calendar.monthrange(year, month)[1]))
+
+
+class TransactionForm(forms.ModelForm):
+    repeat_until = forms.DateField(
+        label="Monatlich wiederholen bis (optional)", required=False, widget=DATE,
+        help_text="Für Sparpläne: legt bis zu diesem Datum je Monat eine gleiche Buchung an.",
+    )
+
+    class Meta:
+        model = Transaction
+        fields = ["date", "kind", "amount", "note", "reference"]
+        widgets = {"date": DATE, "amount": forms.NumberInput(attrs=MONEY)}
+
+    def __init__(self, *args, asset, **kwargs):
+        self.asset = asset
+        super().__init__(*args, **kwargs)
+        self.instance.asset = asset
+        if self.instance.pk:
+            del self.fields["repeat_until"]
+        else:
+            self.initial.setdefault("date", timezone.localdate())
+            if asset.monthly_rate:
+                self.initial.setdefault("amount", asset.monthly_rate)
+
+    def clean_reference(self):
+        reference = self.cleaned_data["reference"].strip()
+        if reference and Transaction.objects.filter(asset=self.asset, reference=reference).exclude(
+                pk=self.instance.pk).exists():
+            raise forms.ValidationError("Diese Referenz ist bei der Anlage schon vorhanden.")
+        return reference
+
+    def clean(self):
+        cleaned = super().clean()
+        day, until = cleaned.get("date"), cleaned.get("repeat_until")
+        today = timezone.localdate()
+        if day and day > today:
+            self.add_error("date", "Das Datum darf nicht in der Zukunft liegen.")
+        if day and until:
+            if until <= day:
+                self.add_error("repeat_until", "Das Enddatum muss nach dem ersten Datum liegen.")
+            elif until > today:
+                self.add_error("repeat_until", "Künftige Raten bitte erst bei Ausführung erfassen.")
+            elif self.repeat_dates(day, until)[600:]:
+                self.add_error("repeat_until", "Höchstens 50 Jahre auf einmal.")
+            elif cleaned.get("reference"):
+                self.add_error("reference", "Wiederholte Buchungen können keine gemeinsame Referenz haben.")
+        return cleaned
+
+    @staticmethod
+    def repeat_dates(first, until):
+        dates, months = [], 0
+        while (day := add_months(first, months)) <= until and len(dates) <= 600:
+            dates.append(day)
+            months += 1
+        return dates
+
+    def save_all(self):
+        until = self.cleaned_data.get("repeat_until")
+        if not until:
+            return [self.save()]
+        created = []
+        for day in self.repeat_dates(self.cleaned_data["date"], until):
+            exists = Transaction.objects.filter(asset=self.asset, date=day, kind=self.cleaned_data["kind"],
+                                                amount=self.cleaned_data["amount"]).exists()
+            if not exists:
+                created.append(Transaction.objects.create(
+                    asset=self.asset, date=day, kind=self.cleaned_data["kind"], amount=self.cleaned_data["amount"],
+                    note=self.cleaned_data["note"],
+                ))
+        return created
+
+
+class BulkValuationForm(forms.Form):
+    """Ein Stichtag, je offener Anlage ein optionales Wertfeld."""
+
+    date = forms.DateField(label="Stichtag", widget=DATE)
+    source = forms.CharField(label="Quelle (optional)", max_length=160, required=False,
+                             help_text="Zum Beispiel „Depotauszug 12/2026“.")
+
+    def __init__(self, *args, assets, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.setdefault("date", timezone.localdate())
+        self.assets = list(assets)
+        for asset in self.assets:
+            self.fields[f"asset_{asset.pk}"] = forms.DecimalField(
+                label=asset.name, required=False, min_value=0, max_digits=14, decimal_places=2,
+                widget=forms.NumberInput(attrs=MONEY),
+            )
+
+    def clean_date(self):
+        day = self.cleaned_data["date"]
+        if day > timezone.localdate():
+            raise forms.ValidationError("Der Stichtag darf nicht in der Zukunft liegen.")
+        return day
+
+    def rows(self):
+        return [(asset, self[f"asset_{asset.pk}"]) for asset in self.assets]
+
+    def entered(self):
+        return [(asset, self.cleaned_data[f"asset_{asset.pk}"]) for asset in self.assets
+                if self.cleaned_data.get(f"asset_{asset.pk}") is not None]
+
+
+class ImportForm(forms.Form):
+    upload = forms.FileField(label="CSV- oder JSON-Datei", widget=forms.FileInput(
+        attrs={"accept": ".csv,.json,text/csv,application/json"}))
+    overwrite = forms.BooleanField(label="Abweichende vorhandene Stichtagswerte überschreiben", required=False)
+    dry_run = forms.BooleanField(label="Nur prüfen, nichts speichern", required=False, initial=True)
+
+    def clean_upload(self):
+        upload = self.cleaned_data["upload"]
+        if upload.size > MAX_BYTES:
+            raise forms.ValidationError("Die Datei ist größer als 2 MB.")
+        return upload

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Agent-Zugänge · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/agent-tokens.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Agent-Zugänge</h1></header>
+
+<section class="card agent-intro">
+  <p>Ein Agent, etwa ein Browser-Agent, der Bankseiten oder PDF-Auszüge ausliest, kann über eine Schnittstelle Daten an Module liefern. Jeder Zugang hat nur die gewählten Rechte, läuft ab und lässt sich jederzeit widerrufen. Ein Passwort- oder Faktorwechsel macht alle Zugänge ungültig. Zugangsdaten zu Banken oder anderen Diensten erhält die App dabei nie.</p>
+</section>
+
+{% if new_token %}
+<section class="card agent-new" role="status" aria-labelledby="agent-new">
+  <h2 id="agent-new">Neuer Zugang</h2>
+  <p>Das Token wird nur jetzt angezeigt. Gib es dem Agenten und bewahre es nicht im Klartext auf.</p>
+  <code class="agent-token">{{ new_token }}</code>
+</section>
+{% endif %}
+
+{% if tokens %}
+<section class="card" aria-labelledby="agent-list">
+  <div class="card-heading"><h2 id="agent-list">Eingerichtete Zugänge</h2></div>
+  <ul class="agent-rows">
+    {% for token, scopes in tokens %}
+      <li>
+        <div>
+          <strong>{{ token.name }}{% if token.expires_at <= now %} · abgelaufen{% endif %}</strong>
+          <p>{{ scopes|join:"; " }}</p>
+          <p>Gültig bis {{ token.expires_at|date:"d.m.Y" }} · {% if token.last_used_at %}zuletzt genutzt {{ token.last_used_at|date:"d.m.Y H:i" }}{% else %}noch nicht genutzt{% endif %}</p>
+        </div>
+        <form method="post" action="{% url 'agent_token_revoke' token.pk %}">
+          {% csrf_token %}
+          <button class="button subtle" type="submit" aria-label="Zugang {{ token.name }} widerrufen">Widerrufen</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card agent-form-card" aria-labelledby="agent-create">
+  <h2 id="agent-create">Zugang einrichten</h2>
+  <form method="post" class="agent-form" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div>{{ form.name.label_tag }}{{ form.name }}<p class="agent-help">{{ form.name.help_text }}</p>{{ form.name.errors }}</div>
+    <fieldset>
+      <legend>Rechte</legend>
+      {% for group, choices in form.fields.scopes.choices %}
+        <p class="agent-group">{{ group }}</p>
+        {% for value, label in choices %}
+          <label class="checkbox"><input type="checkbox" name="scopes" value="{{ value }}"{% if value in form.scopes.value %} checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+      {% endfor %}
+      {{ form.scopes.errors }}
+    </fieldset>
+    <div>{{ form.valid_days.label_tag }}{{ form.valid_days }}{{ form.valid_days.errors }}</div>
+    <div class="page-actions"><button class="button primary" type="submit">Zugang erstellen</button></div>
+  </form>
+</section>
+
+{% for module in modules %}
+  {% if module.key == "investments" %}{% include "investments/agent_api_help.html" %}{% endif %}
+{% endfor %}
+{% endblock %}

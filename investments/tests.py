@@ -1,0 +1,427 @@
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Account
+from core.agents import digest
+from core.models import AgentToken, DashboardPreferences
+
+from . import importer
+from .models import Asset, Depot, ImportRun, Institution, Transaction, Valuation, validate_isin
+from .stats import Portfolio, chart
+
+D = Decimal
+TODAY = date(2026, 12, 14)
+
+
+class Data(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.account = Account.objects.create(user=create(username="person"))
+        cls.other_account = Account.objects.create(user=create(username="andere"))
+        cls.user, cls.other = cls.account.user, cls.other_account.user
+
+    def sign_in(self, account=None):
+        account = account or self.account
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def asset(self, user=None, bank="Sparkasse", depot="Depot", name="Welt-ETF", **extra):
+        user = user or self.user
+        institution, _ = Institution.objects.get_or_create(owner=user, name=bank)
+        account, _ = Depot.objects.get_or_create(owner=user, institution=institution, name=depot)
+        return Asset.objects.create(owner=user, account=account, name=name, **extra)
+
+
+class PortfolioTests(Data):
+    def test_values_carry_forward_and_closed_assets_count_zero(self):
+        etf = self.asset(asset_class=Asset.AssetClass.ETF)
+        plan = self.asset(bank="Bausparkasse", depot="Vertrag", name="Sparvertrag",
+                          asset_class=Asset.AssetClass.SAVINGS)
+        Valuation.objects.create(asset=etf, date=date(2025, 1, 31), value=D("1000"))
+        Valuation.objects.create(asset=etf, date=date(2026, 6, 30), value=D("1500"))
+        Valuation.objects.create(asset=plan, date=date(2025, 12, 31), value=D("500"))
+        portfolio = Portfolio(self.user, TODAY)
+        self.assertEqual(portfolio.totals().value, D("2000"))
+        self.assertEqual(portfolio.value_at(etf, date(2025, 12, 31)), D("1000"))
+        self.assertEqual(portfolio.value_at(etf, date(2025, 1, 30)), D("0"))
+        self.assertEqual([g.label for g in portfolio.by_institution()], ["Sparkasse", "Bausparkasse"])
+        self.assertEqual(portfolio.by_institution()[0].share, D(75))
+        self.assertIn(plan, [position.asset for position in portfolio.stale_positions()])
+
+        plan.closed_on = date(2026, 3, 1)
+        plan.save()
+        portfolio = Portfolio(self.user, TODAY)
+        self.assertEqual(portfolio.totals().value, D("1500"))
+        self.assertEqual(portfolio.value_at(plan, date(2026, 2, 28)), D("500"))
+        self.assertNotIn(plan, [position.asset for position in portfolio.stale_positions()])
+
+    def test_gain_only_for_assets_with_transactions(self):
+        etf = self.asset()
+        cash = self.asset(name="Tagesgeld")
+        Valuation.objects.create(asset=etf, date=date(2026, 12, 1), value=D("1300"))
+        Valuation.objects.create(asset=cash, date=date(2026, 12, 1), value=D("700"))
+        Transaction.objects.create(asset=etf, date=date(2026, 1, 2), amount=D("1000"))
+        Transaction.objects.create(asset=etf, date=date(2026, 5, 2), amount=D("100"),
+                                   kind=Transaction.Kind.WITHDRAWAL)
+        Transaction.objects.create(asset=etf, date=date(2026, 6, 2), amount=D("20"), kind=Transaction.Kind.INCOME)
+        Transaction.objects.create(asset=etf, date=date(2026, 6, 3), amount=D("5"), kind=Transaction.Kind.FEE)
+        totals = Portfolio(self.user, TODAY).totals()
+        self.assertEqual(totals.value, D("2000"))
+        self.assertEqual(totals.invested, D("905"))
+        self.assertEqual(totals.gain, D("415"))
+
+    def test_yearly_change_excludes_contributions(self):
+        etf = self.asset()
+        Transaction.objects.create(asset=etf, date=date(2025, 1, 1), amount=D("1000"))
+        Valuation.objects.create(asset=etf, date=date(2025, 12, 31), value=D("1100"))
+        Transaction.objects.create(asset=etf, date=date(2026, 7, 1), amount=D("500"))
+        Valuation.objects.create(asset=etf, date=date(2026, 12, 1), value=D("1700"))
+        rows = {row["year"]: row for row in Portfolio(self.user, TODAY).yearly()}
+        self.assertEqual(rows[2025]["change"], D("100"))
+        self.assertEqual(rows[2026]["net_flow"], D("500"))
+        self.assertEqual(rows[2026]["change"], D("100"))
+        self.assertAlmostEqual(float(rows[2026]["percent"]), 100 / 1350 * 100, places=3)
+
+        timeline = Portfolio(self.user, TODAY).timeline()
+        self.assertEqual(timeline[0]["date"], date(2025, 1, 31))
+        self.assertEqual(timeline[-1]["date"], TODAY)
+        drawn = chart(timeline)
+        self.assertNotIn(",", drawn["y_ticks"][0]["y"])
+        self.assertTrue(drawn["invested_line"])
+
+    def test_isin_check_digit(self):
+        validate_isin("IE00B4L5Y983")
+        validate_isin("DE0005140008")
+        with self.assertRaises(Exception):
+            validate_isin("IE00B4L5Y984")
+
+
+class IsolationTests(Data):
+    def test_other_owners_data_is_invisible_and_not_editable(self):
+        foreign = self.asset(user=self.other, bank="Fremdbank")
+        value = Valuation.objects.create(asset=foreign, date=date(2026, 1, 1), value=D("99999"))
+        entry = Transaction.objects.create(asset=foreign, date=date(2026, 1, 1), amount=D("1"))
+        self.sign_in()
+        response = self.client.get(reverse("investments:overview"))
+        self.assertNotContains(response, "Fremdbank")
+        self.assertNotContains(response, "99.999")
+        for name, pk in [
+            ("asset_detail", foreign.pk), ("asset_edit", foreign.pk), ("asset_delete", foreign.pk),
+            ("valuation_create", foreign.pk), ("transaction_create", foreign.pk),
+            ("valuation_edit", value.pk), ("valuation_delete", value.pk),
+            ("transaction_edit", entry.pk), ("transaction_delete", entry.pk),
+            ("account_edit", foreign.account_id), ("institution_edit", foreign.account.institution_id),
+        ]:
+            with self.subTest(view=name):
+                self.assertEqual(self.client.get(reverse(f"investments:{name}", args=[pk])).status_code, 404)
+                if name != "asset_detail":
+                    self.assertEqual(self.client.post(reverse(f"investments:{name}", args=[pk])).status_code, 404)
+        self.assertTrue(Asset.objects.filter(pk=foreign.pk).exists())
+
+    def test_forms_reject_foreign_parents(self):
+        foreign = self.asset(user=self.other, bank="Fremdbank")
+        self.asset()
+        self.sign_in()
+        response = self.client.post(reverse("investments:asset_create"), {
+            "account": foreign.account_id, "name": "Versuch", "asset_class": "etf",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("account", response.context["form"].errors)
+        response = self.client.post(reverse("investments:account_create"), {
+            "institution": foreign.account.institution_id, "name": "Versuch", "kind": "depot",
+        })
+        self.assertIn("institution", response.context["form"].errors)
+        self.assertFalse(Asset.objects.filter(name="Versuch").exists())
+
+    def test_login_required(self):
+        response = self.client.get(reverse("investments:overview"))
+        self.assertEqual(response.status_code, 302)
+
+
+class EntryFlowTests(Data):
+    def test_manual_setup_and_monthly_savings_plan(self):
+        self.sign_in()
+        self.client.post(reverse("investments:institution_create"), {"name": "ING"})
+        institution = Institution.objects.get(owner=self.user)
+        response = self.client.post(reverse("investments:account_create"), {
+            "institution": institution.pk, "name": "Sparplan-Depot", "kind": "depot",
+        })
+        depot = Depot.objects.get(owner=self.user)
+        self.assertRedirects(response, reverse("investments:asset_create") + f"?depot={depot.pk}")
+        self.client.post(reverse("investments:asset_create"), {
+            "account": depot.pk, "name": "MSCI World", "asset_class": "etf", "isin": "ie00b4l5y983",
+            "monthly_rate": "100",
+        })
+        asset = Asset.objects.get(owner=self.user)
+        self.assertEqual(asset.isin, "IE00B4L5Y983")
+        response = self.client.post(reverse("investments:transaction_create", args=[asset.pk]), {
+            "date": "2026-01-31", "kind": "deposit", "amount": "100", "repeat_until": "2026-06-30",
+        })
+        self.assertRedirects(response, reverse("investments:asset_detail", args=[asset.pk]))
+        self.assertEqual(
+            list(asset.transactions.order_by("date").values_list("date", flat=True)),
+            [date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30), date(2026, 5, 31),
+             date(2026, 6, 30)],
+        )
+        response = self.client.post(reverse("investments:valuation_create", args=[asset.pk]), {
+            "date": "2026-06-30", "value": "640.50",
+        })
+        self.assertEqual(asset.valuations.get().value, D("640.50"))
+        response = self.client.post(reverse("investments:valuation_create", args=[asset.pk]), {
+            "date": "2026-06-30", "value": "1",
+        })
+        self.assertIn("date", response.context["form"].errors)
+        response = self.client.get(reverse("investments:overview"))
+        self.assertContains(response, "640,50 €")
+        self.assertContains(response, "+40,50 €")
+        self.assertContains(response, 'class="chart-value"')
+
+    def test_bulk_valuation(self):
+        first, second = self.asset(), self.asset(name="Fonds")
+        self.sign_in()
+        response = self.client.post(reverse("investments:bulk_valuation"), {
+            "date": "2026-12-01", f"asset_{first.pk}": "10.5", f"asset_{second.pk}": "",
+        })
+        self.assertRedirects(response, reverse("investments:overview"))
+        self.assertEqual(Valuation.objects.get(asset=first).value, D("10.50"))
+        self.assertFalse(Valuation.objects.filter(asset=second).exists())
+        self.client.post(reverse("investments:bulk_valuation"), {"date": "2026-12-01", f"asset_{first.pk}": "11"})
+        self.assertEqual(Valuation.objects.get(asset=first).value, D("11"))
+
+    def test_institution_with_depots_cannot_be_deleted(self):
+        asset = self.asset()
+        self.sign_in()
+        self.client.post(reverse("investments:institution_delete", args=[asset.account.institution_id]))
+        self.assertTrue(Institution.objects.filter(pk=asset.account.institution_id).exists())
+
+    def test_overview_renders_chart_and_tables(self):
+        asset = self.asset()
+        Valuation.objects.create(asset=asset, date=date(2024, 3, 1), value=D("1000"))
+        Valuation.objects.create(asset=asset, date=date(2026, 3, 1), value=D("1234567.89"))
+        self.sign_in()
+        response = self.client.get(reverse("investments:overview") + "?gruppe=klasse")
+        self.assertContains(response, 'class="chart-value"')
+        self.assertContains(response, "1.234.567,89 €")
+        self.assertContains(response, "Jahresendwerte nach Anlageklasse")
+        self.assertNotContains(response, "style=")
+
+
+class ImportTests(Data):
+    CSV = (
+        "typ;bank;depot;anlage;isin;anlageklasse;datum;wert;stueck;art;betrag;referenz\n"
+        "wert;comdirect;Depot;MSCI World;IE00B4L5Y983;etf;31.12.2025;12.345,67;123,5;;;\n"
+        "buchung;comdirect;Depot;MSCI World;IE00B4L5Y983;etf;01.12.2025;;;einzahlung;250,00;A1\n"
+    ).encode()
+
+    def upload(self, content, **options):
+        self.sign_in()
+        return self.client.post(reverse("investments:import"), {
+            "upload": SimpleUploadedFile("auszug.csv", content), **options,
+        })
+
+    def test_dry_run_saves_nothing(self):
+        response = self.upload(self.CSV, dry_run="on")
+        report = response.context["report"]
+        self.assertTrue(report.ok)
+        self.assertEqual(report.created_values, 1)
+        self.assertFalse(Asset.objects.exists())
+        self.assertFalse(ImportRun.objects.exists())
+
+    def test_import_creates_structure_and_is_idempotent(self):
+        self.upload(self.CSV)
+        asset = Asset.objects.get(owner=self.user)
+        self.assertEqual(asset.asset_class, Asset.AssetClass.ETF)
+        self.assertEqual(asset.valuations.get().value, D("12345.67"))
+        self.assertEqual(asset.valuations.get().quantity, D("123.5"))
+        report = self.upload(self.CSV).context["report"]
+        self.assertEqual((report.unchanged_values, report.duplicate_transactions), (1, 1))
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_conflicts_and_overwrite(self):
+        self.upload(self.CSV)
+        changed = self.CSV.replace(b"12.345,67", b"13.000,00")
+        report = self.upload(changed).context["report"]
+        self.assertEqual(len(report.conflicts), 1)
+        self.assertEqual(Valuation.objects.get().value, D("12345.67"))
+        report = self.upload(changed, overwrite="on").context["report"]
+        self.assertEqual(report.updated_values, 1)
+        self.assertEqual(Valuation.objects.get().value, D("13000"))
+
+    def test_any_error_rolls_back_everything(self):
+        broken = self.CSV + b"wert;comdirect;Depot;MSCI World;;;31.12.2025;abc;;;;\n"
+        report = self.upload(broken).context["report"]
+        self.assertFalse(report.ok)
+        self.assertEqual(report.errors[0]["eintrag"], 3)
+        self.assertFalse(Asset.objects.exists())
+        self.assertFalse(Valuation.objects.exists())
+
+    def test_undo_removes_created_entries(self):
+        self.upload(self.CSV)
+        run = ImportRun.objects.get()
+        response = self.client.post(reverse("investments:import_undo", args=[run.pk]))
+        self.assertRedirects(response, reverse("investments:import"))
+        self.assertFalse(Valuation.objects.exists())
+        self.assertFalse(Transaction.objects.exists())
+
+    def test_foreign_import_run_cannot_be_undone(self):
+        run = ImportRun.objects.create(owner=self.other, channel="web")
+        self.sign_in()
+        self.assertEqual(self.client.post(reverse("investments:import_undo", args=[run.pk])).status_code, 404)
+
+    def test_import_matches_only_own_assets(self):
+        self.asset(user=self.other, bank="comdirect", name="MSCI World", isin="IE00B4L5Y983")
+        report = importer.run_import(self.user, [
+            {"typ": "wert", "isin": "IE00B4L5Y983", "datum": "2026-01-01", "wert": "1"},
+        ], channel="web", may_create=False)
+        self.assertFalse(report.ok)
+        self.assertFalse(Valuation.objects.exists())
+
+    def test_value_parsing(self):
+        self.assertEqual(importer.parse_decimal("1.234,5", "wert", 2), D("1234.5"))
+        self.assertEqual(importer.parse_decimal(12.25, "wert", 2), D("12.25"))
+        self.assertEqual(importer.parse_decimal("1234.56 €", "wert", 2), D("1234.56"))
+        for bad in ("-1", "1,234", "abc", True, None):
+            with self.subTest(value=bad), self.assertRaises(ValueError):
+                importer.parse_decimal(bad, "wert", 2)
+
+
+class AgentApiTests(Data):
+    PAYLOAD = {
+        "format": "rainer-geldanlagen/1", "quelle": "PDF Depotauszug 11/2026",
+        "eintraege": [{"typ": "wert", "bank": "DKB", "depot": "Depot", "anlage": "Fonds", "datum": "2026-11-30",
+                       "wert": "2500.00", "anlageklasse": "gemanagter fonds"}],
+    }
+
+    def token(self, scopes, account=None, days=30, name="Browser-Agent"):
+        account = account or self.account
+        raw = "rat_" + "a" * 43 if account == self.account else "rat_" + "b" * 43
+        AgentToken.objects.create(account=account, account_epoch=account.epoch, name=name, token_digest=digest(raw),
+                                  scopes=scopes, expires_at=timezone.now() + timedelta(days=days))
+        return raw
+
+    def post(self, raw, payload=None):
+        return self.client.post(reverse("investments:agent_import"), json.dumps(payload or self.PAYLOAD),
+                                content_type="application/json", HTTP_AUTHORIZATION=f"Bearer {raw}")
+
+    def test_requires_valid_token_and_scope(self):
+        self.assertEqual(self.post("rat_" + "x" * 43).status_code, 401)
+        self.assertEqual(self.client.get(reverse("investments:agent_positions")).status_code, 401)
+        raw = self.token(["investments.read"])
+        self.assertEqual(self.post(raw).status_code, 403)
+        self.assertFalse(Valuation.objects.exists())
+
+    def test_import_with_create_scope(self):
+        raw = self.token(["investments.import", "investments.create"])
+        response = self.post(raw)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["werte_neu"], 1)
+        asset = Asset.objects.get(owner=self.user)
+        self.assertEqual(asset.asset_class, Asset.AssetClass.MANAGED)
+        run = ImportRun.objects.get()
+        self.assertEqual((run.channel, run.source, run.token.name), ("agent", "PDF Depotauszug 11/2026",
+                                                                    "Browser-Agent"))
+        self.assertIsNotNone(AgentToken.objects.get().last_used_at)
+
+    def test_import_without_create_scope_needs_existing_asset(self):
+        raw = self.token(["investments.import"])
+        response = self.post(raw)
+        self.assertEqual(response.status_code, 422)
+        self.assertFalse(Asset.objects.exists())
+        self.asset(bank="DKB", name="Fonds")
+        self.assertEqual(self.post(raw).status_code, 200)
+
+    def test_dry_run_via_api(self):
+        raw = self.token(["investments.import", "investments.create"])
+        response = self.post(raw, {**self.PAYLOAD, "nur_pruefen": True})
+        self.assertEqual(response.json()["gespeichert"], False)
+        self.assertFalse(Asset.objects.exists())
+
+    def test_positions_only_for_token_owner(self):
+        self.asset(name="Meins", isin="DE0005140008")
+        self.asset(user=self.other, name="Fremd")
+        raw = self.token(["investments.read"])
+        response = self.client.get(reverse("investments:agent_positions"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual([row["anlage"] for row in response.json()["anlagen"]], ["Meins"])
+
+    def test_token_invalid_after_epoch_change_or_expiry(self):
+        raw = self.token(["investments.read"])
+        Account.objects.filter(pk=self.account.pk).update(epoch=self.account.epoch + 1)
+        response = self.client.get(reverse("investments:agent_positions"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual(response.status_code, 401)
+        AgentToken.objects.all().delete()
+        Account.objects.filter(pk=self.account.pk).update(epoch=self.account.epoch)
+        raw = self.token(["investments.read"], days=-1)
+        response = self.client.get(reverse("investments:agent_positions"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual(response.status_code, 401)
+
+    def test_session_alone_does_not_authorize_api(self):
+        self.sign_in()
+        self.assertEqual(self.client.get(reverse("investments:agent_positions")).status_code, 401)
+
+    def test_rejects_bad_payloads(self):
+        raw = self.token(["investments.import"])
+        response = self.client.post(reverse("investments:agent_import"), "x", content_type="text/plain",
+                                    HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual(response.status_code, 415)
+        self.assertEqual(self.post(raw, {"format": "anders", "eintraege": []}).status_code, 400)
+
+
+class AgentTokenManagementTests(Data):
+    def test_create_shows_token_once_and_revoke(self):
+        self.sign_in()
+        response = self.client.post(reverse("agent_tokens"), {
+            "name": "Browser-Agent", "scopes": ["investments.read", "investments.import"], "valid_days": "90",
+        })
+        raw = response.context["new_token"]
+        self.assertTrue(raw.startswith("rat_"))
+        token = AgentToken.objects.get()
+        self.assertEqual(token.token_digest, digest(raw))
+        self.assertNotIn(raw, json.dumps(list(AgentToken.objects.values_list("token_digest", "name"))))
+        self.assertNotContains(self.client.get(reverse("agent_tokens")), raw)
+        api = self.client.get(reverse("investments:agent_positions"), HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual(api.status_code, 200)
+
+        self.sign_in(self.other_account)
+        self.assertEqual(self.client.post(reverse("agent_token_revoke", args=[token.pk])).status_code, 404)
+        self.sign_in()
+        self.client.post(reverse("agent_token_revoke", args=[token.pk]))
+        self.assertFalse(AgentToken.objects.exists())
+
+    def test_unknown_scope_rejected(self):
+        self.sign_in()
+        response = self.client.post(reverse("agent_tokens"), {
+            "name": "x", "scopes": ["purchases.everything"], "valid_days": "30",
+        })
+        self.assertIn("scopes", response.context["form"].errors)
+        self.assertFalse(AgentToken.objects.exists())
+
+
+class DashboardTests(Data):
+    def test_total_card_is_opt_in(self):
+        asset = self.asset()
+        Valuation.objects.create(asset=asset, date=date(2026, 1, 1), value=D("4321"))
+        self.sign_in()
+        self.assertNotContains(self.client.get(reverse("home")), "4.321,00 €")
+        DashboardPreferences.objects.create(owner=self.user, pinned_modules=[],
+                                            visible_options=["investments.total"])
+        self.assertContains(self.client.get(reverse("home")), "4.321,00 €")
+
+
+@mock.patch("investments.stats.STALE_AFTER", timedelta(days=1))
+class StaleWarningTests(Data):
+    def test_overview_names_stale_values(self):
+        asset = self.asset(name="Alter Fonds")
+        Valuation.objects.create(asset=asset, date=timezone.localdate() - timedelta(days=5), value=D("1"))
+        self.sign_in()
+        self.assertContains(self.client.get(reverse("investments:overview")), "Seit über drei Monaten")

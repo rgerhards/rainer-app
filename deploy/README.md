@@ -91,7 +91,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
-| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks timeline`. Bei einer expliziten Liste `timeline` für die [Google-Maps-Zeitachse](../docs/google-maps-zeitachse.md) hinzufügen. `tracks` setzt `vacations` voraus. |
+| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks timeline investments`. Bei einer expliziten Liste `timeline` für die [Google-Maps-Zeitachse](../docs/google-maps-zeitachse.md) und `investments` für die [Geldanlagen](../investments/README.md) hinzufügen. `tracks` setzt `vacations` voraus. |
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 

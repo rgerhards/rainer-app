@@ -11,6 +11,9 @@ class Module:
     url_prefix: str
     urls: str
     dashboard_provider: str = ""
+    # Rechte, die ein Agent-Zugang für dieses Modul erhalten kann: ((Schlüssel, Beschreibung), ...).
+    # Schlüssel beginnen mit der Modulkennung, etwa "investments.import".
+    agent_scopes: tuple = ()
 
 
 def enabled_modules():
@@ -21,6 +24,10 @@ def enabled_modules():
     )
 
 
+def agent_scopes():
+    return tuple(scope for module in enabled_modules() for scope in module.agent_scopes)
+
+
 def navigation(request):
-    return {"app_modules": enabled_modules()}
+    return {"app_modules": enabled_modules(), "agent_access_available": bool(agent_scopes())}
 
