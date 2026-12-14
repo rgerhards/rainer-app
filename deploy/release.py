@@ -49,6 +49,9 @@ def release(rev, mode, assets):
     if not re.fullmatch("[0-9a-f]{40}", rev) or git("rev-parse", rev + "^{commit}") != rev:
         raise ValueError("Use full, locally fetched main commit")
     check_main(rev)
+    if mode != "plan":
+        sp.run(["bash", str(HERE / "testbench.sh"), rev], cwd=ROOT, check=True)
+        check_main(rev)
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "build.tar"
         digest = package(rev, assets, archive)

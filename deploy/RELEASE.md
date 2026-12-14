@@ -1,8 +1,11 @@
 # Rainer-App testen und ausliefern
 
-Die Zuständigkeit aus [AGENTS.md](../AGENTS.md) bleibt bestehen. Projektagenten
-testen lokal und übergeben den Stand an den Koordinationschat. Nur dieser führt
-die Produktionsschritte aus. Dieses Dokument erteilt keine Freigabe.
+Es gilt [AGENTS.md](../AGENTS.md). Nur der für das jeweilige Release ausdrücklich
+von Rainer beauftragte Agent darf selbst deployen und bei Fehlern zurückrollen.
+Bis eine gleichwertige CI läuft, führt er die lokale VM-Testbench selbst aus.
+Keine Übernahme fremder Testergebnisse als Ersatz. Bei Übergabe muss der neue
+Agent für das Deployment beauftragt sein und den integrierten Stand selbst prüfen.
+Dieses Dokument erteilt keine Freigabe.
 
 ## Lokale Testbench
 
@@ -95,7 +98,10 @@ python3 deploy/release.py "$rev"            # nur Abgleich, kein Build oder Wech
 python3 deploy/release.py "$rev" --apply    # nur für freigegebene Auslieferung
 ```
 
-Standardmäßig stoppt --apply bei ausstehenden Migrationen. Ausschließlich
+Vor jeder Aktivierung startet --apply die lokale Testbench für genau diesen
+Commit erneut, bevor die Produktionssperre angefordert wird. Die lokalen
+Browserprüfungen bleiben eine eigene Aufgabe. Standardmäßig stoppt --apply
+bei ausstehenden Migrationen. Ausschließlich
 für separat geprüfte, freigegebene additive Änderungen, mit denen das alte
 Image weiterläuft, stattdessen --apply --additive-migrations verwenden.
 Vorher Upgrade mit synthetischen Bestandsdaten testen. Destruktive Migrationen,

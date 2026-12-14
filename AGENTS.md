@@ -14,13 +14,23 @@ nativen Apple-Konventionen. Keine fremden Installer, Aktualisierungsskripte,
 Fonts oder Symbole nachladen. Änderungen am vendorten Skill vor der Übernahme
 erneut prüfen; der Prüfentscheid gilt nur für den dokumentierten Stand.
 
-## Deployments auf grfcloud
+## Testbench und Deployments auf grfcloud
 
-Die [Befehle für lokale Testbench, Merge, Live-Abgleich und Rollback](deploy/RELEASE.md)
-gelten für alle Projektchats entsprechend der folgenden Zuständigkeit.
+Nur wenn Rainer ihn ausdrücklich für das jeweilige produktive Release beauftragt hat,
+darf ein Projektagent dieses Release selbst auf grfcloud ausliefern und bei Fehlern
+zurückrollen. Die Freigabe gilt ausschließlich für diesen Auftrag. Ein Test- oder
+Mergeauftrag allein erlaubt kein Deployment. Eine Übergabe an einen bestimmten
+Chat ist nicht erforderlich. Parallele Lieferungen erst prüfen und abstimmen.
 
-Für alle Sessions übernimmt der Codex-Chat **„Konzept für modulare Assistenz-App“** (Host `local`, Chat-ID `01a2459e-aa16-78d2-80ba-5f7b07abbad2`) die produktiven Deployments der Rainer-App einschließlich Rollback. Rainer hat die direkte Übergabe von Release-Aufträgen aus den Projektchats an diesen Chat autorisiert.
+Bis eine gleichwertige CI eingerichtet ist, muss der ausführende Agent die lokale
+VM-Testbench selbst starten und das Ergebnis prüfen. Fremde Testberichte und
+fehlende GitHub-Checks ersetzen den eigenen Lauf nicht. Vor einem Merge den
+integrierten PR-Stand mit `bash deploy/testbench.sh REV` prüfen, bei UI-Änderungen
+zusätzlich die betroffenen Abläufe im VM-Browser testen. Bei Fehlern, ungeklärten
+Auslassungen oder fehlender Testumgebung stoppen. Bei geändertem Stand erneut testen.
 
-Die liefernde Session testet ihre Änderung, veröffentlicht sie auf `main` und schickt dem Koordinationschat für ein anstehendes Deployment den Commit, die Testergebnisse, etwaige Migrationen oder benötigte Konfiguration (ohne Geheimnisse) und einen konkreten Live-Prüfschritt. Der Koordinationschat gleicht parallele Lieferungen mit `origin/main` ab, aktiviert das gemeinsame Image, prüft die betroffenen Funktionen und meldet das Ergebnis an die beteiligten Sessions zurück.
-
-Jedes Deployment der Rainer-App muss auf grfcloud `/run/lock/rainerapp-bars-deploy.lock` mit `flock` exklusiv halten, vom Prüfen des laufenden Images über Umschalten, Gesundheitsprüfung und gegebenenfalls Rollback. Unter der Sperre den tatsächlichen Live-Stand erneut prüfen und keine laufenden Funktionen durch eine ältere oder unvollständige Version ersetzen. Derselbe Lock gilt für alle Chats und Deployment-Wege. Vor einem Deployment den aktuellen Stand von `main` und parallel laufende Änderungen berücksichtigen; eine lokale Änderung ist nicht schon deshalb auf GitHub, weil sie live ist.
+Verbindliche Schritte in [deploy/RELEASE.md](deploy/RELEASE.md). Vor Aktivierung
+Live-Version und aktuelles origin/main abgleichen. Jedes Deployment hält auf grfcloud
+`/run/lock/rainerapp-bars-deploy.lock` mit `flock` exklusiv vom Live-Abgleich bis zur
+Gesundheitsprüfung einschließlich möglichem Rollback. Keine parallelen manuellen
+Umschaltungen. Stand, Testergebnisse, Sicherung und offene Punkte melden.

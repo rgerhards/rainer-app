@@ -64,12 +64,14 @@ class Rehearsal(unittest.TestCase):
                 command[2] = STUBS + command[2].replace(target, "cd .")
                 return REAL_POPEN(command, cwd=root, env=dict(os.environ, OLD=OLD, FAIL=fail), **kw)
 
-            with patch.object(release, "git", fake_git), patch.object(release.sp, "Popen", local):
+            with (patch.object(release, "git", fake_git), patch.object(release.sp, "Popen", local),
+                  patch.object(release.sp, "run") as testbench):
                 if fail:
                     with self.assertRaises(RuntimeError):
                         release.release(NEW, mode, root)
                 else:
                     release.release(NEW, mode, root)
+                self.assertEqual(testbench.call_count, int(mode != "plan"))
             expected = OLD if fail or mode == "plan" else NEW
             self.assertEqual((root / "version").read_text().strip(), expected[:12])
             self.assertEqual((root / ".env").read_text().strip(), "RAINER_APP_VERSION=" + expected[:12])
@@ -79,6 +81,12 @@ class Rehearsal(unittest.TestCase):
                 self.assertEqual((root / "transitions").read_text().splitlines(), [NEW[:12], OLD[:12]])
 
     def test_release(self):
+        with (patch.object(release, "git", return_value=NEW),
+              patch.object(release.sp, "run", side_effect=RuntimeError("test failed")),
+              patch.object(release.sp, "Popen") as ssh):
+            with self.assertRaisesRegex(RuntimeError, "test failed"):
+                release.release(NEW, "apply", Path("."))
+            ssh.assert_not_called()
         for fail, mode in [("", "plan"), ("", "apply"), ("", "migrate"),
                            ("backup", "apply"), ("migration", "migrate"), ("asset", "apply")]:
             with self.subTest(failure=fail, mode=mode):
