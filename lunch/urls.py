@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import dish_views, mobile, views
+from . import dish_views, import_views, mobile, views
 
 
 app_name = "lunch"
@@ -19,6 +19,11 @@ urlpatterns = [
     path("mobil/loeschen/", mobile.delete, name="mobile_delete"),
     path("gerichte/", dish_views.dish_list, name="dishes"),
     path("gerichte/neu/", dish_views.dish_create, name="dish_create"),
+    path("gerichte/import/", import_views.dish_import, name="dish_import"),
+    path("gerichte/import/<uuid:batch>/", import_views.dish_import_review, name="dish_import_review"),
+    path("gerichte/import/rezept/<int:pk>/", import_views.dish_import_edit, name="dish_import_edit"),
+    path("gerichte/import/rezept/<int:pk>/verwerfen/", import_views.dish_import_discard, name="dish_import_discard"),
+    path("gerichte/import/rezept/<int:pk>/foto/", import_views.dish_import_photo, name="dish_import_photo"),
     path("gerichte/export.json", dish_views.dish_export_all, name="dish_export_all"),
     path("gerichte/<int:pk>/", dish_views.dish_detail, name="dish_detail"),
     path("gerichte/<int:pk>/bearbeiten/", dish_views.dish_edit, name="dish_edit"),

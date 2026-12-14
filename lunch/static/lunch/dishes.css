@@ -68,3 +68,17 @@
 @media (prefers-reduced-motion: no-preference) {
   .cook-list span { transition: color .15s; }
 }
+
+/* Import */
+.import-intro { max-width: 760px; }
+.import-pending, .import-duplicate-notice { max-width: 760px; margin: 0 0 14px; }
+.import-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 16px; max-width: 1100px; align-items: start; }
+.import-options .lunch-card { max-width: none; }
+.import-options input[type=file], .import-options input[type=url] { width: 100%; }
+.import-scan-hint { max-width: 1100px; margin-top: 16px; padding: 18px; }
+.import-scan-hint h2 { font-size: 1.1rem; margin-bottom: 6px; }
+.import-scan-hint p { margin: 0; }
+.import-list .lunch-entry-summary { align-items: center; }
+.import-select { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent-fill); }
+.import-name { display: block; font-weight: 650; cursor: pointer; }
+.import-duplicate { margin: 4px 0 0; font-size: .9rem; }

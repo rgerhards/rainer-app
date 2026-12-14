@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Rezepte importieren · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'lunch:dishes' %}">Gerichte</a>
+<header class="page-heading"><h1>Rezepte importieren</h1></header>
+<p class="dish-hint import-intro">Importierte Rezepte werden vor dem Speichern angezeigt. Du kannst sie prüfen, ändern oder verwerfen. Bereits vorhandene Gerichte werden erkannt.</p>
+{% if pending %}
+  <p class="notice import-pending">Ein früherer Import wartet noch auf Prüfung. <a class="text-link" href="{% url 'lunch:dish_import_review' pending %}">Weiter prüfen</a></p>
+{% endif %}
+
+<div class="import-options">
+  <section class="card lunch-card" aria-labelledby="import-file">
+    <h2 id="import-file">Datei hochladen</h2>
+    <form method="post" enctype="multipart/form-data" class="lunch-form">
+      {% csrf_token %}
+      <input type="hidden" name="art" value="datei">
+      {{ file_form.non_field_errors }}
+      <div>
+        {{ file_form.datei.label_tag }}
+        {{ file_form.datei }}
+        <p class="dish-help" id="{{ file_form.datei.auto_id }}_helptext">{{ file_form.datei.help_text }}</p>
+        {{ file_form.datei.errors }}
+      </div>
+      <button class="button primary" type="submit">Datei lesen</button>
+    </form>
+  </section>
+
+  <section class="card lunch-card" aria-labelledby="import-url">
+    <h2 id="import-url">Von einer Internetseite</h2>
+    <form method="post" class="lunch-form">
+      {% csrf_token %}
+      <input type="hidden" name="art" value="adresse">
+      {{ url_form.non_field_errors }}
+      <div>
+        {{ url_form.adresse.label_tag }}
+        {{ url_form.adresse }}
+        <p class="dish-help" id="{{ url_form.adresse.auto_id }}_helptext">{{ url_form.adresse.help_text }}</p>
+        {{ url_form.adresse.errors }}
+      </div>
+      <button class="button secondary" type="submit">Seite lesen</button>
+    </form>
+  </section>
+
+  <section class="card lunch-card" aria-labelledby="import-text">
+    <h2 id="import-text">Text einfügen</h2>
+    <form method="post" class="lunch-form">
+      {% csrf_token %}
+      <input type="hidden" name="art" value="text">
+      {{ text_form.non_field_errors }}
+      <div>
+        {{ text_form.text.label_tag }}
+        {{ text_form.text }}
+        <p class="dish-help" id="{{ text_form.text.auto_id }}_helptext">{{ text_form.text.help_text }}</p>
+        {{ text_form.text.errors }}
+      </div>
+      <button class="button secondary" type="submit">Text lesen</button>
+    </form>
+  </section>
+</div>
+
+<section class="card import-scan-hint" aria-labelledby="import-scan">
+  <h2 id="import-scan">Scans aus Zeitung oder Kochbuch</h2>
+  <p>Gib den Scan einem Coding-Agenten und lass dir daraus eine schema.org-Rezeptdatei (JSON) erzeugen. Die lädst du dann oben hoch. Den Scan selbst kannst du danach als Foto am Gericht speichern. Format und Beispiel stehen in <code>docs/rezeptimport.md</code>.</p>
+</section>
+{% endblock %}
