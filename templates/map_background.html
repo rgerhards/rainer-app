@@ -1,6 +1,10 @@
-<fieldset class="segmented map-background"{% if control_id %} id="{{ control_id }}"{% endif %} data-map-background{% if remember %} data-remember-background="{{ remember }}"{% endif %} aria-describedby="{{ describedby }}{{ suffix }}" hidden>
+<fieldset class="map-background"{% if control_id %} id="{{ control_id }}"{% endif %} data-map-background{% if remember %} data-remember-background="{{ remember }}"{% endif %} aria-describedby="{{ describedby }}{{ suffix }}" hidden>
   <legend class="visually-hidden">Kartenhintergrund</legend>
-  <label><input type="radio" name="{{ name }}{{ suffix }}" value="map" checked autocomplete="off">Karte</label>
-  <label><input type="radio" name="{{ name }}{{ suffix }}" value="satellite" autocomplete="off">Satellit</label>
-  <label><input type="radio" name="{{ name }}{{ suffix }}" value="off" autocomplete="off">Aus</label>
+  <label class="checkbox"><input type="checkbox" name="{{ name }}{{ suffix }}" value="map" checked autocomplete="off">Karte</label>
+  <label class="checkbox"><input type="checkbox" name="{{ name }}{{ suffix }}" value="aerial" autocomplete="off">Luftbild</label>
+  <label class="map-background-opacity" hidden>
+    Deckkraft Luftbild
+    <input type="range" name="{{ name }}{{ suffix }}-opacity" min="10" max="100" step="5" value="70" autocomplete="off">
+    <output>70 %</output>
+  </label>
 </fieldset>
