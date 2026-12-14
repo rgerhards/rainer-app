@@ -114,7 +114,8 @@ Bei gleichem Stand erfolgt kein Neustart. Für ein neues Release baut er aus
 git archive, prüft Django, legt eine geschützte Sicherung unter backups/release-*
 an und liest das Archiv vollständig mit pg_restore. Das prüft Lesbarkeit,
 keinen echten Restore. Direkt vor der Aktivierung prüft er origin/main erneut.
-App und energy-refresh wechseln gemeinsam. Geprüft werden beide Container,
+Während des Wechsels bedient eine temporäre Webinstanz des alten Images die
+Anfragen. Der Worker bleibt einfach vorhanden. Geprüft werden beide Container,
 HTTPS-Anmeldung, Zugriffsschutz, APK-Prüfsumme und statische Dateien.
 Erst danach wird die Compose-Version dauerhaft gespeichert.
 
@@ -126,6 +127,38 @@ Bei Verbindungsabbruch oder fehlgeschlagenem Rollback unter derselben Sperre
 Container, Image-Labels und persistierte Version erneut abgleichen. Keine
 laufende Sperre entfernen. Vor manueller Rücksicherung Schreibzugriffe stoppen,
 Datenverlust seit dem Backup beurteilen und Freigabe einholen.
+
+### Übergabe der Webanfragen
+
+Voraussetzungen sind Docker Compose mit `!override` (ab 2.24.4), Python 3 auf
+dem Host, Traefik mit Docker-Provider und Platz für eine weitere Webinstanz
+(aktuell 512 MiB Limit) und deren Datenbankverbindungen. Der alte Code muss
+auch nach optionalen Migrationen weiter funktionieren. Sperren in der Datenbank,
+Ausfälle des Proxys oder des Hosts und inkompatible Änderungen können weiterhin
+zu Unterbrechungen führen.
+
+Der Prozess startet `rainerapp-handover` aus dem alten App-Service. Er übernimmt
+Netze, LAN-Beschränkung, Uploadlimit und TLS, erhält eigene Traefik-Namen und
+eine höhere Priorität. Ein direkter Login-GET prüft die Instanz, bevor ihr
+Docker-Healthcheck die Route freigibt. Erst nach HTTPS-Antwort mit
+`X-Rainer-Handover: active` darf Compose den regulären Dienst ersetzen.
+Nach erfolgreichem direktem Test wird die Hilfsroute zurückgezogen. Der Prozess
+wartet auf die reguläre HTTPS-Antwort ohne Markierung, prüft die Assets und
+beendet die Reserve mit einer Schonfrist. Bei Rollback übernimmt sie erneut.
+
+Bei abgebrochenem Lauf unter der gemeinsamen Sperre zuerst den Antwortheader,
+beide Images, den Worker und die persistierte Version prüfen. Eine noch aktive
+Reserve niemals ungeprüft entfernen. Zuerst regulären Dienst wiederherstellen,
+direkt prüfen, dann auf der Reserve `/tmp/route-ready` entfernen, den Wegfall
+des Headers und den normalen Login über HTTPS verifizieren und erst dann
+die Reserve geordnet stoppen und entfernen. Bei unklarer Lage eskalieren.
+
+Zusatztest ausschließlich in einer lokalen Wegwerf-VM mit eigenem Docker-Daemon:
+`bash deploy/test-handover.sh`. Ein temporärer Traefik erhält Zugriff auf den
+Docker-Socket. Nur vertrauenswürdige Images verwenden. Das Skript misst nach
+dem Kaltstart ohne HTTP-Retries den Hin- und Rückwechsel mit synthetischen
+Antworten und einem Testzertifikat auf Loopback. Über `TEST_TRAEFIK` kann die
+Version gewählt werden. Die produktive TLS-Prüfung bleibt unverändert.
 
 Nach Erfolg den auftragsspezifischen Live-Test durchführen. Anmelden nur über
 den regulären Zugang. Aktive SHA, Sicherung, Checks und offene Sichtprüfungen melden.
