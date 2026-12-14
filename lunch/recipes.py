@@ -14,7 +14,11 @@ _NICE_FRACTIONS = [
     (Fraction(1, 4), "¼"), (Fraction(1, 3), "⅓"), (Fraction(1, 2), "½"),
     (Fraction(2, 3), "⅔"), (Fraction(3, 4), "¾"),
 ]
-_NUMBER = r"(?:\d+(?:[.,]\d+)?(?:\s*[½⅓⅔¼¾⅕⅙⅛])?|\d+\s*/\s*\d+|[½⅓⅔¼¾⅕⅙⅛])"
+_MIXED = r"\d{1,4}\s+\d{1,3}\s*/\s*\d{1,3}"
+_SLASH = r"\d{1,4}\s*/\s*\d{1,4}"
+_THOUSANDS = r"\d{1,3}(?:\.\d{3})+(?![\d,])"
+_DECIMAL = r"\d{1,5}(?:[.,]\d{1,3})?(?:\s*[½⅓⅔¼¾⅕⅙⅛])?"
+_NUMBER = rf"(?:{_MIXED}|{_SLASH}|{_THOUSANDS}|{_DECIMAL}|[½⅓⅔¼¾⅕⅙⅛])"
 _QUANTITY = re.compile(rf"^(?P<first>{_NUMBER})(?:\s*(?:-|–|bis)\s*(?P<second>{_NUMBER}))?(?=\s|[^\d\s.,/]|$)")
 
 
@@ -30,7 +34,15 @@ class Ingredient:
 
 
 def _parse_number(text):
-    text = text.replace(" ", "")
+    mixed = re.fullmatch(r"(\d+)\s+(\d+)\s*/\s*(\d+)", text)
+    if mixed:
+        whole, numerator, denominator = (int(part) for part in mixed.groups())
+        if denominator == 0:
+            raise ValueError("division by zero")
+        return whole + Fraction(numerator, denominator)
+    if re.fullmatch(_THOUSANDS, text):
+        return Fraction(int(text.replace(".", "")))
+    text = "".join(text.split())
     if "/" in text:
         numerator, denominator = text.split("/")
         if int(denominator) == 0:
@@ -49,6 +61,8 @@ def format_quantity(value):
     """Format a scaled amount the way a German recipe would write it."""
     if value <= 0:
         return "0"
+    if value < Fraction(1, 8):
+        return f"{float(value):.2f}".replace(".", ",")
     if value >= 10:
         return str(round(value))
     whole = int(value)

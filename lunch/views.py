@@ -51,7 +51,7 @@ def overview(request):
     form = LunchEntryForm(instance=LunchEntry(owner=request.user))
     form.initial["date"] = form.today
     dish_id = request.GET.get("gericht", "")
-    if dish_id.isdigit():
+    if dish_id.isascii() and dish_id.isdigit() and len(dish_id) < 19:
         dish = Dish.objects.filter(owner=request.user, pk=dish_id).only("name").first()
         if dish:
             form.initial["meal"] = dish.name

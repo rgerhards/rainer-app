@@ -26,6 +26,10 @@ DISH_VIEWS = {
 MAX_QUERY = 100
 
 
+def _is_id(value):
+    return value.isascii() and value.isdigit() and len(value) < 19
+
+
 def visible_dishes(user):
     """All dishes the user may see. Family sharing would widen this one place."""
     return Dish.objects.filter(owner=user)
@@ -52,7 +56,7 @@ def dish_list(request):
         view = "alle"
     query = " ".join(request.GET.get("q", "").split())[:MAX_QUERY]
     tags = DishTag.objects.filter(owner=request.user).annotate(uses=Count("dishes")).filter(uses__gt=0).order_by("name_key", "pk")
-    active_tag = tags.filter(pk=request.GET.get("schlagwort")).first() if request.GET.get("schlagwort", "").isdigit() else None
+    active_tag = tags.filter(pk=request.GET.get("schlagwort")).first() if _is_id(request.GET.get("schlagwort", "")) else None
 
     matching = visible_dishes(request.user)
     for word in query.split():
@@ -95,7 +99,7 @@ def dish_list(request):
 @require_safe
 @never_cache
 def dish_detail(request, pk):
-    dish = get_object_or_404(_with_history(_dishes_for(request.user), request.user), pk=pk)
+    dish = get_object_or_404(_with_history(_dishes_for(request.user), request.user).prefetch_related("tags"), pk=pk)
     servings = wanted_servings(dish, request.GET.get("portionen"))
     return render(request, "lunch/dish_detail.html", {
         "dish": dish,

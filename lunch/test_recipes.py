@@ -29,6 +29,11 @@ class ScalingTests(SimpleTestCase):
         self.assertEqual(self.scaled("3 Eier", Fraction(1, 4)), "¾ Eier")
         self.assertEqual(self.scaled("1 Ei", Fraction(3, 5)), "0,6 Ei")
         self.assertEqual(self.scaled("150 ml Sahne", Fraction(5, 4)), "188 ml Sahne")
+        self.assertEqual(self.scaled("1 1/2 TL Salz", 2), "3 TL Salz")
+        self.assertEqual(self.scaled("1.000 g Mehl", 2), "2000 g Mehl")
+        self.assertEqual(self.scaled("1.5 l Wasser", 2), "3 l Wasser")
+        self.assertEqual(self.scaled("1 Prise Salz", Fraction(1, 16)), "0,06 Prise Salz")
+        self.assertEqual(self.scaled("9" * 5000 + " g", 2), "9" * 5000 + " g")
 
     def test_lines_without_leading_amount_are_kept(self):
         self.assertEqual(self.scaled("Salz und Pfeffer", 2), "Salz und Pfeffer")
@@ -129,6 +134,8 @@ class RecipeLibraryTests(TestCase):
         self.assertEqual(names(schlagwort=tag.pk), ["Linsensuppe"])
         self.assertEqual(names(schlagwort=foreign_tag.pk), ["Linsensuppe", "Pfannkuchen"])
         self.assertEqual(names(ansicht="unbekannt"), ["Linsensuppe", "Pfannkuchen"])
+        self.assertEqual(names(schlagwort="²"), ["Linsensuppe", "Pfannkuchen"])
+        self.assertEqual(self.client.get(reverse("lunch:overview"), {"gericht": "²"}).status_code, 200)
         response = self.client.get(url)
         self.assertNotContains(response, "Linsensalat")
         self.assertEqual(self.client.get(reverse("lunch:dish_detail", args=[foreign.pk])).status_code, 404)
