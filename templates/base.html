@@ -4,7 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ededf0">
+  <meta name="theme-color" content="#ededf0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171a1b" media="(prefers-color-scheme: dark)">
   <title>{% block title %}Rainer · Assistenz{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% if request.user.is_authenticated %}<script src="{% static 'js/navigation.js' %}" defer></script>{% endif %}
@@ -36,12 +37,14 @@
             <a href="{% url 'home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>
               {% include "icon.html" with name="home" only %} Startseite
             </a>
+            {% if app_modules %}<p class="nav-section" aria-hidden="true">Module</p>{% endif %}
             {% for module in app_modules %}
               <a href="{% url module.url_name %}"{% if request.resolver_match.namespace == module.key %} aria-current="true"{% endif %}>
                 {% include "icon.html" with name=module.key only %} {{ module.title }}
               </a>
             {% endfor %}
           {% endif %}
+          <p class="nav-section" aria-hidden="true">Konto</p>
           <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
             {% include "icon.html" with name="security" only %} Kontosicherheit
           </a>

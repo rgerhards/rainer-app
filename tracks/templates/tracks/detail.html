@@ -11,9 +11,9 @@
 {% endif %}
 {% endblock %}
 {% block content %}
+<a class="back-link" href="{% url 'tracks:overview' %}">Alle Tracks</a>
 <header class="page-heading">
   <div>
-    <p><a href="{% url 'tracks:overview' %}">Alle Tracks</a></p>
     <h1>{{ track.title|default:"Unbenannter Track" }}</h1>
     <p>{% if track.started_at %}{{ track.started_at|date:"j. F Y, H:i" }} Uhr{% else %}Datum unbekannt{% endif %}</p>
   </div>

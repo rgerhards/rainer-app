@@ -2,14 +2,14 @@
 {% load timeline_labels %}
 {% block title %}Zeitachseneinträge · Rainer{% endblock %}
 {% block content %}
-<header class="page-header">
-  <p><a href="{% url 'timeline:overview' %}">Tageskarte</a></p>
+<a class="back-link" href="{% url 'timeline:overview' %}">Tageskarte</a>
+<header class="page-heading">
   <h1>Zeitachseneinträge</h1>
 </header>
 <form action="{% url 'timeline:records' %}" method="post" class="card" id="timeline-search">
   {% csrf_token %}
   {{ form.as_p }}
-  <button type="submit">Suchen</button>
+  <button class="button primary" type="submit">Suchen</button>
 </form>
 <section class="card" aria-label="Zeitachseneinträge">
   <p>{{ page.paginator.count }} Einträge</p>
@@ -24,10 +24,10 @@
   {% endfor %}
   </ul>
   {% if page.has_other_pages %}
-    <nav aria-label="Ergebnisseiten">
-      {% if page.has_previous %}<button type="submit" form="timeline-search" name="seite" value="{{ page.previous_page_number }}">Zurück</button>{% endif %}
+    <nav class="page-actions" aria-label="Ergebnisseiten">
+      {% if page.has_previous %}<button class="button secondary" type="submit" form="timeline-search" name="seite" value="{{ page.previous_page_number }}">Zurück</button>{% endif %}
       Seite {{ page.number }} von {{ page.paginator.num_pages }}
-      {% if page.has_next %}<button type="submit" form="timeline-search" name="seite" value="{{ page.next_page_number }}">Weiter</button>{% endif %}
+      {% if page.has_next %}<button class="button secondary" type="submit" form="timeline-search" name="seite" value="{{ page.next_page_number }}">Weiter</button>{% endif %}
     </nav>
   {% endif %}
 </section>

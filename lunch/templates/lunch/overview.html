@@ -6,11 +6,13 @@
 <script src="{% static 'lunch/dish-suggestions.js' %}" defer></script>
 {% endblock %}
 {% block content %}
-<header class="page-heading"><h1>Mittagessen</h1></header>
-<nav class="page-actions lunch-navigation" aria-label="Mittagessen">
-  <a class="button secondary" href="{% url 'lunch:dishes' %}">Meine Gerichte</a>
-  <a class="button secondary" href="{% url 'lunch:mobile_manage' %}">Android-App</a>
-</nav>
+<header class="page-heading">
+  <h1>Mittagessen</h1>
+  <nav class="page-actions" aria-label="Mittagessen">
+    <a class="button secondary" href="{% url 'lunch:dishes' %}">Meine Gerichte</a>
+    <a class="button secondary" href="{% url 'lunch:mobile_manage' %}">Android-App</a>
+  </nav>
+</header>
 
 <section class="card lunch-card" aria-labelledby="lunch-new">
   <h2 id="lunch-new">Mittagessen eintragen</h2>
@@ -26,9 +28,9 @@
 <section class="lunch-history" aria-labelledby="lunch-history">
   <h2 id="lunch-history">Verlauf</h2>
   {% url 'lunch:overview' as overview_url %}
-  <nav class="page-actions" aria-label="Ansicht des Verlaufs">
+  <nav class="segmented" aria-label="Ansicht des Verlaufs">
     {% for key, label in filters.items %}
-      <a class="button {% if key == active_filter %}primary{% else %}secondary{% endif %}" href="{{ overview_url }}?ansicht={{ key }}#lunch-history"{% if key == active_filter %} aria-current="true"{% endif %}>{{ label }}</a>
+      <a href="{{ overview_url }}?ansicht={{ key }}#lunch-history"{% if key == active_filter %} aria-current="true"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
 

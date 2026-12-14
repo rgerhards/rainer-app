@@ -43,14 +43,80 @@ bleiben erhalten. Es wurden keine API-, Datenmodell- oder Authentifizierungs-
 
 ## Bewusste Grenzen
 
-Die App bleibt ausdrücklich im hellen Farbschema. Ein vollständiges dunkles
-Schema muss auch Modulansichten, Diagramme und Karten einschließen; eine bloße
-Umfärbung der gemeinsamen Variablen würde dafür nicht ausreichen. Es wurden
-keine Animationen oder transparenten Unschärfeeffekte eingeführt. Externe
-Schriften, Symbole, Bilder oder zusätzliche Bibliotheken sind nicht nötig.
+Seit dem zweiten Durchgang folgt die App dem hellen oder dunklen
+Erscheinungsbild des Systems; einen eigenen Umschalter gibt es bewusst nicht.
+Kartenkacheln (OpenStreetMap), die Weltkarte der Urlaubshistorie und
+Routenfarben auf Karten bleiben hell, weil sie auf hellen Kartengrundlagen
+lesbar sein müssen. Transparente Unschärfe gibt es nur für den mobilen Kopf als
+schwebende Bedienebene, nie im Inhalt. Externe Schriften, Symbole, Bilder oder
+zusätzliche Bibliotheken sind nicht nötig.
 
 Die Prüfung des Skills ist separat im
 [Sicherheitsbericht](apple-design-security-review.md) dokumentiert.
+
+## Zweiter Durchgang am 2026-12-14
+
+Grundlage: `Design improvement mode` des Skills, Linsen Accessibility, Visual
+design und Interaction. Der vendorte Skill entspricht weiterhin dem geprüften
+Upstream-Commit `244c446`; ein Update war nicht nötig.
+
+- **Dunkles Erscheinungsbild.** Alle Farben laufen über semantische Tokens in
+  `static/css/app.css`. `prefers-color-scheme: dark` setzt nur die Tokens neu.
+  Canvas-Diagramme (Gasspeicher, Strompreis, Produktpreis, Gewicht) lesen ihre
+  Farben beim Zeichnen aus `--chart-*` und zeichnen beim Wechsel des
+  Erscheinungsbilds neu. Die Startseiten-Landschaft wechselt zu einer
+  Abendvariante (`static/landscape-dusk.svg`) mit Mond und erleuchteten
+  Fenstern; sie bleibt das eine prägende Bildelement der App.
+- **Kontraste** (berechnet aus den Tokenwerten, WCAG): alle Text-/Flächenpaare
+  der Tokens erreichen in hell und dunkel mindestens 4,5:1, darunter
+  Primärschaltfläche hell 6,8:1 und dunkel 5,6:1. Feldränder (`--control-line`)
+  sind Bedienelementgrenzen und liegen mit 3,3:1 bzw. 4,2:1 über 3:1.
+  Erhöhter Kontrast hat für beide Erscheinungsbilder eigene Werte.
+- **Navigation.** Die Seitenleiste gliedert sich in Startseite, „Module“ und
+  „Konto“. Auf schmalen Bildschirmen bleibt der Kopf mit Menü beim Scrollen
+  sichtbar (durchscheinend, bei `prefers-reduced-transparency` deckend);
+  Sprungziele werden nicht verdeckt.
+- **Zurück-Links** sind einheitlich: Klasse `back-link`, Ziel als Text ohne
+  Pfeilzeichen, das Chevron kommt aus CSS. Zeitachse und Tracks nutzen jetzt
+  dasselbe Muster.
+- **Segmentierte Auswahl** (`.segmented`) für Ansichten, Filter und Sortierung
+  statt einer Reihe gleichrangiger Schaltflächen: Mittagessen-Verlauf und
+  Urlaubshistorie. Auf dem Telefon als zweispaltiges Raster.
+- **Bedien-Rückmeldung.** Kurze Übergänge für Hover und Auswahl, leichter
+  Druckzustand bei Schaltflächen und Karten; bei `prefers-reduced-motion`
+  vollständig abgeschaltet.
+- **Kleinere Korrekturen.** Mittagessen-Aktionen stehen im Seitenkopf wie bei
+  Einkäufen; Verlaufzeilen halten „Bearbeiten“ auf dem Telefon in derselben
+  Zeile. Schlichte Inhaltskarten (`class="card"` ohne weitere Klasse) erhalten
+  automatisch Innenabstand; die Zeitachsensuche nutzt die gemeinsamen
+  Schaltflächen.
+
+## Bausteine für neue Module
+
+Neue Module sollen ohne eigene Farbwerte auskommen und damit automatisch hell,
+dunkel und mit erhöhtem Kontrast funktionieren.
+
+| Zweck | Baustein |
+| --- | --- |
+| Seitenkopf mit Aktionen | `header.page-heading` mit `h1` und `div.page-actions` |
+| Zurück | `a.back-link` vor dem Seitenkopf, Text = Ziel („Einkäufe“) |
+| Abschnitt | `section.card` (schlicht) oder `.card` mit `.card-heading` |
+| Kennzahlen | `.summary-grid` mit `.card.stat`, Hauptwert `.stat-main` |
+| Ansicht/Filter umschalten | `nav.segmented` mit Links, aktiver Link `aria-current` |
+| Aktionen | `.button.primary` (eine je Bereich), `.button.secondary`, `.button.subtle` |
+| Zeilenliste | `.receipt-rows`/`.receipt-row` oder eigene Liste mit `--separator` |
+| Hinweise | `.notice`, `.warning`, Formularfehler `.errorlist` |
+| Modulsymbol | Pfad in `templates/icon.html`, Kachelfarben `--tile-<key>-bg/-ink` |
+
+Farbtokens: Flächen `--paper`, `--surface`, `--surface-secondary`, `--inset`;
+Text `--ink`, `--muted`; Linien `--line`, `--separator`, `--control-line`;
+Akzent `--green` (Text), `--accent-fill` mit `--on-accent` (gefüllte Flächen),
+`--mint` (Auswahl); Rückmeldung `--warning-bg/-ink`, `--error-bg/-ink`;
+Diagramme `--chart-series`, `--chart-grid`, `--chart-label`, `--chart-zero`,
+`--chart-band`. Ein neues Modul ergänzt bei Bedarf eigene Tokens in beiden
+Erscheinungsbildern, statt Hex-Werte in Regeln zu schreiben. Canvas-Skripte
+lesen Farben mit `getComputedStyle(canvas).getPropertyValue("--chart-…")` in
+der Zeichenfunktion und hören auf `matchMedia("(prefers-color-scheme: dark)")`.
 
 ## Validierung am 2026-12-12
 
@@ -82,3 +148,18 @@ Screenshots, Harness und Laufprotokolle verbleiben außerhalb des Repositories.
 Die Browserprüfung deckt Chromium ab; Safari/iOS, reale Safe-Area-Hardware und
 Screenreader wurden nicht getestet. Verdoppelte Wurzel-Schriftgröße ist ein
 Textvergrößerungstest, kein Ersatz für jeden Browser-Zoom-Modus.
+
+## Validierung am 2026-12-14
+
+Lokaler Entwicklungsserver mit SQLite und ausschließlich synthetischen Daten
+(Belege, Mittagessen, Gerichte, Reisen, Gasspeicherwerte).
+
+- 267 Django-Tests mit allen Modulen einschließlich Gesundheit bestanden
+  (5 übersprungen). `collectstatic` ohne Befund.
+- Chromium hell und dunkel bei 320, 390 und 1440 Pixeln über 15 Ansichten:
+  kein horizontaler Dokumentüberlauf, keine JavaScript-Fehler. Bei 200 Prozent
+  Wurzel-Schriftgröße und 390 Pixeln sechs Kernansichten ohne Überlauf.
+- Mobiles Menü bei gescrollter Seite geöffnet, per Tab und Escape geschlossen,
+  Fokus zurück auf der Menüschaltfläche.
+- Nicht geprüft: Safari/iOS, echte Geräte, Screenreader, Gesundheitsdiagramme
+  mit echten Messreihen im dunklen Erscheinungsbild.

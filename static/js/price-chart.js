@@ -23,6 +23,8 @@ if (canvas && source) {
     const lower = min - padding;
     const upper = max + padding;
 
+    const tone = name => getComputedStyle(canvas).getPropertyValue(name).trim();
+
     function draw() {
       const {width, height} = canvas.getBoundingClientRect();
       const scale = window.devicePixelRatio || 1;
@@ -45,29 +47,29 @@ if (canvas && source) {
         const value = lower + (upper - lower) * tick / 4;
         const line = y(value);
         context.beginPath();
-        context.strokeStyle = "#dce3db";
+        context.strokeStyle = tone("--chart-grid");
         context.moveTo(left, line);
         context.lineTo(right, line);
         context.stroke();
-        context.fillStyle = "#52635a";
+        context.fillStyle = tone("--chart-label");
         context.fillText(money.format(value), left - 8, line);
       }
 
       context.beginPath();
-      context.strokeStyle = "#216449";
+      context.strokeStyle = tone("--chart-series");
       context.lineWidth = 2.5;
       times.forEach((time, index) => {
         context.lineTo(x(time, index), y(values[index]));
       });
       context.stroke();
-      context.fillStyle = "#216449";
+      context.fillStyle = tone("--chart-series");
       times.forEach((time, index) => {
         context.beginPath();
         context.arc(x(time, index), y(values[index]), 4, 0, 2 * Math.PI);
         context.fill();
       });
 
-      context.fillStyle = "#52635a";
+      context.fillStyle = tone("--chart-label");
       context.textAlign = "left";
       context.fillText(dateLabel.format(start), left, height - 14);
       if (duration) {
@@ -78,5 +80,6 @@ if (canvas && source) {
 
     canvas.closest("figure").hidden = false;
     new ResizeObserver(draw).observe(canvas);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
   }
 }

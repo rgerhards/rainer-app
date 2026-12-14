@@ -6,9 +6,9 @@
 <header class="page-heading">
   <h1>Urlaubshistorie</h1>
   {% if sources %}
-    <nav class="page-actions" aria-label="Urlaubshistorie sortieren">
+    <nav class="segmented" aria-label="Urlaubshistorie sortieren">
       {% for value, label in sort_options %}
-        <a class="button {% if value == active_sort %}primary{% else %}secondary{% endif %}"
+        <a
            href="{% url 'vacations:overview' %}?sort={{ value }}{% if active_filter != 'all' %}&amp;status={{ active_filter }}{% endif %}"
            {% if value == active_sort %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
@@ -17,9 +17,9 @@
 </header>
 
 {% if sources %}
-  <nav class="page-actions vacation-filters" aria-label="Nach Prüfstatus filtern">
+  <nav class="segmented vacation-filters" aria-label="Nach Prüfstatus filtern">
     {% for value, label, count in filters %}
-      <a class="button {% if value == active_filter %}primary{% else %}secondary{% endif %}"
+      <a
          href="{% url 'vacations:overview' %}?sort={{ active_sort }}{% if value != 'all' %}&amp;status={{ value }}{% endif %}"
          {% if value == active_filter %}aria-current="page"{% endif %}>{{ label }} ({{ count }})</a>
     {% endfor %}

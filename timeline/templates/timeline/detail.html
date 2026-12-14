@@ -11,8 +11,8 @@
 {% endif %}
 {% endblock %}
 {% block content %}
-<header class="page-header">
-  <p><a href="{% url 'timeline:overview' %}">Zeitachse</a></p>
+<a class="back-link" href="{% url 'timeline:overview' %}">Zeitachse</a>
+<header class="page-heading">
   <h1>{{ record.kind|timeline_kind }}</h1>
 </header>
 <section class="card">

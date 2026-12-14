@@ -30,7 +30,7 @@
 }
 
 .track-group-list .track-row {
-  border-top: 1px solid #dce4da;
+  border-top: 1px solid var(--separator);
 }
 
 .track-section {
@@ -54,12 +54,12 @@
 }
 
 .track-muted {
-  color: #53615a;
+  color: var(--muted);
 }
 
 .track-review-label {
-  color: #694827;
-  background: #faecd8;
+  color: var(--warning-ink);
+  background: var(--warning-bg);
   border-radius: .4rem;
   padding: .15rem .5rem;
 }
@@ -80,10 +80,10 @@
   height: clamp(17rem, 55vh, 36rem);
   isolation: isolate;
   border-radius: .55rem;
-  background: #e9eee8;
+  background: var(--map-placeholder);
   background-image:
-    linear-gradient(#dce4da 1px, transparent 1px),
-    linear-gradient(90deg, #dce4da 1px, transparent 1px);
+    linear-gradient(var(--map-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 

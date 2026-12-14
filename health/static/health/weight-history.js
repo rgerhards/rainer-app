@@ -37,8 +37,9 @@
     });
     const number = new Intl.NumberFormat("de-DE", {maximumFractionDigits: 3});
     const style = getComputedStyle(chart);
-    const measurementColor = style.getPropertyValue("--measurement-color").trim();
-    const averageColor = style.getPropertyValue("--average-color").trim();
+    const tone = name => getComputedStyle(chart).getPropertyValue(name).trim();
+    let measurementColor = tone("--measurement-color");
+    let averageColor = tone("--average-color");
     const measurementWidth = Number(style.getPropertyValue("--measurement-width"));
     const averageWidth = Number(style.getPropertyValue("--average-width"));
     let period;
@@ -131,7 +132,7 @@
     function mark(x, y, color, radius, hollow = false) {
       context.beginPath();
       context.arc(x, y, radius, 0, Math.PI * 2);
-      context.fillStyle = hollow ? "#fff" : color;
+      context.fillStyle = hollow ? tone("--chart-point-fill") : color;
       context.fill();
       if (hollow) {
         context.strokeStyle = color;
@@ -187,8 +188,8 @@
 
       context.textAlign = "right";
       context.textBaseline = "middle";
-      context.fillStyle = "#52635a";
-      context.strokeStyle = "#dce3db";
+      context.fillStyle = tone("--chart-label");
+      context.strokeStyle = tone("--chart-grid");
       const verticalTicks = Math.round((axis.top - axis.bottom) / axis.step);
       for (let i = 0; i <= verticalTicks; i++) {
         const value = axis.bottom + i * axis.step;
@@ -215,7 +216,7 @@
       drawSeries("average", averageColor, averageWidth, 2.5);
       if (focus !== null) {
         const x = plot.x(focus.day);
-        context.strokeStyle = "#829288";
+        context.strokeStyle = tone("--chart-zero");
         context.lineWidth = 1;
         context.beginPath();
         context.moveTo(x, top);
@@ -225,7 +226,7 @@
         if (focus.average !== null) mark(x, plot.y(focus.average), averageColor, 4);
       }
       if (drag !== null) {
-        context.fillStyle = "rgba(66, 133, 244, .16)";
+        context.fillStyle = tone("--chart-range");
         context.fillRect(drag.start, top, drag.end - drag.start, bottom - top);
       }
     }
@@ -331,5 +332,10 @@
     chart.hidden = false;
     choosePeriod();
     new ResizeObserver(redraw).observe(canvas);
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      measurementColor = tone("--measurement-color");
+      averageColor = tone("--average-color");
+      redraw();
+    });
   }
 }

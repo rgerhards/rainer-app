@@ -91,10 +91,10 @@
   height: clamp(17rem, 55vh, 36rem);
   isolation: isolate;
   border-radius: .55rem;
-  background-color: #e9eee8;
+  background-color: var(--map-placeholder);
   background-image:
-    linear-gradient(#dce4da 1px, transparent 1px),
-    linear-gradient(90deg, #dce4da 1px, transparent 1px);
+    linear-gradient(var(--map-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
