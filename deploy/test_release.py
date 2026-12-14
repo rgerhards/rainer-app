@@ -16,7 +16,10 @@ docker() {
     case "$*" in
         *Config.Labels*) echo "$OLD" ;;
         inspect*) echo "true local/rainer-app:$(cat version)" ;;
-        "compose up"*) echo "$RAINER_APP_VERSION" | tee version >> transitions ;;
+        "compose up"*)
+            echo "start $RAINER_APP_VERSION" >> events
+            echo "$RAINER_APP_VERSION" > version
+            ;;
         *pg_dump*) echo dump ;;
         *pg_restore*) cat >/dev/null; test "$FAIL" != backup ;;
         *sha256sum*) echo "$apk" ;;
@@ -26,10 +29,29 @@ docker() {
 curl() {
     case "$*" in
         *anmeldung*) echo 'data-webauthn="login"' > "$ctx/login-response" ;;
-        */static/*) test "$FAIL" != asset || return 1; echo asset ;;
+        */static/*)
+            echo asset >> events
+            test "$FAIL" != asset || return 1
+            echo asset
+            ;;
         */daten/*) echo 401 ;;
         *) echo 302 ;;
     esac
+}
+"""
+ROLLING_STUBS = r"""
+bridge_enable() { echo "resume" >> events; }
+bridge_up() {
+    echo "bridge up" >> events
+    test "$FAIL" != bridge
+}
+bridge_down() {
+    echo "bridge down $(cat .env)" >> events
+}
+direct_check() {
+    if [[ $# != 0 ]]; then return 0; fi
+    echo "direct $(cat version)" >> events
+    [[ $FAIL != direct || $(cat version) == "${OLD:0:12}" ]]
 }
 """
 
@@ -61,7 +83,11 @@ class Rehearsal(unittest.TestCase):
                 command = remote[remote.index("bash"):]
                 target = "cd /srv/homeserver-core/system/compose/rainerapp"
                 self.assertIn(target, command[2])
-                command[2] = STUBS + command[2].replace(target, "cd .")
+                marker = "previous=$(docker inspect"
+                self.assertIn(marker, command[2])
+                command[2] = STUBS + command[2].replace(target, "cd .").replace(
+                    marker, ROLLING_STUBS + marker, 1
+                )
                 return REAL_POPEN(command, cwd=root, env=dict(os.environ, OLD=OLD, FAIL=fail), **kw)
 
             with (patch.object(release, "git", fake_git), patch.object(release.sp, "Popen", local),
@@ -75,10 +101,26 @@ class Rehearsal(unittest.TestCase):
             expected = OLD if fail or mode == "plan" else NEW
             self.assertEqual((root / "version").read_text().strip(), expected[:12])
             self.assertEqual((root / ".env").read_text().strip(), "RAINER_APP_VERSION=" + expected[:12])
+            events_path = root / "events"
+            events = events_path.read_text().splitlines() if events_path.exists() else []
+            old_start = f"start {OLD[:12]}"
+            new_start = f"start {NEW[:12]}"
+            old_direct = f"direct {OLD[:12]}"
+            new_direct = f"direct {NEW[:12]}"
+            bridge_down = f"bridge down RAINER_APP_VERSION={OLD[:12]}"
             if fail in ("backup", "migration") or mode == "plan":
-                self.assertFalse((root / "transitions").exists())
-            if fail == "asset":
-                self.assertEqual((root / "transitions").read_text().splitlines(), [NEW[:12], OLD[:12]])
+                self.assertEqual(events, [])
+            elif fail == "bridge":
+                self.assertEqual(events, ["bridge up"])
+            elif fail == "direct":
+                self.assertEqual(events, ["bridge up", new_start, new_direct, "resume", old_start, old_direct, bridge_down])
+            elif fail == "asset":
+                self.assertEqual(
+                    events, ["bridge up", new_start, new_direct, bridge_down, "asset", "resume",
+                             old_start, old_direct, bridge_down]
+                )
+            else:
+                self.assertEqual(events, ["bridge up", new_start, new_direct, bridge_down] + ["asset"] * 7)
 
     def test_release(self):
         with (patch.object(release, "git", return_value=NEW),
@@ -88,7 +130,8 @@ class Rehearsal(unittest.TestCase):
                 release.release(NEW, "apply", Path("."))
             ssh.assert_not_called()
         for fail, mode in [("", "plan"), ("", "apply"), ("", "migrate"),
-                           ("backup", "apply"), ("migration", "migrate"), ("asset", "apply")]:
+                           ("backup", "apply"), ("migration", "migrate"), ("bridge", "apply"),
+                           ("direct", "apply"), ("asset", "apply")]:
             with self.subTest(failure=fail, mode=mode):
                 self.run_case(fail, mode)
 
