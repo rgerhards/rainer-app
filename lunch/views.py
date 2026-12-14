@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .forms import LunchEntryForm
 from .history import repeated_meals
 from .mobile import lock_active_account
-from .models import LunchEntry
+from .models import Dish, LunchEntry
 
 
 HISTORY_FILTERS = {
@@ -50,6 +50,11 @@ def _render_overview(request, form):
 def overview(request):
     form = LunchEntryForm(instance=LunchEntry(owner=request.user))
     form.initial["date"] = form.today
+    dish_id = request.GET.get("gericht", "")
+    if dish_id.isascii() and dish_id.isdigit() and len(dish_id) < 19:
+        dish = Dish.objects.filter(owner=request.user, pk=dish_id).only("name").first()
+        if dish:
+            form.initial["meal"] = dish.name
     return _render_overview(request, form)
 
 

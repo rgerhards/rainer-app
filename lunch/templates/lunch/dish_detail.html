@@ -3,24 +3,107 @@
 {% block title %}{{ dish.name }} · Gerichte · Rainer{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'lunch:dishes' %}">Zu den Gerichten</a>
+<a class="back-link" href="{% url 'lunch:dishes' %}">Gerichte</a>
 <header class="page-heading">
   <h1 class="dish-name">{{ dish.name }}</h1>
   <div class="page-actions">
+    {% if dish.step_lines or dish.ingredient_lines %}
+      <a class="button primary" href="{% url 'lunch:dish_cook' dish.pk %}{% if servings %}?portionen={{ servings }}{% endif %}">Kochen</a>
+    {% endif %}
     <a class="button secondary" href="{% url 'lunch:dish_edit' dish.pk %}">Bearbeiten</a>
+    <form method="post" action="{% url 'lunch:dish_favorite' dish.pk %}">
+      {% csrf_token %}
+      {% if dish.favorite %}
+        <input type="hidden" name="favorit" value="0">
+        <button class="button secondary dish-favorite" type="submit" aria-pressed="true">Favorit</button>
+      {% else %}
+        <input type="hidden" name="favorit" value="1">
+        <button class="button secondary" type="submit" aria-pressed="false">Als Favorit merken</button>
+      {% endif %}
+    </form>
   </div>
 </header>
-<article class="card lunch-card dish-content">
-  {% if dish.has_photo %}
-    <img class="dish-photo" src="{% url 'lunch:dish_photo' dish.pk %}" alt="Foto des Gerichts">
-  {% endif %}
-  <section aria-labelledby="dish-recipe">
-    <h2 id="dish-recipe">Rezept</h2>
-    {% if dish.recipe %}
-      <p class="dish-recipe">{{ dish.recipe }}</p>
-    {% else %}
-      <p>Noch kein Rezept hinterlegt.</p>
+
+{% if dish.tags.all or dish.servings or dish.total_minutes or dish.source %}
+  <div class="dish-meta">
+    {% for tag in dish.tags.all %}
+      <a class="tag" href="{% url 'lunch:dishes' %}?schlagwort={{ tag.pk }}">{{ tag.name }}</a>
+    {% endfor %}
+    {% if dish.total_minutes %}<span>{{ dish.total_minutes }} Minuten</span>{% endif %}
+    {% if dish.source_url %}
+      <a class="text-link dish-source" href="{{ dish.source_url }}" rel="noopener noreferrer nofollow" target="_blank">Quelle öffnen</a>
+    {% elif dish.source %}
+      <span class="dish-source">Quelle: {{ dish.source }}</span>
     {% endif %}
-  </section>
-</article>
+  </div>
+{% endif %}
+
+<div class="dish-layout">
+  <article class="card dish-content">
+    {% if dish.has_photo %}
+      <img class="dish-photo" src="{% url 'lunch:dish_photo' dish.pk %}" alt="Foto des Gerichts">
+    {% endif %}
+    {% if not dish.has_recipe %}
+      <p>Noch kein Rezept hinterlegt. <a class="text-link" href="{% url 'lunch:dish_edit' dish.pk %}">Zutaten und Zubereitung ergänzen</a></p>
+    {% endif %}
+    {% if ingredients %}
+      <section aria-labelledby="dish-ingredients">
+        <div class="dish-section-heading">
+          <h2 id="dish-ingredients">Zutaten</h2>
+          {% if servings %}
+            <form method="get" class="dish-servings" aria-label="Portionen umrechnen">
+              {% if servings > 1 %}<a class="button secondary dish-step" href="?portionen={{ servings|add:'-1' }}" aria-label="Eine Portion weniger">−</a>{% endif %}
+              <label for="dish-servings">Portionen</label>
+              <input id="dish-servings" name="portionen" type="number" inputmode="numeric" min="1" max="99" value="{{ servings }}">
+              <a class="button secondary dish-step" href="?portionen={{ servings|add:'1' }}" aria-label="Eine Portion mehr">+</a>
+              <button class="button subtle" type="submit">Umrechnen</button>
+            </form>
+          {% endif %}
+        </div>
+        {% if servings and servings != dish.servings %}
+          <p class="dish-hint">Umgerechnet von {{ dish.servings }} auf {{ servings }} Portionen. Mengen ohne Zahl bleiben unverändert.</p>
+        {% endif %}
+        <ul class="dish-ingredients">
+          {% for item in ingredients %}
+            <li>{% if item.scaled %}<strong>{{ item.quantity }}</strong> {{ item.rest }}{% else %}{{ item.text }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+    {% if dish.step_lines %}
+      <section aria-labelledby="dish-steps">
+        <h2 id="dish-steps">Zubereitung</h2>
+        <ol class="dish-steps">
+          {% for step in dish.step_lines %}<li>{{ step }}</li>{% endfor %}
+        </ol>
+      </section>
+    {% endif %}
+    {% if dish.recipe %}
+      <section aria-labelledby="dish-notes">
+        <h2 id="dish-notes">Notizen</h2>
+        <p class="dish-recipe">{{ dish.recipe }}</p>
+      </section>
+    {% endif %}
+  </article>
+
+  <aside class="card dish-history" aria-labelledby="dish-history">
+    <h2 id="dish-history">Gegessen</h2>
+    {% if dish.eaten_count %}
+      <p>{{ dish.eaten_count }}-mal, zuletzt am <time datetime="{{ dish.last_eaten|date:'Y-m-d' }}">{{ dish.last_eaten|date:"d.m.Y" }}</time>.</p>
+      <ul class="dish-history-list">
+        {% for entry in recent_entries %}
+          <li><a class="text-link" href="{% url 'lunch:edit' entry.pk %}"><time datetime="{{ entry.date|date:'Y-m-d' }}">{{ entry.date|date:"D, d.m.Y" }}</time></a></li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Noch nicht als Mittagessen eingetragen.</p>
+    {% endif %}
+    <a class="button secondary" href="{% url 'lunch:overview' %}?gericht={{ dish.pk }}">Als Mittagessen eintragen</a>
+  </aside>
+</div>
+
+<nav class="page-actions dish-footer" aria-label="Weitere Aktionen">
+  <a class="button subtle" href="{% url 'lunch:dish_export' dish.pk %}" download>Als Rezeptdatei exportieren</a>
+  <a class="button subtle" href="{% url 'lunch:dish_delete' dish.pk %}">Gericht löschen</a>
+</nav>
 {% endblock %}
