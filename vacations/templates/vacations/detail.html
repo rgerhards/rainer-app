@@ -36,7 +36,7 @@
     <button id="vacation-map-pick" class="button secondary" type="button" aria-pressed="false" hidden>Ort auf der Karte wählen</button>
     {% include "map_background.html" with control_id="vacation-map-tiles" name="vacation-map-background" describedby="vacation-map-privacy" only %}
   </div>
-  <p id="vacation-map-privacy">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild ist ein Satellitenbild von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+  <p id="vacation-map-privacy">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild kommt von Esri oder, ohne hinterlegten Esri-Schlüssel, von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
   <p id="vacation-map-status" role="status" hidden></p>
   <p id="vacation-map-pick-status" role="status" hidden></p>
   {{ markers|json_script:"vacation-map-places" }}

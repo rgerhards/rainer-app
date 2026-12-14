@@ -1,4 +1,4 @@
-<fieldset class="map-background"{% if control_id %} id="{{ control_id }}"{% endif %} data-map-background{% if remember %} data-remember-background="{{ remember }}"{% endif %} aria-describedby="{{ describedby }}{{ suffix }}" hidden>
+{% load maps %}{% esri_imagery_key as esri_key %}<fieldset class="map-background"{% if control_id %} id="{{ control_id }}"{% endif %} data-map-background{% if esri_key %} data-esri-key="{{ esri_key }}"{% endif %}{% if remember %} data-remember-background="{{ remember }}"{% endif %} aria-describedby="{{ describedby }}{{ suffix }}" hidden>
   <legend class="visually-hidden">Kartenhintergrund</legend>
   <label class="checkbox"><input type="checkbox" name="{{ name }}{{ suffix }}" value="map" checked autocomplete="off">Karte</label>
   <label class="checkbox"><input type="checkbox" name="{{ name }}{{ suffix }}" value="aerial" autocomplete="off">Luftbild</label>
