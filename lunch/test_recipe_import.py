@@ -16,7 +16,10 @@ from accounts.models import Account
 
 from . import recipe_fetch
 from .models import Dish, RecipeImport
-from .recipe_import import ImportError_, finish, minutes, parse_file, parse_text
+import gzip as gzip_module
+import time
+
+from .recipe_import import ImportError_, finish, minutes, parse_file, parse_text, read_file, read_text
 
 
 def _jpeg():
@@ -220,6 +223,31 @@ class FormatTests(SimpleTestCase):
                 archive.writestr(f"{index}.json", b" " * (30 * 1024 * 1024))
         with self.assertRaises(ImportError_):
             parse_file("bombe.zip", bomb.getvalue())
+        bomb = gzip_module.compress(b"\0" * (64 * 1024 * 1024))
+        with self.assertRaises(ImportError_):
+            read_file("bombe.json.gz", bomb)
+        hostile = [
+            '{"@type": 5, "name": "x"}',
+            '{"@type": "Recipe", "name": "x", "recipeIngredient": 5, "notes": 5, "recipeYield": Infinity}',
+            '{"@type": "Recipe", "name": "x", "totalTime": NaN, "image": [[[[{"url": {"a": 1}}]]]]}',
+            '{"name": "x", "steps": [], "working_time": "5", "servings": 2}',
+            '{"name": "x", "ingredients": "1 Ei", "directions": "x", "photo_data": 5}',
+            "[" * 100000,
+        ]
+        for text in hostile:
+            with self.subTest(text=text[:40]):
+                try:
+                    read_text(text)
+                except ImportError_:
+                    pass
+        self.assertEqual(read_file("x.paprikarecipes", _zip({"a.paprikarecipe": b"[1, 2]"})), [])
+        for payload in ("[-" * 50000, "@a" * 50000, "<" * 500000):
+            started = time.monotonic()
+            try:
+                read_text(payload)
+            except ImportError_:
+                pass
+            self.assertLess(time.monotonic() - started, 2, payload[:4])
         long = finish(parse_text("X\nZutaten\n" + "\n".join(f"{i} g Mehl" for i in range(500))))[0]
         self.assertEqual(len(long.ingredients), 200)
 
@@ -234,7 +262,8 @@ class FetchGuardTests(SimpleTestCase):
         for url in ("ftp://example.org/", "https://user:pw@example.org/", "https://example.org:8443/", "example.org"):
             with self.subTest(url=url), self.assertRaises(recipe_fetch.FetchError):
                 recipe_fetch.fetch(url)
-        for address in ("127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"):
+        for address in ("127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1",
+                        "64:ff9b::a00:1", "::127.0.0.1", "fec0::1", "2002:a00:1::1"):
             with self.subTest(address=address), self.resolve(address), self.assertRaises(recipe_fetch.FetchError):
                 recipe_fetch.fetch("https://example.org/")
         with self.resolve("93.184.215.14", "10.0.0.1"), self.assertRaises(recipe_fetch.FetchError):

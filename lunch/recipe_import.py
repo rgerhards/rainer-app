@@ -8,12 +8,12 @@ the database; see recipe_fetch.py for downloading a page.
 
 import base64
 import binascii
-import gzip
 import html
 import io
 import json
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
@@ -27,6 +27,7 @@ MAX_LINE = 1000
 MAX_TAGS = 12
 MAX_SOURCE = 500
 MAX_NOTES = 5000
+MAX_TEXT_BYTES = 2 * 1024 * 1024
 
 
 class ImportError_(ValueError):
@@ -80,7 +81,7 @@ class RecipeDraft:
 
 # ---------------------------------------------------------------- helpers
 
-_TAG_RE = re.compile(r"<[^>]{0,2000}>")
+_TAG_RE = re.compile(r"<[^<>]{0,2000}>")
 
 
 def _strip_html(value):
@@ -114,7 +115,7 @@ def _first_int(value):
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return int(value) if value > 0 else None
+        return int(value) if 0 < value < 10_000 else None
     if isinstance(value, list):
         for item in value:
             number = _first_int(item)
@@ -135,8 +136,10 @@ def minutes(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return int(value) or None
-    text = str(value).strip()
+        return int(value) if 0 < value < 100_000 else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
     iso = _ISO_DURATION.match(text)
     if iso and any(iso.groups()):
         days, hours, mins = (int(part or 0) for part in iso.groups())
@@ -175,7 +178,9 @@ def _names(value):
 
 def _types(node):
     kind = node.get("@type", "")
-    return {str(kind)} if isinstance(kind, str) else {str(item) for item in kind}
+    if isinstance(kind, list):
+        return {str(item) for item in kind}
+    return {str(kind)}
 
 
 def _find_recipes(data, found, depth=0):
@@ -231,13 +236,15 @@ def _unit_name(value):
     return value or ""
 
 
-def _image_url(value):
+def _image_url(value, depth=0):
+    if depth > 3:
+        return ""
     if isinstance(value, str):
         return value
     if isinstance(value, list) and value:
-        return _image_url(value[0])
+        return _image_url(value[0], depth + 1)
     if isinstance(value, dict):
-        return value.get("url") or value.get("contentUrl") or ""
+        return _image_url(value.get("url") or value.get("contentUrl") or "", depth + 1)
     return ""
 
 
@@ -245,12 +252,14 @@ def from_schema(node):
     ingredients = node.get("recipeIngredient") or node.get("ingredients") or []
     if isinstance(ingredients, str):
         ingredients = _split_lines(ingredients)
+    elif not isinstance(ingredients, list):
+        ingredients = []
     steps = []
     _instructions(node.get("recipeInstructions"), steps)
     notes = []
     if node.get("description"):
         notes.append(_block(node["description"]))
-    for note in node.get("notes") or []:  # Mealie
+    for note in node.get("notes") if isinstance(node.get("notes"), list) else []:  # Mealie
         if isinstance(note, dict):
             notes.append(_block(" ".join(filter(None, [note.get("title"), note.get("text")]))))
     source = node.get("url") or node.get("orgURL") or node.get("isBasedOn") or ""
@@ -353,7 +362,7 @@ def from_paprika(data):
     if not total:
         total = (minutes(data.get("prep_time")) or 0) + (minutes(data.get("cook_time")) or 0) or None
     photo = None
-    if data.get("photo_data"):
+    if isinstance(data.get("photo_data"), str):
         try:
             photo = base64.b64decode(data["photo_data"], validate=False)
         except (binascii.Error, ValueError):
@@ -371,12 +380,25 @@ def from_paprika(data):
     )
 
 
-def _paprika_member(raw):
+def gunzip(raw, limit=MAX_MEMBER_BYTES):
+    """Decompress gzip data without ever holding more than `limit` bytes."""
+    inflater = zlib.decompressobj(31)
     try:
-        raw = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
-    except (OSError, EOFError) as error:
-        raise ImportError_("Die Paprika-Datei ist beschädigt.") from error
-    return from_paprika(_load_json(raw))
+        data = inflater.decompress(raw, limit + 1)
+    except zlib.error as error:
+        raise ImportError_("Die komprimierte Datei ist beschädigt.") from error
+    if len(data) > limit or inflater.unconsumed_tail:
+        raise ImportError_("Die Datei ist entpackt zu groß.")
+    return data
+
+
+def _paprika_member(raw):
+    if raw[:2] == b"\x1f\x8b":
+        raw = gunzip(raw)
+    data = _load_json(raw)
+    if not isinstance(data, dict):
+        raise ImportError_("Die Paprika-Datei ist nicht lesbar.")
+    return from_paprika(data)
 
 
 # ---------------------------------------------------------------- Tandoor
@@ -411,7 +433,8 @@ def from_tandoor(data):
             ingredients.append(line)
         if step.get("instruction"):
             steps.extend(_split_lines(step["instruction"]))
-    total = (data.get("working_time") or 0) + (data.get("waiting_time") or 0)
+    total = sum(value for value in (data.get("working_time"), data.get("waiting_time"))
+                if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 100_000)
     return RecipeDraft(
         name=data.get("name") or "",
         servings=_first_int(data.get("servings")),
@@ -515,7 +538,22 @@ _COOK_TIMER = re.compile(r"~(?P<name>[^@#~{}\n]*)\{(?P<amount>[^}]*)\}")
 
 
 def is_cooklang(text):
-    return bool(re.search(r"@[^@\s{}]+(?:[^@{}\n]*)\{[^}]*\}|^>>\s*\w+\s*:", text, re.M))
+    return bool(re.search(r"@[^@\s{}][^@{}\n]*\{|^>>\s*\w+\s*:", text, re.M))
+
+
+def _strip_block_comments(text):
+    parts, position = [], 0
+    while True:
+        start = text.find("[-", position)
+        if start < 0:
+            parts.append(text[position:])
+            return "".join(parts)
+        end = text.find("-]", start + 2)
+        if end < 0:
+            parts.append(text[position:])
+            return "".join(parts)
+        parts.append(text[position:start])
+        position = end + 2
 
 
 def _cook_amount(amount):
@@ -533,7 +571,7 @@ def from_cooklang(text, name=""):
         for line in front.group(1).splitlines():
             key, _, value = line.partition(":")
             meta[key.strip().lower()] = value.strip().strip("\"'")
-    body = re.sub(r"\[-.*?-\]", "", body, flags=re.S)
+    body = _strip_block_comments(body)
     paragraphs, current = [], []
     for line in body.splitlines():
         stripped = line.strip()
@@ -655,8 +693,36 @@ def _decode(raw):
     return raw.decode("latin-1")
 
 
+_HOSTILE = (ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError, OverflowError,
+            UnicodeError, EOFError, OSError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error)
+
+
+def read_text(text):
+    """Parse pasted text and clean the drafts; any malformed input becomes ImportError_."""
+    return _safely(lambda: parse_text(text))
+
+
+def read_file(filename, raw):
+    return _safely(lambda: parse_file(filename, raw))
+
+
+def read_html(text):
+    return _safely(lambda: from_html(text))
+
+
+def _safely(parse):
+    try:
+        return finish(parse())
+    except ImportError_:
+        raise
+    except _HOSTILE as error:
+        raise ImportError_("Die Daten sind nicht lesbar oder haben ein unerwartetes Format.") from error
+
+
 def parse_text(text, *, name=""):
     """Detect the format of pasted text or a text file."""
+    if len(text) > MAX_TEXT_BYTES:
+        raise ImportError_("Der Text ist zu lang.")
     stripped = text.lstrip()
     if stripped[:1] in "{[":
         try:
@@ -686,15 +752,13 @@ def parse_file(filename, raw, *, depth=0):
     if lower.endswith(".paprikarecipe"):
         return [_paprika_member(raw)]
     if raw[:2] == b"\x1f\x8b":
-        try:
-            raw = gzip.decompress(raw)
-        except (OSError, EOFError) as error:
-            raise ImportError_("Die komprimierte Datei ist beschädigt.") from error
-        if len(raw) > MAX_MEMBER_BYTES:
-            raise ImportError_("Die Datei ist entpackt zu groß.")
-        return parse_file(filename.removesuffix(".gz"), raw, depth=depth)
+        if depth > 1:
+            raise ImportError_("Die Datei ist mehrfach verschachtelt.")
+        return parse_file(filename.removesuffix(".gz"), gunzip(raw), depth=depth + 1)
     if lower.endswith((".json", ".jsonld")):
         return from_json(_load_json(raw))
+    if len(raw) > MAX_TEXT_BYTES and not lower.endswith((".html", ".htm")):
+        raise ImportError_("Die Textdatei ist zu groß.")
     text = _decode(raw)
     if lower.endswith((".html", ".htm")):
         return from_html(text)
@@ -723,7 +787,10 @@ def _parse_zip(raw, *, depth):
             lower = name.lower()
             if info.file_size > MAX_MEMBER_BYTES or "__macosx" in lower or lower.rsplit("/", 1)[-1].startswith("."):
                 continue
-            data = archive.read(info)
+            try:
+                data = archive.read(info)
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, EOFError, zlib.error):
+                continue
             folder = name.rsplit("/", 1)[0] if "/" in name else ""
             if lower.endswith((".jpg", ".jpeg", ".png", ".webp")):
                 images.setdefault(folder, data)

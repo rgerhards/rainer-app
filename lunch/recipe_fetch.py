@@ -9,12 +9,17 @@ import http.client
 import ipaddress
 import socket
 import ssl
-from urllib.parse import urljoin, urlsplit
+import time
+from urllib.parse import quote, urljoin, urlsplit
 
 TIMEOUT_SECONDS = 10
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_REDIRECTS = 4
+TOTAL_SECONDS = 25
+_BLOCKED_V6 = [ipaddress.ip_network(net) for net in (
+    "64:ff9b::/96", "64:ff9b:1::/48", "::/96", "fec0::/10", "2002::/16", "2001::/32",
+)]
 USER_AGENT = "Mozilla/5.0 (compatible; RainerApp-Rezeptimport/1.0)"
 ALLOWED_PORTS = {"http": 80, "https": 443}
 
@@ -31,8 +36,11 @@ def _checked_address(host, port):
     addresses = []
     for info in infos:
         address = ipaddress.ip_address(info[4][0].split("%", 1)[0])
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-            address = address.ipv4_mapped
+        if isinstance(address, ipaddress.IPv6Address):
+            if address.ipv4_mapped:
+                address = address.ipv4_mapped
+            elif any(address in network for network in _BLOCKED_V6):
+                raise FetchError("Diese Adresse ist nicht öffentlich erreichbar und wird nicht abgerufen.")
         if not address.is_global or address.is_multicast:
             raise FetchError("Diese Adresse ist nicht öffentlich erreichbar und wird nicht abgerufen.")
         addresses.append(str(address))
@@ -77,14 +85,18 @@ def validate_url(url):
 
 def fetch(url, *, max_bytes=MAX_PAGE_BYTES, accept="text/html,application/xhtml+xml,application/ld+json"):
     """Return (final_url, content_type, body)."""
+    deadline = time.monotonic() + TOTAL_SECONDS
     for _ in range(MAX_REDIRECTS + 1):
         parts, port = validate_url(url)
         ip = _checked_address(parts.hostname, port)
         connection_class = _PinnedHTTPSConnection if parts.scheme == "https" else _PinnedHTTPConnection
+        if time.monotonic() > deadline:
+            raise FetchError("Die Seite antwortet zu langsam.")
         connection = connection_class(parts.hostname, ip, port=port, timeout=TIMEOUT_SECONDS)
-        path = parts.path or "/"
+        safe = "/%:@!$&'()*+,;=-._~"
+        path = quote(parts.path or "/", safe=safe)
         if parts.query:
-            path += "?" + parts.query
+            path += "?" + quote(parts.query, safe=safe + "?")
         try:
             connection.request("GET", path, headers={
                 "User-Agent": USER_AGENT, "Accept": accept, "Accept-Language": "de,en;q=0.8",
@@ -101,11 +113,19 @@ def fetch(url, *, max_bytes=MAX_PAGE_BYTES, accept="text/html,application/xhtml+
             length = response.getheader("Content-Length")
             if length and length.isdigit() and int(length) > max_bytes:
                 raise FetchError("Die Seite ist zu groß.")
-            body = response.read(max_bytes + 1)
-            if len(body) > max_bytes:
-                raise FetchError("Die Seite ist zu groß.")
-            return url, response.getheader("Content-Type") or "", body
-        except (OSError, http.client.HTTPException, ssl.SSLError) as error:
+            chunks, size = [], 0
+            while True:
+                if time.monotonic() > deadline:
+                    raise FetchError("Die Seite antwortet zu langsam.")
+                chunk = response.read1(65536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    raise FetchError("Die Seite ist zu groß.")
+                chunks.append(chunk)
+            return url, response.getheader("Content-Type") or "", b"".join(chunks)
+        except (OSError, http.client.HTTPException, ssl.SSLError, UnicodeError) as error:
             raise FetchError("Die Seite konnte nicht abgerufen werden.") from error
         finally:
             connection.close()

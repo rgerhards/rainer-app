@@ -19,10 +19,11 @@ from .dish_forms import DishForm
 from .dish_views import visible_dishes
 from .images import normalize_dish_photo
 from .models import Dish, RecipeImport
-from .recipe_import import ImportError_, finish, from_html, parse_file, parse_text
+from .recipe_import import ImportError_, read_file, read_html, read_text
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_TEXT = 100_000
+TEXT_CHARSETS = {"utf-8", "utf8", "iso-8859-1", "latin-1", "iso-8859-15", "windows-1252", "cp1252", "us-ascii", "ascii"}
 FORMATS = ".json,.jsonld,.html,.htm,.zip,.paprikarecipes,.paprikarecipe,.mmf,.mm,.cook,.txt,.gz"
 
 
@@ -89,25 +90,27 @@ def dish_import(request):
         if form.is_valid():
             upload = form.cleaned_data["datei"]
             try:
-                drafts = parse_file(upload.name, upload.read(MAX_FILE_BYTES + 1))
+                drafts = read_file(upload.name, upload.read(MAX_FILE_BYTES + 1))
             except ImportError_ as failure:
                 error = str(failure)
     elif kind == "text":
         form = bound["text_form"] = ImportTextForm(request.POST)
         if form.is_valid():
-            drafts = parse_text(form.cleaned_data["text"])
+            try:
+                drafts = read_text(form.cleaned_data["text"])
+            except ImportError_ as failure:
+                error = str(failure)
     elif kind == "adresse":
         form = bound["url_form"] = ImportUrlForm(request.POST)
         if form.is_valid():
             try:
                 source_url, drafts = _from_url(form.cleaned_data["adresse"])
-            except recipe_fetch.FetchError as failure:
+            except (recipe_fetch.FetchError, ImportError_) as failure:
                 error = str(failure)
     else:
         form = None
 
-    if drafts is not None:
-        drafts = finish(drafts)
+    if drafts is not None and not error:
         if not drafts:
             error = ("Darin wurde kein Rezept gefunden. Bei einer Internetadresse hilft oft, den Text der Seite "
                      "zu kopieren und über „Text einfügen“ zu übernehmen.")
@@ -119,7 +122,7 @@ def dish_import(request):
     if source_url:
         for draft in drafts:
             draft.source = draft.source or source_url
-        if len(drafts) == 1 and drafts[0].image_url and drafts[0].photo is None:
+        if len(drafts) == 1 and isinstance(drafts[0].image_url, str) and drafts[0].image_url and drafts[0].photo is None:
             drafts[0].photo = _download_image(urljoin(source_url, drafts[0].image_url))
     batch = _store(request.user, drafts)
     first = _drafts_for(request.user).filter(batch=batch).first()
@@ -132,20 +135,16 @@ def _from_url(url):
     final_url, content_type, body = recipe_fetch.fetch(url)
     text = body.decode(_charset(content_type), errors="replace")
     if "json" in content_type:
-        return final_url, parse_text(text)
-    return final_url, from_html(text)
+        return final_url, read_text(text)
+    return final_url, read_html(text)
 
 
 def _charset(content_type):
     for part in content_type.split(";")[1:]:
         key, _, value = part.strip().partition("=")
         if key.lower() == "charset" and value.strip().strip('"'):
-            candidate = value.strip().strip('"')
-            try:
-                "".encode(candidate)
-                return candidate
-            except LookupError:
-                break
+            candidate = value.strip().strip('"').lower()
+            return candidate if candidate in TEXT_CHARSETS else "utf-8"
     return "utf-8"
 
 
