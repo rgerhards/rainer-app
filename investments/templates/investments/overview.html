@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% load static finance %}
+{% block title %}Geldanlagen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Geldanlagen</h1>
+  <nav class="page-actions" aria-label="Geldanlagen">
+    {% if portfolio.assets %}<a class="button primary" href="{% url 'investments:bulk_valuation' %}">Stichtagswerte erfassen</a>{% endif %}
+    <a class="button secondary" href="{% url 'investments:asset_create' %}">Anlage hinzufügen</a>
+    <a class="button secondary" href="{% url 'investments:import' %}">Import</a>
+    <a class="button secondary" href="{% url 'agent_tokens' %}">Agent-Zugänge</a>
+  </nav>
+</header>
+
+{% if not portfolio.assets %}
+<section class="card finance-start">
+  <h2>So geht es los</h2>
+  <ol>
+    <li>{% if has_institutions %}✓ Bank angelegt{% else %}<a class="text-link" href="{% url 'investments:institution_create' %}">Bank anlegen</a>{% endif %}, etwa „Sparkasse“ oder „comdirect“.</li>
+    <li>{% if has_accounts %}✓ Depot oder Vertrag angelegt{% else %}Depot, Sparvertrag oder Vermögensverwaltung bei der Bank anlegen{% endif %}.</li>
+    <li>Anlagen darin erfassen: Aktien, ETFs, Fonds oder den Sparvertrag selbst.</li>
+    <li>Regelmäßig Stichtagswerte eintragen oder importieren. Einzahlungen machen Gewinn und Rendite sichtbar.</li>
+  </ol>
+  <p>Alternativ alles auf einmal über den <a class="text-link" href="{% url 'investments:import' %}">Import</a> anlegen.</p>
+</section>
+{% else %}
+
+<div class="summary-grid">
+  <article class="card stat stat-main">
+    <h2>Gesamtwert</h2>
+    <p class="stat-value">{{ totals.value|euro }}</p>
+    <p>{{ portfolio.positions|length }} Anlage{{ portfolio.positions|length|pluralize:"n" }} bei {{ by_institution|length }} Bank{{ by_institution|length|pluralize:"en" }}</p>
+  </article>
+  <article class="card stat">
+    <h2>Eingezahlt</h2>
+    <p class="stat-value">{% if totals.gain is not None %}{{ totals.invested|euro }}{% else %}—{% endif %}</p>
+    <p>Netto aus erfassten Buchungen</p>
+  </article>
+  <article class="card stat">
+    <h2>Gewinn</h2>
+    <p class="stat-value {{ totals.gain|gain_class }}">{{ totals.gain|signed_euro }}</p>
+    <p>Wert − Eingezahlt + ausgezahlte Erträge, nur Anlagen mit Buchungen</p>
+  </article>
+</div>
+
+{% if stale or unvalued %}
+<div class="notice warning" role="status">
+  {% if stale %}<p>Seit über drei Monaten ohne neuen Wert: {% for position in stale %}<a class="text-link" href="{% url 'investments:asset_detail' position.asset.pk %}">{{ position.asset.name }}</a> ({{ position.valued_on|date:"d.m.Y" }}){% if not forloop.last %}, {% endif %}{% endfor %}. Die Gesamtsumme schreibt den letzten Wert fort.</p>{% endif %}
+  {% if unvalued %}<p>Noch ohne Stichtagswert: {% for position in unvalued %}<a class="text-link" href="{% url 'investments:asset_detail' position.asset.pk %}">{{ position.asset.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if chart %}
+<figure class="card finance-chart">
+  <figcaption id="finance-chart-title">Wertentwicklung in €</figcaption>
+  <ul class="chart-legend" aria-hidden="true">
+    <li><span class="legend-swatch legend-value"></span>Gesamtwert</li>
+    {% if chart.invested_line %}<li><span class="legend-swatch legend-invested"></span>Eingezahltes Kapital</li>{% endif %}
+  </ul>
+  <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-labelledby="finance-chart-title finance-chart-desc">
+    <desc id="finance-chart-desc">Monatsendwerte bis heute, zuletzt {{ timeline_last.value|euro }}. Die Jahreswerte stehen in der Tabelle unten.</desc>
+    {% for tick in chart.y_ticks %}
+      <line class="chart-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
+      <text class="chart-label" x="{{ chart.label_x }}" y="{{ tick.y }}" text-anchor="end" dominant-baseline="middle">{{ tick.value|short_amount }}</text>
+    {% endfor %}
+    {% for tick in chart.x_ticks %}
+      <text class="chart-label" x="{{ tick.x }}" y="{{ chart.label_y }}" text-anchor="start">{{ tick.label }}</text>
+    {% endfor %}
+    {% if chart.invested_line %}<polyline class="chart-invested" points="{{ chart.invested_line }}"/>{% endif %}
+    <polyline class="chart-value" points="{{ chart.value_line }}"/>
+  </svg>
+</figure>
+{% endif %}
+
+<div class="finance-split">
+  <section class="card" aria-labelledby="by-bank">
+    <div class="card-heading"><h2 id="by-bank">Nach Bank</h2></div>
+    <div class="table-wrap">
+      <table class="finance-table">
+        <thead><tr><th scope="col">Bank</th><th scope="col">Anteil</th><th scope="col">Wert</th></tr></thead>
+        <tbody>
+          {% for group in by_institution %}
+            <tr><th scope="row">{{ group.label }}</th><td>{{ group.share|percent }}</td><td>{{ group.value|euro }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="by-class">
+    <div class="card-heading"><h2 id="by-class">Nach Anlageklasse</h2></div>
+    <div class="table-wrap">
+      <table class="finance-table">
+        <thead><tr><th scope="col">Anlageklasse</th><th scope="col">Anteil</th><th scope="col">Wert</th></tr></thead>
+        <tbody>
+          {% for group in by_class %}
+            <tr><th scope="row">{{ group.label }}</th><td>{{ group.share|percent }}</td><td>{{ group.value|euro }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<section class="finance-accounts" aria-labelledby="finance-positions">
+  <h2 id="finance-positions">Depots und Verträge</h2>
+  {% for group in by_account %}
+    {% with account=group.positions.0.asset.account %}
+    <article class="card">
+      <div class="card-heading">
+        <div>
+          <h3>{{ account.institution.name }} · {{ account.name }}</h3>
+          <p class="finance-meta">{{ account.get_kind_display }}{% if account.closed_on %} · aufgelöst am {{ account.closed_on|date:"d.m.Y" }}{% endif %}</p>
+        </div>
+        <div class="finance-account-total">
+          <strong>{{ group.value|euro }}</strong>
+          <a class="button subtle" href="{% url 'investments:account_edit' account.pk %}" aria-label="{{ account.name }} bearbeiten">Bearbeiten</a>
+        </div>
+      </div>
+      <ul class="finance-rows">
+        {% for position in group.positions %}
+          <li{% if position.closed %} class="finance-closed"{% endif %}>
+            <a href="{% url 'investments:asset_detail' position.asset.pk %}">
+              <span class="finance-row-main">
+                <strong>{{ position.asset.name }}</strong>
+                <small>{{ position.asset.get_asset_class_display }}{% if position.asset.isin %} · {{ position.asset.isin }}{% endif %}{% if position.valued_on %} · Stand {{ position.valued_on|date:"d.m.Y" }}{% endif %}{% if position.closed %} · aufgelöst{% endif %}</small>
+              </span>
+              <span class="finance-row-value">
+                <strong>{{ position.value|euro }}</strong>
+                {% if position.gain is not None %}<small class="{{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</small>{% endif %}
+              </span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </article>
+    {% endwith %}
+  {% endfor %}
+  <p class="finance-manage">
+    <a class="text-link" href="{% url 'investments:institution_create' %}">Bank hinzufügen</a> ·
+    <a class="text-link" href="{% url 'investments:account_create' %}">Depot oder Vertrag hinzufügen</a>
+    {% for group in by_institution %}{% if forloop.first %} · Banken bearbeiten: {% endif %}<a class="text-link" href="{% url 'investments:institution_edit' group.positions.0.asset.account.institution_id %}">{{ group.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+  </p>
+</section>
+
+{% if yearly %}
+<section class="card finance-table-card" aria-labelledby="finance-years">
+  <div class="card-heading"><h2 id="finance-years">Jahresübersicht</h2></div>
+  <div class="table-wrap">
+    <table class="finance-table finance-years-table">
+      <thead><tr>
+        <th scope="col">Jahr</th><th scope="col">Wert am Jahresende</th><th scope="col">Ein-/Auszahlungen</th>
+        <th scope="col">Erträge ausgezahlt</th><th scope="col">Wertentwicklung</th><th scope="col">Rendite ca.</th>
+      </tr></thead>
+      <tbody>
+        {% for row in yearly %}
+          <tr>
+            <th scope="row">{{ row.year }}{% if row.end == today %} <small>bis heute</small>{% endif %}</th>
+            <td>{{ row.end_value|euro }}</td>
+            <td>{{ row.net_flow|signed_euro }}</td>
+            <td>{{ row.income|euro }}</td>
+            <td class="{{ row.change|gain_class }}">{{ row.change|signed_euro }}</td>
+            <td class="{{ row.percent|gain_class }}">{{ row.percent|signed_percent }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="finance-footnote">Wertentwicklung = Jahresendwert − Vorjahreswert − Ein-/Auszahlungen + ausgezahlte Erträge. Die Rendite ist eine Näherung (Einzahlungen zur Jahresmitte gewichtet) und nur so genau wie die erfassten Stichtagswerte und Buchungen.</p>
+</section>
+
+<section class="card finance-table-card" aria-labelledby="finance-years-group">
+  <div class="card-heading">
+    <h2 id="finance-years-group">Jahresendwerte {% if grouping == "klasse" %}nach Anlageklasse{% else %}nach Bank{% endif %}</h2>
+    <nav class="segmented" aria-label="Gruppierung">
+      <a href="?gruppe=bank#finance-years-group"{% if grouping == "bank" %} aria-current="true"{% endif %}>Bank</a>
+      <a href="?gruppe=klasse#finance-years-group"{% if grouping == "klasse" %} aria-current="true"{% endif %}>Anlageklasse</a>
+    </nav>
+  </div>
+  <div class="table-wrap">
+    <table class="finance-table finance-years-table">
+      <thead><tr>
+        <th scope="col">Jahr</th>
+        {% for group in yearly_groups %}<th scope="col">{{ group.label }}</th>{% endfor %}
+        <th scope="col">Gesamt</th>
+      </tr></thead>
+      <tbody>
+        {% for row in yearly_group_rows %}
+          <tr>
+            <th scope="row">{{ row.year }}</th>
+            {% for value in row.values %}<td>{{ value|euro }}</td>{% endfor %}
+            <td>{{ row.total|euro }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

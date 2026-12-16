@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">Zurück</a>
+<header class="page-heading"><h1>{{ title }}</h1></header>
+<section class="card">
+  {% if blocked %}
+    <p class="notice warning">{{ blocked }}</p>
+  {% else %}
+    <p>{{ description }}</p>
+    <p>Das lässt sich nicht rückgängig machen.</p>
+    <form method="post" class="page-actions">
+      {% csrf_token %}
+      <button class="button primary" type="submit">Endgültig löschen</button>
+      <a class="button secondary" href="{{ back_url }}">Abbrechen</a>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

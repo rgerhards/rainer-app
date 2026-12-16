@@ -13,3 +13,26 @@ class EnergySnapshot(models.Model):
     source = models.CharField(max_length=32, primary_key=True)
     data = models.JSONField(encoder=DjangoJSONEncoder)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class AgentToken(models.Model):
+    """Widerrufbarer Zugang für einen Agenten mit Rechten je Modul.
+
+    Gespeichert wird nur ein HMAC des Tokens. Ein Token gilt nur, solange Konto,
+    Konto-Epoche (Passwort- und Faktorwechsel) und Ablaufdatum passen.
+    """
+
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    account_epoch = models.PositiveBigIntegerField()
+    name = models.CharField("Bezeichnung", max_length=80)
+    token_digest = models.CharField(max_length=64, unique=True)
+    scopes = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def has_scope(self, scope):
+        return scope in self.scopes

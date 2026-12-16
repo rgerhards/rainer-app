@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from core import pwa
+from core import agent_views, pwa
 from core.dashboard import dashboard, dashboard_settings
 from core.modules import enabled_modules
 
@@ -11,5 +11,7 @@ urlpatterns = [
     path("sw.js", pwa.service_worker, name="pwa_worker"),
     path("offline/", pwa.offline, name="pwa_offline"),
     path("anmeldung/", include("accounts.urls")),
+    path("agent-zugaenge/", agent_views.manage, name="agent_tokens"),
+    path("agent-zugaenge/<int:pk>/widerrufen/", agent_views.revoke, name="agent_token_revoke"),
     *(path(module.url_prefix, include(module.urls)) for module in enabled_modules()),
 ]
