@@ -47,12 +47,12 @@ class Dish(models.Model):
     name_key = models.CharField(max_length=64, editable=False)
     servings = models.PositiveSmallIntegerField(null=True, blank=True)
     total_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
-    source = models.CharField(max_length=500, blank=True)
-    ingredients = models.TextField(max_length=10000, blank=True)
-    steps = models.TextField(max_length=20000, blank=True)
+    source = models.CharField(max_length=500, blank=True, default="", db_default="")
+    ingredients = models.TextField(max_length=10000, blank=True, default="", db_default="")
+    steps = models.TextField(max_length=20000, blank=True, default="", db_default="")
     recipe = models.TextField(blank=True)
     tags = models.ManyToManyField(DishTag, blank=True, related_name="dishes")
-    favorite = models.BooleanField(default=False)
+    favorite = models.BooleanField(default=False, db_default=False)
     photo = models.BinaryField(null=True, blank=True)
 
     class Meta:

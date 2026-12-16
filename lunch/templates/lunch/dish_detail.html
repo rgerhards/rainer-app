@@ -84,6 +84,27 @@
         <p class="dish-recipe">{{ dish.recipe }}</p>
       </section>
     {% endif %}
+    {% if photo_entries %}
+      <script src="{% static 'lunch/dish-photos.js' %}" defer></script>
+      <section aria-labelledby="dish-meal-photos">
+        <h2 id="dish-meal-photos">Fotos vom Mittagessen</h2>
+        <ul class="dish-meal-photos" role="list">
+          {% for entry in photo_entries %}
+            {% url 'lunch:photo' entry.pk as photo_url %}
+            <li>
+              <a class="text-link" href="{{ photo_url }}">
+                <img src="{{ photo_url }}" alt="" loading="lazy" decoding="async">
+                <span class="visually-hidden">Foto vom </span><time datetime="{{ entry.date|date:'Y-m-d' }}">{{ entry.date|date:"d.m.Y" }}</time><span class="visually-hidden"> öffnen</span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+        <dialog class="dish-photo-viewer" aria-label="Foto vom Mittagessen">
+          <button type="button" class="button secondary" autofocus>Schließen</button>
+          <img alt="">
+        </dialog>
+      </section>
+    {% endif %}
   </article>
 
   <aside class="card dish-history" aria-labelledby="dish-history">

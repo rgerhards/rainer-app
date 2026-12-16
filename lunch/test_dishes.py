@@ -57,6 +57,7 @@ class DishPageTests(TestCase):
         detail = self.client.get(detail_url)
         self.assertContains(detail, "2 Kartoffeln\n&lt;script&gt;alert(1)&lt;/script&gt;")
         self.assertNotContains(detail, "<script>alert(1)</script>")
+        self.assertNotContains(detail, "Fotos vom Mittagessen")
         self.assertEqual(self.client.get(edit_url).context["form"]["recipe"].value(), recipe)
         self.assertRedirects(
             self.client.post(edit_url, {"name": "Kartoffelsuppe", "recipe": ""}), detail_url,
@@ -86,13 +87,19 @@ class DishPageTests(TestCase):
         photo.seek(0)
         self.assertEqual(self.client.post(self.create_url, {"name": "Suppe", "upload": photo}).status_code, 302)
         dish = Dish.objects.get()
-        LunchEntry.objects.create(owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Suppe")
+        entry = LunchEntry.objects.create(
+            owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Suppe", photo=_photo("blue").read(),
+        )
+        LunchEntry.objects.create(owner=self.owner.user, dish=dish, date=date(2026, 1, 2), meal="Suppe")
         edit_url = reverse("lunch:dish_edit", args=[dish.pk])
         detail_url = reverse("lunch:dish_detail", args=[dish.pk])
         photo_url = reverse("lunch:dish_photo", args=[dish.pk])
         thumbnail_url = reverse("lunch:dish_thumbnail", args=[dish.pk])
         overview_url = reverse("lunch:overview")
-        self.assertContains(self.client.get(detail_url), f'src="{photo_url}"')
+        detail = self.client.get(detail_url)
+        entry_photo_url = reverse("lunch:photo", args=[entry.pk])
+        self.assertContains(detail, f'src="{photo_url}"')
+        self.assertContains(detail, f'src="{entry_photo_url}"')
         self.assertContains(self.client.get(overview_url), f'src="{thumbnail_url}"')
         self.assertContains(self.client.get(edit_url), "Vorhandenes Foto entfernen")
         photo_response = self.client.get(photo_url)
@@ -116,8 +123,42 @@ class DishPageTests(TestCase):
         self.assertRedirects(self.client.post(edit_url, {"name": "Suppe", "remove_photo": "on"}), detail_url)
         self.assertEqual(self.client.get(photo_url).status_code, 404)
         self.assertEqual(self.client.get(thumbnail_url).status_code, 404)
-        self.assertNotContains(self.client.get(detail_url), f'src="{photo_url}"')
+        detail = self.client.get(detail_url)
+        self.assertNotContains(detail, f'src="{photo_url}"')
+        self.assertContains(detail, f'src="{entry_photo_url}"')
         self.assertNotContains(self.client.get(overview_url), f'src="{thumbnail_url}"')
+
+    def test_detail_shows_photos_from_owned_entries_linked_to_dish_without_recipe(self):
+        dish = Dish.objects.create(owner=self.owner.user, name="Suppe")
+        other_dish = Dish.objects.create(owner=self.owner.user, name="Pizza")
+        photo = _photo("red").read()
+        older = LunchEntry.objects.create(
+            owner=self.owner.user, dish=dish, date=date(2026, 1, 1), meal="Gemüsesuppe", photo=photo,
+        )
+        newer = LunchEntry.objects.create(
+            owner=self.owner.user, dish=dish, date=date(2026, 1, 2), meal="Suppe", photo=photo,
+        )
+        LunchEntry.objects.bulk_create([
+            LunchEntry(owner=self.owner.user, dish=dish, date=date(2026, 1, day), meal="Suppe")
+            for day in range(3, 11)
+        ])
+        other_entry = LunchEntry.objects.create(
+            owner=self.owner.user, dish=other_dish, date=date(2026, 1, 11), meal="Pizza", photo=photo,
+        )
+        foreign_entry = LunchEntry.objects.create(
+            owner=self.other.user, dish=dish, date=date(2026, 1, 1), meal="Suppe", photo=photo,
+        )
+
+        detail = self.client.get(reverse("lunch:dish_detail", args=[dish.pk]))
+        self.assertContains(detail, "Noch kein Rezept hinterlegt.")
+        self.assertContains(detail, "Fotos vom Mittagessen")
+        self.assertEqual(list(detail.context["photo_entries"]), [newer, older])
+        for entry in (older, newer):
+            photo_url = reverse("lunch:photo", args=[entry.pk])
+            self.assertContains(detail, f'src="{photo_url}"')
+            self.assertContains(detail, f'href="{photo_url}"')
+        for entry in (other_entry, foreign_entry):
+            self.assertNotContains(detail, reverse("lunch:photo", args=[entry.pk]))
 
     def test_existing_large_photo_is_optimized_on_request_and_retained_in_database(self):
         size = (2400, 2048)

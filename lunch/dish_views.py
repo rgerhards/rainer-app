@@ -101,11 +101,13 @@ def dish_list(request):
 def dish_detail(request, pk):
     dish = get_object_or_404(_with_history(_dishes_for(request.user), request.user).prefetch_related("tags"), pk=pk)
     servings = wanted_servings(dish, request.GET.get("portionen"))
+    entries = LunchEntry.objects.filter(owner=request.user, dish=dish).only("date")
     return render(request, "lunch/dish_detail.html", {
         "dish": dish,
         "servings": servings,
         "ingredients": scaled_ingredients(dish.ingredient_lines, dish.servings, servings),
-        "recent_entries": LunchEntry.objects.filter(owner=request.user, dish=dish).only("date")[:8],
+        "recent_entries": entries[:8],
+        "photo_entries": entries.filter(photo__isnull=False),
     })
 
 
