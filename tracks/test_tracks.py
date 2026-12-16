@@ -123,6 +123,7 @@ class ImportAndAccessTests(TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertIn("https://tile.openstreetmap.org", response.headers["Content-Security-Policy"])
         self.assertIn("https://tiles.maps.eox.at", response.headers["Content-Security-Policy"])
+        self.assertIn("connect-src 'self' https://ibasemaps-api.arcgis.com", response.headers["Content-Security-Policy"])
         self.assertContains(response, 'name="track-map-background" value="aerial"')
         self.assertContains(response, 'name="track-map-background-opacity" min="10" max="100"')
         self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")

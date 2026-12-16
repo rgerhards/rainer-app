@@ -167,6 +167,7 @@ class TimelineImportTest(TestCase):
         records = self.client.get(reverse("timeline:records"))
         self.assertNotIn("https://tile.openstreetmap.org", records.headers["Content-Security-Policy"])
         self.assertNotIn("https://tiles.maps.eox.at", records.headers["Content-Security-Policy"])
+        self.assertNotIn("arcgis", records.headers["Content-Security-Policy"])
 
     def test_day_map_filters_source_local_days_and_uses_raw_points_without_a_path(self):
         start = "2026-03-14T20:50:00Z"

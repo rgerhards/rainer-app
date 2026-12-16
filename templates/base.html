@@ -55,6 +55,9 @@
           <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
             {% include "icon.html" with name="security" only %} Kontosicherheit
           </a>
+          <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% endif %}>
+            {% include "icon.html" with name="customize" only %} Einstellungen
+          </a>
         </nav>
         <div class="sidebar-account">
           <span class="avatar" aria-hidden="true">{{ request.user.get_username|first|upper }}</span>
