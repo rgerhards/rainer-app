@@ -85,6 +85,7 @@
       </section>
     {% endif %}
     {% if photo_entries %}
+      <script src="{% static 'lunch/dish-photos.js' %}" defer></script>
       <section aria-labelledby="dish-meal-photos">
         <h2 id="dish-meal-photos">Fotos vom Mittagessen</h2>
         <ul class="dish-meal-photos" role="list">
@@ -98,6 +99,10 @@
             </li>
           {% endfor %}
         </ul>
+        <dialog class="dish-photo-viewer" aria-label="Foto vom Mittagessen">
+          <button type="button" class="button secondary" autofocus>Schließen</button>
+          <img alt="">
+        </dialog>
       </section>
     {% endif %}
   </article>

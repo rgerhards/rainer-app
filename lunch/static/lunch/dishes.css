@@ -13,6 +13,10 @@
   padding: 0;
 }
 .dish-meal-photos a { display: block; }
+.dish-photo-viewer { margin: auto; padding: 12px; border: 0; border-radius: 12px; background: var(--surface); }
+.dish-photo-viewer::backdrop { background: rgb(0 0 0 / 65%); }
+.dish-photo-viewer button { display: block; margin: 0 0 8px auto; }
+.dish-photo-viewer img { display: block; max-width: 100%; max-height: 75dvh; margin: auto; }
 .dish-meal-photos img {
   display: block;
   width: 100%;
