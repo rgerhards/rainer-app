@@ -20,6 +20,8 @@
 !tracks/**
 !timeline/
 !timeline/**
+!investments/
+!investments/**
 !static/
 !static/**
 !templates/

@@ -73,7 +73,8 @@ class Rehearsal(unittest.TestCase):
                     with release.tarfile.open(args[2].split("=", 1)[1], "w") as tar:
                         for name in ("css/app.css", "accounts/webauthn.js", "js/navigation.js",
                                      "js/map-background.js", "health/training-map.js",
-                                     "timeline/detail-map.js", "lunch/lunch.css"):
+                                     "timeline/detail-map.js", "lunch/lunch.css",
+                                     "investments/investments.css"):
                             (root / "asset").write_text("asset\n")
                             tar.add(root / "asset", "static/" + name)
                 return NEW
@@ -120,7 +121,7 @@ class Rehearsal(unittest.TestCase):
                              old_start, old_direct, bridge_down]
                 )
             else:
-                self.assertEqual(events, ["bridge up", new_start, new_direct, bridge_down] + ["asset"] * 7)
+                self.assertEqual(events, ["bridge up", new_start, new_direct, bridge_down] + ["asset"] * 8)
 
     def test_release(self):
         with (patch.object(release, "git", return_value=NEW),
