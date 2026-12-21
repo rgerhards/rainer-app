@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("accounts", "0003_securitykey_backup_eligible"),
-        ("core", "0003_pin_energy_module"),
+        ("core", "0004_app_configuration"),
     ]
 
     operations = [

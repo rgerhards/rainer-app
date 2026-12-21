@@ -51,7 +51,7 @@
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
-    <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+    <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="timeline-map-status" role="status" hidden></p>
     {{ map_segments|json_script:"timeline-map-points" }}
     <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>

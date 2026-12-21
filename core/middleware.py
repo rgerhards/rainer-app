@@ -12,13 +12,16 @@ class BrowserPolicy:
             }
         )
         image_sources = "'self' data:"
+        connect_sources = "'self'"
         if map_page:
-            image_sources += " https://tile.openstreetmap.org https://tiles.maps.eox.at"
+            image_sources += " https://tile.openstreetmap.org https://tiles.maps.eox.at https://ibasemaps-api.arcgis.com"
+            # Esri-Datenquellen für die Pflicht-Quellenangabe des Luftbilds.
+            connect_sources += " https://ibasemaps-api.arcgis.com"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; form-action 'self'; "
             "frame-ancestors 'none'; object-src 'none'; script-src 'self'; "
-            f"style-src 'self'; img-src {image_sources}; connect-src 'self'"
+            f"style-src 'self'; img-src {image_sources}; connect-src {connect_sources}"
         )
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response

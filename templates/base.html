@@ -55,6 +55,9 @@
           <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
             {% include "icon.html" with name="security" only %} Kontosicherheit
           </a>
+          <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% endif %}>
+            {% include "icon.html" with name="customize" only %} Einstellungen
+          </a>
           {% if agent_access_available %}
           <a href="{% url 'agent_tokens' %}"{% if request.resolver_match.url_name == 'agent_tokens' %} aria-current="page"{% endif %}>
             {% include "icon.html" with name="agent" only %} Agent-Zugänge

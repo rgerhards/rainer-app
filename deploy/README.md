@@ -98,6 +98,8 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 
+Der optionale Esri-API-Schlüssel für hochauflösende Luftbilder ist keine Umgebungsvariable. Er wird in der App unter „Einstellungen“ eingetragen und unverschlüsselt in der Datenbank (`core_appconfiguration`) gespeichert, weil er ohnehin in den Kachel-Adressen im Browser steht. Ohne Schlüssel zeigt die Checkbox „Luftbild“ das freie Sentinel-2-Bild von EOX.
+
 Persönliche Konten können die Ersteinrichtung mit Passwort, bestätigtem TOTP und gesicherten Wiederherstellungscodes abschließen. Externe FIDO2-Schlüssel mit Benutzerverifikation und gerätegebundenen Passkeys lassen sich auch später hinzufügen. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
 
 ### Stromdaten von ENTSO-E

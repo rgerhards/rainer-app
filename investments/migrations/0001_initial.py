@@ -12,7 +12,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ("core", "0004_agenttoken"),
+        ("core", "0005_agenttoken"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -1,5 +1,33 @@
 (() => {
   const satelliteYear = 2025;
+  // Esri World Imagery über die ArcGIS Location Platform; zählt als Basiskarten-Kacheln.
+  const esriService = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer";
+  const esriAttribution = (sources) => 'Powered by <a href="https://www.esri.com">Esri</a> | Quellen: '
+    + sources.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+  const esriImagery = (key) => {
+    const token = encodeURIComponent(key);
+    const layer = L.tileLayer(`${esriService}/tile/{z}/{y}/{x}?token=${token}`, {
+      attribution: esriAttribution("Esri und Partner"),
+      maxZoom: 19,
+      zIndex: 2,
+    });
+    // Esri verlangt die aktuellen Datenquellen aus den Dienst-Metadaten.
+    fetch(`${esriService}?f=json&token=${token}`, {mode: "cors", credentials: "omit", referrerPolicy: "strict-origin-when-cross-origin"})
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((metadata) => {
+        const sources = metadata?.copyrightText?.trim();
+        if (!sources) return;
+        const previous = layer.options.attribution;
+        layer.options.attribution = esriAttribution(sources);
+        const map = layer._map;
+        if (map?.attributionControl) {
+          map.attributionControl.removeAttribution(previous).addAttribution(layer.options.attribution);
+        }
+      })
+      .catch(() => {});
+    return layer;
+  };
+
   const backgrounds = {
     map: () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende',
@@ -7,7 +35,7 @@
       zIndex: 1,
     }),
     // Sentinel-2 cloudless (10 m pro Pixel), CC BY-NC-SA 4.0, nur nicht-kommerziell.
-    aerial: () => L.tileLayer(
+    aerial: (control) => (control.dataset.esriKey ? esriImagery(control.dataset.esriKey) : L.tileLayer(
       `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-${satelliteYear}_3857/default/g/{z}/{y}/{x}.jpg`,
       {
         attribution: `<a href="https://cloudless.eox.at">EOxCloudless</a> by <a href="https://eox.at">EOX IT Services GmbH</a> `
@@ -16,7 +44,7 @@
         maxZoom: 19,
         zIndex: 2,
       },
-    ),
+    )),
   };
 
   const readSettings = (key) => {
@@ -57,7 +85,7 @@
     const failed = new Set();
     const layerFor = (kind) => {
       if (!layers[kind]) {
-        layers[kind] = backgrounds[kind]();
+        layers[kind] = backgrounds[kind](control);
         layers[kind].on("tileerror", () => {
           if (!map.hasLayer(layers[kind])) return;
           failed.add(kind);

@@ -1,3 +1,4 @@
+import re
 from hashlib import sha256
 from uuid import uuid4
 
@@ -7,15 +8,51 @@ from django.db import models
 from .db import EntryVersion
 
 
+_BULLET = re.compile(r"^[-*•–]\s+")
+_STEP_NUMBER = re.compile(r"^\d{1,3}[.)]\s+")
+
+
 def normalize_line_endings(value):
     return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+class DishTag(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=40)
+    name_key = models.CharField(max_length=40, editable=False)
+
+    class Meta:
+        ordering = ["name_key", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "name_key"], name="lunch_dish_tag_owner_name"),
+        ]
+
+    @staticmethod
+    def normalize_name(name):
+        return " ".join(name.split())
+
+    @classmethod
+    def key_for_name(cls, name):
+        return cls.normalize_name(name).casefold()
+
+    def save(self, *args, **kwargs):
+        self.name = self.normalize_name(self.name)
+        self.name_key = self.key_for_name(self.name)
+        return super().save(*args, **kwargs)
 
 
 class Dish(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.TextField(max_length=2000)
     name_key = models.CharField(max_length=64, editable=False)
+    servings = models.PositiveSmallIntegerField(null=True, blank=True)
+    total_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+    source = models.CharField(max_length=500, blank=True, default="", db_default="")
+    ingredients = models.TextField(max_length=10000, blank=True, default="", db_default="")
+    steps = models.TextField(max_length=20000, blank=True, default="", db_default="")
     recipe = models.TextField(blank=True)
+    tags = models.ManyToManyField(DishTag, blank=True, related_name="dishes")
+    favorite = models.BooleanField(default=False, db_default=False)
     photo = models.BinaryField(null=True, blank=True)
 
     class Meta:
@@ -41,6 +78,29 @@ class Dish(models.Model):
             if update_fields is not None:
                 kwargs["update_fields"] = {*update_fields, "name_key"}
         return super().save(*args, **kwargs)
+
+    @property
+    def ingredient_lines(self):
+        return [_BULLET.sub("", line) for line in _lines(self.ingredients)]
+
+    @property
+    def step_lines(self):
+        return [_STEP_NUMBER.sub("", line) for line in _lines(self.steps)]
+
+    @property
+    def source_url(self):
+        source = self.source.strip()
+        if source.startswith(("https://", "http://")) and not any(c.isspace() for c in source):
+            return source
+        return ""
+
+    @property
+    def has_recipe(self):
+        return bool(self.ingredients.strip() or self.steps.strip() or self.recipe.strip())
+
+
+def _lines(value):
+    return [line.strip() for line in normalize_line_endings(value).split("\n") if line.strip()]
 
 
 class LunchEntry(models.Model):

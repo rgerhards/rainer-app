@@ -15,6 +15,18 @@ class EnergySnapshot(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
+class AppConfiguration(models.Model):
+    """Gemeinsame Einstellungen der App. Es gibt genau eine Zeile (pk=1)."""
+
+    # Bewusst unverschlüsselt: Der Schlüssel landet ohnehin in den Kachel-URLs im Browser.
+    esri_api_key = models.CharField(max_length=1024, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+
 class AgentToken(models.Model):
     """Widerrufbarer Zugang für einen Agenten mit Rechten je Modul.
 
