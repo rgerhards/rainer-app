@@ -53,7 +53,8 @@
   margin: 0;
 }
 
-.vacation-stays-heading .button {
+.vacation-stay-add {
+  margin-top: .75rem;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;

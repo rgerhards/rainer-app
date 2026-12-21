@@ -42,7 +42,6 @@
   <section class="card import-card vacation-detail-section" id="unterkuenfte" aria-labelledby="vacation-stays-heading">
     <div class="vacation-stays-heading">
       <h2 id="vacation-stays-heading">Unterkünfte</h2>
-      <a class="button secondary" href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
     </div>
     {% if stays %}
       <ul class="vacation-stays">
@@ -68,6 +67,9 @@
       <p class="vacation-stays-empty">Noch keine Unterkunft zugeordnet.</p>
     {% endif %}
     {% if vacation.hotel %}<p class="vacation-stays-note">Unterkunft: {{ vacation.hotel }}</p>{% endif %}
+    <a class="button secondary vacation-stay-add" href="{% url 'vacations:link' vacation.pk %}">
+      {% if stays %}Weitere Unterkunft zuordnen{% else %}Unterkunft zuordnen{% endif %}
+    </a>
   </section>
   {% include "vacations/linked_tracks.html" %}
 </div>
