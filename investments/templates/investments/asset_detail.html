@@ -22,16 +22,21 @@
     <p class="stat-value">{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</p>
     <p>{% if position.valued_on %}Stand {{ position.valued_on|date:"d.m.Y" }}{% if position.quantity %} · {{ position.quantity|quantity }} Stück{% endif %}{% else %}Noch kein Stichtagswert{% endif %}</p>
   </article>
+  {% if not position.closed %}
+    {% include "investments/holding.html" with result=position.holding %}
+  {% endif %}
+  {% if position.has_flows %}
   <article class="card stat">
     <h2>Eingezahlt</h2>
     <p class="stat-value">{% if position.has_flows %}{{ position.invested|euro }}{% else %}—{% endif %}</p>
     <p>{% if position.income %}Ausgezahlte Erträge {{ position.income|euro }}{% else %}Netto aus Buchungen{% endif %}</p>
   </article>
   <article class="card stat">
-    <h2>Gewinn</h2>
+    <h2>Ergebnis aus Buchungen</h2>
     <p class="stat-value {{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</p>
     <p>{% if not position.has_flows %}Für den Gewinn Einzahlungen erfassen{% else %}Wert − Eingezahlt + Erträge{% endif %}</p>
   </article>
+  {% endif %}
 </div>
 {% if position.stale %}<p class="notice warning">Der letzte Wert ist älter als drei Monate.</p>{% endif %}
 {% if asset.notes %}<section class="card"><h2>Notizen</h2><p>{{ asset.notes|linebreaksbr }}</p></section>{% endif %}

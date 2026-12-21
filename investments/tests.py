@@ -43,6 +43,53 @@ class Data(TestCase):
         return Asset.objects.create(owner=user, account=account, name=name, **extra)
 
 
+class HoldingTests(Data):
+    def test_partial_costs_and_weighted_return(self):
+        a = self.asset(entry_price=D("20"))
+        b = self.asset(name="B", entry_total=D("150"))
+        unknown = self.asset(name="C")
+        for asset, value, quantity in [(a, 75, "2.5"), (b, 140, None), (unknown, 900, None)]:
+            Valuation.objects.create(asset=asset, date=TODAY, value=value, quantity=quantity)
+        Valuation.objects.create(asset=a, date=TODAY + timedelta(days=1), value=120, quantity=5)
+        p = Portfolio(self.user, TODAY)
+        result = p.totals().holding
+        self.assertEqual((result.count, result.cost, result.change, result.percent), (2, 200, 15, D("7.5")))
+        self.assertIsNone(p.totals().gain)
+        self.assertIsNone(Portfolio(self.other, TODAY).totals().holding)
+
+    def test_zero_missing_and_closed(self):
+        a = self.asset(entry_price=D("0"))
+        self.assertIsNone(Portfolio(self.user, TODAY).totals().holding)
+        v = Valuation.objects.create(asset=a, date=TODAY, value=50)
+        self.assertIsNone(Portfolio(self.user, TODAY).totals().holding)
+        v.quantity = 1
+        v.save()
+        result = Portfolio(self.user, TODAY).totals().holding
+        self.assertIsNone(result.percent)
+        self.assertEqual(result.change, 50)
+        a.closed_on = TODAY
+        a.save()
+        self.assertIsNone(Portfolio(self.user, TODAY).totals().holding)
+
+    def test_owner_view_and_edit(self):
+        self.sign_in()
+        a = self.asset(entry_total=D("100"))
+        Valuation.objects.create(asset=a, date=timezone.localdate(), value=90, quantity=4)
+        for url in (reverse("investments:overview"), reverse("investments:asset_detail", args=[a.pk])):
+            response = self.client.get(url)
+            self.assertContains(response, "−10,00 €")
+            self.assertContains(response, "−10,0 %")
+        data = {"account": a.account_id, "name": a.name, "asset_class": a.asset_class,
+                "entry_price": "10", "entry_total": "40"}
+        url = reverse("investments:asset_edit", args=[a.pk])
+        self.assertContains(self.client.post(url, data), "Bitte nur den Stückpreis")
+        data.pop("entry_total")
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        a.refresh_from_db()
+        self.assertEqual(a.entry_price, 10)
+        self.assertIsNone(a.entry_total)
+
+
 class PortfolioTests(Data):
     def test_values_carry_forward_and_closed_assets_count_zero(self):
         etf = self.asset(asset_class=Asset.AssetClass.ETF)

@@ -48,16 +48,23 @@
     <p class="stat-value">{{ totals.value|euro }}</p>
     <p>{{ portfolio.positions|length }} Anlage{{ portfolio.positions|length|pluralize:"n" }} bei {{ by_institution|length }} Bank{{ by_institution|length|pluralize:"en" }}</p>
   </article>
+  {% with result=totals.holding %}
+    {% if result %}
+      {% include "investments/holding.html" with total=portfolio.positions|length %}
+    {% endif %}
+  {% endwith %}
+  {% if totals.gain != None %}
   <article class="card stat">
     <h2>Eingezahlt</h2>
     <p class="stat-value">{% if totals.gain is not None %}{{ totals.invested|euro }}{% else %}—{% endif %}</p>
     <p>Netto aus erfassten Buchungen</p>
   </article>
   <article class="card stat">
-    <h2>Gewinn</h2>
+    <h2>Ergebnis aus Buchungen</h2>
     <p class="stat-value {{ totals.gain|gain_class }}">{{ totals.gain|signed_euro }}</p>
     <p>Wert − Eingezahlt + ausgezahlte Erträge, nur Anlagen mit Buchungen</p>
   </article>
+  {% endif %}
 </div>
 
 {% if stale or unvalued %}
@@ -145,7 +152,13 @@
               </span>
               <span class="finance-row-value">
                 <strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong>
-                {% if position.gain is not None %}<small class="{{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</small>{% endif %}
+                {% with result=position.holding %}
+                  {% if result %}
+                    <small class="{{ result.change|gain_class }}">Seit Einstand {{ result.change|signed_euro }}{% if result.percent != None %} · {{ result.percent|signed_percent }}{% endif %}</small>
+                  {% elif position.gain != None %}
+                    <small class="{{ position.gain|gain_class }}">Buchungen {{ position.gain|signed_euro }}</small>
+                  {% endif %}
+                {% endwith %}
               </span>
             </a>
           </li>

@@ -66,9 +66,11 @@ class DepotShareForm(forms.Form):
 class AssetForm(OwnedForm):
     class Meta:
         model = Asset
-        fields = ["account", "name", "asset_class", "isin", "monthly_rate", "closed_on", "notes"]
+        fields = ["account", "name", "asset_class", "isin", "entry_price", "entry_total", "monthly_rate", "closed_on", "notes"]
         widgets = {
             "closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3}),
+            "entry_price": forms.NumberInput(attrs={**MONEY, "step": "any"}),
+            "entry_total": forms.NumberInput(attrs=MONEY),
             "monthly_rate": forms.NumberInput(attrs=MONEY),
             "isin": forms.TextInput(attrs={"autocapitalize": "characters", "spellcheck": "false"}),
         }
@@ -77,6 +79,15 @@ class AssetForm(OwnedForm):
         super().__init__(*args, **kwargs)
         self.fields["account"].queryset = access.depots(self.user)
         self.fields["account"].empty_label = None
+
+        self.fields["entry_price"].help_text = "Durchschnittspreis für den aktuellen Bestand. Alternativ den Gesamtbetrag angeben."
+        self.fields["entry_total"].help_text = "Für den aktuellen Bestand. Bei Käufen und Verkäufen bitte aktualisieren."
+
+    def clean(self):
+        data = super().clean()
+        if data.get("entry_price") is not None and data.get("entry_total") is not None:
+            self.add_error("entry_total", "Bitte nur den Stückpreis oder den Gesamtbetrag eingeben.")
+        return data
 
     def clean_isin(self):
         return self.cleaned_data["isin"].strip().upper()

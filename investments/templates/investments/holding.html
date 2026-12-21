@@ -1,0 +1,23 @@
+{% load finance %}
+<article class="card stat">
+  <h2>Gewinn / Verlust seit Einstand</h2>
+  {% if result %}
+    <p class="stat-value {{ result.change|gain_class }}">{{ result.change|signed_euro }}</p>
+    <p>{% if result.percent != None %}<strong class="{{ result.change|gain_class }}">{{ result.percent|signed_percent }}</strong> · {% endif %}Einstand {{ result.cost|euro }}</p>
+    {% if total %}
+      <p>{{ result.count }} von {{ total }} Positionen · Wert {{ result.value|euro }}</p>
+    {% elif asset.entry_price != None %}
+      <p>{{ asset.entry_price|quantity }} € je Stück · {{ position.quantity|quantity }} Stück</p>
+    {% endif %}
+    <p>Unrealisiert, ohne Ausschüttungen</p>
+  {% elif asset %}
+    <p class="stat-value">—</p>
+    {% if asset.entry_price == None and asset.entry_total == None %}
+      <a class="text-link" href="{% url 'investments:asset_edit' asset.pk %}">Einstand erfassen</a>
+    {% elif not position.valued_on %}
+      <p>Es fehlt ein Stichtagswert.</p>
+    {% else %}
+      <p>Es fehlt eine positive Stückzahl am Stichtag.</p>
+    {% endif %}
+  {% endif %}
+</article>
