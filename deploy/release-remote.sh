@@ -184,7 +184,7 @@ for path in urlaubshistorie tracks mittagessen gesundheit/diagramme gesundheit/t
 done
 test "$(https -o /dev/null -w '%{http_code}' "$base/mittagessen/mobil/daten/")" = 401
 test "$(docker exec rainerapp-app-1 sha256sum /app/lunch/rainer-lunch.apk | cut -d' ' -f1)" = "$apk"
-for asset in css/app.css accounts/webauthn.js js/navigation.js js/map-background.js health/training-map.js timeline/detail-map.js lunch/lunch.css; do
+for asset in css/app.css accounts/webauthn.js js/navigation.js js/map-background.js health/training-map.js timeline/detail-map.js lunch/lunch.css investments/investments.css; do
     src="$ctx/static/$asset"
     if [[ ! -f $src ]]; then src="$ctx/${asset%%/*}/static/$asset"; fi
     https -f "$base/static/$asset" | cmp - "$src"
