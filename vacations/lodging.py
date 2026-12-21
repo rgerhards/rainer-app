@@ -226,5 +226,7 @@ def invoice(request, pk, invoice_pk=None):
 @require_safe
 def scan(request, pk):
     bill = get_object_or_404(LodgingInvoice, pk=pk, stay__in=owned_stays(request.user))
+    if request.GET.get("view") == "pdf" and bill.filename.endswith(".pdf"):
+        return FileResponse(BytesIO(bytes(bill.scan)), filename=bill.filename, content_type="application/pdf")
     return FileResponse(BytesIO(bytes(bill.scan)), as_attachment=True, filename=bill.filename,
                         content_type="application/octet-stream")

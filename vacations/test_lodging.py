@@ -40,6 +40,24 @@ class LodgingTests(TestCase):
         session["account_epoch"] = account.epoch
         session.save()
 
+    def test_pdf_preview(self):
+        raw = b"%PDF-1.4\n%%EOF"
+        self.client.post(self.url, {**self.data, "original": SimpleUploadedFile("bill.pdf", raw)})
+        bill = LodgingInvoice.objects.get()
+        scan = reverse("vacations:scan", args=[bill.pk])
+        url = scan + "?view=pdf"
+        page = self.client.get(reverse("vacations:stay", args=[self.stay.pk]))
+        self.assertContains(page, f'href="{url}"')
+        self.assertContains(page, "PDF anzeigen")
+        preview = self.client.get(url)
+        self.assertEqual(preview["Content-Type"], "application/pdf")
+        self.assertIn("inline", preview["Content-Disposition"])
+        self.assertIn("no-store", preview["Cache-Control"])
+        self.assertEqual(b"".join(preview.streaming_content), raw)
+        self.assertIn("attachment", self.client.get(scan)["Content-Disposition"])
+        self.login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_roundtrip(self):
         create = self.client.get(self.url)
         self.assertFalse(create.context["form"].is_bound)
@@ -59,6 +77,7 @@ class LodgingTests(TestCase):
         self.assertContains(response, "Gästebeitrag")
         bill = LodgingInvoice.objects.get()
         scan = reverse("vacations:scan", args=[bill.pk])
+        self.assertIn("attachment", self.client.get(scan + "?view=pdf")["Content-Disposition"])
         download = self.client.get(scan)
         self.assertEqual(b"".join(download.streaming_content), raw)
         self.assertIn("attachment", download["Content-Disposition"])
