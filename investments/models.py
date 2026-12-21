@@ -1,8 +1,8 @@
 """Geldanlagen: Banken, Depots/Verträge, Anlagen, Stichtagswerte und Buchungen.
 
 Jede Zeile gehört genau einem Konto (``owner``). Werte und Buchungen erben den
-Eigentümer über ihre Anlage. Alle Abfragen laufen über ``investments.access``,
-damit spätere Freigaben an einer Stelle ergänzt werden können.
+Eigentümer über ihre Anlage. Eine Depotfreigabe gibt einem anderen Konto
+Lesezugriff auf genau dieses Depot.
 """
 import re
 
@@ -53,6 +53,7 @@ class Depot(models.Model):
     institution = models.ForeignKey(Institution, on_delete=models.PROTECT, related_name="accounts",
                                     verbose_name="Bank")
     name = models.CharField("Bezeichnung", max_length=120)
+    holder_name = models.CharField("Depotinhaber", max_length=160, blank=True)
     kind = models.CharField("Art", max_length=10, choices=Kind, default=Kind.DEPOT)
     notes = models.TextField("Notizen", blank=True)
     closed_on = models.DateField("Aufgelöst am", null=True, blank=True)
@@ -65,6 +66,17 @@ class Depot(models.Model):
 
     def __str__(self):
         return f"{self.institution.name} · {self.name}"
+
+
+class DepotShare(models.Model):
+    depot = models.ForeignKey(Depot, on_delete=models.CASCADE, related_name="shares")
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                  related_name="received_depot_shares")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["depot", "recipient"], name="investments_share_depot_recipient"),
+        ]
 
 
 class Asset(models.Model):

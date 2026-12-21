@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Max
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -9,7 +10,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from . import access, importer
 from .forms import (
-    DepotForm, AssetForm, BulkValuationForm, ImportForm, InstitutionForm, TransactionForm, ValuationForm,
+    AssetForm, BulkValuationForm, DepotForm, DepotShareForm, ImportForm, InstitutionForm, TransactionForm,
+    ValuationForm,
 )
 from .models import ImportRun, Valuation
 from .stats import Portfolio, chart
@@ -42,6 +44,8 @@ def overview(request):
         "unvalued": portfolio.unvalued_positions(),
         "has_institutions": access.institutions(request.user).exists(),
         "has_accounts": access.depots(request.user).exists(),
+        "empty_depots": access.depots(request.user).exclude(assets__owner=request.user),
+        "shared_depots": access.shared_depots(request.user),
         "today": today,
     })
 
@@ -140,6 +144,62 @@ def account_delete(request, pk):
                    description=f"Mit dem Depot werden {count} Anlagen samt allen Werten und Buchungen gelöscht.",
                    back_url=reverse("investments:account_edit", args=[pk]), redirect_to=reverse(OVERVIEW),
                    success="Depot gelöscht.")
+
+
+@login_required
+@require_http_methods(EDIT_METHODS)
+def account_shares(request, pk):
+    depot = get_object_or_404(access.depots(request.user), pk=pk)
+    form = DepotShareForm(request.POST if request.method == "POST" else None, owner=request.user)
+    if request.method == "POST" and form.is_valid():
+        depot.shares.get_or_create(recipient=form.cleaned_data["username"])
+        messages.success(request, "Lesefreigabe gespeichert.")
+        return redirect("investments:account_shares", pk=pk)
+    return render(request, "investments/account_shares.html", {
+        "depot": depot,
+        "form": form,
+        "shares": depot.shares.select_related("recipient").order_by("recipient__username"),
+    })
+
+
+@login_required
+@require_POST
+def account_share_revoke(request, pk, share_id):
+    depot = get_object_or_404(access.depots(request.user), pk=pk)
+    share = get_object_or_404(depot.shares, pk=share_id)
+    share.delete()
+    messages.success(request, "Lesefreigabe widerrufen.")
+    return redirect("investments:account_shares", pk=pk)
+
+
+@login_required
+@require_safe
+def shared_depot(request, pk):
+    depot = get_object_or_404(access.shared_depots(request.user), pk=pk)
+    portfolio = Portfolio(depot.owner, timezone.localdate(), depot=depot)
+    return render(request, "investments/shared_depot.html", {
+        "depot": depot,
+        "positions": portfolio.positions,
+        "totals": portfolio.totals(),
+    })
+
+
+@login_required
+@require_safe
+def shared_asset(request, pk, asset_id):
+    depot = get_object_or_404(access.shared_depots(request.user), pk=pk)
+    portfolio = Portfolio(depot.owner, timezone.localdate(), depot=depot)
+    position = next((position for position in portfolio.positions if position.asset.pk == asset_id), None)
+    if position is None:
+        raise Http404
+    asset = position.asset
+    return render(request, "investments/shared_asset.html", {
+        "depot": depot,
+        "asset": asset,
+        "position": position,
+        "valuations": asset.valuations.values("date", "quantity", "value")[:500],
+        "transactions": asset.transactions.only("date", "kind", "amount")[:500],
+    })
 
 
 # Anlagen --------------------------------------------------------------

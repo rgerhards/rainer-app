@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Freigaben für {{ depot.name }} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>
+<header class="page-heading">
+  <div>
+    <h1>Depotfreigaben</h1>
+    <p class="finance-meta">{{ depot }}</p>
+  </div>
+</header>
+<section class="card finance-form-card" aria-labelledby="grant-share">
+  <h2 id="grant-share">Lesezugriff erteilen</h2>
+  <p>Freigegeben werden der Depotinhaber, die Anlagen, Stichtagswerte und Buchungsbeträge dieses Depots. Notizen bleiben privat.</p>
+  <form method="post" class="finance-form">
+    {% csrf_token %}
+    <div class="finance-field">
+      {{ form.username.label_tag }}
+      {{ form.username }}
+      {{ form.username.errors }}
+    </div>
+    <div class="page-actions">
+      <button class="button primary" type="submit">Lesezugriff erteilen</button>
+    </div>
+  </form>
+</section>
+<section class="card finance-table-card" aria-labelledby="active-shares">
+  <div class="card-heading"><h2 id="active-shares">Aktive Freigaben</h2></div>
+  {% if shares %}
+    <div class="table-wrap">
+      <table class="finance-table">
+        <thead><tr><th scope="col">Benutzername</th><th scope="col">Zugriff</th></tr></thead>
+        <tbody>
+          {% for share in shares %}
+            <tr>
+              <th scope="row">{{ share.recipient.get_username }}</th>
+              <td>
+                <form method="post" action="{% url 'investments:account_share_revoke' depot.pk share.pk %}">
+                  {% csrf_token %}
+                  <button class="button subtle" type="submit" aria-label="Lesezugriff für {{ share.recipient.get_username }} widerrufen">Widerrufen</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="finance-empty">Dieses Depot ist privat.</p>
+  {% endif %}
+</section>
+{% endblock %}

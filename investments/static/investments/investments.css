@@ -38,7 +38,7 @@ th small, .finance-table th small { display: block; color: var(--muted); font-we
 .finance-accounts > h2 { margin-bottom: 10px; }
 .finance-accounts > .card { margin-bottom: 12px; }
 .finance-accounts h3 { font-size: 1.05rem; }
-.finance-account-total { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.finance-account-total { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
 .finance-rows { margin: 0; padding: 0; list-style: none; }
 .finance-rows li { border-top: 1px solid var(--separator); }
 .finance-rows a {
