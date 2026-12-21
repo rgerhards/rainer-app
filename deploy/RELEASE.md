@@ -162,3 +162,14 @@ Version gewÃ¤hlt werden. Die produktive TLS-PrÃ¼fung bleibt unverÃ¤ndert.
 
 Nach Erfolg den auftragsspezifischen Live-Test durchfÃ¼hren. Anmelden nur Ã¼ber
 den regulÃ¤ren Zugang. Aktive SHA, Sicherung, Checks und offene SichtprÃ¼fungen melden.
+
+## Aufbewahrung der Release-Sicherungen
+
+Unter der exklusiven Sperre bleiben die zwei neuesten lesbaren Release-Dumps
+erhalten. Erst nach vollständigem Lesen des neuen Dumps und eines Vorgängers
+entfernt das Skript ältere database.dump in backups/release-XXXXXXXX.
+Bis dahin ist vorübergehend Platz für drei Dumps erforderlich. Bei weniger als
+zwei lesbaren Sicherungen wird nichts gelöscht. Unlesbare neuere Kandidaten
+werden gemeldet und zur Prüfung behalten. Eine unterbrochene Sicherung heißt
+database.partial. Konfigurationen, separate Importsicherungen und andere
+Verzeichnisse bleiben unberührt. Die Leseprüfung ersetzt keinen Restore-Test.
