@@ -54,6 +54,25 @@ class VacationDetailTests(TestCase):
     def upload(self, photo):
         return self.client.post(self.detail_url, {"action": "upload-photo", "photo": photo})
 
+    def test_trip_sections_keep_legacy_links_and_show_stay_as_a_row(self):
+        from .models import Accommodation, Stay
+
+        self.login(self.owner)
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, 'href="#reiseuebersicht"')
+        self.assertContains(response, 'href="#reiseorte"')
+        self.assertContains(response, 'href="#reisebilder"')
+        self.assertContains(response, 'id="unterkuenfte"')
+        self.assertContains(response, 'id="reiseort-bearbeiten"')
+        self.assertContains(response, "Noch keine Unterkunft zugeordnet.")
+
+        accommodation = Accommodation.objects.create(owner=self.owner.user, name="Test-Hotel", location="Küstenort")
+        stay = Stay.objects.create(vacation=self.vacation, accommodation=accommodation, apartment="Wohnung Süd")
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, f'class="vacation-stay-link" href="{reverse("vacations:stay", args=[stay.pk])}"')
+        self.assertContains(response, "Wohnung Süd · Küstenort")
+        self.assertNotContains(response, 'class="vacation-stay-thumbnail"')
+
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)
         self.assertContains(self.client.get(reverse("vacations:overview")), self.detail_url)
@@ -90,7 +109,9 @@ class VacationDetailTests(TestCase):
     def test_upload_rejects_wrong_format_size_or_more_than_three(self):
         self.login(self.owner)
         invalid = SimpleUploadedFile("fake.png", b"<svg></svg>", content_type="image/png")
-        self.assertContains(self.upload(invalid), "lesbare JPEG")
+        response = self.upload(invalid)
+        self.assertContains(response, "lesbare JPEG")
+        self.assertContains(response, 'data-default-panel="reisebilder"')
         with patch("core.images.MAX_UPLOAD_BYTES", 1):
             self.assertContains(self.upload(image_upload("red")), "höchstens 12 MB")
         with patch("core.images.MAX_PIXELS", 8):
@@ -107,7 +128,9 @@ class VacationDetailTests(TestCase):
         self.login(self.owner)
         self.assertContains(self.client.get(self.detail_url), 'id="vacation-map-pick"')
         data = {"action": "add-stop", "name": "Ort <A>", "latitude": 48.1234, "longitude": 11.4321}
-        self.assertContains(self.client.post(self.detail_url, data | {"latitude": 91}), "kleiner oder gleich")
+        response = self.client.post(self.detail_url, data | {"latitude": 91})
+        self.assertContains(response, "kleiner oder gleich")
+        self.assertContains(response, 'data-default-panel="reiseorte"')
         self.assertFalse(self.vacation.stops.exists())
         self.assertRedirects(self.client.post(self.detail_url, data), f"{self.detail_url}#reiseorte")
         self.assertRedirects(
