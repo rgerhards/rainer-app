@@ -11,7 +11,20 @@
   <a class="button primary" href="{% url 'vacations:invoice' stay.pk %}">Rechnung hinzufügen</a>
 </header>
 <section class="card import-card vacation-detail-section">
-  <h2>Lage der Unterkunft</h2>
+  {% with house=stay.accommodation %}
+  <h2>Unterkunft</h2>
+  {% if house.has_photo %}<img src="{% url 'vacations:accommodation_photo' stay.pk %}" width="112" alt="Foto von {{ house.name }}">{% endif %}
+  {% if house.contact %}<p>{{ house.contact }}</p>{% endif %}
+  <div class="page-actions">
+    {% if house.website %}<a class="button secondary" href="{{ house.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}
+    {% if house.email %}<a class="button secondary" href="mailto:{{ house.email|urlencode }}">E-Mail</a>{% endif %}
+    {% if house.phone %}<a class="button secondary" href="tel:{{ house.dial_number }}">{{ house.phone }}</a>{% endif %}
+    {% if house.whatsapp %}<a class="button secondary" href="https://wa.me/{{ house.whatsapp|slice:'1:' }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{% endif %}
+  </div>
+  {% if house.notes %}<details><summary>Notizen zur Unterkunft</summary><p>{{ house.notes|linebreaksbr }}</p></details>{% endif %}
+  <a class="button secondary" href="{% url 'vacations:accommodation_profile' stay.pk %}">Kontakt, Foto und Notizen bearbeiten</a>
+  {% endwith %}
+  <h3>Lage der Unterkunft</h3>
   {% if stay.accommodation.latitude != None %}
     <p>{{ stay.accommodation.latitude|floatformat:6 }}° / {{ stay.accommodation.longitude|floatformat:6 }}°</p>
   {% endif %}

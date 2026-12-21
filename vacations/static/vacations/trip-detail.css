@@ -1,0 +1,128 @@
+.vacation-trip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 0 1.25rem;
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-secondary);
+}
+
+.vacation-trip-tabs a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: .375rem .875rem;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - 3px);
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.vacation-trip-tabs a:hover {
+  background: var(--hover);
+}
+
+.vacation-trip-tabs a[aria-selected="true"] {
+  border-color: var(--line);
+  background: var(--segment-selected);
+  font-weight: 650;
+}
+
+.vacation-trip-panel,
+#reiseort-bearbeiten {
+  scroll-margin-block-start: 1rem;
+}
+
+.vacation-stays-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.vacation-stays-heading h2 {
+  margin: 0;
+}
+
+.vacation-stay-add {
+  margin-top: .75rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.vacation-stays {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.vacation-stays li + li {
+  border-top: 1px solid var(--line);
+}
+
+.vacation-stay-link {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  border-radius: calc(var(--radius-control) - 1px);
+  padding: .75rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.vacation-stay-link:hover {
+  background: var(--hover-tint);
+}
+
+.vacation-stay-link::after {
+  content: "";
+  flex: none;
+  width: .44rem;
+  height: .44rem;
+  margin-inline-start: auto;
+  margin-inline-end: .25rem;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.vacation-stay-thumbnail {
+  flex: none;
+  width: clamp(44px, 16vw, 72px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: .5rem;
+}
+
+.vacation-stay-text {
+  display: grid;
+  gap: .125rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vacation-stay-text > span,
+.vacation-stays-empty,
+.vacation-stays-note {
+  color: var(--muted);
+}
+
+.vacation-stays-empty,
+.vacation-stays-note {
+  margin-block: 1rem 0;
+  overflow-wrap: anywhere;
+}

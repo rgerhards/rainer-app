@@ -1,3 +1,4 @@
+import re
 from hashlib import sha256
 from io import BytesIO
 
@@ -5,13 +6,13 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import FileResponse
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 from PIL import Image
 
-from core.images import MAX_UPLOAD_BYTES
+from core.images import MAX_UPLOAD_BYTES, normalize_photo
 from .models import Accommodation, InvoiceItem, LodgingInvoice, Stay, Vacation
 from .prices import item_history, price_history
 
@@ -147,6 +148,88 @@ def owned_stays(user):
     return Stay.objects.filter(vacation__source__owner=user, accommodation__owner=user).select_related(
         "vacation", "accommodation",
     )
+
+
+class ProfileForm(forms.ModelForm):
+    whatsapp = forms.CharField(label="WhatsApp", max_length=40, required=False,
+                               widget=forms.TextInput(attrs={"type": "tel", "placeholder": "+43 …"}),
+                               help_text="Internationale Nummer mit Ländervorwahl, z. B. +43 oder 0043.")
+    photo = forms.FileField(label="Foto", required=False, widget=forms.FileInput(
+        attrs={"accept": "image/jpeg,image/png,image/webp"}),
+        help_text="JPEG, PNG oder WebP bis 12 MB. Gespeichert wird nur das Vorschaubild.")
+    remove_photo = forms.BooleanField(label="Foto entfernen", required=False)
+
+    class Meta:
+        model = Accommodation
+        fields = ["contact", "website", "email", "phone", "whatsapp", "notes"]
+        labels = {"contact": "Ansprechpartner", "website": "Website", "email": "E-Mail",
+                  "phone": "Telefon", "notes": "Notizen zur Unterkunft"}
+        widgets = {
+            "phone": forms.TextInput(attrs={"type": "tel"}),
+            "notes": forms.Textarea(attrs={"rows": 4}),
+        }
+
+    def clean_website(self):
+        value = self.cleaned_data["website"]
+        if value and not value.lower().startswith(("http://", "https://")):
+            raise forms.ValidationError("Bitte eine HTTP- oder HTTPS-Adresse eingeben.")
+        return value
+
+    def clean_phone(self):
+        value = self.cleaned_data["phone"]
+        if value and (not re.fullmatch(r"\+?[0-9 ()/.-]+", value) or not any(c.isdigit() for c in value)):
+            raise forms.ValidationError("Bitte eine Telefonnummer eingeben.")
+        return value
+
+    def clean_whatsapp(self):
+        value = re.sub(r"[ ()/.-]", "", self.cleaned_data["whatsapp"])
+        if not value:
+            return ""
+        if value.startswith("00"):
+            value = "+" + value[2:]
+        if not re.fullmatch(r"\+[1-9][0-9]{5,14}", value):
+            raise forms.ValidationError("Bitte die WhatsApp-Nummer mit Ländervorwahl eingeben.")
+        return value
+
+    def clean_photo(self):
+        upload = self.cleaned_data.get("photo")
+        if upload:
+            return normalize_photo(upload, max_edge=480, max_bytes=80000)[1]
+
+    def clean(self):
+        data = super().clean()
+        if data.get("photo") and data.get("remove_photo"):
+            self.add_error("photo", "Bitte das Foto entweder ersetzen oder entfernen.")
+        return data
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def profile(request, pk):
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    house = current.accommodation
+    form = (ProfileForm(request.POST, request.FILES, instance=house)
+            if request.method == "POST" else ProfileForm(instance=house))
+    if request.method == "POST" and form.is_valid():
+        fields = list(form.Meta.fields)
+        if form.cleaned_data["photo"] or form.cleaned_data["remove_photo"]:
+            house.thumbnail = form.cleaned_data["photo"]
+            fields.append("thumbnail")
+        house.save(update_fields=fields)
+        messages.success(request, "Unterkunft gespeichert.")
+        return redirect("vacations:stay", pk)
+    return render(request, "vacations/profile.html", {"stay": current, "form": form})
+
+
+@login_required
+@never_cache
+@require_safe
+def accommodation_photo(request, pk):
+    house = get_object_or_404(owned_stays(request.user), pk=pk).accommodation
+    if not house.has_photo:
+        raise Http404
+    return FileResponse(BytesIO(bytes(house.thumbnail)), content_type="image/jpeg")
 
 
 class AccommodationCoordinatesForm(forms.ModelForm):

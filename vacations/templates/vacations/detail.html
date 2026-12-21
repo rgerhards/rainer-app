@@ -3,10 +3,12 @@
 {% block title %}{{ vacation.destination|default:"Reise" }} · Rainer{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/trip-detail.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
 <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
 <script src="{% static 'js/map-background.js' %}" defer></script>
 <script src="{% static 'vacations/map-search.js' %}" defer></script>
+<script src="{% static 'vacations/trip-detail.js' %}" defer></script>
 <script src="{% static 'vacations/place-map.js' %}" defer></script>
 {% endblock %}
 {% block content %}
@@ -25,23 +27,57 @@
         {% endif %}
       </p>
     {% endif %}
-    {% if vacation.hotel %}<p>Unterkunft: {{ vacation.hotel }}</p>{% endif %}
   </div>
   <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
 </header>
 
-<section class="card import-card vacation-detail-section" id="unterkuenfte">
-  <h2>Unterkünfte und Rechnungen</h2>
-  {% for stay in stays %}
-    <p><a href="{% url 'vacations:stay' stay.pk %}">{{ stay }} · Lage, Rechnungen und Preise</a></p>
-  {% endfor %}
-  <a class="button secondary" href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
-</section>
+<nav class="vacation-trip-tabs" aria-label="Reisebereiche" data-vacation-trip-tabs
+     data-default-panel="{% if photo_form.errors %}reisebilder{% elif edit_stop or stop_form.errors %}reiseorte{% else %}reiseuebersicht{% endif %}">
+  <a id="vacation-trip-overview-tab" href="#reiseuebersicht">Übersicht</a>
+  <a id="vacation-trip-map-tab" href="#reiseorte">Karte</a>
+  <a id="vacation-trip-photos-tab" href="#reisebilder">Bilder</a>
+</nav>
 
-<section class="card import-card vacation-detail-section" id="reiseorte" aria-labelledby="vacation-places-heading">
+<div id="reiseuebersicht" class="vacation-trip-panel">
+  <section class="card import-card vacation-detail-section" id="unterkuenfte" aria-labelledby="vacation-stays-heading">
+    <div class="vacation-stays-heading">
+      <h2 id="vacation-stays-heading">Unterkünfte</h2>
+    </div>
+    {% if stays %}
+      <ul class="vacation-stays">
+        {% for stay in stays %}
+          <li>
+            <a class="vacation-stay-link" href="{% url 'vacations:stay' stay.pk %}">
+              {% if stay.accommodation.has_photo %}
+                <img class="vacation-stay-thumbnail" src="{% url 'vacations:accommodation_photo' stay.pk %}"
+                     alt="" width="72" height="72" loading="lazy" decoding="async">
+              {% endif %}
+              <span class="vacation-stay-text">
+                <strong>{{ stay.accommodation.name }}</strong>
+                {% if stay.apartment or stay.accommodation.location %}
+                  <span>{{ stay.apartment }}{% if stay.apartment and stay.accommodation.location %} · {% endif %}{{ stay.accommodation.location }}</span>
+                {% endif %}
+                <span>{% if stay.invoice_count %}{{ stay.invoice_count }} Rechnung{{ stay.invoice_count|pluralize:"en" }} · Preise{% elif stay.invoice_count == 0 %}Noch keine Rechnung{% else %}Rechnungen und Preise{% endif %}</span>
+              </span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vacation-stays-empty">Noch keine Unterkunft zugeordnet.</p>
+    {% endif %}
+    {% if vacation.hotel %}<p class="vacation-stays-note">Unterkunft: {{ vacation.hotel }}</p>{% endif %}
+    <a class="button secondary vacation-stay-add" href="{% url 'vacations:link' vacation.pk %}">
+      {% if stays %}Weitere Unterkunft zuordnen{% else %}Unterkunft zuordnen{% endif %}
+    </a>
+  </section>
+  {% include "vacations/linked_tracks.html" %}
+</div>
+
+<section class="card import-card vacation-detail-section vacation-trip-panel" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
   {% include "vacations/map_search.html" %}
-  <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>
+  <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte" hidden></div>
   <div class="page-actions vacation-map-actions">
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
     <button id="vacation-map-pick" class="button secondary" type="button" aria-pressed="false" hidden>Ort auf der Karte wählen</button>
@@ -149,9 +185,7 @@
   </details>
 </section>
 
-{% include "vacations/linked_tracks.html" %}
-
-<section class="card import-card vacation-detail-section" id="reisebilder" aria-labelledby="vacation-photos-heading">
+<section class="card import-card vacation-detail-section vacation-trip-panel" id="reisebilder" aria-labelledby="vacation-photos-heading">
   <h2 id="vacation-photos-heading">Reisebilder</h2>
   {% if photos %}
     <ul class="vacation-photos">

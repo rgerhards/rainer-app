@@ -71,7 +71,7 @@ def _map_data(owner):
         manual[trip_id].add((float(lat), float(lon)))
     stays = Stay.objects.filter(
         vacation__in=trips, accommodation__owner=owner,
-    ).exclude(vacation_id__in=manual).select_related("accommodation")
+    ).exclude(vacation_id__in=manual).select_related("accommodation").defer("accommodation__thumbnail")
     bases = accommodation_bases(stays.iterator())
     located = manual.keys() | bases.keys()
     track = _track_points(owner, periods, located) if periods and apps.is_installed("tracks") else {}
