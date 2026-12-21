@@ -22,6 +22,9 @@
       {% endfor %}
       {% if bill.text %}<details><summary>Rechnungstext anzeigen</summary><pre class="vacation-excerpt">{{ bill.text }}</pre></details>{% endif %}
       <div class="page-actions">
+        {% if bill.filename|slice:"-4:" == ".pdf" %}
+          <a class="button secondary" href="{% url 'vacations:scan' bill.pk %}?view=pdf" target="_blank" rel="noopener noreferrer">PDF anzeigen</a>
+        {% endif %}
         <a class="button secondary" href="{% url 'vacations:scan' bill.pk %}">Original herunterladen</a>
         <a class="button secondary" href="{% url 'vacations:edit_invoice' stay.pk bill.pk %}">Rechnung bearbeiten</a>
       </div>
