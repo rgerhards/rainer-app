@@ -12,6 +12,86 @@ running() {
         test "$(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$service")" = "true local/rainer-app:$1" || return 1
     done
 }
+# A one-off web replica of the last known good image. Never duplicate the worker.
+bridge=rainerapp-handover
+owned=0
+creating=0
+probe='import http.client
+c=http.client.HTTPConnection("127.0.0.1",8137,timeout=3)
+c.request("GET","/anmeldung/",headers={"Host":"rainerapp.grf.gerhards.net","X-Forwarded-Proto":"https"})
+r=c.getresponse()
+raise SystemExit(0 if r.status==200 and b"data-webauthn=\"login\"" in r.read() else 1)'
+direct_check() {
+    local i
+    for i in {1..30}; do
+        if docker exec "${1:-rainerapp-app-1}" python -c "$probe" 2>/dev/null; then return 0; fi
+        sleep 1
+    done
+    echo "Web readiness failed: ${1:-rainerapp-app-1}"
+    return 1
+}
+route_check() {
+    local expected=$1 i actual
+    for i in {1..30}; do
+        if https -f -D "$ctx/headers" "$base/anmeldung/" -o "$ctx/login-response" &&
+            grep -q 'data-webauthn="login"' "$ctx/login-response"; then
+            actual=primary
+            if grep -qi '^X-Rainer-Handover: active' "$ctx/headers"; then actual=bridge; fi
+            if [[ $actual == "$expected" ]]; then return 0; fi
+        fi
+        sleep 1
+    done
+    echo "Traefik did not select $expected"
+    return 1
+}
+bridge_enable() {
+    docker exec "$bridge" touch /tmp/route-ready && route_check bridge
+}
+bridge_up() {
+    # Copy the actual router, network and all access/upload policies, never their secrets.
+    # Fail closed if the live labels no longer match the supported topology.
+    docker inspect -f '{{json .Config.Labels}}' rainerapp-app-1 | python3 -c '
+import sys, json
+labels = {k:v for k,v in json.load(sys.stdin).items() if k.startswith("traefik.")}
+router = "traefik.http.routers.rainerapp."
+if (labels.get(router+"middlewares") != "rainerapp-lan,rainerapp-upload-limit"
+    or not labels.get("traefik.http.middlewares.rainerapp-lan.ipallowlist.sourcerange")
+    or not labels.get("traefik.http.middlewares.rainerapp-upload-limit.buffering.maxrequestbodybytes")
+    or labels.get("traefik.http.services.rainerapp.loadbalancer.server.port") != "8137"
+    or labels.get(router+"rule") != "Host(`rainerapp.grf.gerhards.net`)"
+    or labels.get(router+"entrypoints") != "websecure"
+    or labels.get(router+"tls.certresolver") != "stepca"
+    or labels.get("traefik.docker.network") != "edge_proxy"
+    or labels.get("traefik.enable") != "true"):
+    sys.exit("Unexpected Traefik configuration")
+out = {}
+for k,v in labels.items():
+    if k.startswith(router) and k[len(router):] not in ("rule","entrypoints","tls.certresolver","middlewares"):
+        sys.exit("Unsupported router option")
+    out[k.replace(".rainerapp", ".rainerhandover")] = v.replace("rainerapp-", "rainerhandover-")
+prefix = "traefik.http.routers.rainerhandover."
+out[prefix+"priority"] = "1000"
+out[prefix+"middlewares"] += ",handover-marker"
+out["traefik.http.middlewares.handover-marker.headers.customresponseheaders.X-Rainer-Handover"] = "active"
+print("services:\n  app:\n    restart: \"no\"\n    labels: !override " + json.dumps(out))
+print("    healthcheck: " + json.dumps({"test":["CMD","test","-f","/tmp/route-ready"],"interval":"1s","timeout":"2s","retries":1}))
+' > "$ctx/handover.yaml"
+    creating=1
+    RAINER_APP_VERSION="$old" docker compose -f compose.yaml -f "$ctx/handover.yaml" \
+        run -d --no-deps --name "$bridge" --label "rainer.handover=${ctx##*/}" app
+    owned=1
+    creating=0
+    direct_check "$bridge"
+    bridge_enable
+}
+bridge_down() {
+    docker exec "$bridge" rm -f /tmp/route-ready && route_check primary
+}
+bridge_cleanup() {
+    if (( owned )); then
+        docker stop -t 65 "$bridge" && docker rm "$bridge"
+    fi
+}
 previous=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' rainerapp-app-1)
 [[ $previous =~ ^[0-9a-f]{40}$ ]]
 old=${previous:0:12}
@@ -34,20 +114,34 @@ login() {
     https --retry 6 --retry-all-errors -f "$base/anmeldung/" -o "$ctx/login-response" &&
         grep -q 'data-webauthn="login"' "$ctx/login-response"
 }
-start() { docker compose up -d --no-deps app energy-refresh </dev/null; }
+start() { docker compose up -d --no-deps --timeout 65 app energy-refresh </dev/null; }
 finish() {
     rc=$?
     trap - EXIT INT TERM HUP
+    # A signal may arrive before Compose returns the new container ID. Only
+    # clean up our own unadvertised replica, never another run's fallback.
+    if (( creating )) && [[ $(docker inspect -f '{{index .Config.Labels "rainer.handover"}}' "$bridge" 2>/dev/null) == "${ctx##*/}" ]]; then
+        owned=1
+    fi
     if (( switched )); then
         echo "Reverting images to $old. Database unchanged by rollback."
         export RAINER_APP_VERSION=$old
-        if start && running "$old" && login; then
+        if bridge_enable && start && running "$old" && direct_check && bridge_down && login; then
             echo "Rollback checked"
         else
             echo "ROLLBACK FAILED - manual intervention required"
+            echo "Keeping handover replica for recovery"
+            owned=0
         fi
         rc=1
+    elif (( owned )); then
+        if ! bridge_down; then
+            echo "Check handover replica manually before removal"
+            owned=0
+            rc=1
+        fi
     fi
+    bridge_cleanup || rc=1
     rm -rf -- "$ctx"
     exit "$rc"
 }
@@ -59,7 +153,7 @@ test "$(sha256sum "$ctx/lunch/rainer-lunch.apk" | cut -d' ' -f1)" = "$apk"
 chmod 644 "$ctx/lunch/rainer-lunch.apk"
 login
 docker build --label "org.opencontainers.image.revision=$rev" -q -t "local/rainer-app:$RAINER_APP_VERSION" "$ctx"
-manage() { docker compose run --rm -T --no-deps app python manage.py "$@"; }
+manage() { docker compose run --rm -T --no-deps --label traefik.enable=false app python manage.py "$@"; }
 manage check
 if [[ $mode == apply ]]; then manage migrate --check; else manage migrate --plan; fi
 saved=$(mktemp -d backups/release-XXXXXXXX)
@@ -77,8 +171,13 @@ if [[ $mode == migrate ]]; then
         exit 1
     fi
 fi
+direct_check rainerapp-app-1
+bridge_up
 switched=1
 start
+running "$RAINER_APP_VERSION"
+direct_check
+bridge_down
 login
 for path in urlaubshistorie tracks mittagessen gesundheit/diagramme gesundheit/trainings mittagessen/mobil; do
     test "$(https -o /dev/null -w '%{http_code}' "$base/$path/")" = 302
@@ -93,4 +192,6 @@ done
 running "$RAINER_APP_VERSION"
 sed -i "s/^RAINER_APP_VERSION=.*/RAINER_APP_VERSION=$RAINER_APP_VERSION/" .env
 switched=0
+bridge_cleanup
+owned=0
 echo "HTTPS and services verified: $rev"
