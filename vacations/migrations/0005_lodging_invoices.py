@@ -32,6 +32,7 @@ class Migration(migrations.Migration):
         migrations.CreateModel(
             name="Stay",
             fields=[
+                ("apartment", models.CharField(blank=True, max_length=160)),
                 ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
                 ("vacation", models.ForeignKey(
                     on_delete=django.db.models.deletion.CASCADE, related_name="stays", to="vacations.vacation",
@@ -43,7 +44,7 @@ class Migration(migrations.Migration):
             options={
                 "constraints": [
                     models.UniqueConstraint(
-                        fields=("vacation", "accommodation"), name="stay_unique_vacation_accommodation",
+                        fields=("vacation", "accommodation", "apartment"), name="stay_unique_unit",
                     ),
                 ],
             },

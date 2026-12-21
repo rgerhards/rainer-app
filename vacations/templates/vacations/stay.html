@@ -7,7 +7,7 @@
 {% block content %}
 <a class="back-link" href="{% url 'vacations:detail' stay.vacation_id %}#unterkuenfte">{{ stay.vacation.destination|default:"Zur Reise" }} {{ stay.vacation.year|default:"" }}</a>
 <header class="page-heading">
-  <h1>{{ stay.accommodation }}</h1>
+  <h1>{{ stay }}</h1>
   <a class="button primary" href="{% url 'vacations:invoice' stay.pk %}">Rechnung hinzufügen</a>
 </header>
 <section class="card import-card vacation-detail-section">
@@ -52,8 +52,8 @@
 {% endif %}
 {% if others %}
 <section class="card import-card">
-  <h2>Weitere Reisen zu dieser Unterkunft</h2>
-  {% for other in others %}<p><a href="{% url 'vacations:stay' other.pk %}">{{ other.vacation.destination|default:"Reise" }} {{ other.vacation.year|default:"" }}</a></p>{% endfor %}
+  <h2>Weitere Aufenthalte und Wohnungen</h2>
+  {% for other in others %}<p><a href="{% url 'vacations:stay' other.pk %}">{{ other.vacation.destination|default:"Reise" }} {{ other.vacation.year|default:"" }} · {{ other.apartment|default:"Ohne Wohnungsangabe" }}</a></p>{% endfor %}
 </section>
 {% endif %}
 {% endblock %}

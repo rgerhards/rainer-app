@@ -41,6 +41,9 @@ class LodgingTests(TestCase):
         session.save()
 
     def test_roundtrip(self):
+        create = self.client.get(self.url)
+        self.assertFalse(create.context["form"].is_bound)
+        self.assertContains(create, 'value="EUR"')
         self.assertContains(self.client.get(self.link), "Alte Mühle")
         self.client.post(self.link, {"existing": self.stay.accommodation_id})
         self.assertEqual(Stay.objects.count(), 1)
@@ -63,6 +66,7 @@ class LodgingTests(TestCase):
         duplicate = self.client.post(self.url, {**self.data, "original": image_upload("blue")})
         self.assertContains(duplicate, "bereits gespeichert")
         edit = reverse("vacations:edit_invoice", args=[self.stay.pk, bill.pk])
+        self.assertContains(self.client.get(edit), "Scan &lt;text&gt;")
         response = self.client.post(edit, {
             **self.data, "items-INITIAL_FORMS": "1", "items-0-id": bill.items.get().pk,
             "items-0-amount": "16", "text": "Korrektur",

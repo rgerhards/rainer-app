@@ -29,9 +29,10 @@ def _rate_series(rows):
         yield year, series, quantity, rate.quantize(CENT, rounding=ROUND_HALF_UP), change
 
 
-def price_history(accommodation):
+def price_history(accommodation, apartment=""):
     invoices = LodgingInvoice.objects.filter(
         stay__accommodation=accommodation,
+        stay__apartment=apartment,
         stay__vacation__source__owner_id=accommodation.owner_id,
         lodging_amount__isnull=False,
     ).order_by()
@@ -47,8 +48,9 @@ def price_history(accommodation):
     ]
 
 
-def item_history(accommodation):
-    scope = Q(invoice__stay__accommodation=accommodation)
+def item_history(accommodation, apartment=""):
+    scope = Q(invoice__stay__accommodation=accommodation, invoice__stay__apartment=apartment)
+    scope |= Q(invoice__stay__accommodation=accommodation, category=InvoiceItem.Category.TAX)
     location = accommodation.location.strip().casefold()
     if location:
         places = Accommodation.objects.filter(owner_id=accommodation.owner_id).exclude(location="").order_by()

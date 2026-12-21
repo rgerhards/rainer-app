@@ -1,6 +1,11 @@
 const existing = document.querySelector("#id_existing");
 if (existing) {
-  const update = () => { document.querySelector("#new-place").hidden = Boolean(existing.value); };
+  const update = () => {
+    document.querySelector("#new-place").hidden = Boolean(existing.value);
+    for (const option of document.querySelectorAll("#apartments option")) {
+      option.disabled = option.dataset.place !== existing.value;
+    }
+  };
   existing.addEventListener("change", update);
   update();
 }

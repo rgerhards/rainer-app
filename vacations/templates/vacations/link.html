@@ -16,6 +16,10 @@
     <div>{{ form.name.as_field_group }}</div>
     <div>{{ form.location.as_field_group }}</div>
   </fieldset>
+  <div>{{ form.apartment.as_field_group }}</div>
+  <datalist id="apartments">
+    {% for place, unit in units %}<option data-place="{{ place }}" value="{{ unit }}"></option>{% endfor %}
+  </datalist>
   <div><button class="button primary">Unterkunft zuordnen</button></div>
 </form>
 <script defer src="{% static 'vacations/lodging.js' %}"></script>

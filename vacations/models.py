@@ -120,13 +120,17 @@ class Accommodation(models.Model):
 
 
 class Stay(models.Model):
+    apartment = models.CharField(max_length=160, blank=True)
     vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="stays")
     accommodation = models.ForeignKey(Accommodation, on_delete=models.CASCADE, related_name="stays")
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["vacation", "accommodation"], name="stay_unique_vacation_accommodation"),
+            models.UniqueConstraint(fields=["vacation", "accommodation", "apartment"], name="stay_unique_unit"),
         ]
+
+    def __str__(self):
+        return f"{self.accommodation} · {self.apartment}" if self.apartment else str(self.accommodation)
 
     def clean(self):
         try:

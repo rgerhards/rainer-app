@@ -17,6 +17,11 @@ from .prices import item_history, price_history
 
 
 class StayForm(forms.Form):
+    apartment = forms.CharField(
+        label="Wohnung oder Zimmerkategorie (optional)", max_length=160, required=False,
+        widget=forms.TextInput(attrs={"list": "apartments"}),
+        help_text="Jede Wohnung hat ihren eigenen Preisvergleich. Gleiche Wohnung immer gleich benennen.",
+    )
     existing = forms.ModelChoiceField(
         label="Bekannte Unterkunft", queryset=Accommodation.objects.none(), required=False,
         empty_label="Neue Unterkunft anlegen",
@@ -83,7 +88,7 @@ class InvoiceForm(forms.ModelForm):
             except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
                 raise forms.ValidationError("Bitte eine PDF-, JPEG- oder PNG-Datei auswählen.") from error
         self.instance.scan = raw
-        self.instance.filename = f"Rechnung-{self.instance.stay_id}.{suffix}"
+        self.instance.filename = f"Rechnung-{sha256(raw).hexdigest()[:12]}.{suffix}"
         self.instance.checksum = sha256(raw).hexdigest()
         return upload
 
@@ -101,7 +106,7 @@ class InvoiceForm(forms.ModelForm):
             except ValueError:
                 self.add_error("transcription", "Bitte eine UTF-8-Textdatei bis 250 KB wählen.")
             else:
-                if data.get("text") and data["text"] != self.initial.get("text"):
+                if data.get("text") and data["text"].splitlines() != self.initial.get("text", "").splitlines():
                     self.add_error("transcription", "Bitte entweder den Text bearbeiten oder eine Datei wählen.")
                 else:
                     data["text"] = content
@@ -159,9 +164,16 @@ def link(request, pk):
                 accommodation, _ = Accommodation.objects.get_or_create(
                     owner=request.user, name=data["name"], location=data["location"],
                 )
-            stay, _ = Stay.objects.get_or_create(vacation=vacation, accommodation=accommodation)
+            apartment = data["apartment"]
+            known = accommodation.stays.filter(apartment__iexact=apartment).first()
+            stay, _ = Stay.objects.get_or_create(
+                vacation=vacation, accommodation=accommodation, apartment=known.apartment if known else apartment,
+            )
         return redirect("vacations:stay", stay.pk)
-    return render(request, "vacations/link.html", {"vacation": vacation, "form": form})
+    return render(request, "vacations/link.html", {
+        "vacation": vacation, "form": form,
+        "units": owned_stays(request.user).exclude(apartment="").values_list("accommodation_id", "apartment").distinct(),
+    })
 
 
 @login_required
@@ -180,7 +192,8 @@ def stay(request, pk):
     return render(request, "vacations/stay.html", {
         "stay": current, "invoices": current.invoices.defer("scan").prefetch_related("items"),
         "others": owned_stays(request.user).filter(accommodation=accommodation).exclude(pk=pk),
-        "prices": price_history(accommodation), "extras": item_history(accommodation),
+        "prices": price_history(accommodation, current.apartment),
+        "extras": item_history(accommodation, current.apartment),
     })
 
 
@@ -193,7 +206,7 @@ def invoice(request, pk, invoice_pk=None):
     bill = (get_object_or_404(current.invoices.defer("scan"), pk=invoice_pk) if invoice_pk is not None
             else LodgingInvoice(stay=current, arrival=vacation.start_date, departure=vacation.end_date))
     post = request.POST if request.method == "POST" else None
-    form = InvoiceForm(post, request.FILES, instance=bill)
+    form = InvoiceForm(post, request.FILES if post is not None else None, instance=bill)
     items = Items(post, instance=bill)
     if post is not None and form.is_valid() and items.is_valid():
         with transaction.atomic():

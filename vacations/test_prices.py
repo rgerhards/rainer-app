@@ -59,6 +59,20 @@ class PriceHistoryTests(TestCase):
             {"year": 2024, "currency": "EUR", "nights": 2, "rate": Decimal("115.00"), "change": Decimal("25.00")},
         ])
 
+    def test_apartments_separate_prices_but_share_tax(self):
+        first = self.stay
+        second = Stay.objects.create(vacation=first.vacation, accommodation=first.accommodation, apartment="West")
+        for stay, price in ((first, "200"), (second, "160")):
+            bill = self.invoice(stay, date(2026, 1, 1), 2, price)
+            self.item(bill, category="cleaning", unit="stay", quantity=1, amount=price)
+            self.item(bill)
+        place = first.accommodation
+        self.assertEqual(price_history(place, "West")[0]["rate"], 80)
+        self.assertEqual(price_history(place)[0]["rate"], 100)
+        cleaning, tax = item_history(place, "West")
+        self.assertEqual(cleaning["rate"], 160)
+        self.assertEqual(tax["quantity"], 4)
+
     def test_zero_rate_has_no_following_percentage(self):
         self.invoice(self.stay, date(2022, 4, 1), amount="0.00")
         self.invoice(self.stay, date(2023, 4, 1), amount="120.00")
