@@ -44,6 +44,41 @@ class Data(TestCase):
 
 
 class HoldingTests(Data):
+    def test_estimate_count_only_includes_valued_open_positions(self):
+        for name, estimated, value in [("A", True, 110), ("B", False, 120), ("C", True, None)]:
+            asset = self.asset(name=name, entry_total=D("100"), entry_estimated=estimated)
+            if value is not None:
+                Valuation.objects.create(asset=asset, date=TODAY, value=value)
+        holding = Portfolio(self.user, TODAY).totals().holding
+        self.assertEqual((holding.count, holding.estimated_count, holding.change, holding.percent),
+                         (2, 1, 30, 15))
+
+    def test_estimate_form_and_visibility(self):
+        a = self.asset()
+        self.sign_in()
+        url = reverse("investments:asset_edit", args=[a.pk])
+        detail = reverse("investments:asset_detail", args=[a.pk])
+        data = {"account": a.account_id, "name": a.name, "asset_class": a.asset_class}
+        self.assertContains(self.client.post(url, {**data, "entry_estimated": "on"}),
+                            "Bitte einen Einstand angeben")
+        data["entry_price"] = "12.5"
+        self.assertEqual(self.client.post(url, {**data, "entry_estimated": "on"}).status_code, 302)
+        self.assertContains(self.client.get(detail), "Einstand geschätzt")
+        Valuation.objects.create(asset=a, date=timezone.localdate(), value=20, quantity=2)
+        overview = self.client.get(reverse("investments:overview"))
+        self.assertContains(overview, "davon 1 geschätzt")
+        self.assertContains(overview, "−5,00 €")
+        self.assertContains(self.client.get(detail), "Einstand geschätzt")
+        DepotShare.objects.create(depot=a.account, recipient=self.other)
+        self.sign_in(self.other_account)
+        shared = self.client.get(reverse("investments:shared_asset", args=[a.account_id, a.pk]))
+        self.assertNotContains(shared, "Einstand geschätzt")
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.sign_in()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertNotContains(self.client.get(detail), "Einstand geschätzt")
+        self.assertNotContains(self.client.get(reverse("investments:overview")), "davon 1 geschätzt")
+
     def test_partial_costs_and_weighted_return(self):
         a = self.asset(entry_price=D("20"))
         b = self.asset(name="B", entry_total=D("150"))

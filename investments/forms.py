@@ -66,7 +66,8 @@ class DepotShareForm(forms.Form):
 class AssetForm(OwnedForm):
     class Meta:
         model = Asset
-        fields = ["account", "name", "asset_class", "isin", "entry_price", "entry_total", "monthly_rate", "closed_on", "notes"]
+        fields = ["account", "name", "asset_class", "isin", "entry_price", "entry_total",
+                  "entry_estimated", "monthly_rate", "closed_on", "notes"]
         widgets = {
             "closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3}),
             "entry_price": forms.NumberInput(attrs={**MONEY, "step": "any"}),
@@ -87,6 +88,8 @@ class AssetForm(OwnedForm):
         data = super().clean()
         if data.get("entry_price") is not None and data.get("entry_total") is not None:
             self.add_error("entry_total", "Bitte nur den Stückpreis oder den Gesamtbetrag eingeben.")
+        elif data.get("entry_estimated") and data.get("entry_price") is None and data.get("entry_total") is None:
+            self.add_error("entry_estimated", "Bitte einen Einstand angeben oder die Markierung entfernen.")
         return data
 
     def clean_isin(self):

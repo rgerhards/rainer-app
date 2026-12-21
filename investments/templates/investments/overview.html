@@ -152,6 +152,7 @@
               </span>
               <span class="finance-row-value">
                 <strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong>
+                {% if position.asset.entry_estimated %}<small>Einstand geschätzt</small>{% endif %}
                 {% with result=position.holding %}
                   {% if result %}
                     <small class="{{ result.change|gain_class }}">Seit Einstand {{ result.change|signed_euro }}{% if result.percent != None %} · {{ result.percent|signed_percent }}{% endif %}</small>
