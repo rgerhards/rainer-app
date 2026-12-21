@@ -157,9 +157,27 @@ manage() { docker compose run --rm -T --no-deps --label traefik.enable=false app
 manage check
 if [[ $mode == apply ]]; then manage migrate --check; else manage migrate --plan; fi
 saved=$(mktemp -d backups/release-XXXXXXXX)
-docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/database.dump"
-docker exec -i rainerapp-db-1 pg_restore -l < "$saved/database.dump" >/dev/null
-docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/database.dump"
+docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/database.partial"
+docker exec -i rainerapp-db-1 pg_restore -l < "$saved/database.partial" >/dev/null
+docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/database.partial"
+mv -- "$saved/database.partial" "$saved/database.dump"
+# Only rotate complete release dumps. Never follow links or remove sidecars.
+find backups -regextype posix-extended -maxdepth 2 -type f \
+    -regex 'backups/release-[A-Za-z0-9]{8}/database[.]dump' \
+    ! -path "$saved/database.dump" -printf '%T@ %p\n' | sort -nr > "$ctx/.previous-dumps"
+kept=0
+while read -r timestamp dump; do
+    if (( ! kept )); then
+        if docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$dump"; then
+            kept=1
+            continue
+        fi
+        echo "Unreadable backup retained: $dump"
+        continue
+    fi
+    rm -- "$dump"
+    rmdir --ignore-fail-on-non-empty -- "${dump%/*}"
+done < "$ctx/.previous-dumps"
 echo "Backup readable (not a restore test): $saved"
 echo ready >&3
 read -rt 90 answer <&4

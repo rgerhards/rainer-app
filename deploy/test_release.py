@@ -61,7 +61,15 @@ class Rehearsal(unittest.TestCase):
         import shlex
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "backups").mkdir()
+            backups = root / "backups"
+            backups.mkdir()
+            for i, folder in enumerate(("release-aaaaaaaa", "release-bbbbbbbb", "postimport-cccccccc")):
+                path = backups / folder
+                path.mkdir()
+                (path / "database.dump").write_text("old")
+                os.utime(path / "database.dump", (i, i))
+            config = backups / "release-aaaaaaaa" / "app.env"
+            config.write_text("test")
             (root / ".env").write_text("RAINER_APP_VERSION=" + OLD[:12] + "\n")
             (root / "version").write_text(OLD[:12])
             (root / "ca.pem").write_text("public")
@@ -109,6 +117,11 @@ class Rehearsal(unittest.TestCase):
             old_direct = f"direct {OLD[:12]}"
             new_direct = f"direct {NEW[:12]}"
             bridge_down = f"bridge down RAINER_APP_VERSION={OLD[:12]}"
+            self.assertTrue(config.exists())
+            self.assertTrue((backups / "postimport-cccccccc/database.dump").exists())
+            self.assertTrue((backups / "release-bbbbbbbb/database.dump").exists())
+            self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 2)
+            self.assertEqual((config.parent / "database.dump").exists(), fail == "backup" or mode == "plan")
             if fail in ("backup", "migration") or mode == "plan":
                 self.assertEqual(events, [])
             elif fail == "bridge":
