@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+<section class="card">
+  <h2>Luftbilder auf Karten</h2>
+  <p>
+    {% if configuration.esri_api_key %}
+      Die Checkbox „Luftbild“ zeigt hochauflösende Luftbilder von Esri (World Imagery).
+    {% else %}
+      Ohne Esri-Schlüssel zeigt die Checkbox „Luftbild“ das freie Sentinel-2-Satellitenbild von EOX (10 m pro Pixel).
+    {% endif %}
+  </p>
+  <p>Einen kostenlosen Schlüssel erhältst du mit einem Konto der <a href="https://location.arcgis.com/">ArcGIS Location Platform</a>. Er braucht die Berechtigung für Basiskarten. Der Schlüssel wird unverschlüsselt in der Datenbank gespeichert und steht in den Kachel-Adressen, die jeder angemeldete Browser lädt. Beschränke ihn deshalb bei Esri auf die Adresse dieser App.</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit" class="button primary">Speichern</button>
+  </form>
+</section>
+{% endblock %}
