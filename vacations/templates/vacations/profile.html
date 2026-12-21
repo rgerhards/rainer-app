@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Unterkunft bearbeiten · Rainer{% endblock %}
+{% block title %}Unterkunft bearbeiten Â· Rainer{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'vacations:stay' stay.pk %}">Zurück zum Aufenthalt</a>
+<a class="back-link" href="{% url 'vacations:stay' stay.pk %}">ZurÃ¼ck zum Aufenthalt</a>
 <h1>{{ stay.accommodation }}</h1>
-<p>Diese Angaben gelten für alle Aufenthalte in dieser Unterkunft. Alle Felder sind optional.</p>
+<p>Diese Angaben gelten fÃ¼r alle Aufenthalte in dieser Unterkunft. Alle Felder sind optional.</p>
 <form method="post" enctype="multipart/form-data" class="card import-card vacation-form lodging-form" autocomplete="off">
   {% csrf_token %}
   {{ form.non_field_errors }}

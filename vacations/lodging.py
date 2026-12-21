@@ -152,8 +152,8 @@ def owned_stays(user):
 
 class ProfileForm(forms.ModelForm):
     whatsapp = forms.CharField(label="WhatsApp", max_length=40, required=False,
-                               widget=forms.TextInput(attrs={"type": "tel", "placeholder": "+43 …"}),
-                               help_text="Internationale Nummer mit Ländervorwahl, z. B. +43 oder 0043.")
+                               widget=forms.TextInput(attrs={"type": "tel", "placeholder": "+43 â€¦"}),
+                               help_text="Internationale Nummer mit LÃ¤ndervorwahl, z. B. +43 oder 0043.")
     photo = forms.FileField(label="Foto", required=False, widget=forms.FileInput(
         attrs={"accept": "image/jpeg,image/png,image/webp"}),
         help_text="JPEG, PNG oder WebP bis 12 MB. Gespeichert wird nur das Vorschaubild.")
@@ -188,7 +188,7 @@ class ProfileForm(forms.ModelForm):
         if value.startswith("00"):
             value = "+" + value[2:]
         if not re.fullmatch(r"\+[1-9][0-9]{5,14}", value):
-            raise forms.ValidationError("Bitte die WhatsApp-Nummer mit Ländervorwahl eingeben.")
+            raise forms.ValidationError("Bitte die WhatsApp-Nummer mit LÃ¤ndervorwahl eingeben.")
         return value
 
     def clean_photo(self):
