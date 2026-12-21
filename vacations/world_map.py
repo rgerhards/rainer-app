@@ -10,12 +10,13 @@ from django.apps import apps
 from django.db import connection, transaction
 from PIL import Image, ImageDraw
 
-from .models import Vacation, VacationStop, VacationWorldMap
+from .bases import accommodation_bases
+from .models import Stay, Vacation, VacationStop, VacationWorldMap
 
 
 WIDTH, HEIGHT = 960, 500
 PADDING = 12
-RENDER_VERSION = 2
+RENDER_VERSION = 3
 # Cropped views: margin around the places, and the smallest width shown so a
 # single place still has recognizable surroundings (the 110m land data is coarse).
 MARGIN_SHARE, MIN_MARGIN, MIN_WIDTH = 0.15, 2.0, 30.0
@@ -68,10 +69,16 @@ def _map_data(owner):
     stops = VacationStop.objects.filter(vacation__in=trips).order_by()
     for trip_id, lat, lon in stops.values_list("vacation_id", "latitude", "longitude"):
         manual[trip_id].add((float(lat), float(lon)))
-    track = _track_points(owner, periods, manual) if periods and apps.is_installed("tracks") else {}
+    stays = Stay.objects.filter(
+        vacation__in=trips, accommodation__owner=owner,
+    ).exclude(vacation_id__in=manual).select_related("accommodation")
+    bases = accommodation_bases(stays.iterator())
+    located = manual.keys() | bases.keys()
+    track = _track_points(owner, periods, located) if periods and apps.is_installed("tracks") else {}
     return (
-        len(periods), len(manual), len(track),
+        len(periods), len(located), len(track),
         sorted({point for points in manual.values() for point in points}),
+        sorted({(float(base.latitude), float(base.longitude)) for base in bases.values()}),
         sorted({point for points in track.values() for point in points}),
     )
 
@@ -149,8 +156,8 @@ def _land():
     return json.loads(LAND_FILE.read_text(encoding="utf-8"))
 
 
-def _render(manual, track):
-    view = _view([*manual, *track])
+def _render(manual, track, bases=()):
+    view = _view([*manual, *track, *bases])
     image = _base_map(view)
     draw = ImageDraw.Draw(image)
     for points, color in ((track, "#145c72"), (manual, "#943d22")):
@@ -161,6 +168,9 @@ def _render(manual, track):
             cells.setdefault((x // 10, y // 10), (x, y))
         for x, y in cells.values():
             draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=color, outline="white", width=2)
+    for lat, lon in bases:
+        x, y = view.project(lat, lon)
+        draw.rectangle((x - 4, y - 4, x + 4, y + 4), fill="#59377c", outline="white", width=1)
     output = BytesIO()
     image.save(output, "PNG", optimize=True)
     return output.getvalue()
@@ -185,8 +195,8 @@ def map_for_owner(owner):
         data = _map_data(owner)
         revision = _revision(data)
         if revision != current.revision:
-            current.trip_count, current.manual_count, current.track_count, manual, track = data
-            current.image = _render(manual, track) if current.trip_count else b""
+            current.trip_count, current.manual_count, current.track_count, manual, bases, track = data
+            current.image = _render(manual, track, bases) if current.trip_count else b""
             current.revision = revision
             current.save(update_fields=[*SUMMARY_FIELDS, "image"])
     return current

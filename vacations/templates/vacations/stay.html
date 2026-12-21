@@ -11,6 +11,13 @@
   <a class="button primary" href="{% url 'vacations:invoice' stay.pk %}">Rechnung hinzufügen</a>
 </header>
 <section class="card import-card vacation-detail-section">
+  <h2>Lage der Unterkunft</h2>
+  {% if stay.accommodation.latitude != None %}
+    <p>{{ stay.accommodation.latitude|floatformat:6 }}° / {{ stay.accommodation.longitude|floatformat:6 }}°</p>
+  {% endif %}
+  <a class="button secondary" href="{% url 'vacations:accommodation_map' stay.pk %}">Lage auf der Karte festlegen</a>
+</section>
+<section class="card import-card vacation-detail-section">
   <h2>Rechnungen dieser Reise</h2>
   {% for bill in invoices %}
     <article>

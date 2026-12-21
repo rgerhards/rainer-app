@@ -30,20 +30,7 @@
 
     <section class="card import-card vacation-form" aria-labelledby="vacation-create-location">
       <h2 id="vacation-create-location">Reiseort (optional)</h2>
-      <div id="vacation-create-map-tools" hidden>
-        <p id="vacation-create-map-help">Tippe oder klicke auf die Karte, um den Reiseort zu markieren.</p>
-        {% include "vacations/map_search.html" %}
-        <div id="vacation-create-map" class="vacation-map vacation-map-picking" role="region"
-             aria-label="Karte zur Ortsauswahl" aria-describedby="vacation-create-map-help"></div>
-        <div class="page-actions vacation-map-actions">
-          <button class="button secondary" type="button" id="vacation-create-map-center">Kartenmitte wählen</button>
-          <button class="button secondary" type="button" id="vacation-create-map-clear" disabled>Markierung löschen</button>
-          {% include "map_background.html" with control_id="vacation-create-map-tiles" name="vacation-create-map-background" describedby="vacation-create-map-privacy" only %}
-        </div>
-        <p id="vacation-create-map-privacy">Kartenkacheln kommen von OpenStreetMap, Luftbilder von Esri oder EOX. Beim Laden erhält der Anbieter deine IP-Adresse und das sichtbare Kartengebiet.</p>
-        <p id="vacation-create-map-status" role="status" hidden></p>
-        <p id="vacation-create-point-status" role="status"></p>
-      </div>
+      {% include "vacations/map_picker.html" with point_label="Reiseort" point_help="Tippe oder klicke auf die Karte, um den Reiseort zu markieren." background_name="vacation-create-map-background" only %}
       <p>Du kannst den Reiseort auch über seine Koordinaten angeben.</p>
       <div class="vacation-form-pair">
         <div>{{ form.latitude.as_field_group }}</div>

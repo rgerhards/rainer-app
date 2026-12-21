@@ -6,7 +6,7 @@ class BrowserPolicy:
         response = self.get_response(request)
         view_name = request.resolver_match.view_name if request.resolver_match else None
         map_page = response.status_code == 200 and (
-            view_name == "vacations:create"
+            view_name in {"vacations:create", "vacations:accommodation_map"}
             or (request.method in {"GET", "HEAD"} and view_name in {
                 "tracks:detail", "vacations:detail", "timeline:detail", "timeline:overview", "health:training",
             })
@@ -18,7 +18,7 @@ class BrowserPolicy:
             # Esri-Datenquellen für die Pflicht-Quellenangabe des Luftbilds.
             connect_sources += " https://ibasemaps-api.arcgis.com"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        if map_page and view_name in {"vacations:create", "vacations:detail"}:
+        if map_page and view_name in {"vacations:create", "vacations:detail", "vacations:accommodation_map"}:
             connect_sources += " https://photon.komoot.io"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; form-action 'self'; "

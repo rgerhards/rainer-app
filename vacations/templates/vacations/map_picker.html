@@ -1,0 +1,14 @@
+<div id="vacation-create-map-tools" data-point-label="{{ point_label }}" hidden>
+  <p id="vacation-create-map-help">{{ point_help }}</p>
+  {% include "vacations/map_search.html" %}
+  <div id="vacation-create-map" class="vacation-map vacation-map-picking" role="region"
+       aria-label="Karte zur Ortsauswahl" aria-describedby="vacation-create-map-help"></div>
+  <div class="page-actions vacation-map-actions">
+    <button class="button secondary" type="button" id="vacation-create-map-center">Kartenmitte wählen</button>
+    <button class="button secondary" type="button" id="vacation-create-map-clear" disabled>Markierung löschen</button>
+    {% include "map_background.html" with control_id="vacation-create-map-tiles" name=background_name describedby="vacation-create-map-privacy" only %}
+  </div>
+  <p id="vacation-create-map-privacy">Kartenkacheln kommen von OpenStreetMap, Luftbilder von Esri oder EOX. Beim Laden erhält der Anbieter deine IP-Adresse und das sichtbare Kartengebiet.</p>
+  <p id="vacation-create-map-status" role="status" hidden></p>
+  <p id="vacation-create-point-status" role="status"></p>
+</div>

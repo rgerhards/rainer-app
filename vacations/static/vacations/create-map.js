@@ -44,7 +44,7 @@
     latitude.value = wrapped.lat.toFixed(6);
     longitude.value = wrapped.lng.toFixed(6);
     showPoint();
-    status.textContent = "Reiseort markiert.";
+    status.textContent = `${panel.dataset.pointLabel || "Reiseort"} markiert.`;
   };
 
   window.enableVacationPlaceSearch?.(panel.querySelector("[data-vacation-place-search]"), (point) => {

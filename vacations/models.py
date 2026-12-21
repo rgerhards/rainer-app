@@ -106,11 +106,21 @@ class Accommodation(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField(max_length=180)
     location = models.CharField(max_length=200, blank=True)
+    latitude = models.DecimalField(max_digits=8, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     class Meta:
         ordering = ["name", "location", "pk"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "name", "location"], name="accommodation_unique_owner_place"),
+            models.CheckConstraint(
+                condition=(
+                    Q(latitude__isnull=True, longitude__isnull=True)
+                    | Q(latitude__isnull=False, longitude__isnull=False,
+                        latitude__range=(-90, 90), longitude__range=(-180, 180))
+                ),
+                name="accommodation_valid_coordinates",
+            ),
         ]
 
     def __str__(self):

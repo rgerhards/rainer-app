@@ -1,3 +1,4 @@
+from decimal import Decimal
 from unittest import SkipTest
 
 from django.apps import apps
@@ -39,6 +40,51 @@ class LodgingTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+
+    def test_accommodation_coordinates_are_reused_without_overwriting_trip_stops(self):
+        accommodation = self.stay.accommodation
+        url = reverse("vacations:accommodation_map", args=[self.stay.pk])
+        detail = reverse("vacations:detail", args=[self.trip.pk])
+        overview = reverse("vacations:overview")
+        stop = self.trip.stops.create(name="Reiseort", latitude=50, longitude=8)
+        other_trip = Vacation.objects.create(source=self.trip.source, first_line=2, last_line=2)
+        self.trip.stays.create(accommodation=accommodation, apartment="Oben")
+        original = self.client.get(overview).context["world_map"].revision
+        page = self.client.get(url)
+        self.assertContains(page, "Karte zur Ortsauswahl")
+        self.assertContains(page, "Ort auf der Karte suchen")
+        self.assertIn("https://photon.komoot.io", page["Content-Security-Policy"])
+        self.assertContains(self.client.post(url, {"latitude": "0"}), "beide Koordinaten")
+        self.assertEqual(self.client.post(url, {"latitude": "-91", "longitude": "9"}).status_code, 200)
+        accommodation.refresh_from_db()
+        self.assertIsNone(accommodation.latitude)
+        self.assertRedirects(
+            self.client.post(url, {"latitude": "0", "longitude": "8.5"}),
+            reverse("vacations:stay", args=[self.stay.pk]),
+        )
+        accommodation.refresh_from_db()
+        self.assertEqual((accommodation.latitude, accommodation.longitude), (Decimal(0), Decimal("8.5")))
+        markers = self.client.get(detail).context["markers"]
+        self.assertEqual([marker["point"] for marker in markers], [[50.0, 8.0], [0.0, 8.5]])
+        self.assertTrue(markers[-1]["base"])
+        self.assertEqual(self.client.get(overview).context["world_map"].revision, original)
+        other_trip.stays.create(accommodation=accommodation)
+        self.assertContains(self.client.get(reverse("vacations:detail", args=[other_trip.pk])), "Basislager:")
+        world_map = self.client.get(overview).context["world_map"]
+        self.assertEqual(world_map.manual_count, 2)
+        self.assertNotEqual(world_map.revision, original)
+
+        second = Accommodation.objects.create(name="Andere Unterkunft", owner=self.owner.user)
+        self.trip.stays.create(accommodation=second)
+        self.assertIsNone(self.client.get(detail).context["base"])
+        self.assertEqual(self.client.get(overview).context["world_map"].manual_count, 2)
+
+        self.login(self.other)
+        self.assertEqual(self.client.post(url, {"latitude": "10", "longitude": "9"}).status_code, 404)
+        self.login(self.owner)
+        self.assertEqual(self.client.post(url, {"latitude": "", "longitude": ""}).status_code, 302)
+        self.assertEqual(self.client.get(overview).context["world_map"].revision, original)
+        self.assertEqual(self.trip.stops.get(), stop)
 
     def test_pdf_preview(self):
         raw = b"%PDF-1.4\n%%EOF"

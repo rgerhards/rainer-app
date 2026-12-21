@@ -33,7 +33,7 @@
 <section class="card import-card vacation-detail-section" id="unterkuenfte">
   <h2>Unterkünfte und Rechnungen</h2>
   {% for stay in stays %}
-    <p><a href="{% url 'vacations:stay' stay.pk %}">{{ stay }} · Rechnungen und Preise</a></p>
+    <p><a href="{% url 'vacations:stay' stay.pk %}">{{ stay }} · Lage, Rechnungen und Preise</a></p>
   {% endfor %}
   <a class="button secondary" href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
 </section>
@@ -53,6 +53,9 @@
   {{ markers|json_script:"vacation-map-places" }}
   {{ timeline|json_script:"vacation-map-timeline" }}
   <noscript><p>Die interaktive Karte benötigt JavaScript.</p></noscript>
+  {% if base %}
+    <p><strong>Basislager:</strong> {{ base }} · {{ base.latitude|floatformat:6 }}° / {{ base.longitude|floatformat:6 }}°</p>
+  {% endif %}
   {% if not markers and not timeline %}
     <p>Für diese Reise liegen noch keine Ortskoordinaten vor.</p>
   {% endif %}
@@ -130,7 +133,7 @@
   {% endif %}
   <details id="reiseort-bearbeiten"{% if stop_form.errors or edit_stop %} open{% endif %}>
     <summary>{% if edit_stop %}Reiseort bearbeiten{% else %}Ort mit Koordinaten hinzufügen{% endif %}</summary>
-    <p>Die Weltkarte zeigt alle manuell erfassten Reiseorte dieser Reise. Du kannst sie bearbeiten oder entfernen. Sobald du alle entfernst, erscheinen wieder die belegten Orte aus zugeordneten Tracks.</p>
+    <p>Die Weltkarte zeigt zuerst manuell erfasste Reiseorte. Fehlen sie, zeigt sie das Basislager oder belegte Orte aus zugeordneten Tracks.</p>
     <form method="post" class="vacation-form" id="vacation-stop-form"
           action="{% url 'vacations:detail' vacation.pk %}{% if edit_stop %}?ort={{ edit_stop.pk }}{% endif %}#reiseort-bearbeiten">
       {% csrf_token %}

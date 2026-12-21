@@ -149,6 +149,44 @@ def owned_stays(user):
     )
 
 
+class AccommodationCoordinatesForm(forms.ModelForm):
+    class Meta:
+        model = Accommodation
+        fields = ["latitude", "longitude"]
+        labels = {"latitude": "Breitengrad", "longitude": "Längengrad"}
+        widgets = {
+            "latitude": forms.NumberInput(attrs={"min": -90, "max": 90}),
+            "longitude": forms.NumberInput(attrs={"min": -180, "max": 180}),
+        }
+
+    def clean(self):
+        data = super().clean()
+        if "latitude" in data and "longitude" in data:
+            if (data["latitude"] is None) != (data["longitude"] is None):
+                missing = "latitude" if data["latitude"] is None else "longitude"
+                self.add_error(missing, "Bitte beide Koordinaten angeben oder beide Felder leeren.")
+            for name, maximum in (("latitude", 90), ("longitude", 180)):
+                value = data.get(name)
+                if value is not None and abs(value) > maximum:
+                    self.add_error(name, f"Die Koordinate muss zwischen {-maximum} und {maximum} liegen.")
+        return data
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def accommodation_map(request, pk):
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    form = AccommodationCoordinatesForm(
+        request.POST if request.method == "POST" else None, instance=current.accommodation,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save(commit=False).save(update_fields=["latitude", "longitude"])
+        messages.success(request, "Lage der Unterkunft gespeichert.")
+        return redirect("vacations:stay", current.pk)
+    return render(request, "vacations/accommodation_map.html", {"stay": current, "form": form})
+
+
 @login_required
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
