@@ -1,0 +1,91 @@
+from unittest import SkipTest
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+if not apps.is_installed("vacations"):
+    raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
+
+from .models import Accommodation, LodgingInvoice, Stay, Vacation, VacationSource
+from .test_detail import image_upload
+
+
+class LodgingTests(TestCase):
+    def setUp(self):
+        self.owner = Account.objects.create(user=get_user_model().objects.create_user("owner"))
+        self.other = Account.objects.create(user=get_user_model().objects.create_user("other"))
+        source = VacationSource.objects.create(owner=self.owner.user, checksum="test")
+        self.trip = Vacation.objects.create(source=source, first_line=1, last_line=1, hotel="Alte Mühle")
+        self.login(self.owner)
+        self.link = reverse("vacations:link", args=[self.trip.pk])
+        self.client.post(self.link, {"name": self.trip.hotel, "location": "Bremen"})
+        self.stay = Stay.objects.get()
+        self.url = reverse("vacations:invoice", args=[self.stay.pk])
+        self.data = {
+            "arrival": "2025-01-01", "departure": "2025-01-03", "total": "214,00",
+            "currency": "eur", "lodging_amount": "200,00",
+            "items-TOTAL_FORMS": "1", "items-INITIAL_FORMS": "0",
+            "items-0-description": "Gästebeitrag", "items-0-amount": "14,00",
+            "items-0-quantity": "4", "items-0-unit": "person_night", "items-0-category": "tax",
+        }
+
+    def login(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def test_roundtrip(self):
+        create = self.client.get(self.url)
+        self.assertFalse(create.context["form"].is_bound)
+        self.assertContains(create, 'value="EUR"')
+        self.assertContains(self.client.get(self.link), "Alte Mühle")
+        self.client.post(self.link, {"existing": self.stay.accommodation_id})
+        self.assertEqual(Stay.objects.count(), 1)
+        upload = image_upload("blue")
+        raw = upload.read()
+        upload.seek(0)
+        response = self.client.post(self.url, {
+            **self.data, "original": upload, "transcription": SimpleUploadedFile("ocr.txt", b"Scan <text>"),
+        }, follow=True)
+        self.assertContains(response, "Scan &lt;text&gt;")
+        self.assertContains(response, "100,00 EUR pro Nacht")
+        self.assertContains(response, "3,50 EUR pro Person und Nacht")
+        self.assertContains(response, "Gästebeitrag")
+        bill = LodgingInvoice.objects.get()
+        scan = reverse("vacations:scan", args=[bill.pk])
+        download = self.client.get(scan)
+        self.assertEqual(b"".join(download.streaming_content), raw)
+        self.assertIn("attachment", download["Content-Disposition"])
+        self.assertIn("no-store", download["Cache-Control"])
+        duplicate = self.client.post(self.url, {**self.data, "original": image_upload("blue")})
+        self.assertContains(duplicate, "bereits gespeichert")
+        edit = reverse("vacations:edit_invoice", args=[self.stay.pk, bill.pk])
+        self.assertContains(self.client.get(edit), "Scan &lt;text&gt;")
+        response = self.client.post(edit, {
+            **self.data, "items-INITIAL_FORMS": "1", "items-0-id": bill.items.get().pk,
+            "items-0-amount": "16", "text": "Korrektur",
+        }, follow=True)
+        self.assertContains(response, "4,00 EUR pro Person und Nacht")
+        self.assertContains(response, "Korrektur")
+        self.assertEqual(bytes(LodgingInvoice.objects.get().scan), raw)
+        self.login(self.other)
+        for url in (self.link, self.url, edit, scan, reverse("vacations:stay", args=[self.stay.pk])):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_invalid_inputs_do_not_save(self):
+        foreign = Accommodation.objects.create(name="Fremd", owner=self.other.user)
+        self.assertEqual(self.client.post(self.link, {"existing": foreign.pk}).status_code, 200)
+        self.assertEqual(Stay.objects.count(), 1)
+        for invalid in (
+            {"original": SimpleUploadedFile("fake.pdf", b"invalid")},
+            {"items-0-quantity": "0"}, {"lodging_amount": "250"}, {"departure": "2024-01-01"},
+        ):
+            response = self.client.post(self.url, {**self.data, "original": image_upload("blue"), **invalid})
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(LodgingInvoice.objects.exists())

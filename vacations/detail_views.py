@@ -90,6 +90,7 @@ def detail(request, pk):
     ] + [{"label": place["label"], "point": place["point"], "inferred": True} for place in inferred]
     return render(request, "vacations/detail.html", {
         "vacation": vacation,
+        "stays": vacation.stays.filter(accommodation__owner=request.user).select_related("accommodation"),
         "photo_form": photo_form,
         "photos": photos,
         "can_upload_photo": len(photos) < VacationPhoto.MAX_PHOTOS,

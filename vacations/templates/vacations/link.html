@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ stay.accommodation|default:"Unterkunft" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:detail' vacation.pk %}#unterkuenfte">{{ vacation.destination|default:"Zur Reise" }}</a>
+<h1>Unterkunft zuordnen</h1>
+<form method="post" class="card import-card vacation-form lodging-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div>{{ form.existing.as_field_group }}</div>
+  <fieldset class="vacation-form" id="new-place">
+    <legend>Neue Unterkunft</legend>
+    <div>{{ form.name.as_field_group }}</div>
+    <div>{{ form.location.as_field_group }}</div>
+  </fieldset>
+  <div>{{ form.apartment.as_field_group }}</div>
+  <datalist id="apartments">
+    {% for place, unit in units %}<option data-place="{{ place }}" value="{{ unit }}"></option>{% endfor %}
+  </datalist>
+  <div><button class="button primary">Unterkunft zuordnen</button></div>
+</form>
+<script defer src="{% static 'vacations/lodging.js' %}"></script>
+{% endblock %}

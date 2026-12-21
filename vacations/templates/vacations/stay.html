@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ stay.accommodation|default:"Unterkunft" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:detail' stay.vacation_id %}#unterkuenfte">{{ stay.vacation.destination|default:"Zur Reise" }} {{ stay.vacation.year|default:"" }}</a>
+<header class="page-heading">
+  <h1>{{ stay }}</h1>
+  <a class="button primary" href="{% url 'vacations:invoice' stay.pk %}">Rechnung hinzufügen</a>
+</header>
+<section class="card import-card vacation-detail-section">
+  <h2>Rechnungen dieser Reise</h2>
+  {% for bill in invoices %}
+    <article>
+      <h3>{{ bill.arrival|date:"d.m.Y" }} – {{ bill.departure|date:"d.m.Y" }} · {{ bill.total|floatformat:2 }} {{ bill.currency }}</h3>
+      {% if bill.reference %}<p>Rechnung {{ bill.reference }}</p>{% endif %}
+      {% if bill.lodging_amount != None %}<p>Übernachtungen gesamt · {{ bill.lodging_amount|floatformat:2 }} {{ bill.currency }}</p>{% endif %}
+      {% for item in bill.items.all %}
+        <p>{{ item.description }} · {{ item.get_category_display }} · {{ item.quantity|floatformat:"-3" }} × {{ item.get_unit_display }} · {{ item.amount|floatformat:2 }} {{ bill.currency }}</p>
+      {% endfor %}
+      {% if bill.text %}<details><summary>Rechnungstext anzeigen</summary><pre class="vacation-excerpt">{{ bill.text }}</pre></details>{% endif %}
+      <div class="page-actions">
+        <a class="button secondary" href="{% url 'vacations:scan' bill.pk %}">Original herunterladen</a>
+        <a class="button secondary" href="{% url 'vacations:edit_invoice' stay.pk bill.pk %}">Rechnung bearbeiten</a>
+      </div>
+    </article>
+  {% empty %}
+    <p>Noch keine Rechnung hinterlegt.</p>
+    <form method="post">{% csrf_token %}<button class="button secondary">Zuordnung aufheben</button></form>
+  {% endfor %}
+</section>
+{% if prices or extras %}
+<section class="card import-card vacation-detail-section">
+  <h2>Preisentwicklung</h2>
+  <p>Durchschnitt nach Anreisejahr. Die Änderung bezieht sich auf das letzte erfasste Jahr mit gleicher Währung und Einheit.</p>
+  {% if prices %}
+    <h3>Übernachtung ohne Nebenkosten</h3>
+    {% for row in prices %}
+      <p>{{ row.year }} · {{ row.nights }} Nächte · <strong>{{ row.rate|floatformat:2 }} {{ row.currency }} pro Nacht</strong> {% include "vacations/change.html" %}</p>
+    {% endfor %}
+  {% endif %}
+  {% if extras %}
+    <h3>Einzelposten</h3>
+    <p>{% if stay.accommodation.location %}Die Kurtaxe umfasst alle deine Unterkünfte in {{ stay.accommodation.location }}.{% else %}Ohne Ortsangabe gilt auch die Kurtaxe nur für diese Unterkunft.{% endif %} Sonstige Posten bleiben außerhalb des Vergleichs.</p>
+    {% for row in extras %}
+      <p>{{ row.year }} · {{ row.category }} · <strong>{{ row.rate|floatformat:2 }} {{ row.currency }} pro {{ row.unit }}</strong> {% include "vacations/change.html" %}</p>
+    {% endfor %}
+  {% endif %}
+</section>
+{% endif %}
+{% if others %}
+<section class="card import-card">
+  <h2>Weitere Aufenthalte und Wohnungen</h2>
+  {% for other in others %}<p><a href="{% url 'vacations:stay' other.pk %}">{{ other.vacation.destination|default:"Reise" }} {{ other.vacation.year|default:"" }} · {{ other.apartment|default:"Ohne Wohnungsangabe" }}</a></p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

@@ -29,6 +29,14 @@
   <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
 </header>
 
+<section class="card import-card vacation-detail-section" id="unterkuenfte">
+  <h2>Unterkünfte und Rechnungen</h2>
+  {% for stay in stays %}
+    <p><a href="{% url 'vacations:stay' stay.pk %}">{{ stay }} · Rechnungen und Preise</a></p>
+  {% endfor %}
+  <a class="button secondary" href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
+</section>
+
 <section class="card import-card vacation-detail-section" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
   <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>

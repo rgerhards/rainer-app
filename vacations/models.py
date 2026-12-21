@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import F, Q
 
@@ -98,3 +100,102 @@ class VacationWorldMap(models.Model):
     manual_count = models.PositiveIntegerField(default=0)
     track_count = models.PositiveIntegerField(default=0)
     image = models.BinaryField()
+
+
+class Accommodation(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=180)
+    location = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["name", "location", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "name", "location"], name="accommodation_unique_owner_place"),
+        ]
+
+    def __str__(self):
+        if self.location:
+            return f"{self.name}, {self.location}"
+        return self.name
+
+
+class Stay(models.Model):
+    apartment = models.CharField(max_length=160, blank=True)
+    vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="stays")
+    accommodation = models.ForeignKey(Accommodation, on_delete=models.CASCADE, related_name="stays")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["vacation", "accommodation", "apartment"], name="stay_unique_unit"),
+        ]
+
+    def __str__(self):
+        return f"{self.accommodation} · {self.apartment}" if self.apartment else str(self.accommodation)
+
+    def clean(self):
+        try:
+            owner_id = self.vacation.source.owner_id
+            accommodation_owner_id = self.accommodation.owner_id
+        except ObjectDoesNotExist:
+            return
+        if owner_id != accommodation_owner_id:
+            raise ValidationError({"accommodation": "Urlaub und Unterkunft müssen derselben Person gehören."})
+
+
+class LodgingInvoice(models.Model):
+    stay = models.ForeignKey(Stay, on_delete=models.CASCADE, related_name="invoices")
+    scan = models.BinaryField(editable=False)
+    filename = models.CharField(max_length=255)
+    checksum = models.CharField(
+        max_length=64, validators=[RegexValidator(r"\A[0-9a-f]{64}\Z", "Ungültige SHA-256-Prüfsumme.")],
+    )
+    text = models.TextField(blank=True)
+    arrival = models.DateField()
+    departure = models.DateField()
+    total = models.DecimalField(max_digits=12, decimal_places=2)
+    lodging_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(
+        max_length=3, default="EUR", validators=[RegexValidator(r"\A[A-Z]{3}\Z", "Drei Großbuchstaben eingeben.")],
+    )
+    reference = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        ordering = ["-arrival", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["stay", "checksum"], name="invoice_unique_stay_checksum"),
+            models.CheckConstraint(condition=Q(departure__gt=F("arrival")), name="invoice_valid_date_range"),
+            models.CheckConstraint(condition=Q(total__gte=0), name="invoice_nonnegative_total"),
+            models.CheckConstraint(
+                condition=Q(lodging_amount__isnull=True) | Q(lodging_amount__gte=0, lodging_amount__lte=F("total")),
+                name="invoice_valid_lodging_amount",
+            ),
+        ]
+
+
+class InvoiceItem(models.Model):
+    class Category(models.TextChoices):
+        TAX = "tax", "Kurtaxe"
+        BREAKFAST = "breakfast", "Frühstück"
+        CLEANING = "cleaning", "Endreinigung"
+        PARKING = "parking", "Parkplatz"
+        OTHER = "other", "Sonstiges"
+
+    class Unit(models.TextChoices):
+        PERSON_NIGHT = "person_night", "Person und Nacht"
+        NIGHT = "night", "Nacht"
+        PERSON = "person", "Person"
+        STAY = "stay", "Aufenthalt"
+        PIECE = "piece", "Stück"
+
+    invoice = models.ForeignKey(LodgingInvoice, on_delete=models.CASCADE, related_name="items")
+    description = models.CharField(max_length=250)
+    category = models.CharField(max_length=12, choices=Category)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    quantity = models.DecimalField(max_digits=10, decimal_places=3)
+    unit = models.CharField(max_length=12, choices=Unit)
+
+    class Meta:
+        ordering = ["pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(quantity__gt=0), name="invoice_item_positive_quantity"),
+        ]

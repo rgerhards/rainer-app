@@ -1,0 +1,13 @@
+<fieldset class="vacation-form">
+  <legend>Rechnungsposten</legend>
+  {{ item.non_field_errors }}
+  {% for hidden in item.hidden_fields %}{{ hidden.errors }}{{ hidden }}{% endfor %}
+  <div>{{ item.description.as_field_group }}</div>
+  <div class="vacation-form-pair">
+    <div>{{ item.category.as_field_group }}</div><div>{{ item.amount.as_field_group }}</div>
+  </div>
+  <div class="vacation-form-pair">
+    <div>{{ item.quantity.as_field_group }}</div><div>{{ item.unit.as_field_group }}</div>
+  </div>
+  <label>{{ item.DELETE }} Posten entfernen</label>
+</fieldset>
