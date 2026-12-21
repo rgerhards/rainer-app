@@ -103,6 +103,20 @@ def _lines(value):
     return [line.strip() for line in normalize_line_endings(value).split("\n") if line.strip()]
 
 
+class RecipeImport(models.Model):
+    """A recipe read from a file, text or web page, waiting to be checked before it becomes a Dish."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    batch = models.UUIDField(db_index=True)
+    position = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    data = models.JSONField()
+    photo = models.BinaryField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["batch", "position"]
+
+
 class LunchEntry(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     date = models.DateField()
