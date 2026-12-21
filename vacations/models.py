@@ -106,6 +106,22 @@ class Accommodation(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField(max_length=180)
     location = models.CharField(max_length=200, blank=True)
+    website = models.URLField(blank=True, db_default="", max_length=500)
+    email = models.EmailField(blank=True, db_default="")
+    phone = models.CharField(blank=True, db_default="", max_length=40)
+    whatsapp = models.CharField(blank=True, db_default="", max_length=16)
+    contact = models.CharField(blank=True, db_default="", max_length=160)
+    notes = models.TextField(blank=True, db_default="", max_length=5000)
+    thumbnail = models.BinaryField(null=True, editable=False)
+
+    @property
+    def has_photo(self):
+        return bool(self.thumbnail)
+
+    @property
+    def dial_number(self):
+        return "".join(c for c in self.phone if c in "+0123456789")
+
     latitude = models.DecimalField(max_digits=8, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 

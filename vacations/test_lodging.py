@@ -86,6 +86,36 @@ class LodgingTests(TestCase):
         self.assertEqual(self.client.get(overview).context["world_map"].revision, original)
         self.assertEqual(self.trip.stops.get(), stop)
 
+    def test_accommodation_profile(self):
+        profile = reverse("vacations:accommodation_profile", args=[self.stay.pk])
+        photo = reverse("vacations:accommodation_photo", args=[self.stay.pk])
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        data = {"contact": "Erika", "website": "https://example.org", "email": "info@example.org",
+                "phone": "+43 123 456", "whatsapp": "0043 123 456", "notes": "Zimmer oben"}
+        response = self.client.post(profile, {**data, "photo": image_upload("blue")}, follow=True)
+        for text in ["Erika", "https://example.org", "mailto:", "tel:+43123456",
+                     "https://wa.me/43123456", "Zimmer oben", photo]:
+            self.assertContains(response, text)
+        self.assertContains(self.client.get(reverse("vacations:detail", args=[self.trip.pk])), photo)
+        viewed = self.client.get(photo)
+        self.assertIn("no-store", viewed["Cache-Control"])
+        raw = b"".join(viewed.streaming_content)
+        self.assertTrue(raw.startswith(b"\\xff\\xd8"))
+        self.assertNotIn(b"Private EXIF", raw)
+        self.assertEqual(self.client.post(profile, {"notes": "Neu"}).status_code, 302)
+        self.assertEqual(b"".join(self.client.get(photo).streaming_content), raw)
+        for invalid in [{"website": "ftp://example.org"}, {"whatsapp": "123"},
+                        {"photo": SimpleUploadedFile("bad.jpg", b"invalid")}]:
+            self.assertEqual(self.client.post(profile, invalid).status_code, 200)
+        self.login(self.other)
+        self.assertEqual(self.client.get(profile).status_code, 404)
+        self.assertEqual(self.client.post(profile, {"remove_photo": "on"}).status_code, 404)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        self.login(self.owner)
+        self.assertContains(self.client.get(profile), "Neu")
+        self.assertEqual(self.client.post(profile, {"remove_photo": "on"}).status_code, 302)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+
     def test_pdf_preview(self):
         raw = b"%PDF-1.4\n%%EOF"
         self.client.post(self.url, {**self.data, "original": SimpleUploadedFile("bill.pdf", raw)})

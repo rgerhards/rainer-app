@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -89,7 +90,10 @@ def detail(request, pk):
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
         for stop in stops
     ] + [{"label": place["label"], "point": place["point"], "inferred": True} for place in inferred]
-    stays = list(vacation.stays.filter(accommodation__owner=request.user).select_related("accommodation"))
+    stays = list(
+        vacation.stays.filter(accommodation__owner=request.user)
+        .select_related("accommodation").annotate(invoice_count=Count("invoices"))
+    )
     base = accommodation_bases(stays).get(vacation.pk)
     if base:
         markers.append({
