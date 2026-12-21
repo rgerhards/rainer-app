@@ -32,13 +32,13 @@
   {% if position.has_flows %}
   <article class="card stat">
     <h2>Eingezahlt</h2>
-    <p class="stat-value">{% if position.has_flows %}{{ position.invested|euro }}{% else %}—{% endif %}</p>
+    <p class="stat-value">{{ position.invested|euro }}</p>
     <p>{% if position.income %}Ausgezahlte Erträge {{ position.income|euro }}{% else %}Netto aus Buchungen{% endif %}</p>
   </article>
   <article class="card stat">
     <h2>Ergebnis aus Buchungen</h2>
     <p class="stat-value {{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</p>
-    <p>{% if not position.has_flows %}Für den Gewinn Einzahlungen erfassen{% else %}Wert − Eingezahlt + Erträge{% endif %}</p>
+    <p>Wert − Eingezahlt + Erträge</p>
   </article>
   {% endif %}
 </div>
@@ -79,7 +79,7 @@
           {% endfor %}
         </tbody>
       </table></div>
-    {% else %}<p class="finance-empty">Noch keine Buchungen. Ohne Einzahlungen lässt sich kein Gewinn berechnen.</p>{% endif %}
+    {% else %}<p class="finance-empty">Noch keine Buchungen erfasst.</p>{% endif %}
   </section>
 </div>
 {% endblock %}

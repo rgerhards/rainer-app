@@ -179,7 +179,7 @@
     plot.hidden = !points.length;
     noData.hidden = points.length > 0;
     basis.textContent = metric === "value"
-      ? "Der Anlagewert ändert sich auch durch Käufe und Verkäufe. Der Gewinn steht separat oben."
+      ? "Der Anlagewert ändert sich auch durch Käufe und Verkäufe."
       : "Stückkurs aus Anlagewert geteilt durch Stückzahl. Ohne positive Stückzahl bleibt eine Lücke.";
     change.textContent = "—";
     mark = null;

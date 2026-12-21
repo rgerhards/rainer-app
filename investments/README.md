@@ -37,6 +37,24 @@ arbeiten weiterhin nur mit den eigenen Daten.
 „Widerrufen“ beendet den Zugriff beim nächsten Aufruf. Beim Löschen des
 Depots oder Empfängerkontos werden die zugehörigen Freigaben entfernt.
 
+## Einstand und interaktive Diagramme
+
+Unter „Anlage bearbeiten“ lässt sich für den aktuellen Bestand entweder der
+durchschnittliche Einstand pro Stück oder der gesamte Einstand in Euro erfassen.
+Nach Bestandsänderungen die Grundlage prüfen. Die Werte erzeugen keine Buchungen
+und sind nur für das eigene Konto sichtbar. Keine automatische Übernahme aus Notizen.
+
+Der unrealisierte Gewinn ist der letzte erfasste Wert abzüglich Einstand.
+Für den Stückpreis wird die positive Stückzahl desselben Stichtags verwendet.
+Die Übersicht summiert nur offene, bewertete Positionen mit bekanntem Einstand.
+Prozente beziehen sich auf die Summe ihrer Einstandswerte. Bei Einstand null
+entfällt die Prozentangabe. Buchungsergebnisse und Jahresstatistik bleiben separat.
+
+Der Chart verwendet erfasste Stichtage. Der Stückkurs entspricht dem Wert geteilt
+durch die Stückzahl. Ein einzelner Punkt ergibt keinen Zeitvergleich. Die Zeiträume
+enden beim jüngsten Stichtag. Auch freigegebene Depots zeigen ihren jeweiligen
+Verlauf, ohne einen externen Kursdienst aufzurufen.
+
 ## Statistik
 
 - Wert einer Anlage an einem Tag = letzter Stichtagswert davor (fortgeschrieben),

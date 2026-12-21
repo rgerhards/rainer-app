@@ -36,7 +36,7 @@
     <li>{% if has_institutions %}✓ Bank angelegt{% else %}<a class="text-link" href="{% url 'investments:institution_create' %}">Bank anlegen</a>{% endif %}, etwa „Sparkasse“ oder „comdirect“.</li>
     <li>{% if has_accounts %}✓ Depot oder Vertrag angelegt{% else %}Depot, Sparvertrag oder Vermögensverwaltung bei der Bank anlegen{% endif %}.</li>
     <li>Anlagen darin erfassen: Aktien, ETFs, Fonds oder den Sparvertrag selbst.</li>
-    <li>Regelmäßig Stichtagswerte eintragen oder importieren. Einzahlungen machen Gewinn und Rendite sichtbar.</li>
+    <li>Regelmäßig Stichtagswerte eintragen oder importieren. Mit bekanntem Einstand siehst du Gewinn oder Verlust für den aktuellen Bestand.</li>
   </ol>
   <p>Alternativ alles auf einmal über den <a class="text-link" href="{% url 'investments:import' %}">Import</a> anlegen.</p>
 </section>
