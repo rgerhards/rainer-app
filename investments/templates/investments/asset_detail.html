@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% load static finance %}
 {% block title %}{{ asset.name }} · Geldanlagen · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'investments/investments.css' %}">
+<link rel="stylesheet" href="{% static 'investments/asset-chart.css' %}">
+<script src="{% static 'investments/asset-chart.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>
 <header class="page-heading">
@@ -41,6 +45,7 @@
 {% if position.stale %}<p class="notice warning">Der letzte Wert ist älter als drei Monate.</p>{% endif %}
 {% if asset.notes %}<section class="card"><h2>Notizen</h2><p>{{ asset.notes|linebreaksbr }}</p></section>{% endif %}
 
+{% include "investments/asset_chart.html" %}
 <div class="finance-split">
   <section class="card" aria-labelledby="asset-values">
     <div class="card-heading"><h2 id="asset-values">Stichtagswerte</h2></div>

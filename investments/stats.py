@@ -234,6 +234,17 @@ class Portfolio:
         return [p for p in self.positions if p.valued_on is None and not p.closed]
 
     # Zeitreihen ---------------------------------------------------------
+    def asset_history(self, asset):
+        """Actual recorded snapshots, with unit prices only where quantity is known."""
+        return [
+            {
+                "date": day.isoformat(),
+                "value": value,
+                "unit_price": value / quantity if quantity is not None and quantity > 0 else None,
+            }
+            for day, value, quantity in self._values.get(asset.pk, ())
+        ]
+
     def first_day(self):
         days = [rows[0][0] for rows in self._values.values()] + [rows[0][0] for rows in self._flows.values()]
         return min(days) if days else None

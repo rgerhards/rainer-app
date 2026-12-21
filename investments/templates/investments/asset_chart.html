@@ -1,0 +1,40 @@
+{% if chart_history %}
+<section class="card asset-chart" aria-labelledby="asset-chart-heading" data-asset-chart hidden>
+  <h2 id="asset-chart-heading">Wertentwicklung</h2>
+  {{ chart_history|json_script:"asset-chart-data" }}
+  <div class="asset-chart-controls">
+    <div class="asset-chart-segments" role="group" aria-label="Messgröße">
+      <button type="button" aria-pressed="true" data-chart-metric="value">Anlagewert</button>
+      <button type="button" aria-pressed="false" data-chart-metric="unit_price" hidden>Stückkurs</button>
+    </div>
+    <div class="asset-chart-segments" role="group" aria-label="Zeitraum">
+      <button type="button" aria-pressed="false" aria-label="1 Monat" data-chart-range="1">1M</button>
+      <button type="button" aria-pressed="false" aria-label="3 Monate" data-chart-range="3">3M</button>
+      <button type="button" aria-pressed="false" aria-label="6 Monate" data-chart-range="6">6M</button>
+      <button type="button" aria-pressed="false" aria-label="Seit Jahresbeginn" data-chart-range="ytd">YTD</button>
+      <button type="button" aria-pressed="false" aria-label="1 Jahr" data-chart-range="12">1J</button>
+      <button type="button" aria-pressed="false" aria-label="5 Jahre" data-chart-range="60">5J</button>
+      <button type="button" aria-pressed="true" aria-label="Gesamter Zeitraum" data-chart-range="max">Max</button>
+    </div>
+  </div>
+  <dl class="asset-chart-summary">
+    <div>
+      <dt>Ausgewählter Stichtag <time data-chart-date></time></dt>
+      <dd data-chart-point></dd>
+    </div>
+    <div>
+      <dt>Veränderung zwischen Stichtagen</dt>
+      <dd data-chart-change></dd>
+    </div>
+  </dl>
+  <p class="asset-chart-empty" data-chart-empty hidden>In diesem Zeitraum ist kein Stückkurs berechenbar.</p>
+  <div class="asset-chart-plot" role="slider" tabindex="0" aria-label="Stichtag im Diagramm" aria-describedby="asset-chart-help"
+       aria-orientation="horizontal" aria-valuemin="1" data-chart-plot>
+    <svg aria-hidden="true" focusable="false" data-chart-svg></svg>
+  </div>
+  <p class="asset-chart-note" id="asset-chart-help">
+    Die Zeiträume enden am jüngsten erfassten Stichtag. Pfeiltasten wählen einen Stichtag.
+  </p>
+  <p class="asset-chart-note" data-chart-basis>Der Anlagewert ändert sich auch durch Käufe und Verkäufe. Der Gewinn steht separat oben.</p>
+</section>
+{% endif %}

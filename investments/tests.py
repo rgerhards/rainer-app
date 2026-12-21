@@ -220,6 +220,46 @@ class IsolationTests(Data):
         self.assertEqual(response.status_code, 302)
 
 
+class AssetChartTests(Data):
+    def test_owner_chart_includes_all_actual_stichtage_and_calculates_only_valid_unit_prices(self):
+        asset = self.asset()
+        first = date(2024, 1, 1)
+        Valuation.objects.bulk_create([
+            Valuation(asset=asset, date=first + timedelta(days=index), value=D("12.34"),
+                      quantity=[D("2"), D("0"), D("-2"), None][index % 4])
+            for index in reversed(range(503))
+        ])
+        self.sign_in()
+        response = self.client.get(reverse("investments:asset_detail", args=[asset.pk]))
+        self.assertContains(response, 'id="asset-chart-data"')
+        self.assertEqual(len(response.context["valuations"]), 500)
+        rows = response.context["chart_history"]
+        self.assertEqual([row["date"] for row in rows], [
+            (first + timedelta(days=index)).isoformat() for index in range(503)
+        ])
+        self.assertEqual([row["unit_price"] for row in rows[:4]], [D("6.17"), None, None, None])
+        self.assertEqual(rows[0]["value"], D("12.34"))
+
+    def test_shared_chart_has_only_the_authorized_assets_recorded_values(self):
+        asset = self.asset()
+        foreign = self.asset(depot="Weiteres Depot", name="Nicht geteilt")
+        Valuation.objects.create(asset=asset, date=TODAY, value=D("50"), quantity=D("4"), source="Private Quelle")
+        Valuation.objects.create(asset=foreign, date=TODAY, value=D("9999.99"), quantity=D("1"))
+        DepotShare.objects.create(depot=asset.account, recipient=self.other)
+
+        self.sign_in(self.other_account)
+        response = self.client.get(reverse("investments:shared_asset", args=[asset.account_id, asset.pk]))
+        self.assertContains(response, 'id="asset-chart-data"')
+        self.assertEqual(response.context["chart_history"], [
+            {"date": TODAY.isoformat(), "value": D("50"), "unit_price": D("12.5")},
+        ])
+        self.assertNotContains(response, "Private Quelle")
+        self.assertNotContains(response, "9999.99")
+        self.assertEqual(self.client.get(reverse(
+            "investments:shared_asset", args=[asset.account_id, foreign.pk],
+        )).status_code, 404)
+
+
 class DepotShareTests(Data):
     def test_owner_can_grant_and_revoke_read_access(self):
         asset = self.asset(name="Geteilte Anlage")
