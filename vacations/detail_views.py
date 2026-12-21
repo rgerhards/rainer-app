@@ -1,5 +1,6 @@
 from hashlib import sha256
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -82,7 +83,7 @@ def detail(request, pk):
     photos = list(vacation.photos.only("slot"))
     stops = list(vacation.stops.all())
     inferred = track_places(vacation, request.user)
-    timeline, timeline_limited, timeline_boundary_paths = timeline_places(vacation, request.user)
+    timeline, timeline_limited, timeline_boundary_paths, journey_hidden = timeline_places(vacation, request.user)
     markers = [
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
         for stop in stops
@@ -101,6 +102,8 @@ def detail(request, pk):
         "timeline": timeline,
         "timeline_limited": timeline_limited,
         "timeline_boundary_paths": timeline_boundary_paths,
+        "journey_hidden": journey_hidden,
+        "home_name": settings.VACATION_HOME["name"],
     })
 
 

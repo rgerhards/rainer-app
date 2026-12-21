@@ -88,6 +88,9 @@
   {% if timeline or timeline_boundary_paths %}
     <h3>Google-Maps-Zeitachse</h3>
     <p>Die Zeitachse ordnet Aufzeichnungen anhand des Reisezeitraums zu. Aufenthalte sind Schätzungen von Google. Aktivitäten zeigen einzelne Punkte. Blaue Linien verbinden aufgezeichnete Wegpunkte.</p>
+    {% if journey_hidden %}
+      <p>Die Karte zeigt nur die Zeit am Urlaubsort. An- und Abreise ab {{ home_name }} sind ausgeblendet und in der Zeitachse verfügbar.</p>
+    {% endif %}
     {% if timeline_boundary_paths %}
       <p>Aktivitäten und Wege, die vor der Reise beginnen oder danach enden, sind in der Zeitachse verfügbar.</p>
     {% endif %}
