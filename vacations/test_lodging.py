@@ -100,9 +100,13 @@ class LodgingTests(TestCase):
         viewed = self.client.get(photo)
         self.assertIn("no-store", viewed["Cache-Control"])
         raw = b"".join(viewed.streaming_content)
-        self.assertTrue(raw.startswith(b"\\xff\\xd8"))
+        self.assertTrue(raw.startswith(b"\xff\xd8"))
         self.assertNotIn(b"Private EXIF", raw)
-        self.assertEqual(self.client.post(profile, {"notes": "Neu"}).status_code, 302)
+        reopened = self.client.get(profile)
+        self.assertFalse(reopened.context["form"].is_bound)
+        self.assertContains(reopened, 'value="Erika"')
+        self.assertContains(reopened, 'value="+43123456"')
+        self.assertEqual(self.client.post(profile, {**data, "notes": "Neu"}).status_code, 302)
         self.assertEqual(b"".join(self.client.get(photo).streaming_content), raw)
         for invalid in [{"website": "ftp://example.org"}, {"whatsapp": "123"},
                         {"photo": SimpleUploadedFile("bad.jpg", b"invalid")}]:
@@ -113,7 +117,9 @@ class LodgingTests(TestCase):
         self.assertEqual(self.client.get(photo).status_code, 404)
         self.login(self.owner)
         self.assertContains(self.client.get(profile), "Neu")
-        self.assertEqual(self.client.post(profile, {"remove_photo": "on"}).status_code, 302)
+        response = self.client.post(profile, {**data, "remove_photo": "on"}, follow=True)
+        self.assertContains(response, "Erika")
+        self.assertContains(response, "https://wa.me/43123456")
         self.assertEqual(self.client.get(photo).status_code, 404)
 
     def test_pdf_preview(self):

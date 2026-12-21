@@ -209,7 +209,8 @@ class ProfileForm(forms.ModelForm):
 def profile(request, pk):
     current = get_object_or_404(owned_stays(request.user), pk=pk)
     house = current.accommodation
-    form = ProfileForm(request.POST if request.method == "POST" else None, request.FILES, instance=house)
+    form = (ProfileForm(request.POST, request.FILES, instance=house)
+            if request.method == "POST" else ProfileForm(instance=house))
     if request.method == "POST" and form.is_valid():
         fields = list(form.Meta.fields)
         if form.cleaned_data["photo"] or form.cleaned_data["remove_photo"]:
