@@ -1,6 +1,7 @@
 import calendar
 
 from django import forms
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from . import access
@@ -37,13 +38,29 @@ class InstitutionForm(OwnedForm):
 class DepotForm(OwnedForm):
     class Meta:
         model = Depot
-        fields = ["institution", "name", "kind", "closed_on", "notes"]
+        fields = ["institution", "name", "holder_name", "kind", "closed_on", "notes"]
         widgets = {"closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["institution"].queryset = access.institutions(self.user)
         self.fields["institution"].empty_label = None
+
+
+class DepotShareForm(forms.Form):
+    username = forms.CharField(label="Benutzername", max_length=150)
+
+    def __init__(self, *args, owner, **kwargs):
+        self.owner = owner
+        super().__init__(*args, **kwargs)
+
+    def clean_username(self):
+        recipient = get_user_model().objects.filter(
+            username=self.cleaned_data["username"], is_active=True, account__emergency=False,
+        ).exclude(pk=self.owner.pk).first()
+        if recipient is None:
+            raise forms.ValidationError("Gib den Benutzernamen eines anderen aktiven Rainer-App-Kontos ein.")
+        return recipient
 
 
 class AssetForm(OwnedForm):

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static finance %}
+{% block title %}{{ depot.name }} · Geteiltes Depot · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ depot }}</h1>
+    <p class="finance-meta">{{ depot.get_kind_display }}{% if depot.closed_on %} · aufgelöst am {{ depot.closed_on|date:"d.m.Y" }}{% endif %}</p>
+    {% if depot.holder_name %}<p class="finance-meta">Depotinhaber: {{ depot.holder_name }}</p>{% endif %}
+    <p class="finance-meta">Lesezugriff · Freigegeben von {{ depot.owner.get_username }}</p>
+  </div>
+</header>
+<section class="card finance-table-card" aria-labelledby="shared-positions">
+  <div class="card-heading">
+    <h2 id="shared-positions">Anlagen</h2>
+    <strong>Gesamtwert {{ totals.value|euro }}</strong>
+  </div>
+  {% if positions %}
+    <ul class="finance-rows">
+      {% for position in positions %}
+        <li{% if position.closed %} class="finance-closed"{% endif %}>
+          <a href="{% url 'investments:shared_asset' depot.pk position.asset.pk %}">
+            <span class="finance-row-main">
+              <strong>{{ position.asset.name }}</strong>
+              <small>{{ position.asset.get_asset_class_display }}{% if position.valued_on %} · Stand {{ position.valued_on|date:"d.m.Y" }}{% endif %}{% if position.closed %} · aufgelöst{% endif %}</small>
+            </span>
+            <span class="finance-row-value"><strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong></span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="finance-empty">In diesem Depot sind noch keine Anlagen erfasst.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -8,19 +8,34 @@ Spar- und Bausparverträge sowie Tagesgeld bei mehreren Banken.
 | Modell | Inhalt |
 | --- | --- |
 | `Institution` | Bank, je Konto eindeutig |
-| `Depot` | Depot, Sparvertrag, Vermögensverwaltung, Versicherung … bei einer Bank |
+| `Depot` | Depot, Sparvertrag, Vermögensverwaltung, Versicherung … bei einer Bank mit optionaler Inhaberangabe |
+| `DepotShare` | Widerrufbarer Lesezugriff für ein anderes App-Konto auf ein bestimmtes Depot |
 | `Asset` | Einzelne Anlage mit Anlageklasse, optionaler ISIN (Prüfziffer wird geprüft) und Sparrate |
 | `Valuation` | Stichtagswert in € (optional Stückzahl), höchstens einer je Anlage und Tag |
 | `Transaction` | Einzahlung/Kauf, Auszahlung/Verkauf, ausgezahlter Ertrag, separat bezahlte Gebühr |
 | `ImportRun` | Protokoll eines Imports; neu angelegte Werte und Buchungen verweisen darauf und lassen sich zurücknehmen |
 
-Alle Daten hängen über `owner` an genau einem Konto. Abfragen laufen
-ausschließlich über `investments/access.py`; spätere Familienfreigaben werden
-dort ergänzt (Lesen für Freigegebene, Schreiben bleibt beim Eigentümer).
+Die Daten gehören dem erfassenden App-Konto. Die optionale Angabe „Depotinhaber“
+ist ein Freitext, etwa für mehrere Personen. Berechtigungen werden getrennt
+über Depotfreigaben vergeben.
 
 Bewertet wird bewusst über Stichtagswerte statt über Kurse: Das funktioniert für
 gemanagte Fonds und Sparverträge genauso wie für Aktien, und die App braucht
 keinen externen Kursdienst.
+
+## Depotfreigaben
+
+Im eigenen Depot unter „Freigaben“ den genauen Benutzernamen des Empfängers
+eingeben. Das Ziel muss ein anderes aktives Rainer-App-Konto sein. Der
+Empfänger öffnet das Depot unter „Mit mir geteilte Depots und Verträge“.
+Er sieht Depotinhaber, Bank, Anlagen, Stichtagswerte und Buchungen in einer
+Leseansicht. Notizen, Quellen und Buchungsreferenzen bleiben privat.
+Geteilte Depots zählen ausschließlich beim erfassenden Konto zur
+Gesamtübersicht. Änderungen, Freigaben, Agent-Schnittstelle und Importe
+arbeiten weiterhin nur mit den eigenen Daten.
+
+„Widerrufen“ beendet den Zugriff beim nächsten Aufruf. Beim Löschen des
+Depots oder Empfängerkontos werden die zugehörigen Freigaben entfernt.
 
 ## Statistik
 

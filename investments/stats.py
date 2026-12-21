@@ -64,18 +64,25 @@ class Group:
 
 
 class Portfolio:
-    def __init__(self, user, today):
+    def __init__(self, user, today, *, depot=None):
         self.today = today
-        self.assets = list(access.assets(user))
+        assets = access.assets(user)
+        values = access.valuations(user)
+        flows = access.transactions(user)
+        if depot is not None:
+            assets = assets.filter(account=depot)
+            values = values.filter(asset__account=depot)
+            flows = flows.filter(asset__account=depot)
+        self.assets = list(assets)
         self._values = defaultdict(list)
         for asset_id, day, value, quantity in (
-            access.valuations(user).order_by("date", "pk").values_list("asset_id", "date", "value", "quantity")
+            values.order_by("date", "pk").values_list("asset_id", "date", "value", "quantity")
         ):
             self._values[asset_id].append((day, value, quantity))
         self._dates = {key: [row[0] for row in rows] for key, rows in self._values.items()}
         self._flows = defaultdict(list)
         for asset_id, day, kind, amount in (
-            access.transactions(user).order_by("date", "pk").values_list("asset_id", "date", "kind", "amount")
+            flows.order_by("date", "pk").values_list("asset_id", "date", "kind", "amount")
         ):
             self._flows[asset_id].append((day, kind, amount))
         self._cum = {}

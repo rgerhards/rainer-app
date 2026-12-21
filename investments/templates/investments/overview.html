@@ -13,6 +13,22 @@
   </nav>
 </header>
 
+{% if shared_depots %}
+<section class="card finance-table-card" aria-labelledby="shared-depots">
+  <div class="card-heading"><h2 id="shared-depots">Mit mir geteilte Depots und Verträge</h2></div>
+  <ul class="finance-rows">
+    {% for depot in shared_depots %}
+      <li><a href="{% url 'investments:shared_depot' depot.pk %}">
+        <span class="finance-row-main">
+          <strong>{{ depot }}</strong>
+          <small>{% if depot.holder_name %}Depotinhaber: {{ depot.holder_name }} · {% endif %}Freigegeben von {{ depot.owner.get_username }}</small>
+        </span>
+      </a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if not portfolio.assets %}
 <section class="card finance-start">
   <h2>So geht es los</h2>
@@ -111,9 +127,11 @@
         <div>
           <h3>{{ account.institution.name }} · {{ account.name }}</h3>
           <p class="finance-meta">{{ account.get_kind_display }}{% if account.closed_on %} · aufgelöst am {{ account.closed_on|date:"d.m.Y" }}{% endif %}</p>
+          {% if account.holder_name %}<p class="finance-meta">Depotinhaber: {{ account.holder_name }}</p>{% endif %}
         </div>
         <div class="finance-account-total">
           <strong>{{ group.value|euro }}</strong>
+          <a class="button subtle" href="{% url 'investments:account_shares' account.pk %}" aria-label="Freigaben für {{ account.name }}">Freigaben</a>
           <a class="button subtle" href="{% url 'investments:account_edit' account.pk %}" aria-label="{{ account.name }} bearbeiten">Bearbeiten</a>
         </div>
       </div>
@@ -126,7 +144,7 @@
                 <small>{{ position.asset.get_asset_class_display }}{% if position.asset.isin %} · {{ position.asset.isin }}{% endif %}{% if position.valued_on %} · Stand {{ position.valued_on|date:"d.m.Y" }}{% endif %}{% if position.closed %} · aufgelöst{% endif %}</small>
               </span>
               <span class="finance-row-value">
-                <strong>{{ position.value|euro }}</strong>
+                <strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong>
                 {% if position.gain is not None %}<small class="{{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</small>{% endif %}
               </span>
             </a>
@@ -197,5 +215,25 @@
   </div>
 </section>
 {% endif %}
+{% endif %}
+
+{% if empty_depots %}
+<section class="finance-accounts" aria-labelledby="empty-depots">
+  <h2 id="empty-depots">Depots und Verträge ohne Anlagen</h2>
+  {% for depot in empty_depots %}
+    <article class="card">
+      <div class="card-heading">
+        <div>
+          <h3>{{ depot }}</h3>
+          {% if depot.holder_name %}<p class="finance-meta">Depotinhaber: {{ depot.holder_name }}</p>{% endif %}
+        </div>
+        <div class="finance-account-total">
+          <a class="button subtle" href="{% url 'investments:account_shares' depot.pk %}" aria-label="Freigaben für {{ depot.name }}">Freigaben</a>
+          <a class="button subtle" href="{% url 'investments:account_edit' depot.pk %}" aria-label="{{ depot.name }} bearbeiten">Bearbeiten</a>
+        </div>
+      </div>
+    </article>
+  {% endfor %}
+</section>
 {% endif %}
 {% endblock %}

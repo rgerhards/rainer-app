@@ -1,9 +1,4 @@
-"""Einziger Zugriffspunkt auf Anlagedaten eines Kontos.
-
-Heute sieht jede Person nur ihre eigenen Daten. Kommen später Familienfreigaben
-hinzu, werden die Lesefunktionen hier um freigegebene Eigentümer erweitert;
-Schreibzugriffe bleiben beim Eigentümer.
-"""
+"""Abfragen für eigene Anlagedaten und gesonderte Depotfreigaben."""
 from .models import Depot, Asset, ImportRun, Institution, Transaction, Valuation
 
 
@@ -13,6 +8,10 @@ def institutions(user):
 
 def depots(user):
     return Depot.objects.filter(owner=user).select_related("institution")
+
+
+def shared_depots(user):
+    return Depot.objects.filter(shares__recipient=user).exclude(owner=user).select_related("institution", "owner")
 
 
 def assets(user):

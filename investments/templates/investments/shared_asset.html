@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static finance %}
+{% block title %}{{ asset.name }} · Geteiltes Depot · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'investments:shared_depot' depot.pk %}">{{ depot }}</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ asset.name }}</h1>
+    <p class="finance-meta">{{ asset.get_asset_class_display }}{% if asset.isin %} · ISIN {{ asset.isin }}{% endif %}{% if asset.monthly_rate %} · Sparrate {{ asset.monthly_rate|euro }} monatlich{% endif %}{% if position.closed %} · aufgelöst{% endif %}</p>
+    <p class="finance-meta">Lesezugriff</p>
+  </div>
+</header>
+<div class="summary-grid">
+  <article class="card stat stat-main">
+    <h2>Aktueller Wert</h2>
+    <p class="stat-value">{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</p>
+    <p>{% if position.valued_on %}Stand {{ position.valued_on|date:"d.m.Y" }}{% else %}Noch kein Stichtagswert{% endif %}</p>
+  </article>
+  <article class="card stat">
+    <h2>Eingezahlt</h2>
+    <p class="stat-value">{% if position.has_flows %}{{ position.invested|euro }}{% else %}—{% endif %}</p>
+    {% if position.income %}<p>Ausgezahlte Erträge {{ position.income|euro }}</p>{% endif %}
+  </article>
+  <article class="card stat">
+    <h2>Gewinn</h2>
+    <p class="stat-value {{ position.gain|gain_class }}">{{ position.gain|signed_euro }}</p>
+  </article>
+</div>
+{% if position.stale %}<p class="notice warning">Der letzte Wert ist älter als drei Monate.</p>{% endif %}
+<div class="finance-split">
+  <section class="card" aria-labelledby="shared-values">
+    <div class="card-heading"><h2 id="shared-values">Stichtagswerte</h2></div>
+    {% if valuations %}
+      <div class="table-wrap"><table class="finance-table">
+        <thead><tr><th scope="col">Stichtag</th><th scope="col">Stück</th><th scope="col">Wert</th></tr></thead>
+        <tbody>
+          {% for valuation in valuations %}
+            <tr>
+              <th scope="row">{{ valuation.date|date:"d.m.Y" }}</th>
+              <td>{{ valuation.quantity|quantity }}</td>
+              <td>{{ valuation.value|euro }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    {% else %}<p class="finance-empty">Noch keine Werte.</p>{% endif %}
+  </section>
+  <section class="card" aria-labelledby="shared-flows">
+    <div class="card-heading"><h2 id="shared-flows">Buchungen</h2></div>
+    {% if transactions %}
+      <div class="table-wrap"><table class="finance-table">
+        <thead><tr><th scope="col">Datum</th><th scope="col">Art</th><th scope="col">Betrag</th></tr></thead>
+        <tbody>
+          {% for entry in transactions %}
+            <tr>
+              <th scope="row">{{ entry.date|date:"d.m.Y" }}</th>
+              <td>{{ entry.get_kind_display }}</td>
+              <td>{{ entry.amount|euro }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    {% else %}<p class="finance-empty">Noch keine Buchungen.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

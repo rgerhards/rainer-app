@@ -14,7 +14,7 @@ from core.agents import digest
 from core.models import AgentToken, DashboardPreferences
 
 from . import importer
-from .models import Asset, Depot, ImportRun, Institution, Transaction, Valuation, validate_isin
+from .models import Asset, Depot, DepotShare, ImportRun, Institution, Transaction, Valuation, validate_isin
 from .stats import Portfolio, chart
 
 D = Decimal
@@ -171,6 +171,121 @@ class IsolationTests(Data):
     def test_login_required(self):
         response = self.client.get(reverse("investments:overview"))
         self.assertEqual(response.status_code, 302)
+
+
+class DepotShareTests(Data):
+    def test_owner_can_grant_and_revoke_read_access(self):
+        asset = self.asset(name="Geteilte Anlage")
+        depot = asset.account
+        management = reverse("investments:account_shares", args=[depot.pk])
+        shared = reverse("investments:shared_depot", args=[depot.pk])
+        detail = reverse("investments:shared_asset", args=[depot.pk, asset.pk])
+        self.assertEqual(self.client.get(shared).status_code, 302)
+        self.sign_in(self.other_account)
+        self.assertEqual(self.client.get(shared).status_code, 404)
+        self.assertEqual(self.client.get(detail).status_code, 404)
+
+        self.sign_in()
+        for username in [self.user.username, "unbekannt"]:
+            with self.subTest(username=username):
+                response = self.client.post(management, {"username": username})
+                self.assertIn("username", response.context["form"].errors)
+        self.assertFalse(DepotShare.objects.exists())
+        for _ in range(2):
+            self.assertRedirects(self.client.post(management, {"username": self.other.username}), management)
+        share = depot.shares.get()
+        self.assertEqual(share.recipient, self.other)
+        revoke = reverse("investments:account_share_revoke", args=[depot.pk, share.pk])
+        self.assertEqual(self.client.get(revoke).status_code, 405)
+
+        self.sign_in(self.other_account)
+        response = self.client.get(reverse("investments:overview"))
+        self.assertContains(response, shared)
+        self.assertEqual(response.context["totals"].value, D("0"))
+        self.assertContains(self.client.get(shared), "Geteilte Anlage")
+        self.assertContains(self.client.get(shared), "<strong>—</strong>", html=True)
+        self.assertContains(self.client.get(detail), "Geteilte Anlage")
+        self.assertEqual(self.client.post(shared).status_code, 405)
+        self.assertEqual(self.client.get(management).status_code, 404)
+        self.assertEqual(self.client.post(management, {"username": self.user.username}).status_code, 404)
+        self.assertEqual(self.client.post(revoke).status_code, 404)
+
+        self.sign_in()
+        self.assertRedirects(self.client.post(revoke), management)
+        self.sign_in(self.other_account)
+        self.assertEqual(self.client.get(shared).status_code, 404)
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("investments:overview")), shared)
+
+    def test_shared_views_limit_data_and_keep_owner_routes_private(self):
+        asset = self.asset(name="Geteilte Anlage", notes="Private Anlage")
+        depot = asset.account
+        depot.holder_name = "Gemeinschaft A und B"
+        depot.notes = "Privates Depot"
+        depot.save()
+        depot.institution.notes = "Private Bank"
+        depot.institution.save()
+        hidden = self.asset(depot="Zweites Depot", name="Private Schwesteranlage")
+        valuation = Valuation.objects.create(
+            asset=asset, date=timezone.localdate(), value=D("875.50"), source="Private Wertquelle",
+        )
+        entry = Transaction.objects.create(
+            asset=asset, date=timezone.localdate(), amount=D("120.25"),
+            note="Private Buchungsnotiz", reference="Private Referenz", source="Private Buchungsquelle",
+        )
+        DepotShare.objects.create(depot=depot, recipient=self.other)
+
+        self.sign_in(self.other_account)
+        shared = reverse("investments:shared_depot", args=[depot.pk])
+        response = self.client.get(shared)
+        self.assertContains(response, "Gemeinschaft A und B")
+        self.assertContains(response, "875,50 €")
+        self.assertNotContains(response, hidden.name)
+        self.assertNotContains(response, depot.notes)
+        self.assertNotContains(response, depot.institution.notes)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+        response = self.client.get(reverse("investments:shared_asset", args=[depot.pk, asset.pk]))
+        self.assertContains(response, "120,25 €")
+        self.assertContains(response, "875,50 €")
+        for private in [asset.notes, entry.note, entry.reference, entry.source, valuation.source]:
+            self.assertNotContains(response, private)
+        self.assertNotContains(response, reverse("investments:asset_edit", args=[asset.pk]))
+
+        for name, args in [
+            ("shared_depot", [hidden.account_id]),
+            ("shared_asset", [depot.pk, hidden.pk]),
+            ("asset_detail", [asset.pk]),
+        ]:
+            with self.subTest(view=name):
+                self.assertEqual(self.client.get(reverse(f"investments:{name}", args=args)).status_code, 404)
+        for name, pk in [
+            ("account_edit", depot.pk), ("account_delete", depot.pk),
+            ("asset_edit", asset.pk), ("asset_delete", asset.pk),
+            ("valuation_create", asset.pk), ("transaction_create", asset.pk),
+            ("valuation_edit", valuation.pk), ("valuation_delete", valuation.pk),
+            ("transaction_edit", entry.pk), ("transaction_delete", entry.pk),
+        ]:
+            with self.subTest(view=name):
+                self.assertEqual(self.client.post(reverse(f"investments:{name}", args=[pk])).status_code, 404)
+
+    def test_holder_name_is_optional_and_editable_for_empty_depot(self):
+        self.sign_in()
+        institution = Institution.objects.create(owner=self.user, name="Testbank")
+        self.client.post(reverse("investments:account_create"), {
+            "institution": institution.pk, "name": "Leeres Depot", "kind": "depot",
+        })
+        depot = Depot.objects.get(owner=self.user)
+        self.assertEqual(depot.holder_name, "")
+        response = self.client.post(reverse("investments:account_edit", args=[depot.pk]), {
+            "institution": institution.pk, "name": depot.name, "kind": "depot", "holder_name": "A und B",
+        })
+        self.assertRedirects(response, reverse("investments:overview"))
+        depot.refresh_from_db()
+        self.assertEqual(depot.holder_name, "A und B")
+        response = self.client.get(reverse("investments:overview"))
+        self.assertContains(response, "A und B")
+        self.assertContains(response, reverse("investments:account_shares", args=[depot.pk]))
 
 
 class EntryFlowTests(Data):
@@ -388,7 +503,8 @@ class AgentApiTests(Data):
 
     def test_positions_only_for_token_owner(self):
         self.asset(name="Meins", isin="DE0005140008")
-        self.asset(user=self.other, name="Fremd")
+        foreign = self.asset(user=self.other, name="Fremd")
+        DepotShare.objects.create(depot=foreign.account, recipient=self.user)
         raw = self.token(["investments.read"])
         response = self.client.get(reverse("investments:agent_positions"), HTTP_AUTHORIZATION=f"Bearer {raw}")
         self.assertEqual([row["anlage"] for row in response.json()["anlagen"]], ["Meins"])
