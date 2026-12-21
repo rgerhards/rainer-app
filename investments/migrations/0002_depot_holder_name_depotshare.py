@@ -13,7 +13,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="depot",
             name="holder_name",
-            field=models.CharField(blank=True, max_length=160, verbose_name="Depotinhaber"),
+            field=models.CharField(blank=True, db_default="", max_length=160, verbose_name="Depotinhaber"),
         ),
         migrations.CreateModel(
             name="DepotShare",

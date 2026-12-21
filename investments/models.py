@@ -53,7 +53,7 @@ class Depot(models.Model):
     institution = models.ForeignKey(Institution, on_delete=models.PROTECT, related_name="accounts",
                                     verbose_name="Bank")
     name = models.CharField("Bezeichnung", max_length=120)
-    holder_name = models.CharField("Depotinhaber", max_length=160, blank=True)
+    holder_name = models.CharField("Depotinhaber", max_length=160, blank=True, db_default="")
     kind = models.CharField("Art", max_length=10, choices=Kind, default=Kind.DEPOT)
     notes = models.TextField("Notizen", blank=True)
     closed_on = models.DateField("Aufgelöst am", null=True, blank=True)
