@@ -180,7 +180,7 @@ def read_history(raw):
 @transaction.atomic
 def store_history(owner, title, text, checksum, entries):
     source, created = VacationSource.objects.get_or_create(
-        owner=owner, checksum=checksum, defaults={"title": title, "text": text},
+        owner=owner, manual=False, checksum=checksum, defaults={"title": title, "text": text},
     )
     if created:
         for entry in entries:

@@ -31,13 +31,18 @@
   </section>
 
   <section class="card import-card" aria-labelledby="vacation-source-heading">
-    <h2 id="vacation-source-heading">Originaltext</h2>
-    <p>{{ entry.source.title }} · {% if entry.first_line == entry.last_line %}Zeile {{ entry.first_line }}{% else %}Zeilen {{ entry.first_line }}–{{ entry.last_line }}{% endif %}</p>
-    {% if entry.import_note %}<p>{{ entry.import_note }}</p>{% endif %}
-    <pre class="vacation-excerpt">{{ excerpt }}</pre>
-    <p><a class="text-link" href="{% url 'vacations:original' entry.source_id %}">Vollständigen Originaltext herunterladen</a></p>
-    {% if not additional %}
-      <a class="button secondary" href="{% url 'vacations:additional' entry.pk %}">Weitere Reise aus diesem Abschnitt</a>
+    {% if entry.source.manual %}
+      <h2 id="vacation-source-heading">Erste Erfassung</h2>
+      <pre class="vacation-excerpt">{{ excerpt }}</pre>
+    {% else %}
+      <h2 id="vacation-source-heading">Originaltext</h2>
+      <p>{{ entry.source.title }} · {% if entry.first_line == entry.last_line %}Zeile {{ entry.first_line }}{% else %}Zeilen {{ entry.first_line }}–{{ entry.last_line }}{% endif %}</p>
+      {% if entry.import_note %}<p>{{ entry.import_note }}</p>{% endif %}
+      <pre class="vacation-excerpt">{{ excerpt }}</pre>
+      <p><a class="text-link" href="{% url 'vacations:original' entry.source_id %}">Vollständigen Originaltext herunterladen</a></p>
+      {% if not additional %}
+        <a class="button secondary" href="{% url 'vacations:additional' entry.pk %}">Weitere Reise aus diesem Abschnitt</a>
+      {% endif %}
     {% endif %}
   </section>
 </div>

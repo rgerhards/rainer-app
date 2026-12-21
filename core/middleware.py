@@ -4,12 +4,12 @@ class BrowserPolicy:
 
     def __call__(self, request):
         response = self.get_response(request)
-        map_page = (
-            response.status_code == 200 and request.resolver_match is not None
-            and request.method in {"GET", "HEAD"}
-            and request.resolver_match.view_name in {
+        view_name = request.resolver_match.view_name if request.resolver_match else None
+        map_page = response.status_code == 200 and (
+            view_name == "vacations:create"
+            or (request.method in {"GET", "HEAD"} and view_name in {
                 "tracks:detail", "vacations:detail", "timeline:detail", "timeline:overview", "health:training",
-            }
+            })
         )
         image_sources = "'self' data:"
         connect_sources = "'self'"

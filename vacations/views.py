@@ -1,18 +1,20 @@
 from collections import Counter
+from hashlib import sha256
 from io import BytesIO
+import json
 
 from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, F, Q
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from .forms import VacationReviewForm
+from .forms import VacationCreateForm, VacationReviewForm
 from .models import Vacation, VacationSource, VacationWorldMap
 from .places import linked_tracks
 from .world_map import map_for_owner
@@ -35,6 +37,7 @@ def overview(request):
         order = (year.desc(nulls_last=True), start_date.desc(nulls_last=True))
     entries = list(owned.order_by(*order, "source_id", "first_line", "pk"))
     counts = Counter(entry.status for entry in entries)
+    has_entries = bool(entries)
     filters = [
         ("all", "Alle", len(entries)),
         *((status.value, status.label, counts[status]) for status in Vacation.Status),
@@ -47,12 +50,64 @@ def overview(request):
     return render(request, "vacations/overview.html", {
         "entries": entries,
         "world_map": map_for_owner(request.user),
-        "sources": VacationSource.objects.filter(owner=request.user).only("title").order_by("imported_at"),
+        "sources": VacationSource.objects.filter(owner=request.user, manual=False).only("title").order_by("imported_at"),
+        "has_entries": has_entries,
         "filters": filters,
         "active_filter": active_filter,
         "sort_options": sort_options,
         "active_sort": active_sort,
     })
+
+
+@transaction.atomic
+def _save_manual_entry(owner, form):
+    data = form.cleaned_data
+    latitude, longitude = data["latitude"], data["longitude"]
+    picked = latitude is not None and longitude is not None
+    coordinates = f"{latitude:.6f}, {longitude:.6f}" if picked else ""
+    details = (
+        ("Reiseziel", data["destination"]),
+        ("Beginn", data["start_date"].isoformat()),
+        ("Ende", data["end_date"].isoformat() if data["end_date"] else ""),
+        ("Unterkunft", data["hotel"]),
+        ("Koordinaten", coordinates),
+        ("Notizen", f"\n{data['notes']}"),
+    )
+    text = "\n".join(f"{label}: {value}" for label, value in details)
+    # A repeat submission returns the same entry. The structured input keeps
+    # field boundaries unambiguous when a value contains a line break.
+    # Imported hashes are hexadecimal. This prefix preserves the existing unique constraint.
+    checksum = "m:" + sha256(json.dumps(details, ensure_ascii=False).encode("utf-8")).hexdigest()[:62]
+    source, created = VacationSource.objects.get_or_create(
+        owner=owner, manual=True, checksum=checksum, defaults={"title": "Manuelle Erfassung", "text": text},
+    )
+    if not created:
+        entry = source.entries.first()
+        if entry:
+            return entry
+
+    entry = form.save(commit=False)
+    entry.source = source
+    entry.first_line = 1
+    entry.last_line = len(text.splitlines())
+    entry.year = entry.start_date.year
+    entry.status = Vacation.Status.CONFIRMED
+    entry.save()
+    if picked:
+        entry.stops.create(name=entry.destination[:160], latitude=latitude, longitude=longitude)
+    return entry
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+def create(request):
+    form = VacationCreateForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        entry = _save_manual_entry(request.user, form)
+        messages.success(request, "Reise gespeichert.")
+        return redirect("vacations:detail", pk=entry.pk)
+    return render(request, "vacations/create.html", {"form": form})
 
 
 @login_required
@@ -70,6 +125,8 @@ def world_map_image(request, revision):
 def review(request, pk, additional=False):
     original_entry = get_object_or_404(Vacation.objects.select_related("source"), pk=pk, source__owner=request.user)
     entry = original_entry
+    if additional and original_entry.source.manual:
+        raise Http404
     if additional:
         entry = Vacation(
             source=original_entry.source,
@@ -122,6 +179,6 @@ def original(request, pk):
     return FileResponse(
         BytesIO(source.text.encode("utf-8")),
         as_attachment=True,
-        filename="urlaubschronik.txt",
+        filename="manuelle-reise.txt" if source.manual else "urlaubschronik.txt",
         content_type="text/plain; charset=utf-8",
     )

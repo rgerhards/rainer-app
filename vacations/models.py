@@ -9,6 +9,7 @@ class VacationSource(models.Model):
     text = models.TextField()
     checksum = models.CharField(max_length=64)
     imported_at = models.DateTimeField(auto_now_add=True)
+    manual = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         constraints = [
@@ -28,6 +29,7 @@ class Vacation(models.Model):
     last_line = models.PositiveIntegerField()
     year = models.PositiveSmallIntegerField(null=True, blank=True)
     destination = models.CharField(max_length=250, blank=True)
+    hotel = models.CharField(max_length=160, blank=True, db_default="")
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
     period = models.CharField(max_length=120, blank=True)

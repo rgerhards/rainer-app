@@ -24,6 +24,7 @@
         {% endif %}
       </p>
     {% endif %}
+    {% if vacation.hotel %}<p>Unterkunft: {{ vacation.hotel }}</p>{% endif %}
   </div>
   <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
 </header>

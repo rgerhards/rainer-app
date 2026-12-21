@@ -11,9 +11,10 @@ class VacationReviewForm(forms.ModelForm):
 
     class Meta:
         model = Vacation
-        fields = ["destination", "year", "start_date", "end_date", "period", "notes", "status"]
+        fields = ["destination", "hotel", "year", "start_date", "end_date", "period", "notes", "status"]
         labels = {
             "destination": "Reiseziel oder Titel",
+            "hotel": "Hotel oder Unterkunft (optional)",
             "start_date": "Beginn",
             "end_date": "Ende",
             "period": "Zeitraum in Worten",
@@ -29,7 +30,7 @@ class VacationReviewForm(forms.ModelForm):
         start = data.get("start_date")
         end = data.get("end_date")
         year = data.get("year")
-        if start:
+        if start and "year" in self.fields:
             if year is None:
                 data["year"] = start.year
             elif year != start.year:
@@ -38,6 +39,29 @@ class VacationReviewForm(forms.ModelForm):
             self.add_error("end_date", "Das Ende setzt einen Beginn voraus und darf nicht davor liegen.")
         if data.get("status") == Vacation.Status.CONFIRMED and not data.get("destination"):
             self.add_error("destination", "Gib einen Titel für die bestätigte Reise an.")
+        return data
+
+
+class VacationCreateForm(VacationReviewForm):
+    year = None
+    destination = forms.CharField(label="Reiseziel oder Titel", max_length=250)
+    start_date = forms.DateField(
+        label="Beginn",
+        widget=VacationReviewForm.Meta.widgets["start_date"],
+    )
+    latitude = forms.DecimalField(label="Breitengrad", min_value=-90, max_value=90, decimal_places=6, required=False)
+    longitude = forms.DecimalField(label="Längengrad", min_value=-180, max_value=180, decimal_places=6, required=False)
+
+    class Meta(VacationReviewForm.Meta):
+        fields = ["destination", "start_date", "end_date", "hotel", "notes", "latitude", "longitude"]
+        labels = {**VacationReviewForm.Meta.labels, "end_date": "Ende (optional)"}
+
+    def clean(self):
+        data = super().clean()
+        if "latitude" in data and "longitude" in data:
+            if (data["latitude"] is None) != (data["longitude"] is None):
+                missing = "latitude" if data["latitude"] is None else "longitude"
+                self.add_error(missing, "Gib beide Koordinaten ein oder lass beide leer.")
         return data
 
 
