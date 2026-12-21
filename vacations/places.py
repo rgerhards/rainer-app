@@ -1,11 +1,23 @@
+from datetime import timedelta
+
 from django.apps import apps
-from django.db.models import Exists, F, OuterRef, Prefetch
+from django.conf import settings
+from django.db.models import Exists, F, OuterRef, Prefetch, Q
 from django.urls import reverse
 
 
 TRACK_PLACE_RADIUS_M = 20_000
 TIMELINE_RECORDS_PER_KIND = 40
 TIMELINE_POINTS_PER_RECORD = 160
+# A Google visit this long away from home marks arrival at (or departure from) the destination.
+MIN_STAY = timedelta(hours=4)
+
+
+def near_home(point):
+    from tracks.gpx import distance_between
+
+    home = settings.VACATION_HOME
+    return distance_between(home["point"], point) <= home["radius_m"]
 
 
 def linked_tracks(vacation, owner):
@@ -34,6 +46,8 @@ def track_places(vacation, owner):
             continue
         start, end = track.segments[0][0], track.segments[-1][-1]
         for endpoint, point in (("Start", start), ("Ende", end)):
+            if near_home(point):
+                continue
             closest = min(places, key=lambda place: distance_between(place["point"], point), default=None)
             if closest is None or distance_between(closest["point"], point) > TRACK_PLACE_RADIUS_M:
                 title = f"Track-Umgebung {len(places) + 1}"
@@ -49,9 +63,37 @@ def track_places(vacation, owner):
     return places
 
 
+def _stay_window(records):
+    """Return when the first long stay away from home began and the last one ended."""
+    from timeline.models import TimelinePoint
+
+    visits = records.filter(kind="visit", started_at__isnull=False, ended_at__isnull=False)
+    rows = TimelinePoint.objects.filter(record__in=visits, ordinal=0).values_list(
+        "record__started_at", "record__ended_at", "latitude", "longitude",
+    )
+    stays = [
+        (began, ended) for began, ended, latitude, longitude in rows.iterator()
+        if ended - began >= MIN_STAY and not near_home((latitude, longitude))
+    ]
+    if not stays:
+        return None
+    return min(began for began, _ in stays), max(ended for _, ended in stays)
+
+
+def _during_stay(points, window):
+    if window is None:
+        return points
+    arrival, departure = window
+    return [
+        point for point in points
+        if point.observed_at is None or arrival <= point.observed_at <= departure
+    ]
+
+
 def timeline_places(vacation, owner):
+    """Map the timeline at the destination, without the journey there and back."""
     if not (vacation.start_date and vacation.end_date and apps.is_installed("timeline")):
-        return [], False, False
+        return [], False, False, False
 
     from timeline.forms import KIND_LABELS
     from timeline.maps import map_segments
@@ -62,6 +104,13 @@ def timeline_places(vacation, owner):
     records = locations_for_period(owner, vacation.start_date, vacation.end_date).filter(
         Exists(points.filter(record=OuterRef("pk"))),
     )
+    window = _stay_window(records)
+    if window is not None:
+        arrival, departure = window
+        records = records.filter(
+            Q(ended_at__isnull=True) | Q(ended_at__gt=arrival),
+            Q(started_at__isnull=True) | Q(started_at__lt=departure),
+        )
     # Keep the query and browser payload bounded before loading any coordinates.
     bounded_points = Prefetch("points", queryset=points[:TIMELINE_POINTS_PER_RECORD + 1], to_attr="map_points")
     bounded_records = records.prefetch_related(None).prefetch_related(bounded_points)
@@ -81,13 +130,17 @@ def timeline_places(vacation, owner):
             if not record.map_points:
                 continue
             limited |= len(record.map_points) > TIMELINE_POINTS_PER_RECORD
+            # Without a recognizable stay, at least leave out what was recorded around home.
+            shown = _during_stay(record.map_points[:TIMELINE_POINTS_PER_RECORD], window)
+            if not shown or (window is None and any(near_home((p.latitude, p.longitude)) for p in shown)):
+                continue
             entries.append({
                 "kind": record.kind,
                 "label": KIND_LABELS[record.kind],
                 "start": record.local_start,
                 "end": record.local_end,
-                "segments": map_segments(record.kind, record.map_points[:TIMELINE_POINTS_PER_RECORD]),
+                "segments": map_segments(record.kind, shown),
                 "url": reverse("timeline:detail", args=[record.pk]),
             })
     entries.sort(key=lambda entry: entry["start"])
-    return entries, limited, boundary_paths
+    return entries, limited, boundary_paths, window is not None

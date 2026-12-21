@@ -150,6 +150,7 @@ class VacationDetailTests(TestCase):
 
         link(self.owner.user, "Rundfahrt", [[48.0, 11.0], [45.0, 8.0]], automatic=True)
         link(self.owner.user, "Spaziergang", [[45.01, 8.01], [45.02, 8.02]])
+        link(self.owner.user, "Anreise", [[49.67, 9.74], [45.0, 8.0]])
         without_location = link(self.owner.user, "Track ohne Koordinaten", [])
         link(self.other.user, "Fremder Track", [[1.0, 1.0], [2.0, 2.0]])
         self.login(self.owner)
@@ -219,6 +220,80 @@ class VacationDetailTests(TestCase):
         for omitted in (private_other, outside, boundary, after_map_limit):
             self.assertNotContains(response, reverse("timeline:detail", args=[omitted.pk]))
         self.assertEqual(path.points.count(), 3)
+
+    @skipUnless(apps.is_installed("timeline"), "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_timeline_map_hides_journey_from_and_back_home(self):
+        from timeline.models import TimelinePoint, TimelineRecord
+
+        home, apartment = (49.67, 9.74), (45.44, 12.33)
+
+        def at(day, hour, minute=0):
+            return datetime(2026, 7, day, hour, minute, tzinfo=timezone.utc)
+
+        def record(kind, digest, began, ended, points):
+            item = TimelineRecord.objects.create(
+                owner=self.owner.user, sha256=digest * 64, kind=kind, payload={},
+                local_start=began.date(), local_end=ended.date(), started_at=began, ended_at=ended,
+            )
+            TimelinePoint.objects.bulk_create([
+                TimelinePoint(record=item, ordinal=index, latitude=lat, longitude=lon, observed_at=seen)
+                for index, ((lat, lon), seen) in enumerate(points)
+            ])
+            return item
+
+        self.vacation.start_date, self.vacation.end_date = date(2026, 7, 1), date(2026, 7, 10)
+        self.vacation.save(update_fields=["start_date", "end_date"])
+        hidden = [
+            record("visit", "a", at(1, 0), at(1, 8), [(home, at(1, 0))]),
+            record("timelinePath", "b", at(1, 8), at(1, 12), [(home, at(1, 8)), ((47.5, 11.0), at(1, 11))]),
+            record("visit", "c", at(1, 11), at(1, 11, 30), [((47.5, 11.0), at(1, 11))]),
+            record("activity", "d", at(1, 8), at(1, 15), [(home, at(1, 8)), (apartment, at(1, 15))]),
+            record("timelinePath", "e", at(10, 9), at(10, 16), [(apartment, at(10, 9)), (home, at(10, 16))]),
+            record("visit", "f", at(10, 16), at(10, 23), [(home, at(10, 16))]),
+        ]
+        arrival = record("visit", "g", at(1, 15), at(2, 9), [(apartment, at(1, 15))])
+        local = record("timelinePath", "h", at(2, 10), at(2, 12), [(apartment, at(2, 10)), ((45.43, 12.34), at(2, 11))])
+        approach = record("timelinePath", "i", at(1, 13), at(1, 16), [((46.0, 12.0), at(1, 13)), (apartment, at(1, 16))])
+        departure = record("visit", "j", at(9, 18), at(10, 9), [(apartment, at(9, 18))])
+        self.login(self.owner)
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "An- und Abreise ab Großrinderfeld sind ausgeblendet")
+        by_url = {entry["url"]: entry for entry in self.markers(response, "vacation-map-timeline")}
+        expected = {
+            arrival.pk: [[[45.44, 12.33]]],
+            local.pk: [[[45.44, 12.33], [45.43, 12.34]]],
+            approach.pk: [[[45.44, 12.33]]],
+            departure.pk: [[[45.44, 12.33]]],
+        }
+        self.assertEqual(set(by_url), {reverse("timeline:detail", args=[pk]) for pk in expected})
+        for pk, segments in expected.items():
+            self.assertEqual(by_url[reverse("timeline:detail", args=[pk])]["segments"], segments)
+        for item in hidden:
+            self.assertNotIn(reverse("timeline:detail", args=[item.pk]), by_url)
+
+    @skipUnless(apps.is_installed("timeline"), "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_timeline_map_without_long_stay_leaves_out_records_near_home(self):
+        from timeline.models import TimelinePoint, TimelineRecord
+
+        day = date(2026, 8, 1)
+        began = datetime(2026, 8, 1, 9, tzinfo=timezone.utc)
+        records = {}
+        for digest, coordinates in (("k", [(49.66, 9.73), (48.0, 10.0)]), ("l", [(45.0, 12.0), (45.1, 12.1)])):
+            records[digest] = TimelineRecord.objects.create(
+                owner=self.owner.user, sha256=digest * 64, kind="timelinePath", payload={},
+                local_start=day, local_end=day, started_at=began, ended_at=began,
+            )
+            TimelinePoint.objects.bulk_create([
+                TimelinePoint(record=records[digest], ordinal=index, latitude=lat, longitude=lon)
+                for index, (lat, lon) in enumerate(coordinates)
+            ])
+        self.vacation.start_date = self.vacation.end_date = day
+        self.vacation.save(update_fields=["start_date", "end_date"])
+        self.login(self.owner)
+        response = self.client.get(self.detail_url)
+        self.assertNotContains(response, "sind ausgeblendet")
+        urls = [entry["url"] for entry in self.markers(response, "vacation-map-timeline")]
+        self.assertEqual(urls, [reverse("timeline:detail", args=[records["l"].pk])])
 
     def markers(self, response, script_id="vacation-map-places"):
         return json.loads(re.search(
