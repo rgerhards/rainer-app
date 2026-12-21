@@ -1,0 +1,217 @@
+from hashlib import sha256
+from io import BytesIO
+
+from django import forms
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_safe
+from PIL import Image
+
+from core.images import MAX_UPLOAD_BYTES
+from .models import Accommodation, InvoiceItem, LodgingInvoice, Stay, Vacation
+from .prices import item_history, price_history
+
+
+class StayForm(forms.Form):
+    existing = forms.ModelChoiceField(
+        label="Bekannte Unterkunft", queryset=Accommodation.objects.none(), required=False,
+        empty_label="Neue Unterkunft anlegen",
+    )
+    name = forms.CharField(label="Name der neuen Unterkunft", max_length=180, required=False)
+    location = forms.CharField(
+        label="Ort der neuen Unterkunft", max_length=200, required=False,
+        help_text="Für den Kurtaxenvergleich den Ort immer gleich schreiben.",
+    )
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("existing") and not data.get("name"):
+            self.add_error("name", "Wähle eine Unterkunft aus oder gib einen Namen ein.")
+        return data
+
+
+class InvoiceForm(forms.ModelForm):
+    original = forms.FileField(
+        label="Originalscan (PDF, JPEG oder PNG, bis 12 MB)", required=False,
+        widget=forms.FileInput(attrs={"accept": "application/pdf,image/jpeg,image/png"}),
+    )
+    transcription = forms.FileField(label="Alternativ eine Textdatei laden (UTF-8)", required=False)
+
+    class Meta:
+        model = LodgingInvoice
+        fields = ["original", "reference", "arrival", "departure", "total", "currency", "lodging_amount",
+                  "text", "transcription"]
+        labels = {
+            "reference": "Rechnungsnummer (optional)", "arrival": "Anreise", "departure": "Abreise",
+            "total": "Rechnungsbetrag", "currency": "Währung", "lodging_amount": "Übernachtungen gesamt (optional)",
+            "text": "Rechnungstext (optional)",
+        }
+        help_texts = {
+            "lodging_amount": "Für den Preisvergleich nur die Unterkunft ohne Nebenkosten eintragen.",
+            "text": "Erkannten Text hier einfügen oder später ergänzen.",
+        }
+        widgets = {
+            key: forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}) for key in ("arrival", "departure")
+        }
+        localized_fields = ["total", "lodging_amount"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            del self.fields["original"]
+        else:
+            self.fields["original"].required = True
+        self.fields["text"].strip = False
+        self.fields["text"].max_length = 250000
+
+    def clean_original(self):
+        upload = self.cleaned_data["original"]
+        if upload.size > MAX_UPLOAD_BYTES:
+            raise forms.ValidationError("Der Scan darf höchstens 12 MB groß sein.")
+        raw = upload.read()
+        if raw.startswith(b"%PDF-") and b"%%EOF" in raw[-1024:]:
+            suffix = "pdf"
+        else:
+            try:
+                with Image.open(BytesIO(raw), formats=("JPEG", "PNG")) as image:
+                    suffix = "jpg" if image.format == "JPEG" else "png"
+                    image.verify()
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
+                raise forms.ValidationError("Bitte eine PDF-, JPEG- oder PNG-Datei auswählen.") from error
+        self.instance.scan = raw
+        self.instance.filename = f"Rechnung-{self.instance.stay_id}.{suffix}"
+        self.instance.checksum = sha256(raw).hexdigest()
+        return upload
+
+    def clean_currency(self):
+        return self.cleaned_data["currency"].upper()
+
+    def clean(self):
+        data = super().clean()
+        file = data.get("transcription")
+        if file:
+            try:
+                content = file.read(250001).decode("utf-8-sig")
+                if file.size > 250000 or "\x00" in content or not content.strip():
+                    raise ValueError
+            except ValueError:
+                self.add_error("transcription", "Bitte eine UTF-8-Textdatei bis 250 KB wählen.")
+            else:
+                if data.get("text") and data["text"] != self.initial.get("text"):
+                    self.add_error("transcription", "Bitte entweder den Text bearbeiten oder eine Datei wählen.")
+                else:
+                    data["text"] = content
+        if len(data.get("text", "")) > 250000:
+            self.add_error("text", "Bitte höchstens 250.000 Zeichen eingeben.")
+        if data.get("arrival") and data.get("departure") and data["departure"] <= data["arrival"]:
+            self.add_error("departure", "Die Abreise muss nach der Anreise liegen.")
+        total, lodging = data.get("total"), data.get("lodging_amount")
+        if total is not None and total < 0:
+            self.add_error("total", "Der Betrag darf nicht negativ sein.")
+        if lodging is not None and (lodging < 0 or (total is not None and lodging > total)):
+            self.add_error("lodging_amount", "Bitte einen Betrag zwischen null und der Rechnungssumme eingeben.")
+        return data
+
+
+class ItemForm(forms.ModelForm):
+    class Meta:
+        model = InvoiceItem
+        fields = ["description", "category", "amount", "quantity", "unit"]
+        localized_fields = ["amount", "quantity"]
+        labels = {
+            "description": "Posten laut Rechnung", "category": "Kategorie", "amount": "Gesamtbetrag",
+            "quantity": "Menge", "unit": "Einheit",
+        }
+
+    def clean_quantity(self):
+        value = self.cleaned_data["quantity"]
+        if value <= 0:
+            raise forms.ValidationError("Die Menge muss größer als null sein.")
+        return value
+
+
+Items = forms.inlineformset_factory(LodgingInvoice, InvoiceItem, form=ItemForm, extra=1, max_num=100,
+                                    validate_max=True, can_delete=True)
+
+
+def owned_stays(user):
+    return Stay.objects.filter(vacation__source__owner=user, accommodation__owner=user).select_related(
+        "vacation", "accommodation",
+    )
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def link(request, pk):
+    vacation = get_object_or_404(Vacation, pk=pk, source__owner=request.user)
+    form = StayForm(request.POST if request.method == "POST" else None, initial={"name": vacation.hotel})
+    form.fields["existing"].queryset = Accommodation.objects.filter(owner=request.user)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        with transaction.atomic():
+            accommodation = data["existing"]
+            if not accommodation:
+                accommodation, _ = Accommodation.objects.get_or_create(
+                    owner=request.user, name=data["name"], location=data["location"],
+                )
+            stay, _ = Stay.objects.get_or_create(vacation=vacation, accommodation=accommodation)
+        return redirect("vacations:stay", stay.pk)
+    return render(request, "vacations/link.html", {"vacation": vacation, "form": form})
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def stay(request, pk):
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    accommodation = current.accommodation
+    if request.method == "POST":
+        with transaction.atomic():
+            locked = get_object_or_404(Stay.objects.select_for_update(), pk=current.pk)
+            if not locked.invoices.exists():
+                locked.delete()
+                return redirect("vacations:detail", current.vacation_id)
+            messages.error(request, "Zu dieser Unterkunft liegen bereits Rechnungen für die Reise vor.")
+    return render(request, "vacations/stay.html", {
+        "stay": current, "invoices": current.invoices.defer("scan").prefetch_related("items"),
+        "others": owned_stays(request.user).filter(accommodation=accommodation).exclude(pk=pk),
+        "prices": price_history(accommodation), "extras": item_history(accommodation),
+    })
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def invoice(request, pk, invoice_pk=None):
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    vacation = current.vacation
+    bill = (get_object_or_404(current.invoices.defer("scan"), pk=invoice_pk) if invoice_pk is not None
+            else LodgingInvoice(stay=current, arrival=vacation.start_date, departure=vacation.end_date))
+    post = request.POST if request.method == "POST" else None
+    form = InvoiceForm(post, request.FILES, instance=bill)
+    items = Items(post, instance=bill)
+    if post is not None and form.is_valid() and items.is_valid():
+        with transaction.atomic():
+            get_object_or_404(Stay.objects.select_for_update(), pk=current.pk)
+            if not bill.pk and current.invoices.filter(checksum=bill.checksum).exists():
+                form.add_error("original", "Dieser Scan ist für diese Unterkunft und Reise bereits gespeichert.")
+            else:
+                form.save()
+                items.save()
+                messages.success(request, "Rechnung gespeichert.")
+                return redirect("vacations:stay", pk)
+    return render(request, "vacations/invoice.html", {"stay": current, "form": form, "items": items})
+
+
+@login_required
+@never_cache
+@require_safe
+def scan(request, pk):
+    bill = get_object_or_404(LodgingInvoice, pk=pk, stay__in=owned_stays(request.user))
+    return FileResponse(BytesIO(bytes(bill.scan)), as_attachment=True, filename=bill.filename,
+                        content_type="application/octet-stream")

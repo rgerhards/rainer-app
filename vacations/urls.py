@@ -1,12 +1,17 @@
 from django.urls import path
 
-from . import detail_views, views
+from . import detail_views, lodging, views
 
 
 app_name = "vacations"
 urlpatterns = [
     path("", views.overview, name="overview"),
     path("neu/", views.create, name="create"),
+    path("reisen/<int:pk>/unterkunft/", lodging.link, name="link"),
+    path("aufenthalt/<int:pk>/", lodging.stay, name="stay"),
+    path("aufenthalt/<int:pk>/neu/", lodging.invoice, name="invoice"),
+    path("aufenthalt/<int:pk>/<int:invoice_pk>/", lodging.invoice, name="edit_invoice"),
+    path("rechnung/<int:pk>/scan/", lodging.scan, name="scan"),
     path("weltkarte/<slug:revision>.png", views.world_map_image, name="world_map_image"),
     path("reisen/<int:pk>/", views.review, name="review"),
     path("reisen/<int:pk>/details/", detail_views.detail, name="detail"),

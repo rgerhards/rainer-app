@@ -232,3 +232,29 @@
   height: 44px;
   line-height: 44px;
 }
+
+.lodging-form {
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+
+.lodging-form :is(div, fieldset, section, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lodging-form :is(select, input:not([type="checkbox"])) {
+  width: 100%;
+  min-height: 44px;
+}
+
+.lodging-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 0;
+  padding: 1rem;
+}
+
+.lodging-form [hidden] {
+  display: none;
+}

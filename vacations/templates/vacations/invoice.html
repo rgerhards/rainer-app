@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ stay.accommodation|default:"Unterkunft" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:stay' stay.pk %}">{{ stay.accommodation }}</a>
+<h1>Rechnung {% if form.instance.pk %}bearbeiten{% else %}hinzufügen{% endif %}</h1>
+<form method="post" enctype="multipart/form-data" class="vacation-form lodging-form">
+  {% csrf_token %}
+  <section class="card import-card vacation-form">
+    <h2>{{ stay.vacation.destination|default:"Reise" }} · {{ stay.accommodation }}</h2>
+    {{ form.non_field_errors }}
+    {% if form.original %}<div>{{ form.original.as_field_group }}</div>{% endif %}
+    <div>{{ form.reference.as_field_group }}</div>
+    <div class="vacation-form-pair">
+      <div>{{ form.arrival.as_field_group }}</div><div>{{ form.departure.as_field_group }}</div>
+    </div>
+    <div class="vacation-form-pair">
+      <div>{{ form.total.as_field_group }}</div><div>{{ form.currency.as_field_group }}</div>
+    </div>
+    <div>{{ form.lodging_amount.as_field_group }}</div>
+    <div>{{ form.text.as_field_group }}</div>
+    <div>{{ form.transcription.as_field_group }}</div>
+  </section>
+  <section class="card import-card vacation-form">
+    <h2>Einzelposten (optional)</h2>
+    <p>Beispiel für die Kurtaxe bei zwei Personen und vier Nächten — Menge 8, Einheit „Person und Nacht“. Trage den Gesamtbetrag für alle acht Einheiten ein.</p>
+    {{ items.management_form }}
+    {{ items.non_form_errors }}
+    <div id="invoice-items" class="vacation-form">
+      {% for item in items %}{% include "vacations/item.html" %}{% endfor %}
+    </div>
+    <template id="empty-item">{% include "vacations/item.html" with item=items.empty_form %}</template>
+    <div><button class="button secondary" type="button" id="add-item" hidden>Weiterer Posten</button></div>
+  </section>
+  <div class="page-actions">
+    <button class="button primary">Rechnung speichern</button>
+    <a class="button secondary" href="{% url 'vacations:stay' stay.pk %}">Abbrechen</a>
+  </div>
+</form>
+<script defer src="{% static 'vacations/lodging.js' %}"></script>
+{% endblock %}
