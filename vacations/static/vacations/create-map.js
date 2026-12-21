@@ -47,6 +47,10 @@
     status.textContent = "Reiseort markiert.";
   };
 
+  window.enableVacationPlaceSearch?.(panel.querySelector("[data-vacation-place-search]"), (point) => {
+    map.setView(point, 13);
+    choosePoint(point);
+  });
   map.on("click", ({latlng}) => choosePoint(latlng));
   map.on("moveend", showPoint);
   document.getElementById("vacation-create-map-center").addEventListener("click", () => choosePoint(map.getCenter()));

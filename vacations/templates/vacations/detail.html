@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
 <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
 <script src="{% static 'js/map-background.js' %}" defer></script>
+<script src="{% static 'vacations/map-search.js' %}" defer></script>
 <script src="{% static 'vacations/place-map.js' %}" defer></script>
 {% endblock %}
 {% block content %}
@@ -39,6 +40,7 @@
 
 <section class="card import-card vacation-detail-section" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
+  {% include "vacations/map_search.html" %}
   <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte"></div>
   <div class="page-actions vacation-map-actions">
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
