@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Reise anlegen · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+<script src="{% static 'js/map-background.js' %}" defer></script>
+<script src="{% static 'vacations/create-map.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:overview' %}">Zur Urlaubshistorie</a>
+<header class="page-heading"><h1>Reise anlegen</h1></header>
+
+<form method="post" class="vacation-form" id="vacation-create-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="vacation-review">
+    <section class="card import-card vacation-form" aria-labelledby="vacation-create-details">
+      <h2 id="vacation-create-details">Reiseangaben</h2>
+      <div>{{ form.destination.as_field_group }}</div>
+      <div class="vacation-form-pair">
+        <div>{{ form.start_date.as_field_group }}</div>
+        <div>{{ form.end_date.as_field_group }}</div>
+      </div>
+      <div>{{ form.hotel.as_field_group }}</div>
+      <div>{{ form.notes.as_field_group }}</div>
+    </section>
+
+    <section class="card import-card vacation-form" aria-labelledby="vacation-create-location">
+      <h2 id="vacation-create-location">Reiseort (optional)</h2>
+      <div id="vacation-create-map-tools" hidden>
+        <p id="vacation-create-map-help">Tippe oder klicke auf die Karte, um den Reiseort zu markieren.</p>
+        <div id="vacation-create-map" class="vacation-map vacation-map-picking" role="region"
+             aria-label="Karte zur Ortsauswahl" aria-describedby="vacation-create-map-help"></div>
+        <div class="page-actions vacation-map-actions">
+          <button class="button secondary" type="button" id="vacation-create-map-center">Kartenmitte wählen</button>
+          <button class="button secondary" type="button" id="vacation-create-map-clear" disabled>Markierung löschen</button>
+          {% include "map_background.html" with control_id="vacation-create-map-tiles" name="vacation-create-map-background" describedby="vacation-create-map-privacy" only %}
+        </div>
+        <p id="vacation-create-map-privacy">Kartenkacheln kommen von OpenStreetMap, Luftbilder von Esri oder EOX. Beim Laden erhält der Anbieter deine IP-Adresse und das sichtbare Kartengebiet.</p>
+        <p id="vacation-create-map-status" role="status" hidden></p>
+        <p id="vacation-create-point-status" role="status"></p>
+      </div>
+      <p>Du kannst den Reiseort auch über seine Koordinaten angeben.</p>
+      <div class="vacation-form-pair">
+        <div>{{ form.latitude.as_field_group }}</div>
+        <div>{{ form.longitude.as_field_group }}</div>
+      </div>
+    </section>
+  </div>
+  <div class="page-actions">
+    <button class="button primary" type="submit">Reise speichern</button>
+    <a class="button secondary" href="{% url 'vacations:overview' %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

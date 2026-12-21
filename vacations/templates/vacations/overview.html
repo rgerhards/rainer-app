@@ -5,7 +5,8 @@
 {% block content %}
 <header class="page-heading">
   <h1>Urlaubshistorie</h1>
-  {% if sources %}
+  <div class="page-actions">
+    {% if has_entries or sources %}
     <nav class="segmented" aria-label="Urlaubshistorie sortieren">
       {% for value, label in sort_options %}
         <a
@@ -13,10 +14,12 @@
            {% if value == active_sort %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
-  {% endif %}
+    {% endif %}
+    <a class="button primary" href="{% url 'vacations:create' %}">Reise anlegen</a>
+  </div>
 </header>
 
-{% if sources %}
+{% if has_entries or sources %}
   <nav class="segmented vacation-filters" aria-label="Nach Prüfstatus filtern">
     {% for value, label, count in filters %}
       <a
@@ -52,6 +55,7 @@
                     {% elif vacation.period %}
                       <small>{{ vacation.period }}</small>
                     {% endif %}
+                    {% if vacation.hotel %}<small>{{ vacation.hotel }}</small>{% endif %}
                     {% if vacation.track_count %}
                       <small>{{ vacation.track_count }} {% if vacation.track_count == 1 %}Track{% else %}Tracks{% endif %}</small>
                     {% endif %}
@@ -66,6 +70,7 @@
         <p>Für diesen Status sind keine Einträge vorhanden.</p>
       {% endfor %}
 
+      {% if sources %}
       <details class="card settings-card vacation-sources">
         <summary>Importierte Quellen</summary>
         <ul>
@@ -74,9 +79,10 @@
           {% endfor %}
         </ul>
       </details>
+      {% endif %}
     </div>
   </div>
 {% else %}
-  <p>Es wurde noch keine Urlaubsquelle importiert.</p>
+  <p>Es sind noch keine Reisen gespeichert.</p>
 {% endif %}
 {% endblock %}

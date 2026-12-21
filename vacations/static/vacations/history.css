@@ -207,3 +207,28 @@
 .vacation-map-key-manual::before {
   background: #943d22;
 }
+
+.vacation-form-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .75rem;
+}
+
+.vacation-form-pair input {
+  width: 100%;
+  min-width: 0;
+}
+
+#vacation-create-map-tools p {
+  margin-block: .5rem;
+}
+
+#vacation-create-point-status:empty {
+  margin: 0;
+}
+
+#vacation-create-map .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}
