@@ -203,6 +203,7 @@ class DepotShareTests(Data):
         self.assertContains(response, shared)
         self.assertEqual(response.context["totals"].value, D("0"))
         self.assertContains(self.client.get(shared), "Geteilte Anlage")
+        self.assertContains(self.client.get(shared), "<strong>—</strong>", html=True)
         self.assertContains(self.client.get(detail), "Geteilte Anlage")
         self.assertEqual(self.client.post(shared).status_code, 405)
         self.assertEqual(self.client.get(management).status_code, 404)

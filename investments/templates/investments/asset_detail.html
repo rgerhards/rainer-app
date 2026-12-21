@@ -19,7 +19,7 @@
 <div class="summary-grid">
   <article class="card stat stat-main">
     <h2>Aktueller Wert</h2>
-    <p class="stat-value">{{ position.value|euro }}</p>
+    <p class="stat-value">{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</p>
     <p>{% if position.valued_on %}Stand {{ position.valued_on|date:"d.m.Y" }}{% if position.quantity %} · {{ position.quantity|quantity }} Stück{% endif %}{% else %}Noch kein Stichtagswert{% endif %}</p>
   </article>
   <article class="card stat">

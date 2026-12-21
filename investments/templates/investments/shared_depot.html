@@ -26,7 +26,7 @@
               <strong>{{ position.asset.name }}</strong>
               <small>{{ position.asset.get_asset_class_display }}{% if position.valued_on %} · Stand {{ position.valued_on|date:"d.m.Y" }}{% endif %}{% if position.closed %} · aufgelöst{% endif %}</small>
             </span>
-            <span class="finance-row-value"><strong>{{ position.value|euro }}</strong></span>
+            <span class="finance-row-value"><strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong></span>
           </a>
         </li>
       {% endfor %}
