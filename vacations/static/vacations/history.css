@@ -208,6 +208,11 @@
   background: #943d22;
 }
 
+.vacation-map-key-base::before {
+  border-radius: 0;
+  background: #59377c;
+}
+
 .vacation-form-pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));

@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from .bases import accommodation_bases
 from .forms import VacationPhotoForm, VacationStopForm
 from .models import Vacation, VacationPhoto
 from .places import linked_tracks, timeline_places, track_places
@@ -88,9 +89,19 @@ def detail(request, pk):
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
         for stop in stops
     ] + [{"label": place["label"], "point": place["point"], "inferred": True} for place in inferred]
+    stays = list(vacation.stays.filter(accommodation__owner=request.user).select_related("accommodation"))
+    base = accommodation_bases(stays).get(vacation.pk)
+    if base:
+        markers.append({
+            "label": f"Basislager: {base.name}",
+            "point": [float(base.latitude), float(base.longitude)],
+            "base": True,
+            "inferred": False,
+        })
     return render(request, "vacations/detail.html", {
         "vacation": vacation,
-        "stays": vacation.stays.filter(accommodation__owner=request.user).select_related("accommodation"),
+        "stays": stays,
+        "base": base,
         "photo_form": photo_form,
         "photos": photos,
         "can_upload_photo": len(photos) < VacationPhoto.MAX_PHOTOS,

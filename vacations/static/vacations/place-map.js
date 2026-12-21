@@ -37,11 +37,12 @@
     });
   });
 
-  places.forEach(({label, point: coordinate, inferred}) => {
+  places.forEach(({label, point: coordinate, inferred, base}) => {
     const point = projectPoint(coordinate);
     const marker = L.circleMarker(point, {
-      radius: 8,
-      color: inferred ? "#704a23" : "#155741",
+      radius: base ? 12 : 8,
+      color: base ? "#59377c" : inferred ? "#704a23" : "#155741",
+      fill: !base,
       fillColor: inferred ? "#f7d8a1" : "#2b9d77",
       fillOpacity: 0.95,
       dashArray: inferred ? "3 2" : null,

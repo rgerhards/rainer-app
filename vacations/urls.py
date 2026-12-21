@@ -9,6 +9,7 @@ urlpatterns = [
     path("neu/", views.create, name="create"),
     path("reisen/<int:pk>/unterkunft/", lodging.link, name="link"),
     path("aufenthalt/<int:pk>/", lodging.stay, name="stay"),
+    path("aufenthalt/<int:pk>/lage/", lodging.accommodation_map, name="accommodation_map"),
     path("aufenthalt/<int:pk>/neu/", lodging.invoice, name="invoice"),
     path("aufenthalt/<int:pk>/<int:invoice_pk>/", lodging.invoice, name="edit_invoice"),
     path("rechnung/<int:pk>/scan/", lodging.scan, name="scan"),
