@@ -219,6 +219,48 @@
   min-width: 0;
 }
 
+.vacation-map-search {
+  margin-block: 0.75rem;
+}
+
+.vacation-map-search label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+
+.vacation-map-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.vacation-map-search-controls input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.vacation-map-search [role="status"]:empty {
+  margin: 0;
+}
+
+.vacation-map-search-results {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.vacation-map-search-results li + li {
+  margin-top: 0.35rem;
+}
+
+.vacation-map-search-results button {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 #vacation-create-map-tools p {
   margin-block: .5rem;
 }

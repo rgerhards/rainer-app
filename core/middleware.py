@@ -18,6 +18,8 @@ class BrowserPolicy:
             # Esri-Datenquellen für die Pflicht-Quellenangabe des Luftbilds.
             connect_sources += " https://ibasemaps-api.arcgis.com"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if map_page and view_name in {"vacations:create", "vacations:detail"}:
+            connect_sources += " https://photon.komoot.io"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'none'; form-action 'self'; "
             "frame-ancestors 'none'; object-src 'none'; script-src 'self'; "

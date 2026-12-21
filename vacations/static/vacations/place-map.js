@@ -82,16 +82,30 @@
     pickStatus.textContent = active ? "Wähle die Position mit einem Klick auf die Karte." : "";
   };
 
-  pick.hidden = false;
-  pick.addEventListener("click", () => setPicking(pick.getAttribute("aria-pressed") !== "true"));
-  map.on("click", ({latlng}) => {
-    if (pick.getAttribute("aria-pressed") !== "true") return;
-    const wrapped = latlng.wrap();
+  const selectedStop = L.circleMarker([0, 0], {
+    color: "#155741", fillColor: "#2b9d77", fillOpacity: 0.95,
+    radius: 8, interactive: false,
+  });
+  const chooseStop = (point) => {
+    const wrapped = point.wrap();
+    selectedStop.setLatLng(point).addTo(map);
     latitude.value = wrapped.lat.toFixed(6);
     longitude.value = wrapped.lng.toFixed(6);
     setPicking(false);
     const fields = stopForm.closest("details");
     fields.open = true;
+  };
+
+  [latitude, longitude].forEach((input) => input.addEventListener("input", () => selectedStop.remove()));
+  window.enableVacationPlaceSearch?.(document.querySelector("[data-vacation-place-search]"), (point) => {
+    map.setView(point, 13);
+    chooseStop(point);
+  });
+  pick.hidden = false;
+  pick.addEventListener("click", () => setPicking(pick.getAttribute("aria-pressed") !== "true"));
+  map.on("click", ({latlng}) => {
+    if (pick.getAttribute("aria-pressed") !== "true") return;
+    chooseStop(latlng);
     const name = stopForm.elements.namedItem("name");
     (name.value ? latitude : name).focus();
   });
