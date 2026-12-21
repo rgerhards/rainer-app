@@ -11,7 +11,7 @@
         return [latitude, wrapped];
       });
     });
-    const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: false, preferCanvas: true});
+    const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
     map.attributionControl.setPrefix(false);
     const bounds = L.latLngBounds(segments.flat());
     const fitRoute = () => map.fitBounds(bounds, {padding: [24, 24], maxZoom: 16});

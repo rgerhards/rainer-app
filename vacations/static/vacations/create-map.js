@@ -16,7 +16,7 @@
   const map = L.map("vacation-create-map", {
     minZoom: 0,
     maxZoom: 19,
-    scrollWheelZoom: false,
+    scrollWheelZoom: true,
   }).setView(initialPoint || [51, 10], initialPoint ? 13 : 5);
   map.attributionControl.setPrefix(false);
   L.control.scale({imperial: false}).addTo(map);
