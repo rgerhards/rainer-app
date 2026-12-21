@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ title }} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">{{ back_label }}</a>
+<header class="page-heading"><h1>{{ title }}</h1></header>
+<section class="card finance-form-card">
+  <form method="post" class="finance-form" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div class="finance-field">
+        {% if field.widget_type == "checkbox" %}
+          <label class="checkbox">{{ field }} {{ field.label }}</label>
+        {% else %}
+          {{ field.label_tag }}
+          {{ field }}
+        {% endif %}
+        {% if field.help_text %}<p class="field-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+        {{ field.errors }}
+      </div>
+    {% endfor %}
+    <div class="page-actions">
+      <button class="button primary" type="submit">Speichern</button>
+      {% if delete_url %}<a class="button subtle" href="{{ delete_url }}">Löschen …</a>{% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

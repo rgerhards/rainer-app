@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Import · Geldanlagen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>
+<header class="page-heading"><h1>Import</h1></header>
+
+{% if report %}
+<section class="card finance-report" aria-labelledby="import-result" role="status">
+  <h2 id="import-result">{% if not report.ok %}Import abgelehnt{% elif report.dry_run %}Prüfung ohne Fehler, nichts gespeichert{% else %}Import gespeichert{% endif %}</h2>
+  <ul>
+    <li>{{ report.created_values }} neue, {{ report.updated_values }} geänderte, {{ report.unchanged_values }} unveränderte Stichtagswerte</li>
+    <li>{{ report.created_transactions }} neue Buchungen, {{ report.duplicate_transactions }} bereits vorhanden</li>
+    {% if report.created_objects %}<li>Neu angelegt: {{ report.created_objects|join:", " }}</li>{% endif %}
+  </ul>
+  {% if report.conflicts %}
+    <h3>Abweichende vorhandene Werte (nicht übernommen)</h3>
+    <ul>{% for conflict in report.conflicts %}<li>Eintrag {{ conflict.eintrag }}: {{ conflict.anlage }} am {{ conflict.datum }}, vorhanden {{ conflict.vorhanden }}, neu {{ conflict.neu }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if report.errors %}
+    <h3>Fehler, deshalb wurde nichts gespeichert</h3>
+    <ul class="errorlist">{% for error in report.errors %}<li>Eintrag {{ error.eintrag }}: {{ error.meldung }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card finance-form-card" aria-labelledby="import-upload">
+  <h2 id="import-upload">Datei hochladen</h2>
+  <form method="post" enctype="multipart/form-data" class="finance-form">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="finance-field">{{ form.upload.label_tag }}{{ form.upload }}{{ form.upload.errors }}</div>
+    <label class="checkbox">{{ form.dry_run }} {{ form.dry_run.label }}</label>
+    <label class="checkbox">{{ form.overwrite }} {{ form.overwrite.label }}</label>
+    <div class="page-actions"><button class="button primary" type="submit">Importieren</button></div>
+  </form>
+</section>
+
+<details class="card finance-format">
+  <summary>Dateiformat</summary>
+  <p>CSV mit Semikolon oder Komma und Kopfzeile, oder JSON <code>{"format": "rainer-geldanlagen/1", "quelle": "…", "eintraege": [ … ]}</code> mit denselben Feldnamen. Jede Zeile ist ein Stichtagswert oder eine Buchung. Beträge mit Komma oder Punkt, Datum als <code>2026-12-31</code> oder <code>31.12.2026</code>.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Feld</th><th scope="col">Bedeutung</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>typ</code></th><td><code>wert</code> oder <code>buchung</code></td></tr>
+      <tr><th scope="row"><code>bank</code>, <code>depot</code>, <code>anlage</code></th><td>Ordnen den Eintrag zu; fehlende werden angelegt</td></tr>
+      <tr><th scope="row"><code>isin</code></th><td>Alternativ zur Bezeichnung, bei Aktien, ETFs und Fonds empfohlen</td></tr>
+      <tr><th scope="row"><code>depot_art</code>, <code>anlageklasse</code></th><td>Nur beim Neuanlegen, z. B. <code>sparvertrag</code>, <code>etf</code>, <code>gemanagter fonds</code></td></tr>
+      <tr><th scope="row"><code>datum</code></th><td>Stichtag oder Buchungstag</td></tr>
+      <tr><th scope="row"><code>wert</code>, <code>stueck</code></th><td>Bei <code>wert</code>: Gesamtwert in € und optional Stückzahl (Stückzahl ohne Tausenderpunkt)</td></tr>
+      <tr><th scope="row"><code>art</code>, <code>betrag</code></th><td>Bei <code>buchung</code>: <code>einzahlung</code>, <code>auszahlung</code>, <code>ertrag</code> oder <code>gebuehr</code></td></tr>
+      <tr><th scope="row"><code>referenz</code></th><td>Optionale Buchungskennung gegen Doppelimporte</td></tr>
+      <tr><th scope="row"><code>quelle</code>, <code>notiz</code></th><td>Optional, z. B. „Depotauszug 12/2026“</td></tr>
+    </tbody>
+  </table></div>
+  <pre class="finance-sample">typ;bank;depot;anlage;isin;anlageklasse;datum;wert;stueck;art;betrag
+wert;comdirect;Depot;MSCI World ETF;IE00B4L5Y983;etf;31.12.2026;12.345,67;123,5;;
+buchung;comdirect;Depot;MSCI World ETF;IE00B4L5Y983;etf;01.12.2026;;;einzahlung;250,00</pre>
+</details>
+
+{% if runs %}
+<section class="card" aria-labelledby="import-history">
+  <div class="card-heading"><h2 id="import-history">Letzte Importe</h2></div>
+  <p class="finance-footnote">Entfernen nimmt die von einem Import neu angelegten Werte und Buchungen zurück. Überschriebene Werte und angelegte Banken, Depots oder Anlagen bleiben bestehen.</p>
+  <ul class="finance-rows">
+    {% for run in runs %}
+      <li class="finance-run">
+        <span class="finance-row-main">
+          <strong>{{ run.created_at|date:"d.m.Y H:i" }} · {{ run.get_channel_display }}{% if run.token %} „{{ run.token.name }}“{% endif %}</strong>
+          <small>{{ run.source }} · {{ run.value_count }} Werte und {{ run.transaction_count }} Buchungen aus diesem Import vorhanden</small>
+        </span>
+        {% if run.value_count or run.transaction_count %}
+        <form method="post" action="{% url 'investments:import_undo' run.pk %}">
+          {% csrf_token %}
+          <button class="button subtle" type="submit" aria-label="Vom Import am {{ run.created_at|date:'d.m.Y H:i' }} neu angelegte Werte und Buchungen entfernen">Neue Einträge entfernen</button>
+        </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

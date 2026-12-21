@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load static finance %}
+{% block title %}Stichtagswerte erfassen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>
+<header class="page-heading"><h1>Stichtagswerte erfassen</h1></header>
+<form method="post" class="finance-form" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <section class="card finance-form-card">
+    <div class="form-pair">
+      <div class="finance-field">{{ form.date.label_tag }}{{ form.date }}{{ form.date.errors }}</div>
+      <div class="finance-field">{{ form.source.label_tag }}{{ form.source }}{{ form.source.errors }}</div>
+    </div>
+    <p class="field-help">Nur ausgefüllte Felder werden gespeichert. Ein vorhandener Wert am selben Tag wird ersetzt.</p>
+  </section>
+  {% regroup form.rows by 0.account as by_account %}
+  {% for group in by_account %}
+    <fieldset class="card finance-bulk">
+      <legend>{{ group.grouper }}</legend>
+      {% for asset, field in group.list %}
+        <div class="finance-bulk-row">
+          <label for="{{ field.auto_id }}">{{ asset.name }}<small>{% if asset.last_date %}Letzter Wert am {{ asset.last_date|date:"d.m.Y" }}{% else %}Noch kein Wert{% endif %}</small></label>
+          {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endfor %}
+    </fieldset>
+  {% empty %}
+    <p class="card">Keine offenen Anlagen vorhanden.</p>
+  {% endfor %}
+  <div class="page-actions"><button class="button primary" type="submit">Speichern</button></div>
+</form>
+{% endblock %}

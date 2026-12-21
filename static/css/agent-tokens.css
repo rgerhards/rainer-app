@@ -1,0 +1,14 @@
+.agent-intro, .agent-new, .agent-form-card, .agent-help-card { max-width: 760px; padding: 18px 20px; margin-bottom: 16px; }
+.agent-new h2, .agent-form-card h2 { margin-bottom: 8px; }
+.agent-token { display: block; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--inset); color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.agent-rows { margin: 0; padding: 0; list-style: none; }
+.agent-rows li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--separator); }
+.agent-rows p, .agent-help { color: var(--muted); font-size: .84rem; }
+.agent-form { display: grid; gap: 14px; }
+.agent-form > div { display: grid; gap: 6px; }
+.agent-group { margin-top: 6px; color: var(--muted); font-size: .84rem; font-weight: 700; }
+.agent-help-card summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.agent-help-card p, .agent-help-card ul { margin: 8px 0; }
+.agent-help-card ul { padding-left: 1.2em; }
+.agent-help-card code { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .agent-rows li { padding-inline: 14px; } }

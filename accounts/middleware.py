@@ -36,6 +36,9 @@ class AccountAccessMiddleware:
         request.account = None
         if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
             return None
+        # Agent-API (core.agents.agent_endpoint) prüft Token, Konto-Epoche und Ablauf selbst.
+        if getattr(view, "agent_api", False):
+            return None
         if getattr(view, "account_optional", False):
             # Manifest, Service Worker und Offline-Seite enthalten keine Kontodaten.
             return None
