@@ -95,6 +95,10 @@ class Asset(models.Model):
                                 verbose_name="Depot oder Vertrag")
     name = models.CharField("Bezeichnung", max_length=160)
     asset_class = models.CharField("Anlageklasse", max_length=10, choices=AssetClass, default=AssetClass.ETF)
+    entry_price = models.DecimalField("Einstand je Stück in € (optional)", max_digits=18, decimal_places=6,
+                                      null=True, blank=True, validators=[MinValueValidator(0)])
+    entry_total = models.DecimalField("Einstand gesamt in € (optional)", null=True, blank=True,
+                                      validators=[MinValueValidator(0)], **MONEY)
     isin = models.CharField("ISIN (optional)", max_length=12, blank=True, validators=[validate_isin])
     monthly_rate = models.DecimalField("Monatliche Sparrate (optional)", null=True, blank=True,
                                        validators=[MinValueValidator(0)], **MONEY)

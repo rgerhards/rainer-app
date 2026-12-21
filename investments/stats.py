@@ -33,6 +33,21 @@ def month_ends(first, last):
     yield last
 
 
+@dataclass(frozen=True)
+class HoldingResult:
+    cost: Decimal
+    value: Decimal
+    count: int = 1
+
+    @property
+    def change(self):
+        return self.value - self.cost
+
+    @property
+    def percent(self):
+        return self.change * 100 / self.cost if self.cost else None
+
+
 @dataclass
 class Position:
     asset: Asset
@@ -50,6 +65,17 @@ class Position:
 
     closed: bool = False
 
+    @property
+    def holding(self):
+        if self.closed or not self.valued_on or (self.quantity is not None and self.quantity <= 0):
+            return None
+        cost = self.asset.entry_total
+        if self.asset.entry_price is not None:
+            if cost is not None or not self.quantity:
+                return None
+            cost = self.asset.entry_price * self.quantity
+        return HoldingResult(cost, self.value) if cost is not None else None
+
 
 @dataclass
 class Group:
@@ -61,6 +87,13 @@ class Group:
     gain: Decimal | None = None
     share: Decimal | None = None
     positions: list = field(default_factory=list)
+
+    @property
+    def holding(self):
+        known = [result for p in self.positions if (result := p.holding) is not None]
+        if known:
+            return HoldingResult(sum(r.cost for r in known), sum(r.value for r in known), len(known))
+        return None
 
 
 class Portfolio:
@@ -142,8 +175,9 @@ class Portfolio:
     def _position(self, asset):
         position = Position(asset)
         rows = self._values.get(asset.pk)
-        if rows:
-            position.valued_on, _, position.quantity = rows[-1]
+        index = bisect_right(self._dates.get(asset.pk, []), self.today)
+        if index:
+            position.valued_on, _, position.quantity = rows[index - 1]
         position.value = self.value_at(asset, self.today)
         position.closed = self.closed_by(asset, self.today)
         position.invested, position.income = self.flows_until(asset, self.today)
@@ -200,6 +234,17 @@ class Portfolio:
         return [p for p in self.positions if p.valued_on is None and not p.closed]
 
     # Zeitreihen ---------------------------------------------------------
+    def asset_history(self, asset):
+        """Actual recorded snapshots, with unit prices only where quantity is known."""
+        return [
+            {
+                "date": day.isoformat(),
+                "value": value,
+                "unit_price": value / quantity if quantity is not None and quantity > 0 else None,
+            }
+            for day, value, quantity in self._values.get(asset.pk, ())
+        ]
+
     def first_day(self):
         days = [rows[0][0] for rows in self._values.values()] + [rows[0][0] for rows in self._flows.values()]
         return min(days) if days else None

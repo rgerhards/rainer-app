@@ -197,6 +197,7 @@ def shared_asset(request, pk, asset_id):
         "depot": depot,
         "asset": asset,
         "position": position,
+        "chart_history": portfolio.asset_history(asset),
         "valuations": asset.valuations.values("date", "quantity", "value")[:500],
         "transactions": asset.transactions.only("date", "kind", "amount")[:500],
     })
@@ -227,6 +228,7 @@ def asset_detail(request, pk):
     position = next(position for position in portfolio.positions if position.asset.pk == asset.pk)
     return render(request, "investments/asset_detail.html", {
         "asset": asset, "position": position,
+        "chart_history": portfolio.asset_history(asset),
         "valuations": asset.valuations.all()[:500],
         "transactions": asset.transactions.all()[:500],
     })
