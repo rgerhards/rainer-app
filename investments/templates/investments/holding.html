@@ -1,11 +1,12 @@
 {% load finance %}
 <article class="card stat">
   <h2>Gewinn / Verlust seit Einstand</h2>
+  {% if asset.entry_estimated %}<p><strong>Einstand geschätzt</strong></p>{% endif %}
   {% if result %}
     <p class="stat-value {{ result.change|gain_class }}">{{ result.change|signed_euro }}</p>
     <p>{% if result.percent != None %}<strong class="{{ result.change|gain_class }}">{{ result.percent|signed_percent }}</strong> · {% endif %}Einstand {{ result.cost|euro }}</p>
     {% if total %}
-      <p>{{ result.count }} von {{ total }} Positionen · Wert {{ result.value|euro }}</p>
+      <p>{{ result.count }} von {{ total }} Positionen{% if result.estimated_count %}, <strong>davon {{ result.estimated_count }} geschätzt</strong>{% endif %} · Wert {{ result.value|euro }}</p>
     {% elif asset.entry_price != None %}
       <p>{{ asset.entry_price|quantity }} € je Stück · {{ position.quantity|quantity }} Stück</p>
     {% endif %}

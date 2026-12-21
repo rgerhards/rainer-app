@@ -44,6 +44,10 @@ durchschnittliche Einstand pro Stück oder der gesamte Einstand in Euro erfassen
 Nach Bestandsänderungen die Grundlage prüfen. Die Werte erzeugen keine Buchungen
 und sind nur für das eigene Konto sichtbar. Keine automatische Übernahme aus Notizen.
 
+„Einstand geschätzt“ kennzeichnet unsichere Angaben je Position. Sie fließen in
+die Berechnung ein. Die Übersicht nennt die Anzahl der enthaltenen Schätzungen.
+Die Markierung legt weder ein Kaufdatum noch eine Buchung an.
+
 Der unrealisierte Gewinn ist der letzte erfasste Wert abzüglich Einstand.
 Für den Stückpreis wird die positive Stückzahl desselben Stichtags verwendet.
 Die Übersicht summiert nur offene, bewertete Positionen mit bekanntem Einstand.

@@ -38,6 +38,7 @@ class HoldingResult:
     cost: Decimal
     value: Decimal
     count: int = 1
+    estimated_count: int = 0
 
     @property
     def change(self):
@@ -74,7 +75,9 @@ class Position:
             if cost is not None or not self.quantity:
                 return None
             cost = self.asset.entry_price * self.quantity
-        return HoldingResult(cost, self.value) if cost is not None else None
+        if cost is None:
+            return None
+        return HoldingResult(cost, self.value, estimated_count=int(self.asset.entry_estimated))
 
 
 @dataclass
@@ -92,7 +95,10 @@ class Group:
     def holding(self):
         known = [result for p in self.positions if (result := p.holding) is not None]
         if known:
-            return HoldingResult(sum(r.cost for r in known), sum(r.value for r in known), len(known))
+            return HoldingResult(
+                sum(r.cost for r in known), sum(r.value for r in known), len(known),
+                estimated_count=sum(r.estimated_count for r in known),
+            )
         return None
 
 
