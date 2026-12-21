@@ -20,7 +20,7 @@
   const map = L.map(container, {
     minZoom: 0,
     maxZoom: 19,
-    scrollWheelZoom: false,
+    scrollWheelZoom: true,
     preferCanvas: true,
   });
   map.attributionControl.setPrefix(false);

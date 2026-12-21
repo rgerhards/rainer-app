@@ -5,7 +5,7 @@
 
   const places = JSON.parse(data.textContent);
   const timeline = JSON.parse(document.getElementById("vacation-map-timeline").textContent);
-  const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: false});
+  const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true});
   map.attributionControl.setPrefix(false);
   const bounds = L.latLngBounds([]);
   const referenceLongitude = places[0]?.point[1] ?? timeline[0]?.segments[0]?.[0]?.[1] ?? 0;
