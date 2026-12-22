@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods, require_safe
 
-from .google import HealthError
+from .google import Error, HealthError
 from .models import Vaccination
 
 
@@ -34,11 +34,17 @@ class VaccinationForm(forms.Form):
 @sensitive_variables()
 def entry(record):
     details = record.get_details()
-    return {**details, "day": date.fromisoformat(details["day"]), "pk": record.pk}
+    if not details.get("target"):
+        raise HealthError(Error.CONFIG)
+    try:
+        day = date.fromisoformat(details["day"])
+    except (KeyError, ValueError):
+        raise HealthError(Error.CONFIG) from None
+    return {**details, "day": day, "pk": record.pk}
 
 
 def unavailable(request):
-    messages.error(request, "Die Impfdaten können gerade nicht entschlüsselt werden.")
+    messages.error(request, "Die Impfdaten können gerade nicht gelesen werden.")
     return redirect("health:overview")
 
 

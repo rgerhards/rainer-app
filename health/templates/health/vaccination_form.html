@@ -1,10 +1,14 @@
 {% extends "base.html" %}
+{% load static %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'health/vaccinations.css' %}">
+{% endblock %}
 {% block title %}Impfungen · Rainer{% endblock %}
 {% block content %}
 <header class="page-heading">
   <h1>{% if remove %}Impfung löschen?{% elif pk %}Impfung bearbeiten{% else %}Impfung eintragen{% endif %}</h1>
 </header>
-<form method="post" class="card">
+<form method="post" class="card" id="vaccination-form">
   {% csrf_token %}
   {% if remove %}
     <p>Der Eintrag für {{ remove.target }} vom {{ remove.day|date:"d.m.Y" }} wird dauerhaft gelöscht.</p>

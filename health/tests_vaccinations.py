@@ -61,6 +61,13 @@ class VaccinationTests(TestCase):
             self.assertEqual(self.client.post(url, self.data, secure=True).status_code, 404)
         self.assertTrue(Vaccination.objects.filter(owner=other).exists())
 
+    def test_unreadable_entry(self):
+        record = Vaccination(owner=self.owner)
+        record.set_details({**self.data, "day": "unbekannt"})
+        record.save()
+        page = self.client.get(self.list_url, secure=True, follow=True)
+        self.assertContains(page, "Impfdaten können gerade nicht gelesen werden")
+
     def test_invalid_input_and_missing_key(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
         for data in ({"target": " "}, {"day": ""}, {"day": tomorrow.isoformat()}):
