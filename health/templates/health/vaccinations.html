@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Impfungen · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <a href="{% url 'health:overview' %}">Gesundheit</a>
+    <h1>Impfungen</h1>
+  </div>
+  <a class="button primary" href="{% url 'health:vaccination_add' %}">Impfung eintragen</a>
+</header>
+{% for item in entries %}
+  <article class="card">
+    <div>
+      <time datetime="{{ item.day|date:'Y-m-d' }}">{{ item.day|date:"d.m.Y" }}</time>
+      <h2>{{ item.target }}</h2>
+    </div>
+    {% if item.vaccine or item.batch %}
+      <p>{{ item.vaccine }}{% if item.batch %}{% if item.vaccine %} · {% endif %}Charge {{ item.batch }}{% endif %}</p>
+    {% endif %}
+    {% if item.practice %}<p>{{ item.practice }}</p>{% endif %}
+    {% if item.note %}<p>{{ item.note|linebreaksbr }}</p>{% endif %}
+    <div class="page-actions">
+      <a class="button secondary" href="{% url 'health:vaccination_edit' item.pk %}"
+         aria-label="Bearbeiten – {{ item.target }} vom {{ item.day|date:'d.m.Y' }}">Bearbeiten</a>
+    </div>
+  </article>
+{% empty %}
+  <section class="card">
+    <h2>Noch keine Impfungen eingetragen</h2>
+    <p>Für den ersten Eintrag reichen das Datum und die Angabe, wogegen du geimpft wurdest. Details aus dem Impfpass kannst du später ergänzen.</p>
+  </section>
+{% endfor %}
+{% endblock %}

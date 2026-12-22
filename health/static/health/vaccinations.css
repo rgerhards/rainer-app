@@ -1,0 +1,13 @@
+#vaccination-form {
+  max-width: 42rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#vaccination-form :is(input, textarea) {
+  width: 100%;
+  margin-top: 5px;
+}
+
+#vaccination-form .errorlist {
+  color: var(--negative);
+}
