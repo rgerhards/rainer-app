@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Impfungen · Rainer{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>{% if remove %}Impfung löschen?{% elif pk %}Impfung bearbeiten{% else %}Impfung eintragen{% endif %}</h1>
+</header>
+<form method="post" class="card">
+  {% csrf_token %}
+  {% if remove %}
+    <p>Der Eintrag für {{ remove.target }} vom {{ remove.day|date:"d.m.Y" }} wird dauerhaft gelöscht.</p>
+  {% else %}
+    <p>Impfdatum und „Impfung gegen“ sind erforderlich. Alle weiteren Angaben sind freiwillig.</p>
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div>
+        {{ field.label_tag }}
+        {{ field.errors }}
+        {{ field }}
+        {% if field.help_text %}<p id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}
+      </div>
+    {% endfor %}
+  {% endif %}
+  <div class="page-actions">
+    <button class="button primary" type="submit">{% if remove %}Impfung löschen{% else %}Speichern{% endif %}</button>
+    <a class="button secondary" href="{% url 'health:vaccinations' %}">Abbrechen</a>
+    {% if pk %}<a class="button subtle" href="{% url 'health:vaccination_delete' pk %}">Impfung löschen</a>{% endif %}
+  </div>
+</form>
+{% endblock %}

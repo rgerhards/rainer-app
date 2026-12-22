@@ -1,5 +1,31 @@
+import json
+
 from django.conf import settings
 from django.db import models
+from django.views.decorators.debug import sensitive_variables
+
+
+class Vaccination(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    encrypted_payload = models.BinaryField()
+
+    @sensitive_variables()
+    def set_details(self, details: dict[str, str]) -> None:
+        from .google import data_cipher
+
+        self.encrypted_payload = data_cipher().encrypt(json.dumps(details, ensure_ascii=False).encode())
+
+    @sensitive_variables()
+    def get_details(self) -> dict[str, str]:
+        from .google import HealthError, data_cipher, decrypt
+
+        try:
+            details = json.loads(decrypt(data_cipher(), self.encrypted_payload))
+        except json.JSONDecodeError:
+            raise HealthError(GoogleHealthConnection.Error.CONFIG) from None
+        if not isinstance(details, dict) or not all(isinstance(value, str) for value in details.values()):
+            raise HealthError(GoogleHealthConnection.Error.CONFIG)
+        return details
 
 
 class GoogleHealthConnection(models.Model):

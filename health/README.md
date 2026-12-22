@@ -2,6 +2,12 @@
 
 Das optionale Django-Modul „Gesundheit“ archiviert Körpergewicht, Schlafsitzungen und Schlafdauer, tägliche und stündliche Schritte, Herzfrequenz und Ruhepuls, Aktivitäten und Strecke sowie verfügbare HRV- und VO₂max-Werte. Die Daten sind nur im zugeordneten persönlichen Rainer-Konto sichtbar. Abrufe lassen sich über „Messwerte abrufen“ und über einen auf ein persönliches Konto begrenzten Management-Befehl starten.
 
+## Impfungen
+
+Unter „Gesundheit“ → „Impfungen“ lässt sich jede erhaltene Impfung mit Datum und Impfziel eintragen, bearbeiten und löschen. Für eine Kombinationsimpfung können mehrere Impfziele im selben Feld stehen. Impfstoff, Chargennummer, Praxis und Notiz sind optional.
+
+Die Einträge gehören direkt zum persönlichen Konto. Sie verwenden für die Verschlüsselung `GOOGLE_HEALTH_FERNET_KEYS`, benötigen keine Google-Verbindung und bleiben beim Entfernen des Google-Archivs erhalten. Bei der Schlüsselrotation müssen auch diese Einträge weiterhin lesbar bleiben.
+
 ## Einrichten
 
 1. In Google Cloud die [Google Health API](https://developers.google.com/health/setup) aktivieren und einen OAuth-Client vom Typ „Webanwendung“ konfigurieren. Für den Einzelbetrieb ein Projekt mit Zielgruppe „Personal“ anlegen. Die App fordert gebündelt die drei Leseberechtigungen `health_metrics_and_measurements.readonly`, `activity_and_fitness.readonly` und `sleep.readonly` mit dem Präfix `https://www.googleapis.com/auth/googlehealth.` an. [Google-Health-Berechtigungen](https://developers.google.com/health/filters#identify-required-oauth-scopes)

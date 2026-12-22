@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Körpergewicht · Rainer{% endblock %}
+{% block title %}Gesundheit · Rainer{% endblock %}
 {% block extra_head %}
   <link rel="stylesheet" href="{% static 'health/weight-history.css' %}">
 {% endblock %}
 {% block content %}
 <header class="page-heading">
   <div>
-    <h1>Körpergewicht</h1>
-    <p>Persönliche Gewichtsmessungen aus Google Health.</p>
+    <h1>Gesundheit</h1>
   </div>
   <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:vaccinations' %}">Impfungen</a>
     {% if connection %}
       <form method="post" action="{% url 'health:sync' %}">
         {% csrf_token %}
@@ -27,6 +27,7 @@
   </div>
 </header>
 
+<h2>Körpergewicht</h2>
 {% if history %}
   {% include "health/weight_dashboard.html" %}
 {% endif %}
