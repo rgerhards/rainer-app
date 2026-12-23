@@ -24,6 +24,7 @@ class _PostgresRowVersion(Func):
         return f"({alias}.xmin::text || '/' || {alias}.ctid::text)", ()
 
 
+@sensitive_variables()
 def _digest(rows):
     return sha256(json.dumps(rows, default=str, separators=(",", ":")).encode()).hexdigest()
 

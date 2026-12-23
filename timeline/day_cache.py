@@ -47,7 +47,7 @@ def cached_days(owner):
 def _versions(owner, day):
     tracks = _owned_tracks(owner)
     rows = [] if tracks is None else list(day_tracks(tracks, day).values_list(
-        "pk", "source_sha256", "point_count", "analysis_version",
+        "pk", "source_sha256", "point_count", "analysis_version", "started_at", "ended_at",
     ))
     return [google_version(owner, day), hashlib.sha256(repr(rows).encode()).hexdigest(), health_version(owner, day)]
 

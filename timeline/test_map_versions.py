@@ -47,7 +47,7 @@ class GoogleVersionTests(TestCase):
 
         self.import_export({"semanticSegments": [VISIT], "userLocationProfile": {}})
         self.assertEqual(google_version(self.owner, DAY), imported)
-        self.import_export({"rawSignals": [POS]})
+        self.import_export({"semanticSegments": [], "rawSignals": [POS]})
         self.assertNotEqual(google_version(self.owner, DAY), imported)
         self.assertEqual(google_version(self.owner, DAY - timedelta(days=2)), initial)
         TimelineRecord.objects.filter(owner=self.owner).delete()
