@@ -1,4 +1,4 @@
-"""Use locally archived workout routes when a timeline day has no geometry."""
+"""Day-map geometry from locally archived workout routes."""
 import json
 from datetime import date, timedelta
 from itertools import islice
@@ -114,19 +114,15 @@ def _timed_routes(routes, cipher):
 def _points_on_day(timed_segments, day):
     for track in timed_segments:
         part = []
-        first = previous = None
         for timestamp, coordinates in track:
             on_day = _local_route_day(timestamp) == day
-            if part and (not on_day or timestamp < previous):
-                yield first, part
+            if part and (not on_day or timestamp < part[-1][0]):
+                yield part
                 part = []
             if on_day:
-                if not part:
-                    first = timestamp
-                part.append(list(coordinates))
-                previous = timestamp
+                part.append((timestamp, list(coordinates)))
         if part:
-            yield first, part
+            yield part
 
 
 @sensitive_variables()
@@ -141,7 +137,7 @@ def _sample_segments(segments, count):
 
 
 @sensitive_variables()
-def health_segments(owner, day):
+def timed_health_segments(owner, day):
     """Return date-filtered geometry and whether an archive/map limit was hit."""
     first = max(FIRST_ROUTE_DAY, day - NEARBY_DAYS)
     last = min(timezone.localdate() + NEARBY_DAYS, day + NEARBY_DAYS)
@@ -158,11 +154,17 @@ def health_segments(owner, day):
     for _, tracks, truncated in _timed_routes(blobs, cipher):
         dated_segments.extend(_points_on_day(tracks, day))
         limited |= truncated
-    segments = [points for _, points in sorted(dated_segments, key=lambda entry: entry[0])]
-    count = sum(map(len, segments))
+    dated_segments.sort(key=lambda segment: segment[0][0])
+    count = sum(map(len, dated_segments))
     if count > POINT_LIMIT:
-        return list(_sample_segments(segments, count)), True
-    return segments, limited
+        return list(_sample_segments(dated_segments, count)), True
+    return dated_segments, limited
+
+
+@sensitive_variables()
+def health_segments(owner, day):
+    segments, limited = timed_health_segments(owner, day)
+    return [[coordinates for _, coordinates in segment] for segment in segments], limited
 
 
 @sensitive_variables()

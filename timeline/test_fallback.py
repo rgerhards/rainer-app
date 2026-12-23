@@ -78,31 +78,19 @@ class DayFallbackTests(TestCase):
         self.assertEqual(response.context["map_segments"], [[[41, 9]]])
         self.assertContains(response, "timeline-source-tracks")
 
-    def test_google_geometry_supersedes_both_fallbacks_but_technical_data_does_not(self):
+    def test_google_visit_and_track_share_the_day_map(self):
         self.track("ours", point(41, "2026-03-29T08:00:00Z"))
         TimelineRecord.objects.create(owner=self.owner, kind="wifiScan", local_start=DAY, sha256="w" * 64)
-        with patch("timeline.views.apps") as registry, patch(
-            "timeline.views.health_segments", return_value=([[[42, 8]]], False),
-        ) as health:
-            registry.is_installed.return_value = True
-            fallback = self.client.get(self.url, {"tag": DAY.isoformat()})
-            self.assertEqual(fallback.context["map_segments"], [[[41, 9]], [[42, 8]]])
-            self.assertContains(fallback, "timeline-source-tracks")
-            self.assertContains(fallback, "timeline-source-health")
-            health.assert_called_once_with(self.owner, DAY)
-
-            record = TimelineRecord.objects.create(
-                owner=self.owner, kind="visit", local_start=DAY, local_end=DAY, sha256="g" * 64,
-            )
-            TimelinePoint.objects.create(record=record, ordinal=0, latitude=40, longitude=7)
-            health.reset_mock()
-            with patch("timeline.views.track_segments") as tracks:
-                google = self.client.get(self.url, {"tag": DAY.isoformat()})
-            self.assertEqual(google.context["map_segments"], [[[40, 7]]])
-            self.assertContains(google, "Quelle: Google-Zeitachse")
-            self.assertNotContains(google, "timeline-map-sources")
-            tracks.assert_not_called()
-            health.assert_not_called()
+        record = TimelineRecord.objects.create(
+            owner=self.owner, kind="visit", local_start=DAY, local_end=DAY, sha256="g" * 64,
+        )
+        TimelinePoint.objects.create(record=record, ordinal=0, latitude=40, longitude=7)
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertEqual(response.context["map_segments"], [[[40, 7]], [[41, 9]]])
+        self.assertContains(response, "timeline-source-google")
+        self.assertContains(response, "timeline-source-tracks")
+        self.assertContains(response, "timeline-map-sources")
+        self.assertNotContains(response, "fehlen Kartendaten")
 
     def test_default_selects_the_latest_drawable_day_across_sources(self):
         self.track("ours", point(41, "2026-03-29T08:00:00Z"))
@@ -112,7 +100,7 @@ class DayFallbackTests(TestCase):
         health_day = date(2026, 3, 30)
         with patch("timeline.views.apps") as registry, patch(
             "timeline.views.latest_health_day", return_value=health_day,
-        ), patch("timeline.views.health_segments", return_value=([[[42, 8]]], False)) as health:
+        ), patch("timeline.views.mixed_day_map", return_value=([[[42, 8]]], False, [])) as health:
             registry.is_installed.return_value = True
             response = self.client.get(self.url)
         self.assertEqual(response.context["day"], health_day)
