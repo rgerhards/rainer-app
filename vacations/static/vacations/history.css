@@ -1,3 +1,17 @@
+#reisebilder {
+  overflow-wrap: anywhere;
+}
+
+#reisebilder .vacation-form,
+.vacation-photos form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#reisebilder input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
 .vacation-cover {
   object-fit: cover;
   border-radius: .5rem;
