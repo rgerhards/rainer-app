@@ -176,7 +176,6 @@ final class Store {
                 synchronized (LOCK) { commit(copy(state).put("token",reply.getString("token"))); }
                 message = "";
                 SyncJob.schedule(context);
-                uploadDiary(token);
             } catch (Exception e) {
                 message = e instanceof ApiError ? e.getMessage() : "Kopplung fehlgeschlagen. Verbindung zum Heimnetz prüfen.";
                 throw e;
