@@ -638,6 +638,8 @@ def parse_colosseo(text):
 def _parse_mpreis_items(positions, result):
     gross_by_code = {}
     for index, label, raw in positions:
+        if re.fullmatch(r"[-=]{3,}", label):
+            continue
         count = MPREIS_COUNT.fullmatch(label)
         match = count or MPREIS_ITEM.fullmatch(label)
         if (

@@ -39,7 +39,10 @@ FIL/KAS/BON DATUM ZEIT BED/GL
 class MpreisParserTests(SimpleTestCase):
     def test_branch_date_amounts_and_deposit(self):
         for store in ("8123", "8234"):
-            parsed = parse_receipt(MPREIS_TEXT.replace("8123", store))
+            text = MPREIS_TEXT.replace("8123", store)
+            if store == "8234":
+                text = text.replace("8234\n", "8234 Tel.: +43 1234\n").replace("ENDSUMME", "----------\nENDSUMME")
+            parsed = parse_receipt(text)
             self.assertEqual(parsed.review_reasons, [])
             self.assertEqual(parsed.purchase_date, date(2025, 4, 10))
             self.assertEqual(parsed.receipt_number, f"{store}/101/001234")
@@ -72,6 +75,7 @@ class MpreisImportTests(TestCase):
         self.assertEqual(receipt.lines.first().product.aliases.first().merchant, Receipt.Merchant.MPREIS)
         _, created = import_scanned_receipt(owner, "scan.txt", MPREIS_TEXT, "sample-mpreis")
         self.assertFalse(created)
+        self.assertEqual(receipt.lines.last().description, "Pfandgebinde")
 
         Receipt.objects.filter(pk=receipt.pk).update(merchant="", merchant_source="")
         refreshed = reparse_receipt(receipt)
@@ -89,5 +93,7 @@ class MpreisImportTests(TestCase):
         self.assertEqual(response.context["summary"]["count"], 0)
         response = self.client.get(overview, {**month, "haendler": "mpreis"})
         self.assertContains(response, "Nur MPREIS")
-        self.assertEqual(response.context["summary"]["amount"], Decimal("12.92"))
+        self.assertEqual(receipt.total, Decimal("12.92"))
+        self.assertEqual(response.context["summary"]["amount"], Decimal("11.42"))
+        self.assertEqual(response.context["summary"]["deposit_paid"], Decimal("1.50"))
         self.assertEqual([row["receipt"].pk for row in response.context["receipt_rows"]], [receipt.pk])
