@@ -8,10 +8,11 @@ from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 
 
-ANALYSIS_VERSION = 1
+ANALYSIS_VERSION = 2
 MAX_GPX_BYTES = 8 * 1024 * 1024
 MAX_POINTS = 100_000
 EARTH_RADIUS_M = 6_371_008.8
+PAUSE_RADIUS_M = 25
 GPX_NAMESPACES = ("http://www.topografix.com/GPX/1/0", "http://www.topografix.com/GPX/1/1", "")
 GPX_PREFIXES = {f"{{{ns}}}gpx": f"{{{ns}}}" for ns in GPX_NAMESPACES if ns} | {"gpx": ""}
 ISSUE_LABELS = {
@@ -126,7 +127,8 @@ def analyze(raw):
                 flag("invalid_elevation" if elevation_text else "missing_elevation", point_count)
 
             step = 0.0
-            if previous_position is not None and position is not None:
+            has_position_pair = previous_position is not None and position is not None
+            if has_position_pair:
                 step = distance_between(previous_position, position)
                 distance += step
                 if step > 2_000:
@@ -146,9 +148,9 @@ def analyze(raw):
                 elif elapsed == 0 and step > 0:
                     flag("same_time_move", point_count)
                 elif elapsed > 0:
-                    if elapsed > 900:
+                    if elapsed > 900 and (not has_position_pair or step > PAUSE_RADIUS_M):
                         flag("time_gap", point_count)
-                    if previous_position is not None and position is not None:
+                    if has_position_pair:
                         speed = step / elapsed * 3.6
                         max_speed = speed if max_speed is None else max(speed, max_speed)
                         if speed > 55:
