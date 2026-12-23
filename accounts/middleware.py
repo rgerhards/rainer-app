@@ -18,7 +18,9 @@ class AccountAccessMiddleware:
     emergency_views = {
         "login", "security", "emergency", "webauthn_begin", "webauthn_complete", "logout",
     }
-    lunch_mobile_views = {"mobile_pair", "mobile_data", "mobile_diary", "mobile_save", "mobile_delete"}
+    lunch_mobile_views = {
+        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_save", "mobile_delete",
+    }
 
     def __init__(self, get_response):
         self.get_response = get_response

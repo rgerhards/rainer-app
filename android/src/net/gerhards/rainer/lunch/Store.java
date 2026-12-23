@@ -45,14 +45,16 @@ final class Store {
         }
     }
 
-    private SecretKey key() throws Exception {
+    private static SecretKey cachedKey;
+    private static synchronized SecretKey key() throws Exception {
+        if (cachedKey!=null) return cachedKey;
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
-        if (keys.containsAlias(ALIAS)) return (SecretKey) keys.getKey(ALIAS, null);
+        if (keys.containsAlias(ALIAS)) return cachedKey=(SecretKey) keys.getKey(ALIAS, null);
         KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
-        return generator.generateKey();
+        return cachedKey=generator.generateKey();
     }
 
     private static JSONObject object(JSONObject parent, String key) {
@@ -184,19 +186,27 @@ final class Store {
     }
 
     int queued() {
-        synchronized (LOCK) { return object(state,"diary").length(); }
-    }
-
-    void enqueue(android.location.Location fix, String session, boolean missed) throws Exception {
         synchronized (LOCK) {
-            String id = UUID.randomUUID().toString();
-            JSONObject point = new JSONObject().put("id",id).put("time",fix.getTime())
-                .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
-                .put("accuracy",fix.getAccuracy()).put("session",session).put("missed",missed);
-            commit(copy(state).put("diary",copy(object(state,"diary")).put(id,point)));
+            return object(state,"diary").length()+DiaryQueue.get(context).count("diary");
         }
     }
 
+    int measurements() { return DiaryQueue.get(context).count("measurements"); }
+
+    void enqueue(android.location.Location fix, boolean missed, JSONObject measurement) throws Exception {
+        JSONObject point=null;
+        if (fix!=null) {
+            String id=UUID.randomUUID().toString();
+            measurement.put("point",id);
+            point=new JSONObject().put("id",id).put("time",fix.getTime())
+                .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
+                .put("accuracy",fix.getAccuracy()).put("session",measurement.getString("session"))
+                .put("missed",missed);
+        }
+        DiaryQueue.get(context).add(key(),point,measurement);
+    }
+
+    // Drain points written by version 0.2 before sending newer rows.
     private void uploadDiary(String token) throws Exception {
         while (true) {
             JSONArray batch = new JSONArray();
@@ -251,6 +261,11 @@ final class Store {
                     message = "";
                 }
                 uploadDiary(token);
+                DiaryQueue queue=DiaryQueue.get(context);
+                queue.drain(key(),"diary", rows -> request("tagebuch",
+                    new JSONObject().put("diary",rows),token).getJSONArray("diary_ids"));
+                queue.drain(key(),"measurements", rows -> request("messungen",
+                    new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
             } catch (Exception e) {
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";

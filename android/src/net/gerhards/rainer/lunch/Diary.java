@@ -4,6 +4,8 @@ import android.content.*;
 import android.location.Location;
 import android.os.BatteryManager;
 import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.UUID;
 
 final class Diary {
     static SharedPreferences prefs(Context c) {
@@ -26,14 +28,18 @@ final class Diary {
 
     static void flush(Context c) {
         Store store = new Store(c);
-        if (store.paired() && store.queued()>0 && !SyncJob.reachable(c)) SyncJob.schedule(c);
+        if (store.paired() && (store.queued()>0 || store.measurements()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
-    static void live(Context c, Location fix) {
-        if (!liveScreen || !fix.hasAccuracy() || fix.getAccuracy()<=0
-                || fix.getAccuracy()>prefs(c).getInt("accuracy",20)) return;
-        if (System.currentTimeMillis()-prefs(c).getLong("batteryAt",0)>=60000L) battery(c);
-        if (due(fix)) save(c,fix);
+    static void live(Context c, Location fix, long durationMs, boolean first) {
+        if (!liveScreen) return;
+        int target=prefs(c).getInt("accuracy",20);
+        boolean keep=fix.hasAccuracy() && fix.getAccuracy()>0 && fix.getAccuracy()<=target && due(fix);
+        save(c,fix,keep,durationMs,"live",first?"first_fix":"fix",1,target);
+    }
+
+    static void liveEnd(Context c, long durationMs) {
+        save(c,null,false,durationMs,"live","cancelled",1,prefs(c).getInt("accuracy",20));
     }
 
     private static boolean due(Location fix) {
@@ -51,43 +57,76 @@ final class Diary {
         battery(c);
     }
 
-    static void record(Context c, Location fix) {
-        battery(c);
-        if (liveScreen && fix != null && !due(fix)) return;
-        save(c,fix);
+    static void record(Context c, Location fix, long durationMs, String result,
+                       int intervalSeconds, int targetMeters) {
+        boolean keep=fix!=null && (!liveScreen || due(fix));
+        save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters);
     }
 
-    private static void save(Context c, Location fix) {
-        SharedPreferences p = prefs(c);
-        SharedPreferences.Editor edit = p.edit().putLong("attempt", System.currentTimeMillis());
-        if (fix != null) {
-            try {
-                Store store = new Store(c);
-                store.enqueue(fix,p.getString("recording",null),p.getBoolean("miss",false));
-                anchor = new Location(fix);
-                edit.putLong("fix", fix.getTime()).putFloat("radius", fix.getAccuracy())
-                    .remove("error");
-                long now = System.currentTimeMillis();
-                if (store.paired() && !SyncJob.reachable(c) && now - p.getLong("job", 0) >= 3600000L) {
-                    SyncJob.schedule(c);
-                    edit.putLong("job", now);
-                }
-            } catch (Exception e) {
-                edit.putString("error", "Messpunkt konnte nicht gespeichert werden.")
-                    .putBoolean("miss",true).apply();
-                return;
+    private static void save(Context c, Location fix, boolean keep, long durationMs,
+                             String mode, String result, int intervalSeconds, int targetMeters) {
+        SharedPreferences p=prefs(c);
+        long now=System.currentTimeMillis();
+        boolean periodic="periodic".equals(mode);
+        Intent charge=readBattery(c);
+        if (periodic || now-p.getLong("batteryAt",0)>=60000L) battery(c,charge);
+        SharedPreferences.Editor edit=p.edit();
+        try {
+            String session=p.getString("recording",null);
+            if (session==null) {
+                session=UUID.randomUUID().toString();
+                edit.putString("recording",session);
             }
+            int percent=percent(charge);
+            boolean valid=fix!=null && fix.hasAccuracy() && Float.isFinite(fix.getAccuracy())
+                && fix.getAccuracy()>0;
+            JSONObject measurement=new JSONObject()
+                .put("id",UUID.randomUUID().toString()).put("session",session)
+                .put("time",now).put("duration_ms",durationMs)
+                .put("battery",percent<0?JSONObject.NULL:percent)
+                .put("plugged",charge==null || !charge.hasExtra(BatteryManager.EXTRA_PLUGGED)
+                    ?JSONObject.NULL:charge.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0)
+                .put("mode",mode).put("result",result).put("point",JSONObject.NULL)
+                .put("accuracy",valid?fix.getAccuracy():JSONObject.NULL)
+                .put("interval_s",intervalSeconds).put("target_m",targetMeters);
+            Store store=new Store(c);
+            store.enqueue(keep?fix:null,p.getBoolean("miss",false),measurement);
+            edit.remove("error");
+            if (periodic) edit.putLong("attempt",now).putLong("durationMs",durationMs);
+            if (keep) {
+                anchor=new Location(fix);
+                edit.putLong("fix",fix.getTime()).putFloat("radius",fix.getAccuracy())
+                    .putBoolean("miss",false);
+            } else if (periodic && fix==null && !"cancelled".equals(result)) {
+                edit.putBoolean("miss",true);
+            }
+            if (store.paired() && now-p.getLong("job",0)>=3600000L && !SyncJob.reachable(c)) {
+                SyncJob.schedule(c);
+                edit.putLong("job",now);
+            }
+        } catch (Exception e) {
+            edit.putString("error","Messdaten konnten nicht gespeichert werden.");
+            if (keep) edit.putBoolean("miss",true);
         }
-        edit.putBoolean("miss", fix == null).apply();
+        edit.apply();
     }
 
-    // Only device charge levels are available here. Keep this history on-device.
-    static synchronized void battery(Context c) {
-        Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (b == null) return;
-        int level = b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
-        int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE,0);
-        if (level < 0 || scale <= 0) return;
+    private static Intent readBattery(Context c) {
+        return c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    private static int percent(Intent b) {
+        if (b==null) return -1;
+        int level=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
+        int scale=b.getIntExtra(BatteryManager.EXTRA_SCALE,0);
+        return level<0 || scale<=0 || level>scale ? -1 : Math.round(level*100f/scale);
+    }
+
+    static void battery(Context c) { battery(c,readBattery(c)); }
+
+    private static synchronized void battery(Context c, Intent b) {
+        int value=percent(b);
+        if (value<0) return;
         long now = System.currentTimeMillis();
         SharedPreferences p = prefs(c);
         try {
@@ -97,7 +136,7 @@ final class Diary {
                 JSONArray row = old.getJSONArray(i);
                 if (row.getLong(0) >= now-86400000L) rows.put(row);
             }
-            rows.put(new JSONArray().put(now).put(Math.round(level*100f/scale))
+            rows.put(new JSONArray().put(now).put(value)
                 .put(b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0).put(p.getLong("session",0)));
             p.edit().putLong("batteryAt",now).putString("battery",rows.toString()).apply();
         } catch (org.json.JSONException invalid) {

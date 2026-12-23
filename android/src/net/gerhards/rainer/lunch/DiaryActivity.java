@@ -76,7 +76,7 @@ public final class DiaryActivity extends Activity {
             Tracking.stop(this);
             refresh();
         });
-        label("Die App speichert Standorte verschlüsselt auf dem Gerät und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
+        label("Die App speichert Standorte, Messdauer, Akkustand und Stromanschluss verschlüsselt in der Warteschlange und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
         label("Telefonakku",22);
         charge = label("",16);
         chart = new BatteryChart();
@@ -178,7 +178,11 @@ public final class DiaryActivity extends Activity {
         if (prefs.getBoolean("miss",false)) info+="\nZuletzt kein frischer Standort";
         if (prefs.contains("error")) info+="\n"+prefs.getString("error","");
         int count=store.queued();
-        info+="\n"+count+(count==1?" Punkt ausstehend":" Punkte ausstehend");
+        if (prefs.contains("durationMs")) info+=String.format(Locale.GERMANY,
+            "\nLetzter Ortungsversuch · %.2f s",prefs.getLong("durationMs",0)/1000d);
+        int logs=store.measurements();
+        info+="\nNur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte");
+        info+="\n"+logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend";
         if (!store.paired()) info+=" · noch nicht gekoppelt";
         status.setText(info);
         network.setText("Heimnetz · "+prefs.getString("home","noch nicht gewählt")+"\n"+

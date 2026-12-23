@@ -52,7 +52,13 @@ public final class GpsActivity extends Activity {
     private final LocationListener listener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             if (!listening) return;
-            if (record) Diary.live(GpsActivity.this, location);
+            if (record) {
+                long now = SystemClock.elapsedRealtime();
+                long durationMs = now - lastLiveCallback;
+                lastLiveCallback = now;
+                Diary.live(GpsActivity.this, location, durationMs,firstLiveCallback);
+                firstLiveCallback=false;
+            }
             if (fix == null || location.getElapsedRealtimeNanos() >= fix.getElapsedRealtimeNanos()) {
                 fix = location;
                 renderPosition();
@@ -102,6 +108,8 @@ public final class GpsActivity extends Activity {
     private int visibleSatellites;
     private int usedSatellites;
     private long satellitesAt;
+    private long lastLiveCallback;
+    private boolean firstLiveCallback;
     private TextView status;
     private Button action;
     private TextView altitude;
@@ -138,7 +146,11 @@ public final class GpsActivity extends Activity {
         resumed = false;
         handler.removeCallbacks(tick);
         if (monitoringSatellites) locations.unregisterGnssStatusCallback(gnss);
-        if (listening) locations.removeUpdates(listener);
+        if (listening) {
+            long endedAt = SystemClock.elapsedRealtime();
+            locations.removeUpdates(listener);
+            if (record) Diary.liveEnd(this, endedAt - lastLiveCallback);
+        }
         listening = false;
         monitoringSatellites = false;
         fix = null;
@@ -166,6 +178,10 @@ public final class GpsActivity extends Activity {
     private void startListening() {
         if (listening || !hasPermission() || !hasGps()) return;
         try {
+            if (record) {
+                lastLiveCallback = SystemClock.elapsedRealtime();
+                firstLiveCallback=true;
+            }
             locations.requestLocationUpdates(PROVIDER, UPDATE_MS, 0f, listener, Looper.getMainLooper());
             listening = true;
         } catch (IllegalArgumentException | SecurityException error) {

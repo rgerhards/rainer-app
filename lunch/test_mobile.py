@@ -17,7 +17,7 @@ from PIL import Image
 
 from accounts.models import Account
 
-from .models import Dish, LocationDiaryPoint, LunchEntry, MobileDevice, MobileWrite
+from .models import Dish, LocationDiaryPoint, LocationMeasurement, LunchEntry, MobileDevice, MobileWrite
 
 
 TODAY = date(2026, 12, 12)
@@ -95,6 +95,100 @@ class MobileLunchTests(TestCase):
             "accuracy": 14.5,
             **overrides,
         }
+
+    def _measurement(self, **overrides):
+        return {
+            "id": str(uuid4()),
+            "session": str(uuid4()),
+            "time": 1_767_225_600_123,
+            "duration_ms": 5_000,
+            "battery": 99,
+            "plugged": False,
+            "mode": "periodic",
+            "result": "fix",
+            "point": str(uuid4()),
+            "accuracy": 14.5,
+            "interval_s": 120,
+            "target_m": 20,
+            **overrides,
+        }
+
+    def test_measurement_replay_is_account_scoped_and_can_precede_diary_upload(self):
+        token = self._pair()
+        another_device = self._pair()
+        another_account = self._pair(self._sign_in(self.other))
+        point = self._diary_point()
+        measurement = self._measurement(point=point["id"])
+        payload = {"measurements": [measurement, measurement]}
+        expected = {"measurement_ids": [measurement["id"]]}
+        response = self._post("measurements", payload, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), expected)
+        self.assertEqual(self._post("measurements", payload, another_device).json(), expected)
+        changed = {"measurements": [{**measurement, "battery": 42}]}
+        self.assertEqual(self._post("measurements", changed, another_device).json(), expected)
+        self.assertEqual(self._post("measurements", changed, another_account).json(), expected)
+        saved = LocationMeasurement.objects.get(account=self.owner)
+        self.assertEqual(saved.session_id, UUID(measurement["session"]))
+        self.assertEqual(saved.recorded_at, datetime(2026, 1, 1, microsecond=123_000, tzinfo=UTC))
+        self.assertEqual(saved.duration_ms, 5_000)
+        self.assertEqual(saved.battery, 99)
+        self.assertIs(saved.plugged, False)
+        self.assertEqual(saved.mode, "periodic")
+        self.assertEqual(saved.result, "fix")
+        self.assertEqual(saved.point_id, UUID(point["id"]))
+        self.assertEqual(saved.accuracy, 14.5)
+        self.assertEqual(saved.interval_s, 120)
+        self.assertEqual(saved.target_m, 20)
+        self.assertEqual(LocationMeasurement.objects.get(account=self.other).battery, 42)
+
+        self.assertFalse(LocationDiaryPoint.objects.exists())
+        self.assertEqual(self._post("diary", {"diary": [point]}, token).json(), {"diary_ids": [point["id"]]})
+        self.assertEqual(LocationDiaryPoint.objects.get(account=self.owner).point_id, saved.point_id)
+        self.assertEqual(self._data(token).json(), {"entries": []})
+
+    def test_measurements_accept_a_full_batch_with_optional_values_null(self):
+        token = self._pair()
+        measurements = [
+            self._measurement(
+                duration_ms=0, battery=None, plugged=None, mode="live", result="cancelled",
+                point=None, accuracy=None, interval_s=1,
+            )
+            for _ in range(100)
+        ]
+        response = self._post("measurements", {"measurements": measurements}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"measurement_ids": [measurement["id"] for measurement in measurements]})
+        self.assertEqual(LocationMeasurement.objects.filter(
+            account=self.owner, battery=None, plugged=None, point_id=None, accuracy=None,
+        ).count(), 100)
+
+    def test_measurements_reject_invalid_batches_without_partial_writes(self):
+        token = self._pair()
+        measurement = self._measurement()
+        invalid = [
+            {"id": None}, {"session": None}, {"time": True}, {"time": 10**30},
+            {"duration_ms": -1}, {"duration_ms": 2**63}, {"battery": 101}, {"battery": True},
+            {"plugged": 0}, {"mode": "background"}, {"result": "unknown"}, {"point": ""},
+            {"accuracy": 0}, {"accuracy": -0.5}, {"interval_s": 0.5}, {"interval_s": -1}, {"target_m": 0}, {"target_m": True}, {"extra": 0},
+        ]
+        for field in invalid:
+            with self.subTest(field=field):
+                payload = {"measurements": [measurement, self._measurement(**field)]}
+                self.assertEqual(self._post("measurements", payload, token).status_code, 400)
+        self.assertEqual(self._post("measurements", {"measurements": [measurement] * 101}, token).status_code, 400)
+        oversized = " " * 64_000 + '{"measurements":[]}'
+        self.assertEqual(self._post("measurements", oversized, token).status_code, 400)
+        self.assertFalse(LocationMeasurement.objects.exists())
+
+    def test_measurement_upload_requires_current_device_token(self):
+        payload = {"measurements": [self._measurement()]}
+        self.assertEqual(self._post("measurements", payload).status_code, 401)
+        token = self._pair()
+        self.browser.post(reverse("lunch:mobile_revoke", args=[MobileDevice.objects.get().pk]), secure=True)
+        self.assertEqual(self._post("measurements", payload, token).status_code, 401)
+        self.assertFalse(LocationMeasurement.objects.exists())
 
     def test_diary_tracks_retries_and_devices_per_account(self):
         token = self._pair()

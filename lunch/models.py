@@ -171,3 +171,38 @@ class LocationDiaryPoint(models.Model):
         indexes = [
             models.Index(fields=["account", "recorded_at"], name="lunch_diary_account_time"),
         ]
+
+
+class LocationMeasurement(models.Model):
+    class Mode(models.TextChoices):
+        PERIODIC = "periodic"
+        LIVE = "live"
+
+    class Result(models.TextChoices):
+        FIX = "fix"
+        FIRST_FIX = "first_fix"
+        TIMEOUT = "timeout"
+        UNAVAILABLE = "unavailable"
+        CANCELLED = "cancelled"
+
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    measurement_id = models.UUIDField()
+    session_id = models.UUIDField()
+    recorded_at = models.DateTimeField()
+    duration_ms = models.PositiveBigIntegerField()
+    battery = models.PositiveSmallIntegerField(null=True, blank=True)
+    plugged = models.BooleanField(null=True, blank=True)
+    mode = models.CharField(max_length=8, choices=Mode.choices)
+    result = models.CharField(max_length=11, choices=Result.choices)
+    point_id = models.UUIDField(null=True, blank=True)
+    accuracy = models.FloatField(null=True, blank=True)
+    interval_s = models.IntegerField()
+    target_m = models.IntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "measurement_id"], name="lunch_measurement_account_id"),
+        ]
+        indexes = [
+            models.Index(fields=["account", "recorded_at"], name="lunch_measurement_account_time"),
+        ]

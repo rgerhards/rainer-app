@@ -57,6 +57,7 @@ public final class Tracking extends Service {
     private Location previous;
     private boolean running;
     private int accuracy;
+    private int attemptIntervalSeconds;
     private boolean lastStationary;
     private long sampleStarted;
 
@@ -287,14 +288,17 @@ public final class Tracking extends Service {
     }
 
     private long nextSample() {
-        if (sampleStarted == 0L) return 0L;
+        return sampleStarted == 0L ? 0L : sampleStarted + sampleInterval() * MINUTE;
+    }
+
+    private int sampleInterval() {
         SharedPreferences preferences = settings(this);
         int minutes = preferences.getInt("interval", DEFAULT_INTERVAL);
         if (minutes != 1 && minutes != 2 && minutes != 5 && minutes != 10) {
             minutes = DEFAULT_INTERVAL;
         }
         if (lastStationary && preferences.getBoolean("slow_when_stationary", false)) minutes = 15;
-        return sampleStarted + minutes * MINUTE;
+        return minutes;
     }
 
     private void tick() {
@@ -325,6 +329,7 @@ public final class Tracking extends Service {
 
     private void beginSample() {
         best = null;
+        attemptIntervalSeconds = sampleInterval() * 60;
         accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         sampleStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
@@ -338,7 +343,7 @@ public final class Tracking extends Service {
                     return;
                 }
                 if (best == null || location.getAccuracy() < best.getAccuracy()) best = location;
-                if (location.getAccuracy() <= accuracy) finishSample();
+                if (location.getAccuracy() <= accuracy) finishSample("fix");
             }
 
             @Override public void onProviderEnabled(String provider) {}
@@ -348,10 +353,10 @@ public final class Tracking extends Service {
         boolean listening = listen(LocationManager.GPS_PROVIDER);
         listening = listen(LocationManager.NETWORK_PROVIDER) || listening;
         if (listening) {
-            timeout = this::finishSample;
+            timeout = () -> finishSample("timeout");
             handler.postDelayed(timeout, FIX_TIMEOUT);
         } else {
-            finishSample();
+            finishSample("unavailable");
         }
     }
 
@@ -366,15 +371,22 @@ public final class Tracking extends Service {
         }
     }
 
-    private void finishSample() {
+    private void finishSample(String result) {
         long remaining = deadline(this) - System.currentTimeMillis();
         if (remaining > 0L && ready(this)) {
             lastStationary = stationary();
             previous = best;
-            Diary.record(this, best);
+            completeSample(result, best);
+        } else {
+            completeSample("cancelled", null);
         }
-        releaseSample();
         tick();
+    }
+
+    private void completeSample(String result, Location fix) {
+        long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
+        releaseSample();
+        Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy);
     }
 
     private boolean stationary() {
@@ -411,7 +423,7 @@ public final class Tracking extends Service {
         instance = null;
         handler.removeCallbacks(tick);
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));
-        releaseSample();
+        if (listener != null) completeSample("cancelled", null);
         previous = null;
         sampleStarted = 0L;
         lastStationary = false;

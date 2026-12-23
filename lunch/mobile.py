@@ -26,7 +26,7 @@ from accounts.services import rate_limited
 
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
-from .models import LocationDiaryPoint, LunchEntry, MobileDevice, MobileWrite
+from .models import LocationDiaryPoint, LocationMeasurement, LunchEntry, MobileDevice, MobileWrite
 
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -34,8 +34,9 @@ CODE_ALIASES = str.maketrans({"I": "1", "L": "1", "O": "0"})
 CODE_LIFETIME = timedelta(minutes=10)
 PHOTO_BASE64_LIMIT = 4 * ((PHOTO_MAX_BYTES + 2) // 3)
 MAX_JSON_BYTES = PHOTO_BASE64_LIMIT + 60_000
-DIARY_BATCH_SIZE = 100
+LOCATION_BATCH_SIZE = 100
 DIARY_JSON_BYTES = 32_000
+MEASUREMENT_JSON_BYTES = 64_000
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
@@ -214,12 +215,12 @@ def data(request):
 def _uuid(value, *, optional=False):
     if optional and value == "":
         return None
-    if len(value) != 36:
+    if not isinstance(value, str) or len(value) != 36:
         raise ValueError
     return UUID(value)
 
 
-def _diary_number(value, minimum, maximum):
+def _bounded_number(value, minimum, maximum):
     if type(value) not in (int, float):
         raise ValueError
     number = float(value)
@@ -228,24 +229,32 @@ def _diary_number(value, minimum, maximum):
     return number
 
 
+def _location_batch(request, key, max_bytes):
+    payload = _json(request, max_bytes=max_bytes)
+    if payload.keys() != {key}:
+        raise ValueError
+    batch = payload[key]
+    if not isinstance(batch, list) or len(batch) > LOCATION_BATCH_SIZE:
+        raise ValueError
+    return batch
+
+
+def _recorded_at(value):
+    if type(value) is not int:
+        raise ValueError
+    return UNIX_EPOCH + timedelta(milliseconds=value)
+
+
 def _diary_points(request, account_id):
-    payload = _json(request, max_bytes=DIARY_JSON_BYTES)
-    if payload.keys() != {"diary"}:
-        raise ValueError
-    points = payload["diary"]
-    if not isinstance(points, list) or len(points) > DIARY_BATCH_SIZE:
-        raise ValueError
     required_keys = {"id", "time", "lat", "lon", "accuracy"}
     allowed_keys = required_keys | {"session", "missed"}
     by_id = {}
-    for point in points:
+    for point in _location_batch(request, "diary", DIARY_JSON_BYTES):
         if not isinstance(point, dict) or not required_keys <= point.keys() <= allowed_keys:
-            raise ValueError
-        if not isinstance(point["id"], str) or type(point["time"]) is not int:
             raise ValueError
         session = point.get("session")
         missed = point.get("missed", False)
-        if (session is not None and not isinstance(session, str)) or not isinstance(missed, bool):
+        if not isinstance(missed, bool):
             raise ValueError
         point_id = _uuid(point["id"])
         by_id.setdefault(point_id, LocationDiaryPoint(
@@ -253,30 +262,87 @@ def _diary_points(request, account_id):
             point_id=point_id,
             session_id=_uuid(session) if session is not None else None,
             missed=missed,
-            recorded_at=UNIX_EPOCH + timedelta(milliseconds=point["time"]),
-            latitude=_diary_number(point["lat"], -90, 90),
-            longitude=_diary_number(point["lon"], -180, 180),
-            accuracy=_diary_number(point["accuracy"], 0, math.inf),
+            recorded_at=_recorded_at(point["time"]),
+            latitude=_bounded_number(point["lat"], -90, 90),
+            longitude=_bounded_number(point["lon"], -180, 180),
+            accuracy=_bounded_number(point["accuracy"], 0, math.inf),
         ))
     return by_id
+
+
+def _bounded_int(value, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError
+    return value
+
+
+def _location_measurements(request, account_id):
+    keys = {"id", "session", "time", "duration_ms", "battery", "plugged", "mode", "result",
+            "point", "accuracy", "interval_s", "target_m"}
+    by_id = {}
+    for measurement in _location_batch(request, "measurements", MEASUREMENT_JSON_BYTES):
+        if not isinstance(measurement, dict) or measurement.keys() != keys:
+            raise ValueError
+        battery = measurement["battery"]
+        plugged = measurement["plugged"]
+        mode = measurement["mode"]
+        result = measurement["result"]
+        point = measurement["point"]
+        accuracy = measurement["accuracy"]
+        if plugged is not None and not isinstance(plugged, bool):
+            raise ValueError
+        if mode not in LocationMeasurement.Mode.values or result not in LocationMeasurement.Result.values:
+            raise ValueError
+        if accuracy is not None:
+            accuracy = _bounded_number(accuracy, 0, math.inf)
+            if accuracy == 0:
+                raise ValueError
+        measurement_id = _uuid(measurement["id"])
+        by_id.setdefault(measurement_id, LocationMeasurement(
+            account_id=account_id,
+            measurement_id=measurement_id,
+            session_id=_uuid(measurement["session"]),
+            recorded_at=_recorded_at(measurement["time"]),
+            duration_ms=_bounded_int(measurement["duration_ms"], 0, 2**63 - 1),
+            battery=_bounded_int(battery, 0, 100) if battery is not None else None,
+            plugged=plugged,
+            mode=mode,
+            result=result,
+            point_id=_uuid(point) if point is not None else None,
+            accuracy=accuracy,
+            interval_s=_bounded_int(measurement["interval_s"], 1, 2**31 - 1),
+            target_m=_bounded_int(measurement["target_m"], 1, 2**31 - 1),
+        ))
+    return by_id
+
+
+def _store_location_batch(request, model, parse, response_key):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    try:
+        batch = parse(request, device.account_id)
+    except (ValueError, OverflowError, UnreadablePostError, RecursionError):
+        return _error("invalid_request", 400)
+    with transaction.atomic():
+        if _lock_device_account(device) is None:
+            return _error("unauthorized", 401)
+        model.objects.bulk_create(batch.values(), ignore_conflicts=True)
+    return JsonResponse({response_key: [str(item_id) for item_id in batch]})
 
 
 @csrf_exempt
 @never_cache
 @require_POST
 def diary(request):
-    device = _device(request)
-    if device is None:
-        return _error("unauthorized", 401)
-    try:
-        points = _diary_points(request, device.account_id)
-    except (ValueError, OverflowError, UnreadablePostError, RecursionError):
-        return _error("invalid_request", 400)
-    with transaction.atomic():
-        if _lock_device_account(device) is None:
-            return _error("unauthorized", 401)
-        LocationDiaryPoint.objects.bulk_create(points.values(), ignore_conflicts=True)
-    return JsonResponse({"diary_ids": [str(point_id) for point_id in points]})
+    return _store_location_batch(request, LocationDiaryPoint, _diary_points, "diary_ids")
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def measurements(request):
+    return _store_location_batch(request, LocationMeasurement, _location_measurements, "measurement_ids")
 
 
 def _write_data(request, *, delete):
