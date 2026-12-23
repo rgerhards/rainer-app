@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.apps import apps
 from django.conf import settings
+from django.db import connection
 from django.db.models import Exists, F, OuterRef, Prefetch, Q
 from django.urls import reverse
 
@@ -35,28 +36,36 @@ def track_places(vacation, owner):
 
     from tracks.gpx import distance_between
 
+    # Use the exact endpoints, including for tracks without a stored route sample.
+    endpoints_in_sql = connection.vendor == "postgresql"
+    geometry = ("track__segments__0__0", "track__segments__-1__-1") if endpoints_in_sql else ("track__segments",)
     assignments = vacation.track_assignments.filter(track__owner=owner, track__valid_point_count__gt=0)
-    assignments = assignments.select_related("track").only(
-        "automatic", "track__title", "track__segments", "track__quality_issues",
-    ).order_by(F("track__started_at").asc(nulls_last=True), "track_id")
+    rows = assignments.order_by(F("track__started_at").asc(nulls_last=True), "track_id").values_list(
+        "track_id", "automatic", "track__title", "track__quality_issues", *geometry,
+    )
     places = []
-    for assignment in assignments.iterator(chunk_size=20):
-        track = assignment.track
-        if not track.segments:
-            continue
-        start, end = track.segments[0][0], track.segments[-1][-1]
+    for track_id, automatic, title, quality, *route in rows.iterator(chunk_size=20):
+        if endpoints_in_sql:
+            start, end = route
+            if start is None or end is None:
+                continue
+        else:
+            segments = route[0]
+            if not segments:
+                continue
+            start, end = segments[0][0], segments[-1][-1]
         for endpoint, point in (("Start", start), ("Ende", end)):
             if near_home(point):
                 continue
             closest = min(places, key=lambda place: distance_between(place["point"], point), default=None)
             if closest is None or distance_between(closest["point"], point) > TRACK_PLACE_RADIUS_M:
-                title = f"Track-Umgebung {len(places) + 1}"
-                closest = {"point": point, "label": title, "sources": {}}
+                label = f"Track-Umgebung {len(places) + 1}"
+                closest = {"point": point, "label": label, "sources": {}}
                 places.append(closest)
-            source = closest["sources"].setdefault(track.pk, {
-                "title": track.title or "Track ohne Titel",
-                "automatic": assignment.automatic,
-                "quality": bool(track.quality_issues),
+            source = closest["sources"].setdefault(track_id, {
+                "title": title or "Track ohne Titel",
+                "automatic": automatic,
+                "quality": bool(quality),
                 "endpoints": [],
             })
             source["endpoints"].append(endpoint)
@@ -67,13 +76,13 @@ def _stay_window(records):
     """Return when the first long stay away from home began and the last one ended."""
     from timeline.models import TimelinePoint
 
-    visits = records.filter(kind="visit", started_at__isnull=False, ended_at__isnull=False)
+    visits = records.alias(duration=F("ended_at") - F("started_at")).filter(kind="visit", duration__gte=MIN_STAY)
     rows = TimelinePoint.objects.filter(record__in=visits, ordinal=0).values_list(
         "record__started_at", "record__ended_at", "latitude", "longitude",
     )
     stays = [
         (began, ended) for began, ended, latitude, longitude in rows.iterator()
-        if ended - began >= MIN_STAY and not near_home((latitude, longitude))
+        if not near_home((latitude, longitude))
     ]
     if not stays:
         return None
@@ -101,10 +110,9 @@ def timeline_places(vacation, owner):
     from timeline.queries import MAP_KINDS, locations_for_period
 
     points = TimelinePoint.objects.order_by("ordinal")
-    records = locations_for_period(owner, vacation.start_date, vacation.end_date).filter(
-        Exists(points.filter(record=OuterRef("pk"))),
-    )
+    records = locations_for_period(owner, vacation.start_date, vacation.end_date)
     window = _stay_window(records)
+    records = records.filter(Exists(points.filter(record=OuterRef("pk"))))
     if window is not None:
         arrival, departure = window
         records = records.filter(
@@ -113,7 +121,7 @@ def timeline_places(vacation, owner):
         )
     # Keep the query and browser payload bounded before loading any coordinates.
     bounded_points = Prefetch("points", queryset=points[:TIMELINE_POINTS_PER_RECORD + 1], to_attr="map_points")
-    bounded_records = records.prefetch_related(None).prefetch_related(bounded_points)
+    bounded_records = records.only("kind", "local_start", "local_end").prefetch_related(None).prefetch_related(bounded_points)
     entries = []
     limited = False
     paths = records.exclude(kind="visit")

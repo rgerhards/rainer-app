@@ -1,4 +1,5 @@
 import json
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from functools import lru_cache
 from hashlib import sha256
@@ -28,9 +29,9 @@ def _track_points(owner, periods, manual):
     from tracks.models import TrackVacationAssignment
     from tracks.vacation_links import track_dates
 
-    dated_periods = [
-        (trip_id, start, end or start) for trip_id, (start, end) in periods.items() if start
-    ]
+    dated_periods = [(start, end or start) for start, end in periods.values() if start]
+    starts = sorted(start for start, _ in dated_periods)
+    ends = sorted(end for _, end in dated_periods)
     # PostgreSQL supports negative JSON array indexes. Read just the endpoints
     # even when checking the revision of an already cached map.
     route_fields = (
@@ -45,14 +46,13 @@ def _track_points(owner, periods, manual):
     points = defaultdict(set)
     for trip_id, automatic, track_start, track_end, *route in rows.iterator():
         if automatic:
-            if track_start is None:
+            first, last = periods[trip_id]
+            if track_start is None or first is None:
                 continue
             start, end = track_dates(track_start, track_end)
-            matches = [(key, first, last) for key, first, last in dated_periods if first <= end and last >= start]
-            if len(matches) != 1:
-                continue
-            key, first, last = matches[0]
-            if key != trip_id or not (first <= start and end <= last):
+            # Count trips that start by the track's last day, excluding trips that already ended.
+            matches = bisect_right(starts, end) - bisect_left(ends, start)
+            if matches != 1 or not (first <= start and end <= (last or first)):
                 continue
         if len(route_fields) == 1:
             route = route[0]
@@ -71,7 +71,9 @@ def _map_data(owner):
         manual[trip_id].add((float(lat), float(lon)))
     stays = Stay.objects.filter(
         vacation__in=trips, accommodation__owner=owner,
-    ).exclude(vacation_id__in=manual).select_related("accommodation").defer("accommodation__thumbnail")
+    ).exclude(vacation_id__in=manual).select_related("accommodation").only(
+        "vacation_id", "accommodation__latitude", "accommodation__longitude",
+    )
     bases = accommodation_bases(stays.iterator())
     located = manual.keys() | bases.keys()
     track = _track_points(owner, periods, located) if periods and apps.is_installed("tracks") else {}

@@ -111,6 +111,9 @@ class VacationWorldMapTests(TestCase):
         ambiguous = map_for_owner(self.owner.user)
         self.assertEqual((ambiguous.trip_count, ambiguous.track_count), (2, 0))
         overlap.delete()
+        track.ended_at = datetime(2025, 6, 9, 12, tzinfo=timezone.utc)
+        track.save(update_fields=["ended_at"])
+        self.assertEqual(map_for_owner(self.owner.user).track_count, 0)
         track.delete()
         self.assertEqual(map_for_owner(self.owner.user).track_count, 0)
 

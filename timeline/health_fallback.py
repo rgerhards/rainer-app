@@ -5,6 +5,7 @@ from itertools import islice
 
 from cryptography.fernet import InvalidToken
 from django.apps import apps
+from django.db.models import Case, When
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -88,6 +89,31 @@ def _single_day_start(cipher, summary):
 
 
 @sensitive_variables()
+def _day_route_blobs(routes, days, cipher, target):
+    # Keep newest-day-first ordering and the scan cap even for skipped files.
+    by_key = {key: day for day, key in days}
+    priority = Case(*(When(measurement__day_key=key, then=i) for i, key in enumerate(by_key)))
+    summaries = routes.filter(measurement__day_key__in=list(by_key)).order_by(priority, "-pk").values_list(
+        "pk", "measurement__day_key", "measurement__encrypted_payload",
+    )[:ROUTE_LIMIT + 1]
+    selected = {}
+    for index, (pk, key, summary) in enumerate(summaries):
+        if index == ROUTE_LIMIT:
+            break
+        start = _single_day_start(cipher, summary)
+        if start is None or _local_route_day(start) == target:
+            selected[pk] = (by_key[key], summary)
+
+    def files():
+        rows = routes.filter(pk__in=list(selected)).order_by(priority, "-pk").values_list("pk", "encrypted_tcx")
+        for pk, ciphertext in rows.iterator(chunk_size=1):
+            day, summary = selected[pk]
+            yield day, ciphertext, summary
+
+    return files(), len(summaries) > ROUTE_LIMIT
+
+
+@sensitive_variables()
 def _timed_routes(routes, cipher):
     from health.google import HealthError
     from health.tcx import parse_tcx
@@ -148,9 +174,8 @@ def timed_health_segments(owner, day):
         return [], False
 
     routes, cipher, key = source
-    blobs = _route_blobs(routes, _keyed_days(first, last, key))
+    blobs, limited = _day_route_blobs(routes, _keyed_days(first, last, key), cipher, day)
     dated_segments = []
-    limited = False
     for _, tracks, truncated in _timed_routes(blobs, cipher):
         dated_segments.extend(_points_on_day(tracks, day))
         limited |= truncated
