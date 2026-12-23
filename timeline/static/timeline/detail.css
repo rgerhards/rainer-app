@@ -47,6 +47,13 @@
   margin: 0.75rem 0;
 }
 
+.timeline-day-forms form,
+.timeline-day-forms input,
+.timeline-day-forms select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .timeline-day-forms label {
   margin: 0;
 }
