@@ -49,6 +49,33 @@ def _export(*files):
 
 
 class AnalysisTests(SimpleTestCase):
+    def test_long_interval_with_nearby_positions_is_a_pause(self):
+        track = analyze(b"""
+            <gpx><trk><trkseg>
+                <trkpt lat="47" lon="11"><time>2026-01-01T10:00:00Z</time><ele>100</ele></trkpt>
+                <trkpt lat="47.0000234" lon="11"><time>2026-01-01T10:17:24Z</time><ele>100</ele></trkpt>
+            </trkseg></trk></gpx>
+        """)
+        self.assertEqual(track["quality_issues"], {})
+        self.assertEqual(track["duration_s"], 1044)
+        self.assertEqual(track["distance_m"], 3)
+
+    def test_only_long_intervals_outside_the_pause_rules_count_as_gaps(self):
+        track = analyze(b"""
+            <gpx><trk><trkseg>
+                <trkpt lat="47" lon="11"><time>2026-01-01T10:00:00Z</time><ele>100</ele></trkpt>
+                <trkpt lat="47.0000234" lon="11"><time>2026-01-01T10:17:24Z</time><ele>100</ele></trkpt>
+                <trkpt lat="47.0003" lon="11"><time>2026-01-01T10:33:00Z</time><ele>100</ele></trkpt>
+                <trkpt lat="NaN" lon="11"><time>2026-01-01T10:49:00Z</time><ele>100</ele></trkpt>
+                <trkpt lat="47.0003" lon="11"><time>2026-01-01T11:05:00Z</time><ele>100</ele></trkpt>
+                <trkpt lat="47.0006" lon="11"><time>2026-01-01T11:20:00Z</time><ele>100</ele></trkpt>
+            </trkseg></trk></gpx>
+        """)
+        self.assertEqual(track["quality_issues"], {
+            "time_gap": {"count": 3, "points": [3, 4, 5]},
+            "invalid_position": {"count": 1, "points": [4]},
+        })
+
     def test_quality_keeps_jumps_and_marks_invalid_points(self):
         track = analyze(GPS)
         self.assertEqual(track["point_count"], 6)
@@ -74,6 +101,26 @@ class ImportAndAccessTests(TestCase):
         users = get_user_model().objects
         cls.owner = Account.objects.create(user=users.create_user("track-owner"))
         cls.other = Account.objects.create(user=users.create_user("track-other"))
+
+    def test_existing_pause_keeps_other_warnings_and_original(self):
+        from importlib import import_module
+        from django.db import connection
+
+        raw = (b'<gpx><trk><trkseg>'
+               b'<trkpt lat="47" lon="11"><time>2026-01-01T10:00:00Z</time></trkpt>'
+               b'<trkpt lat="47" lon="11"><time>2026-01-01T10:20:00Z</time></trkpt>'
+               b'</trkseg></trk></gpx>')
+        data = analyze(raw)
+        data["analysis_version"] = 1
+        data["quality_issues"]["time_gap"] = {"count": 1, "points": [2]}
+        track = Track.objects.create(owner=self.owner.user, source_id="123", original_gpx=raw,
+                                     source_sha256=sha256(raw).hexdigest(), **data)
+        migration = import_module("tracks.migrations.0004_recheck_time_gaps")
+        migration.refresh_gaps(apps, connection.schema_editor())
+        track.refresh_from_db()
+        self.assertEqual(track.quality_issues, analyze(raw)["quality_issues"])
+        self.assertEqual(track.analysis_version, 2)
+        self.assertEqual(bytes(track.original_gpx), raw)
 
     def login(self, account):
         self.client.force_login(account.user)
