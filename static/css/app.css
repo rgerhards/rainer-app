@@ -273,6 +273,11 @@ ul, ol { margin: 0; }
   gap: 16px;
   margin-bottom: 32px;
 }
+/* Reicht der Platz neben dem Titel nicht, rücken die Aktionen unter ihn. */
+@media (min-width: 661px) {
+  .page-heading { flex-wrap: wrap; }
+  .page-heading > :first-child:not(:only-child) { flex: 1 1 20rem; }
+}
 .page-heading h1 { overflow-wrap: anywhere; }
 .page-heading > div { min-width: 0; }
 .page-heading h1 + p { margin-top: 10px; }

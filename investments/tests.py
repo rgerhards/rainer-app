@@ -460,6 +460,24 @@ class EntryFlowTests(Data):
         self.client.post(reverse("investments:bulk_valuation"), {"date": "2026-12-01", f"asset_{first.pk}": "11"})
         self.assertEqual(Valuation.objects.get(asset=first).value, D("11"))
 
+    def test_bulk_valuation_keeps_quantity_and_gain(self):
+        asset, savings = self.asset(), self.asset(name="Sparvertrag")
+        asset.entry_price = D("80")
+        asset.save()
+        Valuation.objects.create(asset=asset, date=date(2026, 10, 1), value=D("9000"), quantity=D("100.5"))
+        # An earlier bulk entry without a quantity must not hide the last known one.
+        Valuation.objects.create(asset=asset, date=date(2026, 11, 1), value=D("9100"))
+        self.sign_in()
+        url = reverse("investments:bulk_valuation")
+        form = self.client.get(url).context["form"]
+        self.assertEqual(form[f"quantity_{asset.pk}"].value(), "100.5")
+        self.assertNotIn(f"quantity_{savings.pk}", form.fields)
+        self.client.post(url, {
+            "date": "2026-12-01", f"asset_{asset.pk}": "10000", f"quantity_{asset.pk}": "100.5",
+        })
+        self.assertEqual(Valuation.objects.get(asset=asset, date=date(2026, 12, 1)).quantity, D("100.5"))
+        self.assertEqual(Portfolio(self.user, TODAY).totals().holding.change, D("1960"))
+
     def test_institution_with_depots_cannot_be_deleted(self):
         asset = self.asset()
         self.sign_in()

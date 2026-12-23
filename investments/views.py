@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, OuterRef, Subquery
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -325,8 +325,9 @@ def transaction_delete(request, pk):
 @login_required
 @require_http_methods(EDIT_METHODS)
 def bulk_valuation(request):
+    known_quantities = Valuation.objects.filter(asset=OuterRef("pk"), quantity__isnull=False).order_by("-date", "-pk")
     assets = access.assets(request.user).filter(closed_on__isnull=True, account__closed_on__isnull=True).annotate(
-        last_date=Max("valuations__date"))
+        last_date=Max("valuations__date"), last_quantity=Subquery(known_quantities.values("quantity")[:1]))
     form = BulkValuationForm(request.POST or None, assets=assets)
     if request.method == "POST" and form.is_valid():
         entered = form.entered()
@@ -335,9 +336,9 @@ def bulk_valuation(request):
         else:
             day, source = form.cleaned_data["date"], form.cleaned_data["source"]
             with transaction.atomic():
-                for asset, value in entered:
+                for asset, value, quantity in entered:
                     Valuation.objects.update_or_create(asset=asset, date=day,
-                                                       defaults={"value": value, "source": source, "quantity": None})
+                                                       defaults={"value": value, "source": source, "quantity": quantity})
             messages.success(request, f"{len(entered)} Stichtagswerte zum {day:%d.%m.%Y} gespeichert.")
             return redirect(OVERVIEW)
     return render(request, "investments/bulk_valuation.html", {"form": form})
