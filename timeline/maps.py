@@ -1,4 +1,5 @@
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from math import asin, cos, radians, sin, sqrt
 from datetime import time, timedelta
 from itertools import groupby
 
@@ -167,14 +168,59 @@ def _exclude_covered_points(segments, coverage):
             yield part
 
 
+def _plausible_link(a, b, seconds):
+    """Reject GPS jitter and implausible jumps between sparse measurements."""
+    lat, lon = map(radians, a)
+    lat2, lon2 = map(radians, b)
+    h = sin((lat2 - lat) / 2) ** 2 + cos(lat) * cos(lat2) * sin((lon2 - lon) / 2) ** 2
+    meters = 12_742_000 * asin(sqrt(min(1, h)))
+    return 50 <= meters <= 50 * seconds
+
+
+@sensitive_variables()
+def _connections(owner, day, google, coverage, tracks, health):
+    """Connect only the outside of each merged GPS interval to nearby Google samples."""
+    if not coverage:
+        return []
+    endpoints = {stamp: xy for source in (tracks, health) for line in source
+                 for stamp, xy in (line[0], line[-1])}
+    # Raw positions may be the only observations on the way to a recording.
+    raw = TimelinePoint.objects.filter(
+        record__owner=owner, record__kind="position", record__local_start=day,
+        observed_at__isnull=False,
+    ).order_by("observed_at", "pk").values_list("observed_at", "latitude", "longitude")
+    points = {stamp: [lat, lon] for stamp, lat, lon in raw[:DAY_POINT_LIMIT]}
+    points.update((p.observed_at, [p.latitude, p.longitude])
+                  for line in google for p in line if p.observed_at is not None)
+    times = sorted(points)
+    links = []
+    for i, (start, end) in enumerate(coverage):
+        for stamp, step, index in ((start, -1, bisect_left(times, start) - 1),
+                                   (end, 1, bisect_right(times, end))):
+            if not 0 <= index < len(times):
+                continue
+            other = times[index]
+            if step < 0 and i and other <= coverage[i - 1][1]:
+                continue
+            if step > 0 and i + 1 < len(coverage) and other >= coverage[i + 1][0]:
+                continue
+            seconds = abs((stamp - other).total_seconds())
+            a, b = endpoints[stamp], points[other]
+            if seconds <= 1800 and _plausible_link(a, b, seconds):
+                links.append([b, a] if step < 0 else [a, b])
+    return links
+
+
 @sensitive_variables()
 def mixed_day_map(owner, day):
     """Overlay independently recorded routes and keep Google points outside their spans."""
     google, google_limited = _day_point_segments(owner, day)
     tracks, tracks_limited = timed_track_segments(owner, day)
     health, health_limited = timed_health_segments(owner, day)
+    coverage = _coverage(tracks, health)
     sources = (
-        ("google", "Google-Zeitachse", _coordinates(_exclude_covered_points(google, _coverage(tracks, health)))),
+        ("google", "Google-Zeitachse", _coordinates(_exclude_covered_points(google, coverage))),
+        ("connection", "Ungefähre Verbindung", _connections(owner, day, google, coverage, tracks, health)),
         ("tracks", "Tracks", [[point for _, point in segment] for segment in tracks]),
         ("health", "Google Health", [[point for _, point in segment] for segment in health]),
     )

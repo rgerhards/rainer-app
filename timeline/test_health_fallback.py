@@ -109,11 +109,38 @@ class HealthFallbackTests(TestCase):
         then = self.point((49, 9), "2026-01-03T23:01:00Z")
         after = self.point((50, 9), "2026-01-04T00:01:00Z")
         final = self.point((51, 9), "2026-01-04T01:01:00Z")
-        self.workout(f"<Track>{before}{then}<Trackpoint/>{after}</Track><Track>{final}</Track>")
+        self.workout(
+            f"<Track>{before}{then}<Trackpoint/>{after}</Track><Track>{final}</Track>",
+            start="2026-01-03T22:58:00Z", end="2026-01-04T01:02:00Z",
+        )
         self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
         following_day = date(2026, 1, 4)
         self.assertEqual(health_segments(self.user, following_day), ([[[49, 9]], [[50, 9]], [[51, 9]]], False))
         self.assertEqual(latest_health_day(self.user), following_day)
+
+    def test_single_day_neighbors_do_not_use_the_route_byte_budget(self):
+        requested = self.workout(f"<Track>{self.point((48, 9))}</Track>")
+        self.workout(f"<Track>{self.point((49, 9))}</Track>", day=date(2026, 1, 2))
+        self.workout(f"<Track>{self.point((50, 9))}</Track>", day=date(2026, 1, 4))
+
+        with patch("timeline.health_fallback.ENCRYPTED_BYTES_LIMIT", len(requested.encrypted_tcx)):
+            self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
+
+    def test_uncertain_neighbor_routes_still_use_the_route_byte_budget(self):
+        previous_day = date(2026, 1, 2)
+        point = self.point((48, 9), f"{self.day}T00:01:00Z")
+        for start, end in (
+            ("2026-01-02T22:58:00Z", "2026-01-03T00:02:00Z"),
+            ("invalid", "2026-01-02T22:59:00Z"),
+        ):
+            with self.subTest(start=start, end=end):
+                route = self.workout(f"<Track>{point}</Track>", day=previous_day, start=start, end=end)
+                try:
+                    self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
+                    with patch("timeline.health_fallback.ENCRYPTED_BYTES_LIMIT", len(route.encrypted_tcx) - 1):
+                        self.assertEqual(health_segments(self.user, self.day), ([], True))
+                finally:
+                    route.delete()
 
     def test_untimed_points_are_drawable_only_for_single_day_workouts(self):
         self.workout(f"<Track>{self.point((48, 9))}{self.point((49, 9))}</Track>")

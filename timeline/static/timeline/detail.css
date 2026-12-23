@@ -30,6 +30,7 @@
 }
 
 .timeline-source-google::before { border-block-start: 4px solid #235ba8; }
+.timeline-source-connection::before { border-block-start: 4px dotted #235ba8; }
 .timeline-source-tracks::before { border-block-start: 4px solid var(--route-tracks, #12735b); }
 .timeline-source-health::before { border-block-start: 4px dashed var(--route-health, #7145a0); }
 
