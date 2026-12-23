@@ -1,0 +1,63 @@
+<section class="card" id="messungen" aria-labelledby="measurements-heading">
+  <h2 id="measurements-heading">Messdauer &amp; Akku</h2>
+  {% if measurements.summary.count %}
+    {% with stats=measurements.summary page=measurements.page %}
+      <h3>Periodische Standortmessungen</h3>
+      <dl class="timeline-measurement-summary">
+        <div><dt>Versuche</dt><dd>{{ stats.periodic_count }}</dd></div>
+        <div>
+          <dt>Mittlere Dauer</dt>
+          <dd>{% if stats.periodic_average_s is not None %}{{ stats.periodic_average_s|floatformat:"-2" }} s{% else %}—{% endif %}</dd>
+        </div>
+        <div><dt>Zeitlimits erreicht</dt><dd>{{ stats.periodic_timeouts }}</dd></div>
+      </dl>
+      {% if stats.live_count %}
+        <h3>GPS live</h3>
+        <dl class="timeline-measurement-summary">
+          <div><dt>Erste Fixes</dt><dd>{{ stats.live_first_fixes }}</dd></div>
+          <div><dt>Abstände zwischen Live-Messungen</dt><dd>{{ stats.live_fix_intervals }}</dd></div>
+          <div><dt>Aufzeichnungsenden</dt><dd>{{ stats.live_ends }}</dd></div>
+        </dl>
+        <p>Die Dauer beim ersten Fix ist die Suchzeit. Bei weiteren Fixes zählt die Zeit seit der letzten protokollierten Live-Messung. Beim Ende zählt die Restzeit seit der letzten Live-Messung oder seit dem Start.</p>
+      {% endif %}
+      <h3>Akku des Geräts</h3>
+      <p>Die Werte zeigen den Akkustand des gesamten Geräts.</p>
+      {% if stats.first_battery is not None or stats.plugged_count or stats.unplugged_count %}
+        <dl class="timeline-measurement-summary">
+          <div><dt>Erster Akkustand</dt><dd>{% if stats.first_battery is not None %}{{ stats.first_battery }} %{% else %}—{% endif %}</dd></div>
+          <div><dt>Letzter Akkustand</dt><dd>{% if stats.last_battery is not None %}{{ stats.last_battery }} %{% else %}—{% endif %}</dd></div>
+          <div><dt>Messungen am Strom</dt><dd>{{ stats.plugged_count }}</dd></div>
+          <div><dt>Messungen ohne Stromanschluss</dt><dd>{{ stats.unplugged_count }}</dd></div>
+        </dl>
+      {% else %}
+        <p>Für diesen Tag wurden keine Akkustände oder Ladeinformationen gemeldet.</p>
+      {% endif %}
+      <h3>Einzelne Messungen</h3>
+      <ul class="timeline-measurement-list" role="list">
+        {% for measurement in page %}
+          <li>
+            <strong><time datetime="{{ measurement.recorded_at|date:'c' }}">{{ measurement.recorded_at|date:"H:i:s T" }}</time></strong>
+            <span>· {% if measurement.mode == "live" %}GPS live{% else %}Periodisch{% endif %} · {{ measurement.result_label }}</span>
+            <dl class="timeline-measurement-fields">
+              <div><dt>{{ measurement.duration_label }}</dt><dd>{{ measurement.duration_s|floatformat:"-3" }} s</dd></div>
+              <div><dt>Akku</dt><dd>{% if measurement.battery is not None %}{{ measurement.battery }} %{% else %}—{% endif %}</dd></div>
+              <div><dt>Am Strom</dt><dd>{{ measurement.plugged|yesno:"Ja,Nein,—" }}</dd></div>
+              <div><dt>Genauigkeit</dt><dd>{% if measurement.accuracy is not None %}{{ measurement.accuracy|floatformat:"-1" }} m{% else %}—{% endif %}</dd></div>
+              <div><dt>Intervall</dt><dd>{% if measurement.interval_s > 0 %}{{ measurement.interval_s }} s{% else %}—{% endif %}</dd></div>
+              <div><dt>Zielgenauigkeit</dt><dd>{% if measurement.target_m > 0 %}{{ measurement.target_m }} m{% else %}—{% endif %}</dd></div>
+            </dl>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if page.has_other_pages %}
+        <nav class="timeline-measurement-pagination" aria-label="Seiten der Messungen">
+          {% if page.has_previous %}<a class="button secondary" href="?tag={{ day|date:'Y-m-d' }}&amp;messseite={{ page.previous_page_number }}#messungen" rel="prev">Vorige Seite</a>{% endif %}
+          <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a class="button secondary" href="?tag={{ day|date:'Y-m-d' }}&amp;messseite={{ page.next_page_number }}#messungen" rel="next">Nächste Seite</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% endwith %}
+  {% else %}
+    <p>Für diesen Tag liegen keine Messdaten zu Dauer und Akku vor.</p>
+  {% endif %}
+</section>

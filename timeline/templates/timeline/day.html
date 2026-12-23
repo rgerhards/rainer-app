@@ -36,6 +36,9 @@
       <button class="button secondary" type="submit">Monat öffnen</button>
     </form>
   </div>
+  {% if measurements.summary.count %}
+    <p><a class="button secondary" href="#messungen">Messdauer &amp; Akku</a></p>
+  {% endif %}
   {% if map_segments %}
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
       {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
@@ -89,4 +92,7 @@
   {% endif %}
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
+{% if measurements %}
+  {% include "timeline/measurements.html" with measurements=measurements day=day only %}
+{% endif %}
 {% endblock %}

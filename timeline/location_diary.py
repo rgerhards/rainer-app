@@ -127,7 +127,7 @@ def diary_map(owner, day):
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     summary = {
         "key": "diary",
-        "label": "Standorttagebuch",
+        "label": "Android · Standorttagebuch",
         "segments": len(segments),
         "excluded": excluded,
         "points": [

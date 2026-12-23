@@ -1,0 +1,96 @@
+from datetime import date, datetime, timedelta, timezone
+from unittest import skipUnless
+from uuid import uuid4
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+
+DAY = date(2026, 3, 29)
+START = datetime(2026, 3, 28, 23, tzinfo=timezone.utc)
+END = datetime(2026, 3, 29, 22, tzinfo=timezone.utc)
+
+
+@skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+class LocationMeasurementDayTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.user = users.create_user(username="measurement-owner")
+        cls.account = Account.objects.create(user=cls.user)
+        cls.other = Account.objects.create(user=users.create_user(username="other-measurement-owner"))
+
+    def setUp(self):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        self.url = reverse("timeline:overview")
+
+    def measurement(self, recorded_at, **fields):
+        defaults = {
+            "account": self.account, "measurement_id": uuid4(), "session_id": uuid4(),
+            "recorded_at": recorded_at, "duration_ms": 1500, "mode": "periodic",
+            "result": "fix", "interval_s": 300, "target_m": 20,
+        }
+        return apps.get_model("lunch", "LocationMeasurement").objects.create(**(defaults | fields))
+
+    def test_selected_day_partitions_modes_at_local_midnight_and_scopes_owner(self):
+        self.measurement(START - timedelta(seconds=1), battery=100)
+        self.measurement(START, battery=90, plugged=False)
+        self.measurement(START + timedelta(seconds=1), duration_ms=3500, result="timeout")
+        for minutes, result in enumerate(("first_fix", "fix", "cancelled"), start=1):
+            self.measurement(START + timedelta(minutes=minutes), mode="live", result=result)
+        self.measurement(END - timedelta(seconds=1), battery=0, plugged=True, mode="live")
+        self.measurement(END, battery=70)
+        self.measurement(START, account=self.other, battery=88, result="timeout")
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        data = response.context["measurements"]
+        summary = data["summary"]
+        self.assertEqual(len(data["page"]), 6)
+        self.assertEqual(summary["periodic_count"], 2)
+        self.assertEqual(summary["periodic_average_s"], 2.5)
+        self.assertEqual(summary["periodic_timeouts"], 1)
+        self.assertEqual(summary["live_count"], 4)
+        self.assertEqual(summary["live_first_fixes"], 1)
+        self.assertEqual(summary["live_fix_intervals"], 2)
+        self.assertEqual(summary["live_ends"], 1)
+        self.assertEqual(summary["first_battery"], 90)
+        self.assertEqual(summary["last_battery"], 0)
+        self.assertEqual(summary["plugged_count"], 1)
+        self.assertEqual(summary["unplugged_count"], 1)
+        self.assertContains(response, 'href="#messungen"')
+        self.assertContains(response, "Zeit bis zum ersten Fix")
+        self.assertContains(response, "Seit letzter Live-Messung")
+        self.assertContains(response, "Restzeit bis zum Ende")
+        self.assertNotContains(response, "88 %")
+
+    def test_measurement_only_day_defaults_for_current_account_and_empty_day_is_explained(self):
+        self.measurement(END)
+        self.measurement(END + timedelta(days=1), account=self.other)
+        response = self.client.get(self.url)
+        self.assertEqual(response.context["day"], date(2026, 3, 30))
+        self.assertEqual(response.context["map_segments"], [])
+        self.assertContains(response, 'id="messungen"')
+        self.assertContains(response, "Für diesen Tag wurden keine Akkustände")
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Für diesen Tag liegen keine Messdaten")
+        self.assertNotContains(response, 'href="#messungen"')
+
+    def test_pagination_keeps_the_date_and_summary_covers_the_entire_day(self):
+        for index in range(51):
+            self.measurement(START + timedelta(seconds=index))
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertEqual(len(response.context["measurements"]["page"]), 50)
+        self.assertContains(response, "?tag=2026-03-29&amp;messseite=2#messungen")
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat(), "messseite": 2})
+        data = response.context["measurements"]
+        self.assertEqual(len(data["page"]), 1)
+        self.assertEqual(data["summary"]["periodic_count"], 51)

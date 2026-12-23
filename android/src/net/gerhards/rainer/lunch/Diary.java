@@ -31,11 +31,15 @@ final class Diary {
         if (store.paired() && (store.queued()>0 || store.measurements()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
-    static void live(Context c, Location fix, long durationMs, boolean first) {
-        if (!liveScreen) return;
+    static boolean live(Context c, Location fix, long durationMs, boolean first) {
+        if (!liveScreen) return false;
         int target=prefs(c).getInt("accuracy",20);
         boolean keep=fix.hasAccuracy() && fix.getAccuracy()>0 && fix.getAccuracy()<=target && due(fix);
+        // A continuous listener is one active request. Avoid a disk write per
+        // second for unchanged or inaccurate fixes. Keep the whole elapsed interval.
+        if (!first && !keep) return false;
         save(c,fix,keep,durationMs,"live",first?"first_fix":"fix",1,target);
+        return true;
     }
 
     static void liveEnd(Context c, long durationMs) {

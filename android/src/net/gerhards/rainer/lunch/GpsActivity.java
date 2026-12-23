@@ -55,9 +55,10 @@ public final class GpsActivity extends Activity {
             if (record) {
                 long now = SystemClock.elapsedRealtime();
                 long durationMs = now - lastLiveCallback;
-                lastLiveCallback = now;
-                Diary.live(GpsActivity.this, location, durationMs,firstLiveCallback);
-                firstLiveCallback=false;
+                if (Diary.live(GpsActivity.this, location, durationMs, firstLiveCallback)) {
+                    lastLiveCallback=now;
+                    firstLiveCallback=false;
+                }
             }
             if (fix == null || location.getElapsedRealtimeNanos() >= fix.getElapsedRealtimeNanos()) {
                 fix = location;

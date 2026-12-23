@@ -108,6 +108,41 @@ class LocationDiaryMapTests(TestCase):
         self.assertEqual([gap["connected"] for gap in diary["gaps"]], [True, True, False])
         self.assertEqual(diary["stays"], [])
 
+    def test_mobile_sync_adds_android_source_only_for_actual_points(self):
+        self.sign_in()
+        code = self.client.post(reverse("lunch:mobile_manage"), secure=True).context["pairing_code"]
+        token = self.client.post(
+            reverse("lunch:mobile_pair"), {"code": code}, content_type="application/json", secure=True,
+        ).json()["token"]
+        recording = str(uuid.uuid4())
+        point = {
+            "id": str(uuid.uuid4()), "session": recording, "lat": 49.0, "lon": 9.0,
+            "accuracy": 8, "time": int(datetime(2026, 3, 29, 10, tzinfo=timezone.utc).timestamp()*1000),
+        }
+        fix = {
+            "id": str(uuid.uuid4()), "session": recording, "point": point["id"],
+            "time": point["time"], "duration_ms": 3200, "battery": 81, "plugged": False,
+            "mode": "live", "result": "first_fix", "accuracy": 8, "target_m": 20, "interval_s": 1,
+        }
+        failed = dict(fix, id=str(uuid.uuid4()), mode="periodic", result="timeout",
+                      duration_ms=40000, point=None, accuracy=None, interval_s=300)
+
+        def upload(name, payload):
+            return self.client.post(
+                reverse("lunch:mobile_" + name), payload, content_type="application/json",
+                headers={"Authorization": "Bearer " + token}, secure=True,
+            ).json()
+
+        self.assertEqual(upload("measurements", {"measurements": [fix, failed]}),
+                         {"measurement_ids": [fix["id"], failed["id"]]})
+        self.assertEqual(diary_map(self.owner, DAY)[0], [])
+        self.assertEqual(upload("diary", {"diary": [point]}), {"diary_ids": [point["id"]]})
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "Android · Standorttagebuch")
+        self.assertContains(response, "Messdauer")
+        self.assertEqual(response.context["map_segments"], [[[49, 9]]])
+        self.assertEqual(diary_map(self.other.user, DAY)[0], [])
+
     def test_stationary_samples_tolerate_delayed_fixes(self):
         for stamp in ("10:00:00", "10:15:25", "10:31:00"):
             self.sample(f"2026-03-29T{stamp}+02:00")

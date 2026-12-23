@@ -98,3 +98,40 @@
   outline: 2px solid #b64c19;
   outline-offset: -3px;
 }
+
+.timeline-measurement-summary,
+.timeline-measurement-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.75rem 1rem;
+  margin-block: 0.5rem;
+}
+
+.timeline-measurement-summary > div,
+.timeline-measurement-fields > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline-measurement-summary dd,
+.timeline-measurement-fields dd {
+  margin-inline-start: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-measurement-list {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.timeline-measurement-list > li {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.75rem;
+}
+
+.timeline-measurement-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
