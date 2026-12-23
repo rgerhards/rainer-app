@@ -88,23 +88,32 @@ def _single_day_start(cipher, summary):
 
 
 @sensitive_variables()
-def _timed_routes(routes, cipher):
+def _timed_routes(routes, cipher, *, target_day=None):
     from health.google import HealthError
     from health.tcx import parse_tcx
 
     remaining = ENCRYPTED_BYTES_LIMIT
     for index, (day, ciphertext, summary) in enumerate(islice(routes, ROUTE_LIMIT + 1)):
-        if index == ROUTE_LIMIT or len(ciphertext) > remaining:
+        if index == ROUTE_LIMIT:
+            yield day, [], True
+            return
+        start = _single_day_start(cipher, summary) if target_day is not None else None
+        if start is not None and _local_route_day(start) != target_day:
+            continue
+        if len(ciphertext) > remaining:
             yield day, [], True
             return
         remaining -= len(ciphertext)
         try:
             content = cipher.decrypt(bytes(ciphertext))
             tracks = parse_tcx(content, include_times=True)
-            if not tracks and (start := _single_day_start(cipher, summary)) is not None:
+            if not tracks:
                 # Older exports sometimes lack point times. Only use them
                 # when the archived interval puts the whole workout on one day.
-                tracks = [[(start, point) for point in track] for track in parse_tcx(content)]
+                if target_day is None:
+                    start = _single_day_start(cipher, summary)
+                if start is not None:
+                    tracks = [[(start, point) for point in track] for track in parse_tcx(content)]
             yield day, tracks, False
         except (InvalidToken, HealthError):
             yield day, [], True
@@ -151,7 +160,7 @@ def timed_health_segments(owner, day):
     blobs = _route_blobs(routes, _keyed_days(first, last, key))
     dated_segments = []
     limited = False
-    for _, tracks, truncated in _timed_routes(blobs, cipher):
+    for _, tracks, truncated in _timed_routes(blobs, cipher, target_day=day):
         dated_segments.extend(_points_on_day(tracks, day))
         limited |= truncated
     dated_segments.sort(key=lambda segment: segment[0][0])

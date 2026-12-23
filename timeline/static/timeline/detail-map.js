@@ -23,6 +23,7 @@
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
   const styles = {
+    connection: {color: "#235ba8", dashArray: "3 7"},
     tracks: {color: "#12735b"},
     health: {color: "#7145a0", dashArray: "7 7"},
   };

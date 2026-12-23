@@ -78,3 +78,38 @@ class MixedDayMapTests(TestCase):
 
         segments, _, _ = mixed_day_map(self.owner, DAY)
         self.assertEqual(segments, [[[40, 9]], [[41, 9]], [[43, 9]], [[60, 9], [61, 9]]])
+
+    @patch("timeline.maps.timed_track_segments", return_value=([], False))
+    @patch("timeline.maps.timed_health_segments")
+    def test_connections_use_raw_approach_and_first_uncovered_return_point(self, health, tracks):
+        self.google_path([20, 29, 30])
+        for point in TimelinePoint.objects.all():
+            point.latitude = 49.95 if point.ordinal else 50
+            point.save()
+        position = TimelineRecord.objects.create(
+            owner=self.owner, kind="position", local_start=DAY, sha256="p" * 64,
+        )
+        TimelinePoint.objects.create(record=position, ordinal=0, observed_at=_time(1), latitude=49.95, longitude=9)
+        stranger = get_user_model().objects.create_user("other-route")
+        foreign = TimelineRecord.objects.create(owner=stranger, kind="position", local_start=DAY, sha256="x" * 64)
+        TimelinePoint.objects.create(record=foreign, ordinal=0, observed_at=_time(9), latitude=50, longitude=9)
+        health.return_value = ([[(_time(10), [50, 9]), (_time(21), [50.001, 9])]], False)
+        segments, limited, legend = mixed_day_map(self.owner, DAY)
+        self.assertFalse(limited)
+        self.assertEqual([s["key"] for s in legend], ["google", "connection", "health"])
+        self.assertEqual(segments[1:3], [
+            [[49.95, 9], [50, 9]], [[50.001, 9], [49.95, 9]],
+        ])
+        self.assertEqual(len(segments), 4)
+
+    @patch("timeline.maps.timed_health_segments", return_value=([], False))
+    @patch("timeline.maps.timed_track_segments")
+    def test_no_link_across_another_track_or_long_gap(self, tracks, health):
+        self.google_path([0])
+        tracks.return_value = ([
+            [(_time(5), [40, 9]), (_time(10), [40.01, 9])],
+            [(_time(15), [40.02, 9]), (_time(20), [40.03, 9])],
+        ], False)
+        self.assertNotIn("connection", [s["key"] for s in mixed_day_map(self.owner, DAY)[2]])
+        tracks.return_value = ([[(_time(35), [40.02, 9]), (_time(40), [40.03, 9])]], False)
+        self.assertNotIn("connection", [s["key"] for s in mixed_day_map(self.owner, DAY)[2]])
