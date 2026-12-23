@@ -66,6 +66,7 @@ class VacationPhoto(models.Model):
     image = models.BinaryField()
     original_image = models.BinaryField()
     checksum = models.CharField(max_length=64)
+    is_cover = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["slot"]
@@ -73,6 +74,7 @@ class VacationPhoto(models.Model):
             models.CheckConstraint(condition=Q(slot__range=(1, 3)), name="vacation_photo_valid_slot"),
             models.UniqueConstraint(fields=["vacation", "slot"], name="vacation_photo_unique_slot"),
             models.UniqueConstraint(fields=["vacation", "checksum"], name="vacation_photo_unique_checksum"),
+            models.UniqueConstraint(fields=["vacation"], condition=Q(is_cover=True), name="vacation_photo_unique_cover"),
         ]
 
 

@@ -41,6 +41,10 @@
             {% for vacation in group.list %}
               <li id="reise-{{ vacation.pk }}">
                 <a class="vacation-entry" href="{% url 'vacations:detail' vacation.pk %}">
+                  {% if vacation.cover_photo_id %}
+                    <img class="vacation-cover" src="{% url 'vacations:photo' vacation.pk vacation.cover_photo_id %}"
+                         width="120" height="90" loading="lazy" alt="">
+                  {% endif %}
                   <span>
                     <strong>{{ vacation.destination|default:"Quellabschnitt ohne Titel" }}</strong>
                     {% if vacation.start_date and vacation.end_date %}

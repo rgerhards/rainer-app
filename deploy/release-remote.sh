@@ -156,29 +156,47 @@ docker build --label "org.opencontainers.image.revision=$rev" -q -t "local/raine
 manage() { docker compose run --rm -T --no-deps --label traefik.enable=false app python manage.py "$@"; }
 manage check
 if [[ $mode == apply ]]; then manage migrate --check; else manage migrate --plan; fi
-saved=$(mktemp -d backups/release-XXXXXXXX)
-docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/database.partial"
-docker exec -i rainerapp-db-1 pg_restore -l < "$saved/database.partial" >/dev/null
-docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/database.partial"
-mv -- "$saved/database.partial" "$saved/database.dump"
-# Only rotate complete release dumps. Never follow links or remove sidecars.
-find backups -regextype posix-extended -maxdepth 2 -type f \
-    -regex 'backups/release-[A-Za-z0-9]{8}/database[.]dump' \
-    ! -path "$saved/database.dump" -printf '%T@ %p\n' | sort -nr > "$ctx/.previous-dumps"
-kept=0
-while read -r timestamp dump; do
-    if (( ! kept )); then
-        if docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$dump"; then
-            kept=1
+release_dumps() {
+    # Never follow links or match sidecars.
+    find backups -regextype posix-extended -maxdepth 2 -type f \
+        -regex 'backups/release-[A-Za-z0-9]{8}/database[.]dump' "$@" \
+        -printf '%T@ %p\n' | sort -nr
+}
+reuse_backup=0
+if [[ $mode == apply && -d backups && ! -L backups ]]; then
+    release_dumps -size +0c > "$ctx/.available-dumps"
+    mapfile -t available_dumps < "$ctx/.available-dumps"
+    if (( ${#available_dumps[@]} >= 2 )); then
+        read -r timestamp latest_dump <<< "${available_dumps[0]}"
+        age=$(( $(date +%s) - ${timestamp%%.*} ))
+        if (( age >= 0 && age <= 86400 )); then
+            echo "Skipping new release backup and rotation: two complete dumps available, newest $latest_dump (${age}s old)"
+            reuse_backup=1
+        fi
+    fi
+fi
+if (( ! reuse_backup )); then
+    saved=$(mktemp -d backups/release-XXXXXXXX)
+    docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/database.partial"
+    docker exec -i rainerapp-db-1 pg_restore -l < "$saved/database.partial" >/dev/null
+    docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/database.partial"
+    mv -- "$saved/database.partial" "$saved/database.dump"
+    release_dumps ! -path "$saved/database.dump" > "$ctx/.previous-dumps"
+    kept=0
+    while read -r timestamp dump; do
+        if (( ! kept )); then
+            if docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$dump"; then
+                kept=1
+                continue
+            fi
+            echo "Unreadable backup retained: $dump"
             continue
         fi
-        echo "Unreadable backup retained: $dump"
-        continue
-    fi
-    rm -- "$dump"
-    rmdir --ignore-fail-on-non-empty -- "${dump%/*}"
-done < "$ctx/.previous-dumps"
-echo "Backup readable (not a restore test): $saved"
+        rm -- "$dump"
+        rmdir --ignore-fail-on-non-empty -- "${dump%/*}"
+    done < "$ctx/.previous-dumps"
+    echo "Backup readable (not a restore test): $saved"
+fi
 echo ready >&3
 read -rt 90 answer <&4
 test "$answer" = activate

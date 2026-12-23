@@ -19,6 +19,7 @@ class Track(models.Model):
     route_sample = models.JSONField(default=list, blank=True)
     distance_m = models.PositiveBigIntegerField()
     duration_s = models.PositiveBigIntegerField(null=True, blank=True)
+    moving_time_s = models.PositiveBigIntegerField(null=True, blank=True)
     ascent_m = models.PositiveIntegerField(null=True, blank=True)
     descent_m = models.PositiveIntegerField(null=True, blank=True)
     max_speed_kmh = models.FloatField(null=True, blank=True)

@@ -3,7 +3,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("tracks", "0003_group_tracks_and_mark_automatic_assignments")]
+    dependencies = [("tracks", "0005_track_moving_time_s")]
 
     operations = [
         migrations.CreateModel(

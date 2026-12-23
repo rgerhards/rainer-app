@@ -110,6 +110,9 @@
   <dl class="track-metrics">
     <div><dt>Streckenlänge</dt><dd>{% if track.valid_point_count >= 2 %}{{ distance_km|floatformat:2 }} km{% else %}—{% endif %}</dd></div>
     <div><dt>Zeitspanne</dt><dd>{% if duration %}{{ duration.0 }} h {{ duration.1 }} min{% else %}—{% endif %}</dd></div>
+    {% if moving_time %}
+      <div><dt>Zeit in Bewegung{% if marker %} (Originalstrecke){% endif %}</dt><dd>{{ moving_time.0 }} h {{ moving_time.1 }} min</dd></div>
+    {% endif %}
     <div><dt>Aufstieg / Abstieg</dt><dd>{% if track.ascent_m is not None %}{{ track.ascent_m }} / {{ track.descent_m }} m{% else %}—{% endif %}</dd></div>
     <div><dt>Höchste berechnete Geschwindigkeit</dt><dd>{% if track.max_speed_kmh is not None %}{{ track.max_speed_kmh|floatformat:1 }} km/h{% else %}—{% endif %}</dd></div>
     <div><dt>Gültige Koordinaten</dt><dd>{{ track.valid_point_count }} von {{ track.point_count }} Punkten</dd></div>

@@ -113,6 +113,7 @@ def detail(request, pk):
         "time_form": time_form,
         "has_point_times": any(point["time"] is not None for segment in original_segments for point in segment),
         "duration": divmod(track.duration_s // 60, 60) if track.duration_s is not None else None,
+        "moving_time": divmod(track.moving_time_s // 60, 60) if track.moving_time_s is not None else None,
         "issues": [(ISSUE_LABELS.get(code, code), issue) for code, issue in track.quality_issues.items()],
         "same_track": same_track[:10],
         "overlaps": overlaps,

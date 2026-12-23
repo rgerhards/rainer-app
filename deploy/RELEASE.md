@@ -111,9 +111,16 @@ derselben Sperre. Das Skript verändert nur die Image-Version im Compose-Betrieb
 Der Treiber überprüft den vollständigen Live-Commit und seine Abstammung
 unter exklusivem flock auf `/run/lock/rainerapp-bars-deploy.lock`.
 Bei gleichem Stand erfolgt kein Neustart. Für ein neues Release baut er aus
-git archive, prüft Django, legt eine geschützte Sicherung unter backups/release-*
-an und liest das Archiv vollständig mit pg_restore. Das prüft Lesbarkeit,
-keinen echten Restore. Direkt vor der Aktivierung prüft er origin/main erneut.
+git archive und prüft Django. Bei normalem `--apply` kann er nach erfolgreichem
+`migrate --check` vorhandene Release-Sicherungen weiterverwenden. Dazu müssen
+mindestens zwei vollständige, nicht leere reguläre Dateien
+`backups/release-XXXXXXXX/database.dump` ohne Symlinks vorhanden sein.
+Die jüngste darf höchstens 24 Stunden alt sein. In diesem Fall protokolliert
+das Skript den jüngsten verwendeten Dump und überspringt Sicherung und Rotation.
+In allen anderen Fällen und vor jeder Aktivierung mit `--additive-migrations`
+erstellt es eine geschützte Sicherung, liest das Archiv vollständig mit
+`pg_restore` und benennt es erst danach in `database.dump` um.
+Direkt vor der Aktivierung prüft es origin/main erneut.
 Während des Wechsels bedient eine temporäre Webinstanz des alten Images die
 Anfragen. Der Worker bleibt einfach vorhanden. Geprüft werden beide Container,
 HTTPS-Anmeldung, Zugriffsschutz, APK-Prüfsumme und statische Dateien.
