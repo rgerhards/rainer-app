@@ -15,17 +15,30 @@ final class Diary {
     private static Location anchor;
     private static boolean liveScreen;
 
-    static void screen(boolean active) { liveScreen = active; }
+    static void screen(Context c, boolean active) {
+        liveScreen = active;
+        if (Tracking.until(c)==0) {
+            if (active) begin(c);
+            else battery(c);
+        }
+        if (!active) flush(c);
+    }
+
+    static void flush(Context c) {
+        Store store = new Store(c);
+        if (store.paired() && store.queued()>0) SyncJob.schedule(c);
+    }
 
     static void live(Context c, Location fix) {
-        if (Tracking.until(c) == 0 || !fix.hasAccuracy() || fix.getAccuracy()<=0
+        if (!liveScreen || !fix.hasAccuracy() || fix.getAccuracy()<=0
                 || fix.getAccuracy()>prefs(c).getInt("accuracy",20)) return;
+        if (System.currentTimeMillis()-prefs(c).getLong("batteryAt",0)>=60000L) battery(c);
         if (moved(fix)) save(c,fix);
     }
 
     private static boolean moved(Location fix) {
         return anchor == null || (fix.getElapsedRealtimeNanos()>anchor.getElapsedRealtimeNanos()
-            && anchor.distanceTo(fix) >= 1f);
+            && anchor.distanceTo(fix) >= Math.max(5f, Math.max(fix.getAccuracy(), Math.min(30f,anchor.getAccuracy()))));
     }
 
     static void begin(Context c) {
@@ -80,7 +93,7 @@ final class Diary {
             }
             rows.put(new JSONArray().put(now).put(Math.round(level*100f/scale))
                 .put(b.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0).put(p.getLong("session",0)));
-            p.edit().putString("battery",rows.toString()).apply();
+            p.edit().putLong("batteryAt",now).putString("battery",rows.toString()).apply();
         } catch (org.json.JSONException invalid) {
             p.edit().remove("battery").apply();
         }

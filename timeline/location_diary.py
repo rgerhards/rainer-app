@@ -121,4 +121,3 @@ def diary_map(owner, day):
         "gaps": [{"start": _clock(before[-1]), "end": _clock(after[0])} for before, after in pairwise(segments)],
     }
     return geometry, len(points) > POINT_LIMIT, summary
-

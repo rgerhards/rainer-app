@@ -176,6 +176,7 @@ final class Store {
                 synchronized (LOCK) { commit(copy(state).put("token",reply.getString("token"))); }
                 message = "";
                 SyncJob.schedule(context);
+                uploadDiary(token);
             } catch (Exception e) {
                 message = e instanceof ApiError ? e.getMessage() : "Kopplung fehlgeschlagen. Verbindung zum Heimnetz prüfen.";
                 throw e;
@@ -235,7 +236,6 @@ final class Store {
                     object(state,"pending").keys().forEachRemaining(dates::add);
                 }
                 for (String date : dates) send(date,token);
-                uploadDiary(token);
                 JSONArray entries = request("daten",null,token).getJSONArray("entries");
                 JSONObject snapshot = new JSONObject();
                 for (int i=0; i<entries.length(); i++) {
@@ -247,6 +247,7 @@ final class Store {
                     commit(copy(state).put("entries",snapshot).put("last",now));
                     message = "";
                 }
+                uploadDiary(token);
             } catch (Exception e) {
                 message = e instanceof ApiError ? e.getMessage() : "Offline · Server nicht erreichbar";
                 throw new IOException(message,e);

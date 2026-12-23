@@ -52,7 +52,7 @@ public final class GpsActivity extends Activity {
     private final LocationListener listener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             if (!listening) return;
-            Diary.live(GpsActivity.this, location);
+            if (record) Diary.live(GpsActivity.this, location);
             if (fix == null || location.getElapsedRealtimeNanos() >= fix.getElapsedRealtimeNanos()) {
                 fix = location;
                 renderPosition();
@@ -94,6 +94,7 @@ public final class GpsActivity extends Activity {
     };
     private LocationManager locations;
     private Location fix;
+    private boolean record;
     private boolean resumed;
     private boolean listening;
     private boolean monitoringSatellites;
@@ -115,6 +116,7 @@ public final class GpsActivity extends Activity {
         super.onCreate(state);
         locations = getSystemService(LocationManager.class);
         askedForPermission = state != null && state.getBoolean("askedForPermission");
+        record = getIntent().getBooleanExtra("record",false);
         buildScreen();
     }
 
@@ -124,7 +126,8 @@ public final class GpsActivity extends Activity {
     }
 
     @Override protected void onResume() {
-        super.onResume(); Diary.screen(true);
+        super.onResume();
+        if (record) Diary.screen(this,true);
         resumed = true;
         startListening();
         renderPosition();
@@ -140,7 +143,8 @@ public final class GpsActivity extends Activity {
         monitoringSatellites = false;
         fix = null;
         satellitesAt = 0L;
-        Diary.screen(false); super.onPause();
+        if (record) Diary.screen(this,false);
+        super.onPause();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
@@ -297,8 +301,7 @@ public final class GpsActivity extends Activity {
         heading(page, "GPS live", 34, 12);
         status = text("", 17, GREEN);
         add(page, status, 5);
-        add(page, text("Bei laufendem Tagebuch zusätzliche Punkte ab 1 m Abstand. "
-                + "GPS-Schwankungen können auch im Stand Punkte erzeugen.", 15, MUTED), 6);
+        add(page, text(record ? "Tagebuch aktiv · ab 5 m, bei ungenauem GPS mehr. Zurück beendet die Live-Aufzeichnung." : "Nur Anzeige · keine zusätzlichen Tagebuchpunkte.", 15, MUTED), 6);
         action = new Button(this);
         action.setAllCaps(false);
         action.setMinHeight(dp(48));

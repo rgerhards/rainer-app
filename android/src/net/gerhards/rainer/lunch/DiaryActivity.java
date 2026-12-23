@@ -68,7 +68,8 @@ public final class DiaryActivity extends Activity {
         });
         setContentView(root);
         label("Standort & Akku",29);
-        action("GPS live · Höhe & Qualität",()->startActivity(new Intent(this,GpsActivity.class)));
+        action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
+        action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
         status = label("",16);
         start = action("",this::duration);
         stop = action("Aufzeichnung beenden",()->{

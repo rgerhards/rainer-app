@@ -400,6 +400,7 @@ public final class Tracking extends Service {
         previous = null;
         nextSample = 0L;
         Diary.battery(this);
+        Diary.flush(this);
     }
 
     @Override public void onDestroy() {
