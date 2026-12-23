@@ -10,7 +10,7 @@ FORMATS = ("JPEG", "PNG", "WEBP")
 ACCEPT = "image/jpeg,image/png,image/webp"
 
 
-def render_jpeg(image, *, max_edge, max_bytes=None):
+def render_jpeg(image, *, max_edge, max_bytes=None, qualities=(88, 82, 75)):
     """Render a correctly oriented, metadata-free JPEG within the requested limits."""
     oriented = ImageOps.exif_transpose(image)
     oriented.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
@@ -23,7 +23,7 @@ def render_jpeg(image, *, max_edge, max_bytes=None):
     rgb.info.clear()
 
     while True:
-        for quality in (88, 82, 75):
+        for quality in qualities:
             output = BytesIO()
             rgb.save(output, format="JPEG", quality=quality, optimize=True)
             if max_bytes is None or output.tell() <= max_bytes:
@@ -36,7 +36,7 @@ def render_jpeg(image, *, max_edge, max_bytes=None):
         )
 
 
-def normalize_photo(uploaded, *, max_edge=2400, max_bytes=None):
+def normalize_photo(uploaded, *, max_edge=2400, max_bytes=None, qualities=(88, 82, 75)):
     """Return original bytes and a resized JPEG without image metadata."""
     if uploaded.size > MAX_UPLOAD_BYTES:
         raise forms.ValidationError("Das Bild darf höchstens 12 MB groß sein.")
@@ -50,6 +50,6 @@ def normalize_photo(uploaded, *, max_edge=2400, max_bytes=None):
             if getattr(image, "is_animated", False):
                 raise forms.ValidationError("Bitte wähle ein einzelnes Bild ohne Animation.")
 
-            return original, render_jpeg(image, max_edge=max_edge, max_bytes=max_bytes)
+            return original, render_jpeg(image, max_edge=max_edge, max_bytes=max_bytes, qualities=qualities)
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise forms.ValidationError("Bitte wähle eine lesbare JPEG-, PNG- oder WebP-Datei.") from error

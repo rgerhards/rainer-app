@@ -55,3 +55,42 @@ class TrackVacationAssignment(models.Model):
     )
     automatic = models.BooleanField(default=False)
     reviewed_at = models.DateTimeField(auto_now=True)
+
+
+class Hike(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    standard_track = models.OneToOneField(Track, on_delete=models.PROTECT, related_name="reference_hike")
+    name = models.CharField("Name", max_length=180)
+    description = models.TextField("Beschreibung", blank=True)
+    variants = models.TextField("Startpunkte und Varianten", blank=True)
+    memories = models.TextField("Erinnerungen und Besonderheiten", blank=True)
+
+    def __str__(self):
+        return self.name
+
+
+class HikeVisit(models.Model):
+    hike = models.ForeignKey(Hike, on_delete=models.CASCADE, related_name="visits")
+    track = models.ForeignKey(Track, null=True, on_delete=models.CASCADE)
+    timeline_day = models.DateField(null=True)
+    confirmed = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["hike", "track"], name="hike_track_once"),
+            models.UniqueConstraint(fields=["hike", "timeline_day"], name="hike_day_once"),
+            models.CheckConstraint(
+                condition=models.Q(track__isnull=False, timeline_day__isnull=True)
+                | models.Q(track__isnull=True, timeline_day__isnull=False),
+                name="hike_one_source",
+            ),
+        ]
+
+
+class HikePhoto(models.Model):
+    hike = models.ForeignKey(Hike, on_delete=models.CASCADE, related_name="photos")
+    image = models.BinaryField()
+
+    class Meta:
+        ordering = ["pk"]

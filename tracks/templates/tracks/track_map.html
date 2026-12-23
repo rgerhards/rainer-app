@@ -1,0 +1,38 @@
+<section class="card track-section" aria-labelledby="track-map-heading">
+  <h2 id="track-map-heading">{{ map_heading|default:"Streckenkarte" }}</h2>
+  {% if editor_error and not time_form.is_bound %}<p class="notice warning track-end-error" role="alert">{{ editor_error }}</p>{% endif %}
+  {% if map_segments or track.valid_point_count %}
+    <div id="track-map" class="track-map" role="region" aria-label="GPS-Strecke"></div>
+    <div class="track-actions track-map-actions">
+      <button id="track-map-reset" class="button secondary" type="button" hidden>Strecke einpassen</button>
+      {% if show_track_link %}<a class="button secondary" href="{% url 'tracks:detail' track.pk %}">Track ansehen</a>{% endif %}
+      {% if editor_data %}
+        <button id="track-map-select" class="button secondary" type="button" aria-pressed="false" aria-controls="track-map-end-form" hidden>Endpunkt auf Karte wählen</button>
+      {% endif %}
+      {% include "map_background.html" with control_id="track-map-tiles" name="track-map-background" describedby="track-map-privacy" only %}
+    </div>
+    <p id="track-map-legend" class="track-map-legend"{% if not marker %} hidden{% endif %}>
+      <span class="track-line-key">Strecke bis zum Endpunkt</span>
+      <span class="track-line-key track-line-key-excluded">Ausgeschlossene Aufzeichnung</span>
+    </p>
+    {% if editor_data %}
+      <form method="post" id="track-map-end-form" class="track-end-form" hidden>
+        {% csrf_token %}
+        <input type="hidden" name="end_index" id="track-map-end-index">
+        <p id="track-map-selection" role="status">Tippe nahe an die Strecke oder wähle einen Punkt mit den Schaltflächen.</p>
+        <div class="track-actions">
+          <button type="button" class="button secondary" id="track-map-prev">Vorheriger Punkt</button>
+          <button type="button" class="button secondary" id="track-map-next">Nächster Punkt</button>
+          <button type="submit" class="button primary" name="decision" value="map" id="track-map-save" disabled>Gewählten Endpunkt speichern</button>
+        </div>
+      </form>
+      {{ editor_data|json_script:"track-end-editor" }}
+    {% endif %}
+    <p id="track-map-privacy" class="track-muted">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild kommt von Esri oder, ohne hinterlegten Esri-Schlüssel, von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+    <p id="track-map-status" role="status" hidden></p>
+    {{ map_segments|default:track.segments|json_script:"track-geometry" }}
+    <noscript><p>Die interaktive Streckenkarte benötigt JavaScript.</p></noscript>
+  {% else %}
+    <p>Die GPX-Datei enthält keine darstellbaren Koordinaten.</p>
+  {% endif %}
+</section>

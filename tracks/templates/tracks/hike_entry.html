@@ -1,0 +1,19 @@
+<div class="hike-entry-heading">
+  <strong>{% if item.day %}<time datetime="{{ item.day|date:'Y-m-d' }}">{{ item.day|date:"j. F Y" }}</time>{% else %}Datum unbekannt{% endif %}</strong>
+  {% if item.track %}
+    <a class="hike-entry-link" href="{% url 'tracks:detail' item.track.pk %}">{{ item.track.title|default:"Unbenannter Track" }}</a>
+  {% else %}
+    {% url "timeline:overview" as timeline_url %}
+    {% if timeline_url %}<a class="hike-entry-link" href="{{ timeline_url }}?tag={{ item.day|date:'Y-m-d' }}">Google-Zeitachse</a>
+    {% else %}<span class="track-muted">Google-Zeitachse</span>{% endif %}
+  {% endif %}
+</div>
+{% if item.duration or item.vacation or item.score is not None %}
+  <ul class="hike-entry-meta">
+    {% if item.duration %}<li>{{ item.duration }} Gehzeit</li>{% endif %}
+    {% if item.vacation %}
+      <li><a class="hike-entry-link" href="{% url 'vacations:detail' item.vacation.pk %}">{{ item.vacation.destination|default:"Urlaub" }}</a></li>
+    {% endif %}
+    {% if item.score is not None %}<li>{{ item.score|floatformat:0 }} % Streckenübereinstimmung</li>{% endif %}
+  </ul>
+{% endif %}
