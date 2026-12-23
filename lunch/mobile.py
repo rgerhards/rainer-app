@@ -235,16 +235,24 @@ def _diary_points(request, account_id):
     points = payload["diary"]
     if not isinstance(points, list) or len(points) > DIARY_BATCH_SIZE:
         raise ValueError
+    required_keys = {"id", "time", "lat", "lon", "accuracy"}
+    allowed_keys = required_keys | {"session", "missed"}
     by_id = {}
     for point in points:
-        if not isinstance(point, dict) or point.keys() != {"id", "time", "lat", "lon", "accuracy"}:
+        if not isinstance(point, dict) or not required_keys <= point.keys() <= allowed_keys:
             raise ValueError
         if not isinstance(point["id"], str) or type(point["time"]) is not int:
+            raise ValueError
+        session = point.get("session")
+        missed = point.get("missed", False)
+        if (session is not None and not isinstance(session, str)) or not isinstance(missed, bool):
             raise ValueError
         point_id = _uuid(point["id"])
         by_id.setdefault(point_id, LocationDiaryPoint(
             account_id=account_id,
             point_id=point_id,
+            session_id=_uuid(session) if session is not None else None,
+            missed=missed,
             recorded_at=UNIX_EPOCH + timedelta(milliseconds=point["time"]),
             latitude=_diary_number(point["lat"], -90, 90),
             longitude=_diary_number(point["lon"], -180, 180),

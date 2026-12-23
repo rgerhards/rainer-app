@@ -45,7 +45,9 @@ final class Diary {
     static void begin(Context c) {
         if (new Store(c).paired()) SyncJob.watch(c);
         anchor = null;
-        prefs(c).edit().putLong("session",System.currentTimeMillis()).apply();
+        prefs(c).edit().putLong("session",System.currentTimeMillis())
+            .putString("recording",java.util.UUID.randomUUID().toString())
+            .putBoolean("miss",false).apply();
         battery(c);
     }
 
@@ -61,7 +63,7 @@ final class Diary {
         if (fix != null) {
             try {
                 Store store = new Store(c);
-                store.enqueue(fix);
+                store.enqueue(fix,p.getString("recording",null),p.getBoolean("miss",false));
                 anchor = new Location(fix);
                 edit.putLong("fix", fix.getTime()).putFloat("radius", fix.getAccuracy())
                     .remove("error");
@@ -71,7 +73,9 @@ final class Diary {
                     edit.putLong("job", now);
                 }
             } catch (Exception e) {
-                edit.putString("error", "Messpunkt konnte nicht gespeichert werden.");
+                edit.putString("error", "Messpunkt konnte nicht gespeichert werden.")
+                    .putBoolean("miss",true).apply();
+                return;
             }
         }
         edit.putBoolean("miss", fix == null).apply();

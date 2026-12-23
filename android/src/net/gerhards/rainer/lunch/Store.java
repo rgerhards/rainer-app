@@ -187,12 +187,12 @@ final class Store {
         synchronized (LOCK) { return object(state,"diary").length(); }
     }
 
-    void enqueue(android.location.Location fix) throws Exception {
+    void enqueue(android.location.Location fix, String session, boolean missed) throws Exception {
         synchronized (LOCK) {
             String id = UUID.randomUUID().toString();
             JSONObject point = new JSONObject().put("id",id).put("time",fix.getTime())
                 .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
-                .put("accuracy",fix.getAccuracy());
+                .put("accuracy",fix.getAccuracy()).put("session",session).put("missed",missed);
             commit(copy(state).put("diary",copy(object(state,"diary")).put(id,point)));
         }
     }

@@ -93,6 +93,21 @@ class LocationDiaryMapTests(TestCase):
         self.assertEqual([p["time"][:5] for p in diary["points"][0]],
                          ["10:00", "10:05", "10:10", "10:15"])
 
+    def test_only_bridge_missing_fixes_within_one_recording(self):
+        session = uuid.uuid4()
+        for stamp, missed, recording in [
+            ("10:00", False, session), ("10:10", True, session),
+            ("11:05", False, session), ("11:06", False, uuid.uuid4()),
+        ]:
+            point = self.sample(f"2026-03-29T{stamp}:00+02:00")
+            point.session_id = recording
+            point.missed = missed
+            point.save()
+        geometry, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual([len(segment) for segment in geometry], [1, 1, 1, 1])
+        self.assertEqual([gap["connected"] for gap in diary["gaps"]], [True, True, False])
+        self.assertEqual(diary["stays"], [])
+
     def test_stationary_samples_tolerate_delayed_fixes(self):
         for stamp in ("10:00:00", "10:15:25", "10:31:00"):
             self.sample(f"2026-03-29T{stamp}+02:00")

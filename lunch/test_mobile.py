@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -118,8 +118,27 @@ class MobileLunchTests(TestCase):
         self.assertEqual(saved.longitude, first["lon"])
         self.assertEqual(saved.accuracy, first["accuracy"])
         self.assertEqual(saved.recorded_at, datetime(2026, 1, 1, microsecond=123_000, tzinfo=UTC))
+        self.assertIsNone(saved.session_id)
+        self.assertFalse(saved.missed)
         self.assertEqual(LocationDiaryPoint.objects.get(account=self.other).latitude, 50)
         self.assertEqual(self._data(token).json(), {"entries": []})
+
+    def test_diary_accepts_a_full_batch_with_session_and_missed_measurements(self):
+        token = self._pair()
+        session = uuid4()
+        points = [
+            self._diary_point(
+                session=str(session), missed=index == 42,
+                lat=49.75713276531689, lon=6.64223172938877, accuracy=14.515219688415527,
+            )
+            for index in range(100)
+        ]
+        response = self._post("diary", {"diary": points}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"diary_ids": [point["id"] for point in points]})
+        saved = LocationDiaryPoint.objects.filter(account=self.owner, session_id=session)
+        self.assertEqual(saved.count(), 100)
+        self.assertEqual(saved.get(missed=True).point_id, UUID(points[42]["id"]))
 
     def test_diary_rejects_bad_batches_without_partial_writes(self):
         token = self._pair()
@@ -127,6 +146,7 @@ class MobileLunchTests(TestCase):
         invalid = [
             {"id": None}, {"id": "invalid"}, {"time": True}, {"time": 1.5}, {"time": 10**30},
             {"lat": 91}, {"lon": -181}, {"accuracy": -1}, {"accuracy": "10"}, {"lat": True},
+            {"session": "invalid"}, {"session": 123}, {"missed": 1}, {"missed": None},
         ]
         for field in invalid:
             with self.subTest(field=field):

@@ -157,6 +157,8 @@ class MobileWrite(models.Model):
 class LocationDiaryPoint(models.Model):
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     point_id = models.UUIDField()
+    session_id = models.UUIDField(null=True, blank=True)
+    missed = models.BooleanField(default=False)
     recorded_at = models.DateTimeField()
     latitude = models.FloatField()
     longitude = models.FloatField()

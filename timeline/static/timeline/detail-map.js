@@ -25,7 +25,7 @@
   const styles = {
     tracks: {color: "#12735b"},
     health: {color: "#7145a0", dashArray: "7 7"},
-    diary: {color: "#b64c19", dashArray: "2 6"},
+    diary: {color: "#b64c19"},
   };
   let offset = 0;
   sources.forEach((source) => {
@@ -38,6 +38,16 @@
       L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
     }
     if (source.key === "diary") {
+      // Bridges are display-only. Never add interpolated fixes to the time cursor.
+      source.gaps.forEach((gap, i) => {
+        if (!gap.connected) return;
+        const before = group[i][group[i].length - 1];
+        const after = group[i + 1][0];
+        const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
+        L.polyline([before, [after[0], lng]], {
+          color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8,
+        }).bindPopup("Messlücke · " + gap.start + " – " + gap.end).addTo(map);
+      });
       const track = [];
       const control = document.getElementById("diary-track");
       const slider = document.getElementById("diary-position");

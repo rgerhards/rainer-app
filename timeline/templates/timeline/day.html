@@ -77,8 +77,9 @@
     {% if diary.gaps %}
       <details>
         <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
+        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.</p>
         <ul>
-          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}</li>{% endfor %}
+          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}{% if gap.connected %} · überbrückt{% endif %}</li>{% endfor %}
         </ul>
       </details>
     {% endif %}

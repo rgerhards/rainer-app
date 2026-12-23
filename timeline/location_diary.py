@@ -38,19 +38,26 @@ def _distance(before, after):
     return distance_between((before.latitude, before.longitude), (after.latitude, after.longitude))
 
 
-def _plausible_link(before, after):
+def _plausible_speed(before, after):
     elapsed = after.recorded_at - before.recorded_at
-    if elapsed > MAX_GAP:
-        return False
     # Account for the uncertainty at both ends before inferring an implausible speed.
     return _distance(before, after) <= elapsed.total_seconds() * MAX_SPEED_M_S + before.accuracy + after.accuracy
+
+
+def _plausible_link(before, after):
+    return (
+        before.session_id == after.session_id
+        and after.recorded_at - before.recorded_at <= MAX_GAP
+        and _plausible_speed(before, after)
+    )
 
 
 def _outliers(points):
     for index in range(1, len(points) - 1):
         before, point, after = points[index - 1:index + 2]
         if (
-            _plausible_link(before, after)
+            before.session_id == point.session_id == after.session_id
+            and _plausible_link(before, after)
             and not _plausible_link(before, point)
             and not _plausible_link(point, after)
         ):
@@ -58,7 +65,15 @@ def _outliers(points):
 
 
 def _segments(points):
-    usable = [point for point in points if point.accuracy <= MAX_ACCURACY_M]
+    usable = []
+    skipped = False
+    for point in points:
+        if point.accuracy > MAX_ACCURACY_M:
+            skipped = True
+            continue
+        point.after_exclusion = skipped
+        skipped = False
+        usable.append(point)
     rejected = set(_outliers(usable))
     segments = []
     previous = None
@@ -66,7 +81,7 @@ def _segments(points):
         if index in rejected:
             previous = None
             continue
-        if previous is None or not _plausible_link(previous, point):
+        if previous is None or point.missed or point.after_exclusion or not _plausible_link(previous, point):
             segments.append([])
         segments[-1].append(point)
         previous = point
@@ -120,6 +135,14 @@ def diary_map(owner, day):
             for segment in segments
         ],
         "stays": [stay for segment in segments for stay in _stays(segment)],
-        "gaps": [{"start": _clock(before[-1]), "end": _clock(after[0])} for before, after in pairwise(segments)],
+        "gaps": [
+            {
+                "start": _clock(a),
+                "end": _clock(b),
+                "connected": bool(a.session_id and a.session_id == b.session_id and _plausible_speed(a, b)),
+            }
+            for before, after in pairwise(segments)
+            for a, b in [(before[-1], after[0])]
+        ],
     }
     return geometry, len(points) > POINT_LIMIT, summary

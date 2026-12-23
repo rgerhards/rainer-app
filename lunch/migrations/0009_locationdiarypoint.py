@@ -14,6 +14,8 @@ class Migration(migrations.Migration):
             fields=[
                 ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
                 ("point_id", models.UUIDField()),
+                ("session_id", models.UUIDField(blank=True, null=True)),
+                ("missed", models.BooleanField(default=False)),
                 ("recorded_at", models.DateTimeField()),
                 ("latitude", models.FloatField()),
                 ("longitude", models.FloatField()),
