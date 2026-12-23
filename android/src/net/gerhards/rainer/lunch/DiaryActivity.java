@@ -86,7 +86,7 @@ public final class DiaryActivity extends Activity {
         network = label("",15);
         action("Jetzt synchronisieren",()->{
             if (!new Store(this).paired()) { toast("Bitte zuerst auf der Startseite koppeln."); return; }
-            SyncJob.schedule(this);
+            SyncJob.requestNow(this);
             toast("Abgleich vorgemerkt");
         });
         action("Aktuelles WLAN als Heimnetz festlegen",()->{
@@ -101,7 +101,7 @@ public final class DiaryActivity extends Activity {
                 .setMessage(name+" · Die App nutzt dieses WLAN oder ein VPN. Für die WLAN-Erkennung im Hintergrund kann Android den Standortzugriff „Immer zulassen“ benötigen.")
                 .setPositiveButton("Übernehmen",(d,i)->{
                     prefs.edit().putString("home",name).apply();
-                    if (new Store(this).paired()) SyncJob.schedule(this);
+                    if (new Store(this).paired()) SyncJob.requestNow(this);
                     refresh();
                 }).setNegativeButton("Abbrechen",null).show();
         });
@@ -162,7 +162,8 @@ public final class DiaryActivity extends Activity {
         if (fix>0) info+="\nLetzter Standort "+clock(fix)+" · ±"+Math.round(prefs.getFloat("radius",0))+" m";
         if (prefs.getBoolean("miss",false)) info+="\nZuletzt kein frischer Standort";
         if (prefs.contains("error")) info+="\n"+prefs.getString("error","");
-        info+="\n"+store.queued()+" Punkte ausstehend";
+        int count=store.queued();
+        info+="\n"+count+(count==1?" Punkt ausstehend":" Punkte ausstehend");
         if (!store.paired()) info+=" · noch nicht gekoppelt";
         status.setText(info);
         network.setText("Heimnetz · "+prefs.getString("home","noch nicht gewählt")+"\n"+

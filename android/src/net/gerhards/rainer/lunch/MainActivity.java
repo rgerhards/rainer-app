@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
             new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network network) {
                     runOnUiThread(() -> {
-                        if (started && !isDestroyed() && !isFinishing()) requestSync(false);
+                        if (started && !isDestroyed() && !isFinishing()) renderSync();
                     });
                 }
 
@@ -157,7 +157,6 @@ public class MainActivity extends Activity {
             today = current;
         }
         renderHome();
-        requestSync(false);
     }
 
     @Override protected void onStop() {

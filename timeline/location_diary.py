@@ -10,7 +10,8 @@ from tracks.gpx import distance_between
 
 POINT_LIMIT = 3000
 MAX_ACCURACY_M = 100
-MAX_GAP = timedelta(minutes=15)
+# A stationary sample is due every 15 minutes. Allow for fix and wake-up delays.
+MAX_GAP = timedelta(minutes=20)
 MAX_SPEED_M_S = 300 / 3.6
 STAY_RADIUS_M = 60
 MIN_STAY_DURATION = timedelta(minutes=10)

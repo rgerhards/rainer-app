@@ -56,11 +56,21 @@ public final class SyncJob extends JobService {
                 if (!reachable(c)) away=true;
                 else if (away) {
                     away=false;
-                    if (new Store(c).paired()) schedule(c);
+                    if (new Store(c).paired()) requestNow(c);
                 }
             }
         };
         c.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(observer);
+    }
+
+    static void requestNow(Context c) {
+        if (reachable(c)) {
+            // A manual request or a return home supersedes an old retry delay.
+            JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+            scheduler.cancel(RETURN);
+            scheduler.cancel(ONCE);
+        }
+        schedule(c);
     }
 
     static void schedule(Context c) {

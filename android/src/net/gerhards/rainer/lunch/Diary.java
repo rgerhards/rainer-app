@@ -42,6 +42,7 @@ final class Diary {
     }
 
     static void begin(Context c) {
+        if (new Store(c).paired()) SyncJob.watch(c);
         anchor = null;
         prefs(c).edit().putLong("session",System.currentTimeMillis()).apply();
         battery(c);

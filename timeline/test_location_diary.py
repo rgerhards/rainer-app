@@ -84,6 +84,13 @@ class LocationDiaryMapTests(TestCase):
         self.assertEqual(response.context["day"], date(2026, 3, 30))
         self.assertEqual(response.context["map_segments"], [[[50, 9]]])
 
+    def test_stationary_samples_tolerate_delayed_fixes(self):
+        for stamp in ("10:00:00", "10:15:25", "10:31:00"):
+            self.sample(f"2026-03-29T{stamp}+02:00")
+        _, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(len(diary["stays"]), 1)
+        self.assertEqual(diary["gaps"], [])
+
     def test_diary_map_sets_limit_when_more_rows_exist(self):
         self.sample("2026-03-29T10:00:00+02:00")
         self.sample("2026-03-29T10:01:00+02:00")
