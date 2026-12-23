@@ -7,6 +7,7 @@ class MerchantFilter(models.TextChoices):
     ALL = "alle", "Alle Händler"
     NETTO = "netto", "Nur Netto"
     ALDI_SUED = "aldi_sued", "Nur ALDI SÜD"
+    MPREIS = "mpreis", "Nur MPREIS"
     COLOSSEO = "colosseo", "Nur Ristorante Colosseo"
     OTHER = "andere", "Andere Händler"
 
@@ -26,7 +27,7 @@ def current_merchant_filter(request):
 
 def for_merchant(queryset, selected, *, related=False):
     field = "receipt__merchant" if related else "merchant"
-    if selected in (MerchantFilter.NETTO, MerchantFilter.ALDI_SUED, MerchantFilter.COLOSSEO):
+    if selected in (MerchantFilter.NETTO, MerchantFilter.ALDI_SUED, MerchantFilter.MPREIS, MerchantFilter.COLOSSEO):
         return queryset.filter(**{field: selected})
     if selected == MerchantFilter.OTHER:
         return queryset.exclude(**{f"{field}__in": ("", Receipt.Merchant.NETTO)})

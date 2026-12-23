@@ -6,7 +6,9 @@ Auf der Linux-VM benötigt der Import `poppler-utils`, `util-linux` und `bubblew
 
 ## Papierbon erfassen
 
-Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE, ALDI SÜD und Ristorante Colosseo den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
+Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE, ALDI SÜD, MPREIS und Ristorante Colosseo den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
+
+Bei MPREIS den Firmenkopf, die Zeile „Filiale MPREIS“ mit Filialnummer, die Anschrift, den Verkaufsbon mit Steuerkennzeichen, ENDSUMME, Zahlung, Steuerblock und FIL/KAS/BON mit Datum und Uhrzeit übernehmen. Bereits erfasste Scans mit vollständigem Text lassen sich über „Neu auswerten“ zuordnen.
 
 Beim Ristorante Colosseo die beiden Namenszeilen, Adresse, Tischzeile mit Datum, Rechnungs- und Steuernummernzeile, Menge, Einzel- und Zeilenpreis jeder Position, Netto-/Mehrwertsteuerzeilen und `Summe Eur` übernehmen. Einzel- und Zeilenpreise stehen in dieser Reihenfolge nebeneinander. Preisangaben mit Dezimalpunkt oder Dezimalkomma werden erkannt.
 

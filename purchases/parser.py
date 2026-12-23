@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 7
+PARSER_VERSION = 8
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -65,6 +65,33 @@ COLOSSEO_TAX = re.compile(
     re.I,
 )
 COLOSSEO_TOTAL = re.compile(rf"Summe\s+Eur\s+(?P<amount>{COLOSSEO_MONEY})", re.I)
+MPREIS_COMPANY = re.compile(r"MPREIS\s+Warenvertriebs\s+GmbH", re.I)
+MPREIS_CONTACT = re.compile(r"\s+(?:Tel(?:\.|:|\s)|UID\b)", re.I)
+MPREIS_BRANCH = re.compile(r"Filiale\s+MPREIS\s+(?P<store>[0-9]{1,7})", re.I)
+MPREIS_ADDRESS = re.compile(r"[0-9]{4}\s+[^,]+,\s*\S.*")
+MPREIS_HEADER = re.compile(r"Verkaufsbon\s+Menge\s+EH\s+Preis\s+Wert\s+S", re.I)
+MPREIS_TOTAL = re.compile(rf"ENDSUMME\s+(?P<amount>{MONEY})\s*€", re.I)
+MPREIS_TAX_CODE = r"(?:\s+|\s*\*\s*)(?P<tax>[A-Z])"
+MPREIS_ITEM = re.compile(rf"(?P<label>\S.*?)\s+(?P<amount>{MONEY}){MPREIS_TAX_CODE}")
+MPREIS_COUNT = re.compile(
+    rf"(?P<label>\S.*?)\s+(?P<quantity>{QUANTITY})\s+(?P<unit>ST|TY|KG|L)"
+    rf"\s+(?P<price>{MONEY})\s+(?P<amount>{MONEY}){MPREIS_TAX_CODE}",
+    re.I,
+)
+MPREIS_INCOMPLETE_COUNT = re.compile(r"\s\S+\s+(?:ST|TY)(?:\s+\S+)?$|\s\S+\s+(?:KG|L)\s+\S+$", re.I)
+MPREIS_PRICE_SUFFIX = re.compile(rf"(?:^|\s){MONEY}$")
+MPREIS_PAYMENT = re.compile(rf"KARTENZAHLUNG\s+EUR\s+(?P<amount>{MONEY})", re.I)
+MPREIS_TAX_HEADER = re.compile(r"Steuern\s+NETTO\s+MWST\s+BRUTTO", re.I)
+MPREIS_TAX_ROW = re.compile(
+    rf"(?P<code>[A-Z])\s+[0-9]{{1,3}}(?:,[0-9]{{1,2}})?\s*%"
+    rf"\s+(?P<net>{MONEY})\s+(?P<tax>{MONEY})\s+(?P<gross>{MONEY})",
+)
+MPREIS_FOOTER_HEADER = re.compile(r"FIL/KAS/BON\s+DATUM\s+ZEIT\s+BED/GL", re.I)
+MPREIS_FOOTER = re.compile(
+    r"(?P<store>[0-9]{1,7})/(?P<register>[0-9]{1,7})/(?P<bon>[0-9]{1,16})"
+    r"\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)"
+    r"\s+(?:[01][0-9]|2[0-3]):[0-5][0-9]\s+[0-9]+/[0-9]+",
+)
 POSTAL_ADDRESS = re.compile(r"[0-9]{5}\s+\S.*")
 STREET_ADDRESS = re.compile(r".+\s+[0-9]+[a-z]?", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
@@ -74,7 +101,7 @@ WEIGHT_LINE = re.compile(
     re.I,
 )
 PACK = re.compile(rf"(?P<size>{QUANTITY})\s*(?P<unit>kg|ml|gr?|l|st(?:k)?)\b", re.I)
-ALDI_MULTIPACK = re.compile(
+MULTIPACK = re.compile(
     rf"(?<!\S)(?:(?P<count_before>[0-9]{{1,3}})\s*x\s*)?"
     rf"(?P<size>{QUANTITY})\s*(?P<unit>kg|ml|g|l)(?:\s*x\s*(?P<count_after>[0-9]{{1,3}}))?(?!\S)",
     re.I,
@@ -194,8 +221,8 @@ def _pack(description):
     return (size, unit) if size > 0 else (None, "")
 
 
-def _aldi_pack(description):
-    matches = list(ALDI_MULTIPACK.finditer(description))
+def _multipack(description):
+    matches = list(MULTIPACK.finditer(description))
     if len(matches) != 1:
         return _pack(description) if not matches else (None, "")
     match = matches[0]
@@ -303,7 +330,7 @@ def _parse_items(lines, result, *, edeka=False, rewe=False):
     pending_count = None
     previous_item = None
     amount_pattern = {"edeka": EDEKA_AMOUNT, "aldi_sued": ALDI_AMOUNT}.get(result.merchant, AMOUNT_LINE)
-    pack = _aldi_pack if result.merchant == "aldi_sued" else _pack
+    pack = _multipack if result.merchant == "aldi_sued" else _pack
     for index, normalized, raw in lines:
         count = COUNT_LINE.fullmatch(normalized)
         weight = WEIGHT_LINE.fullmatch(normalized)
@@ -608,10 +635,131 @@ def parse_colosseo(text):
     return result
 
 
+def _parse_mpreis_items(positions, result):
+    gross_by_code = {}
+    for index, label, raw in positions:
+        count = MPREIS_COUNT.fullmatch(label)
+        match = count or MPREIS_ITEM.fullmatch(label)
+        if (
+            not match or len(match["label"]) > 255
+            or MPREIS_PRICE_SUFFIX.search(match["label"])
+            or (not count and MPREIS_INCOMPLETE_COUNT.search(match["label"]))
+        ):
+            result.review_reasons.append(f"Unbekanntes MPREIS-Positionsformat in Zeile {index}.")
+            continue
+
+        description = match["label"]
+        amount = decimal_german(match["amount"])
+        kind = _line_kind(description, amount, result.merchant)
+        if kind == "deposit":
+            description = description.removeprefix("+").lstrip()
+        item = ParsedLine(kind, description, amount, raw, index, index)
+        if count:
+            quantity = decimal_german(count["quantity"])
+            price = decimal_german(count["price"])
+            unit = {"ST": "St", "TY": "St", "KG": "kg", "L": "l"}[count["unit"].upper()]
+            if (
+                quantity <= 0 or price < 0 or not _quantity_fits(quantity, price, amount)
+                or (unit == "St" and quantity != quantity.to_integral_value())
+            ):
+                result.review_reasons.append(f"Menge und Preis ergeben den Betrag in Zeile {index} nicht.")
+        else:
+            quantity, unit, price = Decimal("1"), "St", abs(amount)
+        if kind != "discount":
+            item.quantity, item.quantity_unit, item.unit_price = quantity, unit, price
+        if kind == "product" and unit == "St":
+            item.pack_size, item.pack_unit = _multipack(description)
+        result.lines.append(item)
+        code = match["tax"].upper()
+        gross_by_code[code] = gross_by_code.get(code, Decimal("0")) + amount
+    return gross_by_code
+
+
+def _mpreis_footer(footer, result, store, gross_by_code):
+    labels = [label for _, label, _ in footer]
+    headers = [i for i, label in enumerate(labels) if MPREIS_FOOTER_HEADER.fullmatch(label)]
+    identities = [(i, match) for i, label in enumerate(labels) if (match := MPREIS_FOOTER.fullmatch(label))]
+    if len(headers) != 1 or len(identities) != 1 or identities[0][0] != headers[0] + 1:
+        result.review_reasons.append("MPREIS-Einkaufsdatum oder Bonkennung nicht eindeutig erkannt.")
+    else:
+        _, identity = identities[0]
+        if int(identity["store"]) != int(store):
+            result.review_reasons.append("Die MPREIS-Filialnummern im Beleg stimmen nicht überein.")
+        _set_purchase_date(result, identity["date"])
+        result.receipt_number = f"{int(identity['store'])}/{identity['register']}/{identity['bon']}"
+
+    payments = [label for label in labels if re.match(r"KARTENZAHLUNG\b", label, re.I)]
+    if payments and (
+        len(payments) != 1 or not (payment := MPREIS_PAYMENT.fullmatch(payments[0]))
+        or decimal_german(payment["amount"]) != result.total
+    ):
+        result.review_reasons.append("Die MPREIS-Kartenzahlung stimmt nicht mit dem Bonendbetrag überein.")
+
+    tax_headers = [i for i, label in enumerate(labels) if re.match(r"Steuern\b", label, re.I)]
+    tax_rows = [(i, match) for i, label in enumerate(labels) if (match := MPREIS_TAX_ROW.fullmatch(label))]
+    if not tax_headers and not tax_rows:
+        return
+    printed_gross = {}
+    if (
+        len(tax_headers) != 1 or not MPREIS_TAX_HEADER.fullmatch(labels[tax_headers[0]])
+        or [i for i, _ in tax_rows] != list(range(tax_headers[0] + 1, tax_headers[0] + 1 + len(tax_rows)))
+    ):
+        result.review_reasons.append("Die MPREIS-Steueraufteilung ist nicht eindeutig.")
+        return
+    for _, row in tax_rows:
+        net, tax, gross = (decimal_german(row[key]) for key in ("net", "tax", "gross"))
+        if row["code"] in printed_gross or net + tax != gross:
+            result.review_reasons.append("Die MPREIS-Steueraufteilung ist nicht eindeutig.")
+            return
+        printed_gross[row["code"]] = gross
+    if not tax_rows or printed_gross != gross_by_code:
+        result.review_reasons.append("Die MPREIS-Steueraufteilung stimmt nicht centgenau mit den Positionen überein.")
+
+
+def parse_mpreis(text):
+    result = ParsedReceipt(original_text=text)
+    lines = _lines(text)
+    if not lines or not MPREIS_COMPANY.fullmatch(MPREIS_CONTACT.split(lines[0][1], maxsplit=1)[0].rstrip(",")):
+        return result
+    result.merchant = "mpreis"
+    headers = [i for i, (_, label, _) in enumerate(lines) if MPREIS_HEADER.fullmatch(label)]
+    totals = [
+        (i, MPREIS_TOTAL.fullmatch(label)) for i, (_, label, _) in enumerate(lines)
+        if re.match(r"ENDSUMME\b", label, re.I)
+    ]
+    if len(headers) != 1 or len(totals) != 1 or not totals[0][1] or totals[0][0] <= headers[0] + 1:
+        result.review_reasons.append("MPREIS-Positionsbereich oder Bonendbetrag nicht eindeutig.")
+        return result
+    header = headers[0]
+    branches = [
+        (i, match) for i, (_, label, _) in enumerate(lines[:header])
+        if (match := MPREIS_BRANCH.fullmatch(MPREIS_CONTACT.split(label, maxsplit=1)[0].rstrip(",")))
+    ]
+    if len(branches) != 1 or branches[0][0] + 1 >= header:
+        result.review_reasons.append("MPREIS-Filiale im Belegkopf nicht eindeutig erkannt.")
+        return result
+    branch_index, branch_match = branches[0]
+    store = branch_match["store"]
+    address = MPREIS_CONTACT.split(lines[branch_index + 1][1], maxsplit=1)[0].rstrip(",")
+    address = " ".join(address.split())
+    branch = f"Filiale MPREIS {store}, {address}"
+    if not MPREIS_ADDRESS.fullmatch(address) or len(branch) > 255:
+        result.review_reasons.append("MPREIS-Filialadresse im Belegkopf nicht eindeutig erkannt.")
+        return result
+    result.branch = branch
+
+    total_index, total = totals[0]
+    result.total = decimal_german(total["amount"])
+    gross_by_code = _parse_mpreis_items(lines[header + 1:total_index], result)
+    _mpreis_footer(lines[total_index + 1:], result, store, gross_by_code)
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
-    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo):
+    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo, parse_mpreis):
         parsed = parse(text)
         if parsed.merchant:
             return parsed
