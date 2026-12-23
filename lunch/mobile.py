@@ -1,8 +1,9 @@
 import base64
 import json
+import math
 import re
 import secrets
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -25,7 +26,7 @@ from accounts.services import rate_limited
 
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
-from .models import LunchEntry, MobileDevice, MobileWrite
+from .models import LocationDiaryPoint, LunchEntry, MobileDevice, MobileWrite
 
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -33,6 +34,9 @@ CODE_ALIASES = str.maketrans({"I": "1", "L": "1", "O": "0"})
 CODE_LIFETIME = timedelta(minutes=10)
 PHOTO_BASE64_LIMIT = 4 * ((PHOTO_MAX_BYTES + 2) // 3)
 MAX_JSON_BYTES = PHOTO_BASE64_LIMIT + 60_000
+DIARY_BATCH_SIZE = 100
+DIARY_JSON_BYTES = 32_000
+UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
 
@@ -76,6 +80,17 @@ def _device(request):
     if match is None:
         return None
     return _devices().filter(token_digest=_digest("token", match[1])).select_related("account").first()
+
+
+def _lock_device_account(device):
+    # Recheck after acquiring the lock shared with revocation and web edits.
+    account = lock_active_account(device.account_id)
+    if (
+        account is None or account.epoch != device.account_epoch
+        or not MobileDevice.objects.filter(pk=device.pk, token_digest=device.token_digest).exists()
+    ):
+        return None
+    return account
 
 
 @login_required
@@ -204,6 +219,58 @@ def _uuid(value, *, optional=False):
     return UUID(value)
 
 
+def _diary_number(value, minimum, maximum):
+    if type(value) not in (int, float):
+        raise ValueError
+    number = float(value)
+    if not math.isfinite(number) or not minimum <= number <= maximum:
+        raise ValueError
+    return number
+
+
+def _diary_points(request, account_id):
+    payload = _json(request, max_bytes=DIARY_JSON_BYTES)
+    if payload.keys() != {"diary"}:
+        raise ValueError
+    points = payload["diary"]
+    if not isinstance(points, list) or len(points) > DIARY_BATCH_SIZE:
+        raise ValueError
+    by_id = {}
+    for point in points:
+        if not isinstance(point, dict) or point.keys() != {"id", "time", "lat", "lon", "accuracy"}:
+            raise ValueError
+        if not isinstance(point["id"], str) or type(point["time"]) is not int:
+            raise ValueError
+        point_id = _uuid(point["id"])
+        by_id.setdefault(point_id, LocationDiaryPoint(
+            account_id=account_id,
+            point_id=point_id,
+            recorded_at=UNIX_EPOCH + timedelta(milliseconds=point["time"]),
+            latitude=_diary_number(point["lat"], -90, 90),
+            longitude=_diary_number(point["lon"], -180, 180),
+            accuracy=_diary_number(point["accuracy"], 0, math.inf),
+        ))
+    return by_id
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def diary(request):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    try:
+        points = _diary_points(request, device.account_id)
+    except (ValueError, OverflowError, UnreadablePostError, RecursionError):
+        return _error("invalid_request", 400)
+    with transaction.atomic():
+        if _lock_device_account(device) is None:
+            return _error("unauthorized", 401)
+        LocationDiaryPoint.objects.bulk_create(points.values(), ignore_conflicts=True)
+    return JsonResponse({"diary_ids": [str(point_id) for point_id in points]})
+
+
 def _write_data(request, *, delete):
     data = _json(request)
     expected_keys = {"date", "version", "request_id"}
@@ -245,12 +312,8 @@ def _write(request, *, delete):
         return _error("invalid_request", 400)
 
     with transaction.atomic():
-        account = lock_active_account(device.account_id)
-        # Recheck after acquiring the lock shared with revocation and web edits.
-        if (
-            account is None or account.epoch != device.account_epoch
-            or not MobileDevice.objects.filter(pk=device.pk, token_digest=device.token_digest).exists()
-        ):
+        account = _lock_device_account(device)
+        if account is None:
             return _error("unauthorized", 401)
         prior = MobileWrite.objects.filter(device=device, request_id=request_id).first()
         if prior is not None:

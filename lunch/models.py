@@ -152,3 +152,20 @@ class MobileWrite(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["device", "request_id"], name="lunch_mobile_write_device_request"),
         ]
+
+
+class LocationDiaryPoint(models.Model):
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    point_id = models.UUIDField()
+    recorded_at = models.DateTimeField()
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy = models.FloatField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "point_id"], name="lunch_diary_account_point"),
+        ]
+        indexes = [
+            models.Index(fields=["account", "recorded_at"], name="lunch_diary_account_time"),
+        ]

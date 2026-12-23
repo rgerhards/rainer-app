@@ -76,7 +76,8 @@ class SeedDishesMigrationTests(TransactionTestCase):
         migrate_from = [("lunch", "0002_lunchentry_comment")]
         migrate_to = [("lunch", "0004_seed_dishes")]
         executor = MigrationExecutor(connection)
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate([("lunch", "0005_lunchentry_mobile")]))
+        latest = executor.loader.graph.leaf_nodes("lunch")
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
         executor.migrate(migrate_from)
         old_apps = executor.loader.project_state(migrate_from).apps
         users = old_apps.get_model("auth", "User").objects

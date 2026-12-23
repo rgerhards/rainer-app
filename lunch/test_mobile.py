@@ -1,5 +1,5 @@
 import base64
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,7 +17,7 @@ from PIL import Image
 
 from accounts.models import Account
 
-from .models import Dish, LunchEntry, MobileDevice, MobileWrite
+from .models import Dish, LocationDiaryPoint, LunchEntry, MobileDevice, MobileWrite
 
 
 TODAY = date(2026, 12, 12)
@@ -64,8 +64,8 @@ class MobileLunchTests(TestCase):
             headers={"Authorization": f"Bearer {token}"} if token else {}, secure=True,
         )
 
-    def _pair(self):
-        code = self._code()
+    def _pair(self, browser=None):
+        code = self._code(browser)
         response = self._post("pair", {"code": code.lower().replace("-", "")})
         self.assertEqual(response.status_code, 200)
         return response.json()["token"]
@@ -85,6 +85,74 @@ class MobileLunchTests(TestCase):
             "request_id": str(uuid4()),
             **overrides,
         }
+
+    def _diary_point(self, **overrides):
+        return {
+            "id": str(uuid4()),
+            "time": 1_767_225_600_123,
+            "lat": 49.757,
+            "lon": 6.642,
+            "accuracy": 14.5,
+            **overrides,
+        }
+
+    def test_diary_tracks_retries_and_devices_per_account(self):
+        token = self._pair()
+        second_token = self._pair()
+        other_token = self._pair(self._sign_in(self.other))
+        first = self._diary_point()
+        second = self._diary_point()
+        payload = {"diary": [first, second, first]}
+        response = self._post("diary", payload, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"diary_ids": [first["id"], second["id"]]})
+        self.assertEqual(self._post("diary", payload, token).json(), response.json())
+        changed = {"diary": [{**first, "lat": 50}]}
+        self.assertEqual(self._post("diary", changed, second_token).json(), {"diary_ids": [first["id"]]})
+        self.assertEqual(self._post("diary", changed, other_token).json(), {"diary_ids": [first["id"]]})
+
+        self.assertEqual(LocationDiaryPoint.objects.filter(account=self.owner).count(), 2)
+        saved = LocationDiaryPoint.objects.get(account=self.owner, point_id=first["id"])
+        self.assertEqual(saved.latitude, first["lat"])
+        self.assertEqual(saved.longitude, first["lon"])
+        self.assertEqual(saved.accuracy, first["accuracy"])
+        self.assertEqual(saved.recorded_at, datetime(2026, 1, 1, microsecond=123_000, tzinfo=UTC))
+        self.assertEqual(LocationDiaryPoint.objects.get(account=self.other).latitude, 50)
+        self.assertEqual(self._data(token).json(), {"entries": []})
+
+    def test_diary_rejects_bad_batches_without_partial_writes(self):
+        token = self._pair()
+        point = self._diary_point()
+        invalid = [
+            {"id": None}, {"id": "invalid"}, {"time": True}, {"time": 1.5}, {"time": 10**30},
+            {"lat": 91}, {"lon": -181}, {"accuracy": -1}, {"accuracy": "10"}, {"lat": True},
+        ]
+        for field in invalid:
+            with self.subTest(field=field):
+                payload = {"diary": [point, self._diary_point(**field)]}
+                self.assertEqual(self._post("diary", payload, token).status_code, 400)
+        self.assertEqual(self._post("diary", {"diary": [point] * 101}, token).status_code, 400)
+        self.assertEqual(self._post(
+            "diary", '{"diary":[{"id":"%s","time":0,"lat":NaN,"lon":0,"accuracy":0}]}' % point["id"], token,
+        ).status_code, 400)
+        self.assertFalse(LocationDiaryPoint.objects.exists())
+
+    def test_diary_requires_a_current_paired_device(self):
+        payload = {"diary": [self._diary_point()]}
+        self.assertEqual(self._post("diary", payload).status_code, 401)
+        session_response = self.browser.post(
+            reverse("lunch:mobile_diary"), payload, content_type="application/json", secure=True,
+        )
+        self.assertEqual(session_response.status_code, 401)
+        token = self._pair()
+        device = MobileDevice.objects.get()
+        self.browser.post(reverse("lunch:mobile_revoke", args=[device.pk]), secure=True)
+        self.assertEqual(self._post("diary", payload, token).status_code, 401)
+        token = self._pair()
+        Account.objects.filter(pk=self.owner.pk).update(epoch=self.owner.epoch + 1)
+        self.assertEqual(self._post("diary", payload, token).status_code, 401)
+        self.assertFalse(LocationDiaryPoint.objects.exists())
 
     def test_pairing_expires_is_single_use_and_revoke_is_owner_scoped(self):
         expired = self._code()
@@ -261,7 +329,8 @@ class MobileLunchMigrationTests(TransactionTestCase):
         migrate_from = [("lunch", "0004_seed_dishes")]
         migrate_to = [("lunch", "0005_lunchentry_mobile")]
         executor = MigrationExecutor(connection)
-        self.addCleanup(lambda: MigrationExecutor(connection).migrate(migrate_to))
+        latest = executor.loader.graph.leaf_nodes("lunch")
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
         executor.migrate(migrate_from)
         old_apps = executor.loader.project_state(migrate_from).apps
         owner = old_apps.get_model("auth", "User").objects.create(username="historical")

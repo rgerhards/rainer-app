@@ -1,0 +1,93 @@
+from datetime import date, datetime, timezone
+from unittest import skipUnless
+from unittest.mock import patch
+import uuid
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+from .location_diary import diary_map
+from .models import TimelinePoint, TimelineRecord
+
+
+DAY = date(2026, 3, 29)
+
+
+@skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+class LocationDiaryMapTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = users.create_user(username="location-owner")
+        cls.account = Account.objects.create(user=cls.owner)
+        cls.other = Account.objects.create(user=users.create_user(username="other-location-owner"))
+
+    def sample(self, timestamp, latitude=49.0, accuracy=10, account=None):
+        return apps.get_model("lunch", "LocationDiaryPoint").objects.create(
+            account=account or self.account, point_id=uuid.uuid4(),
+            recorded_at=datetime.fromisoformat(timestamp).astimezone(timezone.utc),
+            latitude=latitude, longitude=9, accuracy=accuracy,
+        )
+
+    def sign_in(self):
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+    def test_map_splits_route_and_keeps_saved_samples(self):
+        self.sample("2026-03-29T10:00:00+02:00", accuracy=5)
+        self.sample("2026-03-29T10:05:00+02:00", latitude=49.0001)
+        self.sample("2026-03-29T10:10:00+02:00", latitude=49.0002)
+        spike = self.sample("2026-03-29T10:11:00+02:00", latitude=50)
+        self.sample("2026-03-29T10:12:00+02:00", latitude=49.0003)
+        uncertain = self.sample("2026-03-29T10:25:00+02:00", accuracy=101)
+        self.sample("2026-03-29T11:00:00+02:00", latitude=49.02)
+
+        geometry, limited, diary = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [
+            [[49, 9], [49.0001, 9], [49.0002, 9]],
+            [[49.0003, 9]], [[49.02, 9]],
+        ])
+        self.assertFalse(limited)
+        self.assertEqual(diary["points"][0][0]["accuracy"], 5)
+        self.assertEqual(diary["excluded"], 2)
+        self.assertEqual(len(diary["gaps"]), 2)
+        self.assertEqual(len(diary["stays"]), 1)
+        self.assertEqual(diary["stays"][0]["coordinates"], [49, 9])
+        spike.refresh_from_db()
+        uncertain.refresh_from_db()
+        self.assertEqual((spike.latitude, uncertain.accuracy), (50, 101))
+
+    def test_day_page_combines_owned_points_with_google_and_clips_at_local_midnight(self):
+        self.sample("2026-03-28T22:59:59+00:00", latitude=48)
+        self.sample("2026-03-28T23:00:00+00:00")
+        self.sample("2026-03-29T22:00:00+00:00", latitude=50)
+        self.sample("2026-03-29T12:00:00+00:00", latitude=51, account=self.other)
+        record = TimelineRecord.objects.create(
+            owner=self.owner, kind="visit", local_start=DAY, local_end=DAY, sha256="d" * 64,
+        )
+        TimelinePoint.objects.create(record=record, ordinal=0, latitude=40, longitude=7)
+        self.sign_in()
+
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual(response.context["map_segments"], [[[40, 7]], [[49, 9]]])
+        self.assertContains(response, "Standorttagebuch")
+        self.assertContains(response, "timeline-source-google")
+        self.assertContains(response, "timeline-source-diary")
+
+        response = self.client.get(reverse("timeline:overview"))
+        self.assertEqual(response.context["day"], date(2026, 3, 30))
+        self.assertEqual(response.context["map_segments"], [[[50, 9]]])
+
+    def test_diary_map_sets_limit_when_more_rows_exist(self):
+        self.sample("2026-03-29T10:00:00+02:00")
+        self.sample("2026-03-29T10:01:00+02:00")
+        with patch("timeline.location_diary.POINT_LIMIT", 1):
+            geometry, limited, _ = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [[[49, 9]]])
+        self.assertTrue(limited)

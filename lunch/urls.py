@@ -15,6 +15,7 @@ urlpatterns = [
     path("mobil/<int:pk>/trennen/", mobile.revoke, name="mobile_revoke"),
     path("mobil/koppeln/", mobile.pair, name="mobile_pair"),
     path("mobil/daten/", mobile.data, name="mobile_data"),
+    path("mobil/tagebuch/", mobile.diary, name="mobile_diary"),
     path("mobil/speichern/", mobile.save, name="mobile_save"),
     path("mobil/loeschen/", mobile.delete, name="mobile_delete"),
     path("gerichte/", dish_views.dish_list, name="dishes"),

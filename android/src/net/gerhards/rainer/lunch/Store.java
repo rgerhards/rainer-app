@@ -173,12 +173,53 @@ final class Store {
             if (paired()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
-                synchronized (LOCK) { commit(new JSONObject().put("token",reply.getString("token"))); }
+                synchronized (LOCK) { commit(copy(state).put("token",reply.getString("token"))); }
                 message = "";
                 SyncJob.schedule(context);
             } catch (Exception e) {
                 message = e instanceof ApiError ? e.getMessage() : "Kopplung fehlgeschlagen. Verbindung zum Heimnetz prüfen.";
                 throw e;
+            }
+        }
+    }
+
+    int queued() {
+        synchronized (LOCK) { return object(state,"diary").length(); }
+    }
+
+    void enqueue(android.location.Location fix) throws Exception {
+        synchronized (LOCK) {
+            String id = UUID.randomUUID().toString();
+            JSONObject point = new JSONObject().put("id",id).put("time",fix.getTime())
+                .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
+                .put("accuracy",fix.getAccuracy());
+            commit(copy(state).put("diary",copy(object(state,"diary")).put(id,point)));
+        }
+    }
+
+    private void uploadDiary(String token) throws Exception {
+        while (true) {
+            JSONArray batch = new JSONArray();
+            Set<String> ids = new HashSet<>();
+            synchronized (LOCK) {
+                JSONObject queue = object(state,"diary");
+                Iterator<String> keys = queue.keys();
+                while (keys.hasNext() && ids.size()<100) {
+                    String id = keys.next();
+                    ids.add(id);
+                    batch.put(queue.getJSONObject(id));
+                }
+            }
+            if (ids.isEmpty()) return;
+            JSONArray ack = request("tagebuch",new JSONObject().put("diary",batch),token)
+                .getJSONArray("diary_ids");
+            Set<String> confirmed = new HashSet<>();
+            for (int i=0; i<ack.length(); i++) confirmed.add(ack.getString(i));
+            if (!confirmed.equals(ids)) throw new IOException("Standorte nicht bestätigt");
+            synchronized (LOCK) {
+                JSONObject remaining = copy(object(state,"diary"));
+                for (String id : ids) remaining.remove(id);
+                commit(copy(state).put("diary",remaining));
             }
         }
     }
@@ -194,6 +235,7 @@ final class Store {
                     object(state,"pending").keys().forEachRemaining(dates::add);
                 }
                 for (String date : dates) send(date,token);
+                uploadDiary(token);
                 JSONArray entries = request("daten",null,token).getJSONArray("entries");
                 JSONObject snapshot = new JSONObject();
                 for (int i=0; i<entries.length(); i++) {

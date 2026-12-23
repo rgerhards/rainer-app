@@ -37,8 +37,8 @@
     </form>
   </div>
   {% if map_segments %}
-    <ul class="timeline-map-legend" aria-label="Quellen der Strecken">
-      {% for source in map_sources %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endfor %}
+    <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
+      {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
     </ul>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
@@ -52,6 +52,28 @@
     <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>
   {% else %}
     <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>
+  {% endif %}
+  {% if diary.segments %}
+    <p>Standorttagebuch · Messpunkte zeigen beim Antippen Uhrzeit und geschätzte Genauigkeit.</p>
+    {% if diary.stays %}
+      <details>
+        <summary>Vermutete Aufenthalte ({{ diary.stays|length }})</summary>
+        <ul>
+          {% for stay in diary.stays %}<li>{{ stay.start }} – {{ stay.end }}</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+    {% if diary.gaps %}
+      <details>
+        <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
+        <ul>
+          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  {% endif %}
+  {% if diary.excluded %}
+    <p>Standorttagebuch · {{ diary.excluded }} Messpunkt{{ diary.excluded|pluralize:" wurde,e wurden" }} wegen geringer Genauigkeit oder eines Positionssprungs ausgeblendet.</p>
   {% endif %}
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>

@@ -1,0 +1,124 @@
+from datetime import datetime, time, timedelta
+from itertools import pairwise
+
+from django.apps import apps
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+
+from tracks.gpx import distance_between
+
+
+POINT_LIMIT = 3000
+MAX_ACCURACY_M = 100
+MAX_GAP = timedelta(minutes=15)
+MAX_SPEED_M_S = 300 / 3.6
+STAY_RADIUS_M = 60
+MIN_STAY_DURATION = timedelta(minutes=10)
+
+
+def _owned_points(owner):
+    if not apps.is_installed("lunch"):
+        return None
+    return apps.get_model("lunch", "LocationDiaryPoint").objects.filter(account__user=owner)
+
+
+def latest_diary_day(owner):
+    owned = _owned_points(owner)
+    if owned is None:
+        return None
+    recorded_at = owned.filter(accuracy__lte=MAX_ACCURACY_M).order_by("-recorded_at").values_list(
+        "recorded_at", flat=True,
+    ).first()
+    return timezone.localdate(recorded_at) if recorded_at else None
+
+
+def _distance(before, after):
+    return distance_between((before.latitude, before.longitude), (after.latitude, after.longitude))
+
+
+def _plausible_link(before, after):
+    elapsed = after.recorded_at - before.recorded_at
+    if elapsed > MAX_GAP:
+        return False
+    # Account for the uncertainty at both ends before inferring an implausible speed.
+    return _distance(before, after) <= elapsed.total_seconds() * MAX_SPEED_M_S + before.accuracy + after.accuracy
+
+
+def _outliers(points):
+    for index in range(1, len(points) - 1):
+        before, point, after = points[index - 1:index + 2]
+        if (
+            _plausible_link(before, after)
+            and not _plausible_link(before, point)
+            and not _plausible_link(point, after)
+        ):
+            yield index
+
+
+def _segments(points):
+    usable = [point for point in points if point.accuracy <= MAX_ACCURACY_M]
+    rejected = set(_outliers(usable))
+    segments = []
+    previous = None
+    for index, point in enumerate(usable):
+        if index in rejected:
+            previous = None
+            continue
+        if previous is None or not _plausible_link(previous, point):
+            segments.append([])
+        segments[-1].append(point)
+        previous = point
+    return segments, len(points) - len(usable) + len(rejected)
+
+
+def _stays(segment):
+    start = 0
+    while start < len(segment):
+        end = start + 1
+        while end < len(segment) and _distance(segment[start], segment[end]) <= STAY_RADIUS_M:
+            end += 1
+        candidate = segment[start:end]
+        if len(candidate) >= 3 and candidate[-1].recorded_at - candidate[0].recorded_at >= MIN_STAY_DURATION:
+            center = min(candidate, key=lambda point: point.accuracy)
+            yield {
+                "coordinates": [center.latitude, center.longitude],
+                "start": _clock(candidate[0]),
+                "end": _clock(candidate[-1]),
+            }
+        start = end
+
+
+def _clock(point):
+    return timezone.localtime(point.recorded_at).strftime("%H:%M:%S %Z")
+
+
+@sensitive_variables()
+def diary_map(owner, day):
+    owned = _owned_points(owner)
+    if owned is None:
+        return [], False, None
+    zone = timezone.get_current_timezone()
+    start = datetime.combine(day, time.min, tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    points = list(owned.filter(recorded_at__gte=start, recorded_at__lt=end).order_by(
+        "recorded_at", "pk",
+    )[:POINT_LIMIT + 1])
+    if not points:
+        return [], False, None
+
+    segments, excluded = _segments(points[:POINT_LIMIT])
+    geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
+    summary = {
+        "key": "diary",
+        "label": "Standorttagebuch",
+        "segments": len(segments),
+        "excluded": excluded,
+        "points": [
+            [{"time": _clock(point), "accuracy": point.accuracy} for point in segment]
+            for segment in segments
+        ],
+        "stays": [stay for segment in segments for stay in _stays(segment)],
+        "gaps": [{"start": _clock(before[-1]), "end": _clock(after[0])} for before, after in pairwise(segments)],
+    }
+    return geometry, len(points) > POINT_LIMIT, summary
+

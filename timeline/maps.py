@@ -8,6 +8,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from .health_fallback import timed_health_segments
 from .inspect_google import _field, _local_time, _timestamp
+from .location_diary import diary_map
 from .models import TimelinePoint, TimelineRecord
 from .queries import DAY_MAP_KINDS, records_in_period
 from .track_fallback import timed_track_segments
@@ -183,7 +184,11 @@ def mixed_day_map(owner, day):
         if geometry:
             legend.append({"key": key, "label": label, "segments": len(geometry)})
             segments.extend(geometry)
-    return segments, google_limited or tracks_limited or health_limited, legend
+    diary, diary_limited, diary_source = diary_map(owner, day)
+    if diary_source is not None:
+        segments.extend(diary)
+        legend.append(diary_source)
+    return segments, google_limited or tracks_limited or health_limited or diary_limited, legend
 
 
 def previous_drawable_day(owner, before):

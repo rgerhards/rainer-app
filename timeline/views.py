@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
 from .health_fallback import latest_health_day
 from .inspect_google import SEGMENT_KINDS
+from .location_diary import latest_diary_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
@@ -27,7 +28,7 @@ MAP_POINT_LIMIT = 2000
 @sensitive_variables()
 def _default_day(owner, today):
     google_day = latest_map_day(owner)
-    fallback_days = [latest_track_day(owner)]
+    fallback_days = [latest_track_day(owner), latest_diary_day(owner)]
     if apps.is_installed("health"):
         fallback_days.append(latest_health_day(owner))
     fallback_day = max((day for day in fallback_days if day and FIRST_MAP_DAY <= day <= LAST_MAP_DAY), default=None)
@@ -75,6 +76,7 @@ def overview(request):
         "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
+        "diary": next((source for source in source_legend if source["key"] == "diary"), None),
     })
 
 

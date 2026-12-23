@@ -227,6 +227,7 @@ public class MainActivity extends Activity {
         add(home, text("Mittagessen", 38, INK, true), 0);
         status = vertical();
         add(home, status, 15);
+        add(home, button("Standort & Akku", false, v -> startActivity(new Intent(this, DiaryActivity.class))), 12);
         add(home, text("Tag auswählen", 18, INK, true), 23);
         dateScroll = new HorizontalScrollView(this);
         dateScroll.setHorizontalScrollBarEnabled(false);

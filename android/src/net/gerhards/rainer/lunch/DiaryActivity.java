@@ -1,0 +1,296 @@
+package net.gerhards.rainer.lunch;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import org.json.*;
+
+public final class DiaryActivity extends Activity {
+    private SharedPreferences prefs;
+    private LinearLayout body;
+    private TextView status, charge;
+    private BatteryChart chart;
+    private Button start, stop, window;
+    private final Handler timer = new Handler(Looper.getMainLooper());
+    private static final int GREEN = 0xff195742, INK = 0xff20372f, AMBER = 0xffa3550b;
+    private final Runnable update = new Runnable() {
+        public void run() {
+            refresh();
+            timer.postDelayed(this, 5000);
+        }
+    };
+
+    private int dp(int size) { return Math.round(size*getResources().getDisplayMetrics().density); }
+    private TextView label(String text, int size) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setTextColor(INK);
+        t.setPadding(0,dp(size>18?16:6),0,dp(6));
+        if (size>18) t.setTypeface(Typeface.DEFAULT_BOLD);
+        body.addView(t);
+        return t;
+    }
+
+    private Button action(String title, Runnable run) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText(title);
+        b.setTextColor(GREEN);
+        b.setOnClickListener(v -> run.run());
+        body.addView(b);
+        return b;
+    }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = Diary.prefs(this);
+        ScrollView root = new ScrollView(this);
+        root.setBackgroundColor(0xfff9f6ee);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20),dp(10),dp(20),dp(28));
+        root.addView(body);
+        if (Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
+            Insets bars=i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            return i;
+        });
+        setContentView(root);
+        label("Standort & Akku",29);
+        action("GPS live · Höhe & Qualität",()->startActivity(new Intent(this,GpsActivity.class)));
+        status = label("",16);
+        start = action("",this::duration);
+        stop = action("Aufzeichnung beenden",()->{
+            Tracking.stop(this);
+            refresh();
+        });
+        label("Die App speichert Standorte verschlüsselt auf dem Gerät und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
+        label("Telefonakku",22);
+        charge = label("",16);
+        chart = new BatteryChart();
+        body.addView(chart,new LinearLayout.LayoutParams(-1,dp(105)));
+        label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
+        label("Messungen",22);
+        choice("Intervall unterwegs", "interval", new int[]{5,10}, " min",10);
+        choice("Zielgenauigkeit", "accuracy", new int[]{10,20,30}," m",20);
+        label("Bei Stillstand ca. 15 Minuten. Android kann Messungen verzögern.",14);
+        label("Automatik",22);
+        window = action("",this::configure);
+        action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+    }
+
+    private void choice(String title, String key, int[] values, String unit, int fallback) {
+        label(title,16);
+        RadioGroup group = new RadioGroup(this);
+        group.setOrientation(RadioGroup.HORIZONTAL);
+        for (int value : values) {
+            RadioButton radio = new RadioButton(this);
+            radio.setText(value+unit);
+            radio.setTextColor(INK);
+            radio.setChecked(prefs.getInt(key,fallback)==value);
+            radio.setOnClickListener(v -> prefs.edit().putInt(key,value).apply());
+            group.addView(radio,new RadioGroup.LayoutParams(0,dp(48),1));
+        }
+        body.addView(group);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (prefs.getBoolean("window",false)) Tracking.schedule(this);
+        update.run();
+    }
+    @Override protected void onPause() {
+        timer.removeCallbacks(update);
+        super.onPause();
+    }
+
+    private String clock(long millis) {
+        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
+    }
+    private String hm(int m) { return String.format(Locale.GERMANY,"%02d:%02d",m/60,m%60); }
+
+    private void refresh() {
+        long end = Tracking.until(this);
+        Store store = new Store(this);
+        String info = end>0 ? "Aktiv bis "+clock(end) : "Aufzeichnung aus";
+        long fix = prefs.getLong("fix",0);
+        if (fix>0) info+="\nLetzter Standort "+clock(fix)+" · ±"+Math.round(prefs.getFloat("radius",0))+" m";
+        if (prefs.getBoolean("miss",false)) info+="\nZuletzt kein frischer Standort";
+        if (prefs.contains("error")) info+="\n"+prefs.getString("error","");
+        info+="\n"+store.queued()+" Punkte ausstehend";
+        if (!store.paired()) info+=" · noch nicht gekoppelt";
+        status.setText(info);
+        start.setText(end>0?"Verlängern":"Aufzeichnung starten");
+        stop.setVisibility(end>0?View.VISIBLE:View.GONE);
+        window.setText(!prefs.getBoolean("window",false)?"Zeitfenster einrichten":
+            hm(prefs.getInt("from",480))+" – "+hm(prefs.getInt("to",1320))+
+            (Tracking.canSchedule(this)?" · ändern":" · Rechte fehlen"));
+        chart.load();
+    }
+
+    private void settings(String action) {
+        try { startActivity(new Intent(action,Uri.parse("package:"+getPackageName()))); }
+        catch (ActivityNotFoundException e) { toast("Bitte die Android-Einstellungen öffnen."); }
+    }
+    private void toast(String message) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); }
+    private boolean permissions() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=0) {
+            toast("Bitte genauen Standort erlauben und danach erneut starten.");
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION},10);
+            return false;
+        }
+        if (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=0) {
+            toast("Für die Stopp-Taste bitte Benachrichtigungen erlauben und erneut starten.");
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},11);
+            return false;
+        }
+        if (!Tracking.ready(this)) {
+            toast("Bitte Benachrichtigungen in den App-Einstellungen freigeben.");
+            return false;
+        }
+        return true;
+    }
+
+    private void duration() {
+        if (!permissions()) return;
+        int[] hours = {1,2,4,8,12};
+        new AlertDialog.Builder(this).setTitle(Tracking.until(this)>0?"Verlängern um":"Aufzeichnen für")
+            .setItems(new String[]{"1 Stunde","2 Stunden","4 Stunden","8 Stunden","12 Stunden"},
+            (dialog,index)->{
+                long base = Math.max(Tracking.until(this),System.currentTimeMillis());
+                if (!Tracking.start(this,base+hours[index]*3600000L)) toast("Start nicht möglich.");
+                refresh();
+            }).show();
+    }
+
+    private void configure() {
+        int[] limits = {prefs.getInt("from",480),prefs.getInt("to",1320)};
+        int[] mask = {prefs.getInt("days",127)};
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        for (int i=0;i<2;i++) {
+            int k=i;
+            Button b = new Button(this);
+            String prefix = i==0?"Von ":"Bis ";
+            b.setText(prefix+hm(limits[k]));
+            b.setOnClickListener(v->new TimePickerDialog(this,(picker,h,m)->{
+                limits[k]=h*60+m;
+                b.setText(prefix+hm(limits[k]));
+            },limits[k]/60,limits[k]%60,true).show());
+            form.addView(b);
+        }
+        String[] days={"Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"};
+        for (int i=0;i<7;i++) {
+            int bit=1<<i;
+            CheckBox day=new CheckBox(this);
+            day.setText(days[i]);
+            day.setChecked((mask[0]&bit)!=0);
+            day.setOnCheckedChangeListener((v,on)->mask[0]=on?mask[0]|bit:mask[0]&~bit);
+            form.addView(day);
+        }
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Zeitfenster · Ortszeit")
+            .setView(scroll).setNeutralButton("Ausschalten",(d,i)->{
+                prefs.edit().putBoolean("window",false).apply();
+                Tracking.schedule(this);
+                refresh();
+            }).setNegativeButton("Abbrechen",null).setPositiveButton("Aktivieren",null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if (mask[0]==0 || limits[0]==limits[1]) { toast("Tage und Zeitraum wählen."); return; }
+            if (!permissions()) return;
+            if (Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)!=0) {
+                toast("Für automatische Starts Standort „Immer zulassen“ wählen. Danach erneut aktivieren.");
+                if (Build.VERSION.SDK_INT==29) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},12);
+                else settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                return;
+            }
+            if (!Tracking.canSchedule(this) && Build.VERSION.SDK_INT>=31) {
+                toast("Für automatische Starts Alarme erlauben. Danach erneut aktivieren.");
+                settings(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+                return;
+            }
+            prefs.edit().putInt("days",mask[0]).putInt("from",limits[0]).putInt("to",limits[1])
+                .putBoolean("window",true).apply();
+            Tracking.schedule(this);
+            dialog.dismiss();
+            refresh();
+        });
+    }
+
+    private final class BatteryChart extends View {
+        final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final List<JSONArray> rows = new ArrayList<>();
+        BatteryChart() { super(DiaryActivity.this); }
+        void load() {
+            rows.clear();
+            try {
+                JSONArray data = new JSONArray(prefs.getString("battery","[]"));
+                for (int i=0;i<data.length();i++) {
+                    JSONArray r=data.getJSONArray(i);
+                    if (r.getLong(0)>=System.currentTimeMillis()-86400000L) rows.add(r);
+                }
+            } catch (JSONException e) { rows.clear(); }
+            String text="Noch keine Akkumessung";
+            if (!rows.isEmpty()) {
+                JSONArray first=rows.get(0), last=rows.get(rows.size()-1);
+                int loss=0;
+                long duration=0;
+                for (int i=1;i<rows.size();i++) {
+                    JSONArray a=rows.get(i-1), b=rows.get(i);
+                    long dt=b.optLong(0)-a.optLong(0);
+                    if (a.optLong(3)==b.optLong(3) && dt>0 && dt<=1200000 && !a.optBoolean(2) && !b.optBoolean(2)) {
+                        duration+=dt;
+                        loss+=a.optInt(1)-b.optInt(1);
+                    }
+                }
+                text=clock(first.optLong(0))+" · "+first.optInt(1)+" %\n"+
+                    clock(last.optLong(0))+" · "+last.optInt(1)+" %";
+                if (duration>=1800000) text+=String.format(Locale.GERMANY,
+                    "\nØ %.1f Prozentpunkte pro Stunde ohne Stromanschluss",loss*3600000d/duration);
+            }
+            charge.setText(text);
+            setVisibility(rows.isEmpty()?GONE:VISIBLE);
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            if (rows.isEmpty()) return;
+            long base=rows.get(0).optLong(0);
+            long span=Math.max(1,rows.get(rows.size()-1).optLong(0)-base);
+            pen.setTextSize(dp(12));
+            for (int level=0;level<=100;level+=50) {
+                float y=dp(12)+(getHeight()-dp(24))*(100-level)/100f;
+                pen.setColor(INK);
+                canvas.drawText(level+"%",0,y+dp(4),pen);
+                pen.setColor(0xffd5ded5);
+                pen.setStrokeWidth(dp(1));
+                canvas.drawLine(dp(42),y,getWidth(),y,pen);
+            }
+            float px=0,py=0;
+            long previous=0, session=0;
+            for (JSONArray r:rows) {
+                long t=r.optLong(0);
+                float x=dp(42)+(getWidth()-dp(46))*((t-base)/(float)span);
+                float y=dp(12)+(getHeight()-dp(24))*(100-r.optInt(1))/100f;
+                pen.setColor(r.optBoolean(2)?AMBER:GREEN);
+                pen.setStrokeWidth(dp(3));
+                if (session==r.optLong(3) && previous>0 && t-previous<=1200000) canvas.drawLine(px,py,x,y,pen);
+                canvas.drawCircle(x,y,dp(3),pen);
+                px=x; py=y; previous=t; session=r.optLong(3);
+            }
+        }
+    }
+}
