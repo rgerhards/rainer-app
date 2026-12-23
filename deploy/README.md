@@ -54,6 +54,17 @@ vorab erzeugen. Die Ausgabe enthält nur Anzahlen.
 docker compose run --rm -T app python manage.py refresh_vacation_world_map BENUTZER
 ```
 
+### Tageskarten der Zeitachse vorbereiten
+
+Nach den Timeline-Migrationen kann der Tageskartencache für ein aktives persönliches Konto vorbereitet werden. Der normale Lauf prüft heute und die sechs vorausgehenden Kalendertage. Pro Lauf ergänzt er bis zu 31 weitere fehlende Tageskarten, beginnend mit den jüngsten Importtagen. Der vollständige Lauf prüft zusätzlich alle vorhandenen Cachetage und alle Kartentage aus Google-Zeitachse, lokal archivierten Google-Health-Strecken und GPX-Tracks. Die App berechnet eine Karte bei fehlendem oder geändertem Datenstand. Die Befehlsausgabe nennt nur die Anzahl geprüfter Tage.
+
+```sh
+docker compose exec -T app python manage.py warm_day_maps -- BENUTZER
+docker compose exec -T app python manage.py warm_day_maps --mode=full -- BENUTZER
+```
+
+Zur optionalen Planung für den Compose-Betrieb die [Service-Vorlage](rainer-day-maps@.service) und die Timer für die [aktuellen Tage](rainer-day-maps-recent.timer) und den [gesamten Bestand](rainer-day-maps-full.timer) nach `/etc/systemd/system/` installieren. Das Arbeitsverzeichnis auf das Verzeichnis der Compose-Konfiguration abstimmen. In `/etc/rainerapp/day-maps.env` die Zeile `RAINER_DAY_MAPS_USERNAME=BENUTZER` hinterlegen und die Datei auf root und Modus 0600 beschränken. Nach `systemctl daemon-reload` beide Timer mit `systemctl enable --now rainer-day-maps-recent.timer rainer-day-maps-full.timer` aktivieren. Sie starten um 03:15 Uhr in `Europe/Berlin`, sonntags mit vollständiger Prüfung. Die Dienste laufen in Serie und überspringen einen Termin, wenn ein Deployment die Sperre bereits exklusiv hält.
+
 ### Outdooractive-Tracks importieren
 
 Für den Produktivbetrieb `tracks` zur bestehenden Liste in `APP_MODULES` hinzufügen und darauf achten, dass auch `vacations` enthalten ist. Anschließend die Migrationen anwenden. Das Importkommando prüft ein Verzeichnis oder ein unkomprimiertes TAR mit `manifest.json` und allen `<id>.gpx` direkt auf der obersten Ebene. Das JSON enthält `count` und eine Liste `tracks` mit `id`, `sha256`, `bytes` und `trackpoints` pro Datei.

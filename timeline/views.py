@@ -15,7 +15,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
 from .health_fallback import latest_health_day
 from .inspect_google import SEGMENT_KINDS
-from .maps import map_segments, mixed_day_map, previous_drawable_day
+from .day_cache import cached_day_map
+from .maps import map_segments, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
 from .track_fallback import latest_track_day
@@ -34,7 +35,7 @@ def _default_day(owner, today):
     if not google_day or not FIRST_MAP_DAY <= google_day <= LAST_MAP_DAY or (fallback_day and fallback_day > google_day):
         return fallback_day or today, None
 
-    segments, limited, legend = mixed_day_map(owner, google_day)
+    segments, limited, legend = cached_day_map(owner, google_day)
     if segments or limited:
         return google_day, (segments, limited, legend)
 
@@ -64,7 +65,7 @@ def overview(request):
     selected_geometry = None
     if day is None:
         day, selected_geometry = _default_day(request.user, today)
-    segments, limited, source_legend = selected_geometry or mixed_day_map(request.user, day)
+    segments, limited, source_legend = selected_geometry or cached_day_map(request.user, day)
     if not day_form.is_bound:
         day_form = TimelineDay(initial={"tag": day})
     if not month_form.is_bound:

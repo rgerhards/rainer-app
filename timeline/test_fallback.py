@@ -100,7 +100,7 @@ class DayFallbackTests(TestCase):
         health_day = date(2026, 3, 30)
         with patch("timeline.views.apps") as registry, patch(
             "timeline.views.latest_health_day", return_value=health_day,
-        ), patch("timeline.views.mixed_day_map", return_value=([[[42, 8]]], False, [])) as health:
+        ), patch("timeline.views.cached_day_map", return_value=([[[42, 8]]], False, [])) as health:
             registry.is_installed.return_value = True
             response = self.client.get(self.url)
         self.assertEqual(response.context["day"], health_day)

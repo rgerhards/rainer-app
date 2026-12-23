@@ -1,0 +1,12 @@
+[Unit]
+Description=Tageskarten der Rainer-App vorbereiten (%i)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/homeserver-core/system/compose/rainerapp
+EnvironmentFile=/etc/rainerapp/day-maps.env
+ExecStart=/usr/bin/flock /run/lock/rainerapp-day-maps.lock /usr/bin/flock --shared --nonblock --conflict-exit-code 75 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker compose exec -T app python manage.py warm_day_maps --mode=%i -- ${RAINER_DAY_MAPS_USERNAME}
+SuccessExitStatus=75
+TimeoutStartSec=2h

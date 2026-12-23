@@ -61,3 +61,16 @@ class TimelinePoint(models.Model):
         indexes = [
             models.Index(fields=["record", "latitude", "longitude"], name="timeline_point_coordinates"),
         ]
+
+
+class DayMapCache(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    day_key = models.CharField(max_length=64)
+    encrypted_day = models.BinaryField()
+    encrypted_data = models.BinaryField()
+    encrypted_sources = models.BinaryField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "day_key"], name="timeline_unique_cached_day"),
+        ]
