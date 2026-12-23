@@ -102,6 +102,19 @@ Der optionale Esri-API-Schlüssel für hochauflösende Luftbilder ist keine Umge
 
 Persönliche Konten können die Ersteinrichtung mit Passwort, bestätigtem TOTP und gesicherten Wiederherstellungscodes abschließen. Externe FIDO2-Schlüssel mit Benutzerverifikation und gerätegebundenen Passkeys lassen sich auch später hinzufügen. APP_DEV=1 und APP_SQLITE sind nur für eine getrennte Entwicklungsumgebung bestimmt.
 
+### Lokale Esri-Schätzung
+
+Bei aktivem Schlüssel zählt die App die von Leaflet gestarteten Esri-Kacheln
+einschließlich Cachetreffern und abgebrochenen Abrufen. Sie meldet nur gebündelte
+Anzahlen und speichert je Berliner Kalendertag eine Summe für die gesamte App.
+Beim Verlassen der Seite können Meldungen verloren gehen. Es gibt keinen
+rückwirkenden Import. Der Schlüsselwechsel setzt die Summe nicht zurück.
+Für dieses Konto gelten der 23. als Periodenbeginn und laut
+[Esri-Preisliste](https://location.arcgis.com/pricing/#mapping) zwei Millionen
+freie Kacheln (Konstanten in `core/esri.py`). Die Hinweise bei 80 und 95 Prozent
+erscheinen in den Einstellungen. Maßgeblich ist die [Esri-Statistik](https://location.arcgis.com/usage/#basemap-tiles).
+Beim Schlüsselwechsel das Ablaufdatum in den Einstellungen nachführen.
+
 ### Stromdaten von ENTSO-E
 
 Die Webprozesse lesen ausschließlich die gespeicherten Energiesnapshots. Nach `manage.py migrate` muss ein separater Dienst mit derselben Anwendung und Datenbankverbindung `python manage.py refresh_energy --watch` ausführen; er aktualisiert Strom und Gas im Hintergrund. Für die Erstbefüllung kann `python manage.py refresh_energy` einmalig ausgeführt werden. Ohne laufenden Dienst erscheinen zunächst keine Werte und vorhandene Werte altern. Der Dienst benötigt Zugriff auf die Datenbank und HTTPS ins Internet; er benötigt weder eingehende Ports noch Proxy-Routen. Beispiel für den zusätzlichen Compose-Dienst auf grfcloud:

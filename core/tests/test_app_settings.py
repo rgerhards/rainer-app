@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
 from django.test import TestCase
@@ -44,6 +46,25 @@ class AppSettingsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "darf nur Buchstaben")
         self.assertFalse(AppConfiguration.objects.exists())
+
+    def test_expiry_can_be_edited_and_does_not_follow_the_old_key(self):
+        self.sign_in()
+        settings_url = reverse("app_settings")
+        existing_expiry = date(2027, 12, 23)
+        AppConfiguration.objects.create(pk=1, esri_api_key=KEY, esri_expires_on=existing_expiry)
+
+        updated_expiry = date(2027, 12, 24)
+        self.client.post(settings_url, {"esri_api_key": KEY, "esri_expires_on": updated_expiry.isoformat()})
+        self.assertEqual(AppConfiguration.current().esri_expires_on, updated_expiry)
+
+        self.client.post(settings_url, {"esri_api_key": "replacement", "esri_expires_on": updated_expiry.isoformat()})
+        self.assertEqual(AppConfiguration.current().esri_api_key, "replacement")
+        self.assertIsNone(AppConfiguration.current().esri_expires_on)
+
+        self.client.post(settings_url, {"esri_api_key": "third-key", "esri_expires_on": existing_expiry.isoformat()})
+        self.assertEqual(AppConfiguration.current().esri_expires_on, existing_expiry)
+        self.client.post(settings_url, {"esri_api_key": "", "esri_expires_on": existing_expiry.isoformat()})
+        self.assertIsNone(AppConfiguration.current().esri_expires_on)
 
     def test_map_control_carries_the_key_only_when_configured(self):
         context = {"control_id": "c", "name": "n", "describedby": "p"}

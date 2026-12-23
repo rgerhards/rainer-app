@@ -1,0 +1,90 @@
+.esri-usage, .esri-settings {
+  display: grid;
+  gap: 1rem;
+  max-width: 52rem;
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.esri-usage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.esri-usage-summary .stat {
+  flex: 1 1 11rem;
+  min-height: 0;
+  min-width: 0;
+  padding: 1rem;
+}
+
+.esri-usage-summary .stat-main { flex: 2 1 21rem; }
+.esri-usage-quota { margin-top: .75rem; color: var(--green); }
+.esri-usage-quota[data-warning="80"] { color: var(--warning-ink); }
+.esri-usage-quota[data-warning="95"] { color: var(--error-ink); }
+.esri-usage-quota p { color: var(--ink); }
+
+.esri-usage-quota meter {
+  display: block;
+  width: 100%;
+  height: .6rem;
+  margin-top: .5rem;
+  border: 0;
+  border-radius: .3rem;
+  background: var(--surface);
+  color: inherit;
+}
+
+.esri-usage-quota meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+}
+
+.esri-usage-quota meter::-webkit-meter-optimum-value { border-radius: .3rem; background: currentColor; }
+.esri-usage-quota meter::-moz-meter-bar { border-radius: .3rem; background: currentColor; }
+
+.esri-usage-warning {
+  padding: .65rem .85rem;
+  border-radius: var(--radius-control);
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  font-size: .9rem;
+}
+
+.esri-usage-warning-critical { background: var(--error-bg); color: var(--error-ink); }
+
+.esri-usage-chart {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inset);
+}
+
+.esri-usage-chart figcaption { margin-bottom: .65rem; font-weight: 650; }
+.esri-usage-chart-scale, .esri-usage-chart-dates { color: var(--muted); font-size: .875rem; }
+.esri-usage-chart-scale { margin-bottom: .4rem; }
+
+.esri-usage-bars {
+  display: block;
+  width: 100%;
+  height: clamp(4.5rem, 18vw, 7rem);
+  border-bottom: 1px solid var(--control-line);
+  fill: var(--chart-series);
+}
+
+.esri-usage-chart-dates { display: flex; justify-content: space-between; gap: .5rem; margin-block: .35rem; }
+.esri-usage-days summary { width: fit-content; color: var(--green); font-weight: 600; }
+.esri-usage-days th:last-child { text-align: right; }
+.esri-usage-days :is(th, td) { padding: .5rem; }
+.esri-usage-days td { font-variant-numeric: tabular-nums; }
+
+.esri-usage-source { display: grid; gap: .65rem; }
+.esri-usage-source p { font-size: .9rem; }
+
+.esri-settings form, .esri-settings form p { display: grid; gap: .5rem; }
+.esri-settings form { gap: .9rem; }
+.esri-settings form .helptext { font-size: .875rem; }
+.esri-settings input[name="esri_expires_on"] { justify-self: start; }
