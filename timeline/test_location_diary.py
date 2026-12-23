@@ -84,6 +84,15 @@ class LocationDiaryMapTests(TestCase):
         self.assertEqual(response.context["day"], date(2026, 3, 30))
         self.assertEqual(response.context["map_segments"], [[[50, 9]]])
 
+    def test_track_retains_stationary_and_return_fixes_in_time_order(self):
+        for minute, latitude in [(15, 49), (5, 49), (10, 49.002), (0, 49)]:
+            self.sample(f"2026-03-29T10:{minute:02}:00+02:00", latitude=latitude)
+        geometry, limited, diary = diary_map(self.owner, DAY)
+        self.assertFalse(limited)
+        self.assertEqual(geometry, [[[49, 9], [49, 9], [49.002, 9], [49, 9]]])
+        self.assertEqual([p["time"][:5] for p in diary["points"][0]],
+                         ["10:00", "10:05", "10:10", "10:15"])
+
     def test_stationary_samples_tolerate_delayed_fixes(self):
         for stamp in ("10:00:00", "10:15:25", "10:31:00"):
             self.sample(f"2026-03-29T{stamp}+02:00")

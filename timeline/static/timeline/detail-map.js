@@ -38,18 +38,86 @@
       L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
     }
     if (source.key === "diary") {
+      const track = [];
+      const control = document.getElementById("diary-track");
+      const slider = document.getElementById("diary-position");
+      const prev = document.getElementById("diary-prev");
+      const next = document.getElementById("diary-next");
+      const time = document.getElementById("diary-time");
+      const location = document.getElementById("diary-location");
+      const visits = document.getElementById("diary-visits");
+      const cursor = L.circleMarker([0, 0], {
+        color: "#fff", fillColor: "#142f55", weight: 3, radius: 9, fillOpacity: 1, interactive: false,
+      });
+      const uncertainty = L.circle([0, 0], {color: "#142f55", weight: 1, interactive: false});
+      const stride = Math.ceil(group.reduce((sum, segment) => sum + segment.length, 0) / 1500);
+      // A gap splits the displayed times, but cannot prove a departure.
+      function nearby(index) {
+        const center = track[index].point;
+        const periods = [];
+        let count = 0;
+        let inside = false;
+        track.forEach((fix, i) => {
+          if (map.distance(center, fix.point) > 60) {
+            inside = false;
+            return;
+          }
+          if (!inside) count++;
+          if (!inside || fix.gap) periods.push({start: i, visit: count});
+          periods[periods.length - 1].end = i;
+          inside = true;
+        });
+        location.textContent = count + (count === 1 ? " Besuch" : " Besuche") +
+          " im Umkreis · " + center[0].toFixed(5) + "°, " + L.latLng(center).wrap().lng.toFixed(5) + "°";
+        visits.replaceChildren();
+        periods.forEach(({start, end, visit}) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button secondary";
+          button.textContent = visit + ". · " + track[start].time +
+            (end === start ? "" : " – " + track[end].time);
+          if (start <= index && index <= end) button.setAttribute("aria-current", "true");
+          button.addEventListener("click", () => select(start));
+          visits.append(button);
+        });
+      }
+      function select(index, focus = true, summarize = true) {
+        const fix = track[index];
+        slider.value = index;
+        prev.disabled = index === 0;
+        next.disabled = index === track.length - 1;
+        time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
+          (index + 1) + " von " + track.length + (fix.gap ? " · nach Messlücke" : "");
+        slider.setAttribute("aria-valuetext", time.textContent);
+        uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
+        cursor.setLatLng(fix.point).addTo(map).bringToFront();
+        if (focus && !map.getBounds().pad(-0.1).contains(fix.point)) map.panTo(fix.point, {animate: false});
+        if (summarize) nearby(index);
+      }
       group.forEach((segment, segmentIndex) => segment.forEach((point, pointIndex) => {
         const sample = source.points[segmentIndex][pointIndex];
+        const index = track.length;
+        track.push({...sample, point, gap: segmentIndex > 0 && pointIndex === 0});
+        if (index % stride && pointIndex !== segment.length - 1) return;
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
         });
         L.circleMarker(point, {
           color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
         }).bindPopup(`${sample.time} · Genauigkeit ca. ${Math.round(sample.accuracy)} m`)
-          .on("popupopen", () => radius.addTo(map).bringToBack())
+          .on("popupopen", () => { select(index, false); radius.addTo(map).bringToBack(); })
           .on("popupclose", () => radius.remove())
           .addTo(map);
       }));
+      if (track.length && control) {
+        slider.max = track.length - 1;
+        slider.addEventListener("input", () => { map.closePopup(); select(Number(slider.value), true, false); });
+        slider.addEventListener("change", () => nearby(Number(slider.value)));
+        prev.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) - 1); });
+        next.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) + 1); });
+        control.hidden = false;
+        select(0, false);
+      }
       source.stays.forEach((stay) => {
         const [latitude, longitude] = stay.coordinates;
         const wrappedLongitude = longitude + 360 * Math.round((referenceLongitude - longitude) / 360);

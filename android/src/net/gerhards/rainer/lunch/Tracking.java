@@ -40,6 +40,7 @@ public final class Tracking extends Service {
     private static final String AUTOMATIC = "tracking_automatic";
     private static final String SKIP_WINDOW = "tracking_skip_window";
     private static final int NOTIFICATION_ID = 31;
+    static final int DEFAULT_INTERVAL = 5;
     private static final long MINUTE = 60_000L;
     private static final long FIX_TIMEOUT = 40_000L;
 
@@ -56,7 +57,7 @@ public final class Tracking extends Service {
     private Location previous;
     private boolean running;
     private int accuracy;
-    private long nextSample;
+    private boolean lastStationary;
     private long sampleStarted;
 
     private static SharedPreferences settings(Context context) {
@@ -281,6 +282,21 @@ public final class Tracking extends Service {
         tick();
     }
 
+    static void samplingChanged() {
+        if (instance != null) instance.tick();
+    }
+
+    private long nextSample() {
+        if (sampleStarted == 0L) return 0L;
+        SharedPreferences preferences = settings(this);
+        int minutes = preferences.getInt("interval", DEFAULT_INTERVAL);
+        if (minutes != 1 && minutes != 2 && minutes != 5 && minutes != 10) {
+            minutes = DEFAULT_INTERVAL;
+        }
+        if (lastStationary && preferences.getBoolean("slow_when_stationary", false)) minutes = 15;
+        return sampleStarted + minutes * MINUTE;
+    }
+
     private void tick() {
         if (!running) return;
         long remaining = deadline(this) - System.currentTimeMillis();
@@ -289,7 +305,7 @@ public final class Tracking extends Service {
             endTracking();
             return;
         }
-        if (listener == null && SystemClock.elapsedRealtime() >= nextSample) {
+        if (listener == null && SystemClock.elapsedRealtime() >= nextSample()) {
             beginSample();
         }
         if (running) armNextWake();
@@ -299,7 +315,7 @@ public final class Tracking extends Service {
         long remaining = Math.max(0L, deadline(this) - System.currentTimeMillis());
         long delay = remaining;
         long elapsed = SystemClock.elapsedRealtime();
-        if (listener == null) delay = Math.min(delay, Math.max(0L, nextSample - elapsed));
+        if (listener == null) delay = Math.min(delay, Math.max(0L, nextSample() - elapsed));
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, delay);
         AlarmManager alarms = getSystemService(AlarmManager.class);
@@ -353,8 +369,7 @@ public final class Tracking extends Service {
     private void finishSample() {
         long remaining = deadline(this) - System.currentTimeMillis();
         if (remaining > 0L && ready(this)) {
-            int movingInterval = settings(this).getInt("interval", 10) <= 5 ? 5 : 10;
-            nextSample = sampleStarted + (stationary() ? 15 : movingInterval) * MINUTE;
+            lastStationary = stationary();
             previous = best;
             Diary.record(this, best);
         }
@@ -398,7 +413,8 @@ public final class Tracking extends Service {
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));
         releaseSample();
         previous = null;
-        nextSample = 0L;
+        sampleStarted = 0L;
+        lastStationary = false;
         Diary.battery(this);
         Diary.flush(this);
     }

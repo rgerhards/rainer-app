@@ -67,3 +67,34 @@
 .timeline-day-forms input[name="jahr"] {
   width: 5.5rem;
 }
+
+.diary-navigation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  margin-top: .5rem;
+}
+
+.diary-navigation input {
+  width: 100%;
+  min-width: 0;
+  accent-color: #b64c19;
+}
+
+.diary-visits {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+#diary-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.diary-visits [aria-current="true"] {
+  outline: 2px solid #b64c19;
+  outline-offset: -3px;
+}

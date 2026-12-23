@@ -54,7 +54,18 @@
     <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>
   {% endif %}
   {% if diary.segments %}
-    <p>Standorttagebuch · Messpunkte zeigen beim Antippen Uhrzeit und geschätzte Genauigkeit.</p>
+    <div id="diary-track" hidden>
+      <h3>Standorttagebuch · Tagesverlauf</h3>
+      <output id="diary-time" for="diary-position"></output>
+      <div class="diary-navigation">
+        <button type="button" class="button secondary" id="diary-prev" aria-label="Voriger Messpunkt">←</button>
+        <input id="diary-position" aria-label="Messpunkt im Tagesverlauf" type="range" min="0" value="0" step="1">
+        <button type="button" class="button secondary" id="diary-next" aria-label="Nächster Messpunkt">→</button>
+      </div>
+      <p id="diary-location"></p>
+      <div id="diary-visits" class="diary-visits"></div>
+      <p>Die Uhrzeiten zeigen Messungen im Umkreis von 60 Metern. Erst ein Punkt außerhalb zählt beim Zurückkommen als neuer Besuch. In Messlücken bleibt der Verlauf offen.</p>
+    </div>
     {% if diary.stays %}
       <details>
         <summary>Vermutete Aufenthalte ({{ diary.stays|length }})</summary>

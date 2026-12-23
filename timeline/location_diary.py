@@ -8,7 +8,8 @@ from django.views.decorators.debug import sensitive_variables
 from tracks.gpx import distance_between
 
 
-POINT_LIMIT = 3000
+# Even a 25-hour day at one fix per second fits. Marker density is capped separately.
+POINT_LIMIT = 100_000
 MAX_ACCURACY_M = 100
 # A stationary sample is due every 15 minutes. Allow for fix and wake-up delays.
 MAX_GAP = timedelta(minutes=20)

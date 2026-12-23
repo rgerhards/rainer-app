@@ -115,9 +115,19 @@ public final class DiaryActivity extends Activity {
         body.addView(hourly);
         label("Bei Rückkehr ins Heimnetz oder ins VPN wird ein Abgleich angestoßen. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         label("Messungen",22);
-        choice("Intervall unterwegs", "interval", new int[]{5,10}, " min",10);
+        choice("Messintervall", "interval", new int[]{1, 2, 5, 10}, " min", Tracking.DEFAULT_INTERVAL);
+        CheckBox slow = new CheckBox(this);
+        slow.setText("Bei erkanntem Stillstand alle 15 Minuten messen");
+        slow.setTextColor(INK);
+        slow.setMinHeight(dp(48));
+        slow.setChecked(prefs.getBoolean("slow_when_stationary", false));
+        slow.setOnCheckedChangeListener((view, checked) -> {
+            prefs.edit().putBoolean("slow_when_stationary", checked).apply();
+            Tracking.samplingChanged();
+        });
+        body.addView(slow);
+        label("Kurze Besuche zwischen zwei Messungen können fehlen. Android kann Messungen verzögern.",14);
         choice("Zielgenauigkeit", "accuracy", new int[]{10,20,30}," m",20);
-        label("Bei Stillstand ca. 15 Minuten. Android kann Messungen verzögern.",14);
         label("Automatik",22);
         window = action("",this::configure);
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
@@ -129,11 +139,16 @@ public final class DiaryActivity extends Activity {
         group.setOrientation(RadioGroup.HORIZONTAL);
         for (int value : values) {
             RadioButton radio = new RadioButton(this);
+            radio.setId(View.generateViewId());
             radio.setText(value+unit);
             radio.setTextColor(INK);
-            radio.setChecked(prefs.getInt(key,fallback)==value);
-            radio.setOnClickListener(v -> prefs.edit().putInt(key,value).apply());
-            group.addView(radio,new RadioGroup.LayoutParams(0,dp(48),1));
+            radio.setMinHeight(dp(48));
+            radio.setOnClickListener(v -> {
+                prefs.edit().putInt(key,value).apply();
+                Tracking.samplingChanged();
+            });
+            group.addView(radio,new RadioGroup.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (prefs.getInt(key, fallback) == value) group.check(radio.getId());
         }
         body.addView(group);
     }
