@@ -23,12 +23,24 @@ from .world_map import map_for_owner
 @login_required
 @require_safe
 def overview(request):
+    trips = Vacation.objects.filter(source__owner=request.user)
+    active_filter = request.GET.get("status", "all")
+    if active_filter not in Vacation.Status.values:
+        active_filter = "all"
+    if active_filter != "all":
+        counts = Counter(dict(
+            trips.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total")
+        ))
+        visible = trips.filter(status=active_filter)
+    else:
+        visible = trips
+
     cover = VacationPhoto.objects.filter(vacation_id=OuterRef("pk")).order_by("-is_cover", "slot")
-    owned = Vacation.objects.filter(source__owner=request.user).annotate(
+    visible = visible.only("year", "start_date", "end_date", "period", "destination", "hotel", "status").annotate(
         cover_photo_id=Subquery(cover.values("pk")[:1]),
     )
     if apps.is_installed("tracks"):
-        owned = owned.annotate(
+        visible = visible.annotate(
             track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),
         )
     sort_options = [("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst")]
@@ -38,23 +50,19 @@ def overview(request):
         order = (year.asc(nulls_last=True), start_date.asc(nulls_last=True))
     else:
         order = (year.desc(nulls_last=True), start_date.desc(nulls_last=True))
-    entries = list(owned.order_by(*order, "source_id", "first_line", "pk"))
-    counts = Counter(entry.status for entry in entries)
-    has_entries = bool(entries)
+    entries = list(visible.order_by(*order, "source_id", "first_line", "pk"))
+    if active_filter == "all":
+        counts = Counter(entry.status for entry in entries)
+    total = sum(counts.values())
     filters = [
-        ("all", "Alle", len(entries)),
+        ("all", "Alle", total),
         *((status.value, status.label, counts[status]) for status in Vacation.Status),
     ]
-    active_filter = request.GET.get("status", "all")
-    if active_filter not in {value for value, _, _ in filters}:
-        active_filter = "all"
-    if active_filter != "all":
-        entries = [entry for entry in entries if entry.status == active_filter]
     return render(request, "vacations/overview.html", {
         "entries": entries,
         "world_map": map_for_owner(request.user),
         "sources": VacationSource.objects.filter(owner=request.user, manual=False).only("title").order_by("imported_at"),
-        "has_entries": has_entries,
+        "has_entries": bool(total),
         "filters": filters,
         "active_filter": active_filter,
         "sort_options": sort_options,

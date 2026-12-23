@@ -210,21 +210,24 @@ class VacationDetailTests(TestCase):
     def test_linked_track_endpoints_show_separate_areas_with_provenance(self):
         from tracks.models import Track, TrackVacationAssignment
 
-        def link(owner, title, points, automatic=False):
+        def link(owner, title, segments, automatic=False):
+            point_count = sum(len(segment) for segment in segments)
             track = Track.objects.create(
                 owner=owner, source_id=title, title=title, original_gpx=b"", source_sha256="b" * 64,
                 started_at=datetime(2023, 5, 1, tzinfo=timezone.utc),
-                point_count=len(points), valid_point_count=len(points), distance_m=1, segments=[points] if points else [],
+                point_count=point_count, valid_point_count=point_count, distance_m=1, segments=segments,
                 quality_issues={"position_jump": {"count": 1}} if automatic else {}, analysis_version=1,
             )
             TrackVacationAssignment.objects.create(track=track, vacation=self.vacation, automatic=automatic)
             return track
 
-        link(self.owner.user, "Rundfahrt", [[48.0, 11.0], [45.0, 8.0]], automatic=True)
-        link(self.owner.user, "Spaziergang", [[45.01, 8.01], [45.02, 8.02]])
-        link(self.owner.user, "Anreise", [[49.67, 9.74], [45.0, 8.0]])
+        link(self.owner.user, "Rundfahrt", [
+            [[48.0, 11.0], [47.0, 10.0]], [[46.0, 9.0], [45.0, 8.0]],
+        ], automatic=True)
+        link(self.owner.user, "Spaziergang", [[[45.01, 8.01], [45.02, 8.02]]])
+        link(self.owner.user, "Anreise", [[[49.67, 9.74], [45.0, 8.0]]])
         without_location = link(self.owner.user, "Track ohne Koordinaten", [])
-        link(self.other.user, "Fremder Track", [[1.0, 1.0], [2.0, 2.0]])
+        link(self.other.user, "Fremder Track", [[[1.0, 1.0], [2.0, 2.0]]])
         self.login(self.owner)
         response = self.client.get(self.detail_url)
         self.assertEqual([marker["point"] for marker in self.markers(response)], [[48.0, 11.0], [45.0, 8.0]])

@@ -96,9 +96,16 @@ class VacationImportTests(TestCase):
 
         response = self.client.get(overview, {"sort": "oldest", "status": "pending"})
         self.assertEqual(response.context["entries"], [earlier, recent, year_only, undated])
+        self.assertContains(response, "Alle (5)")
+        self.assertContains(response, "Bestätigt (1)")
+        self.assertContains(response, "Zu prüfen (4)")
         self.assertContains(response, f'href="{overview}?sort=newest&amp;status=pending"')
         self.assertContains(response, f'href="{overview}?sort=oldest&amp;status=confirmed"')
         self.assertContains(response, f'href="{overview}?sort=oldest"')
+
+        response = self.client.get(overview, {"status": "note"})
+        self.assertContains(response, "Für diesen Status sind keine Einträge vorhanden.")
+        self.assertContains(response, "Alle (5)")
 
     def test_preview_repeat_review_and_private_original_download(self):
         raw = (

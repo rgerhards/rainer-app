@@ -109,11 +109,30 @@ class HealthFallbackTests(TestCase):
         then = self.point((49, 9), "2026-01-03T23:01:00Z")
         after = self.point((50, 9), "2026-01-04T00:01:00Z")
         final = self.point((51, 9), "2026-01-04T01:01:00Z")
-        self.workout(f"<Track>{before}{then}<Trackpoint/>{after}</Track><Track>{final}</Track>")
+        self.workout(
+            f"<Track>{before}{then}<Trackpoint/>{after}</Track><Track>{final}</Track>",
+            start="2026-01-03T22:59:00Z", end="2026-01-04T01:01:00Z",
+        )
         self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))
         following_day = date(2026, 1, 4)
         self.assertEqual(health_segments(self.user, following_day), ([[[49, 9]], [[50, 9]], [[51, 9]]], False))
         self.assertEqual(latest_health_day(self.user), following_day)
+
+    def test_foreign_day_never_selects_tcx_column(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.workout("<Track/>", day=date(2026, 1, 4))
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(health_segments(self.user, self.day), ([], False))
+        for query in queries:
+            self.assertNotIn("encrypted_tcx", query["sql"].split(" FROM ")[0])
+
+    @patch("timeline.health_fallback.ROUTE_LIMIT", 1)
+    def test_skipped_neighbor_still_counts_towards_scan_limit(self):
+        self.workout(f"<Track>{self.point((48, 9))}</Track>")
+        self.workout("<Track/>", day=date(2026, 1, 4))
+        self.assertEqual(health_segments(self.user, self.day), ([], True))
 
     def test_untimed_points_are_drawable_only_for_single_day_workouts(self):
         self.workout(f"<Track>{self.point((48, 9))}{self.point((49, 9))}</Track>")
