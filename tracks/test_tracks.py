@@ -188,3 +188,42 @@ class ImportAndAccessTests(TestCase):
             with self.assertRaisesMessage(CommandError, "SHA-256"):
                 call_command("import_outdooractive_tracks", self.owner.user.username, directory, "--apply")
         self.assertFalse(Track.objects.exists())
+
+    def test_detail_shows_moving_time_only_when_available(self):
+        track = Track.objects.create(
+            owner=self.owner.user, source_id="1", original_gpx=GPS,
+            source_sha256=sha256(GPS).hexdigest(), **analyze(GPS),
+        )
+        self.login(self.owner)
+        detail = reverse("tracks:detail", args=[track.pk])
+        self.assertNotContains(self.client.get(detail), "Zeit in Bewegung")
+
+        for seconds, label in ((624, "0 h 10 min"), (0, "0 h 0 min")):
+            with self.subTest(seconds=seconds):
+                track.moving_time_s = seconds
+                track.save(update_fields=["moving_time_s"])
+                self.assertContains(
+                    self.client.get(detail), f"<dt>Zeit in Bewegung</dt><dd>{label}</dd>", html=True,
+                )
+
+    def test_import_moving_time_requires_matching_gpx_and_owner(self):
+        digest = sha256(GPS).hexdigest()
+        track = Track.objects.create(owner=self.owner.user, source_id="12", original_gpx=GPS,
+                                     source_sha256=digest, **analyze(GPS))
+
+        def store(user=self.owner.user, checksum=digest, seconds=100, apply=True):
+            call_command("set_outdooractive_time", user.username, "12", checksum, str(seconds),
+                         apply=apply, stdout=StringIO())
+
+        store(apply=False)
+        track.refresh_from_db()
+        self.assertIsNone(track.moving_time_s)
+        for kw in [{"user": self.other.user}, {"checksum": "0"*64}, {"seconds": -1}, {"seconds": 9000}]:
+            with self.assertRaises(CommandError):
+                store(**kw)
+        store()
+        store()
+        with self.assertRaises(CommandError):
+            store(seconds=200)
+        track.refresh_from_db()
+        self.assertEqual(track.moving_time_s, 100)
