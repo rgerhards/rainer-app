@@ -68,7 +68,7 @@ class DayFallbackTests(TestCase):
             point(43, "2026-03-29T10:00:00Z"), point(44, "2026-03-29T11:00:00Z"),
         ]))
         set_end_marker(track, 3, "Rückfahrt")
-        self.assertEqual(track_segments(self.owner, DAY), ([[[42, 9], [43, 9]]], False))
+        self.assertEqual(track_segments(self.owner, DAY), ([[[42, 9]], [[43, 9]]], False))
 
     def test_default_ignores_invalid_coordinates_and_other_accounts(self):
         self.track("ours", point(41, "2026-03-29T08:00:00Z") + point(120, "2026-04-04T08:00:00Z"))

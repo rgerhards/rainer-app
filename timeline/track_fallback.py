@@ -58,7 +58,7 @@ def _clipped_segments(original, start, end, point_limit):
     segments, segment = [], []
     for point in _timed_points(original, point_limit):
         on_day = point is not None and start <= point[0] < end
-        if segment and (not on_day or point[0] < segment[-1][0]):
+        if segment and (not on_day or not timedelta(0) <= point[0] - segment[-1][0] <= timedelta(minutes=15)):
             segments.append(segment)
             segment = []
         if on_day:

@@ -116,7 +116,7 @@ def _points_on_day(timed_segments, day):
         part = []
         for timestamp, coordinates in track:
             on_day = _local_route_day(timestamp) == day
-            if part and (not on_day or timestamp < part[-1][0]):
+            if part and (not on_day or not timedelta(0) <= timestamp - part[-1][0] <= timedelta(minutes=15)):
                 yield part
                 part = []
             if on_day:
