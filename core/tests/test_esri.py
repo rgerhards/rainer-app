@@ -83,8 +83,8 @@ class EsriTileUsageTests(TestCase):
         self.assertEqual(entry.date, date(2027, 1, 23))
         self.assertEqual(entry.count, 1001)
 
-    @patch("core.esri.timezone.now", return_value=datetime(2027, 1, 22, 12, tzinfo=timezone.utc))
-    def test_settings_summary_spans_year_boundary_and_shows_empty_days(self, now):
+    @patch("core.esri.usage_date", return_value=date(2027, 1, 22))
+    def test_settings_summary_spans_year_boundary_and_shows_empty_days(self, today):
         self.sign_in()
         AppConfiguration.objects.create(pk=1, esri_api_key="map-key")
         EsriTileUsage.objects.bulk_create([
@@ -106,7 +106,7 @@ class EsriTileUsageTests(TestCase):
         self.assertEqual(usage["days"][0], {"date": date(2026, 12, 24), "count": 0, "height": 0})
         self.assertEqual(usage["days"][-1], {"date": date(2027, 1, 22), "count": 99, "height": 100})
 
-        now.return_value = datetime(2027, 1, 23, 12, tzinfo=timezone.utc)
+        today.return_value = date(2027, 1, 23)
         usage = self.client.get(settings_url).context["usage"]
         self.assertEqual(usage["start"], date(2027, 1, 23))
         self.assertEqual(usage["end"], date(2027, 2, 22))
