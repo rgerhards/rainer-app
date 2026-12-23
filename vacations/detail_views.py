@@ -57,12 +57,23 @@ def detail(request, pk):
             if photo_form.is_valid() and _save_photo(vacation, photo_form):
                 messages.success(request, "Bild gespeichert.")
                 return _detail_section(vacation, "reisebilder")
-        elif action == "remove-photo":
+        elif action in {"remove-photo", "select-cover"}:
             photo_id = request.POST.get("photo_id", "")
             if not photo_id.isascii() or not photo_id.isdecimal() or len(photo_id) > 18:
                 return HttpResponseBadRequest()
-            get_object_or_404(vacation.photos.only("pk"), pk=photo_id).delete()
-            messages.success(request, "Bild entfernt.")
+            with transaction.atomic():
+                # Serialize photo changes with uploads and other cover selections.
+                get_object_or_404(Vacation.objects.select_for_update().only("id"), pk=vacation.pk)
+                item = get_object_or_404(vacation.photos.only("is_cover"), pk=photo_id)
+                if action == "remove-photo":
+                    item.delete()
+                    messages.success(request, "Bild entfernt.")
+                else:
+                    if not item.is_cover:
+                        vacation.photos.filter(is_cover=True).update(is_cover=False)
+                        item.is_cover = True
+                        item.save(update_fields=["is_cover"])
+                    messages.success(request, "Übersichtsfoto gespeichert.")
             return _detail_section(vacation, "reisebilder")
         elif action == "add-stop":
             stop_form = VacationStopForm(request.POST, instance=edit_stop)
@@ -82,7 +93,8 @@ def detail(request, pk):
         else:
             return HttpResponseBadRequest()
 
-    photos = list(vacation.photos.only("slot"))
+    photos = list(vacation.photos.only("slot", "is_cover"))
+    cover_photo_id = next((item.pk for item in photos if item.is_cover), photos[0].pk if photos else None)
     stops = list(vacation.stops.all())
     inferred = track_places(vacation, request.user)
     timeline, timeline_limited, timeline_boundary_paths, journey_hidden = timeline_places(vacation, request.user)
@@ -108,6 +120,7 @@ def detail(request, pk):
         "base": base,
         "photo_form": photo_form,
         "photos": photos,
+        "cover_photo_id": cover_photo_id,
         "can_upload_photo": len(photos) < VacationPhoto.MAX_PHOTOS,
         "stop_form": stop_form,
         "edit_stop": edit_stop,

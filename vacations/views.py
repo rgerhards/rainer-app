@@ -7,7 +7,7 @@ from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, OuterRef, Q, Subquery
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import VacationCreateForm, VacationReviewForm
-from .models import Vacation, VacationSource, VacationWorldMap
+from .models import Vacation, VacationPhoto, VacationSource, VacationWorldMap
 from .places import linked_tracks
 from .world_map import map_for_owner
 
@@ -23,7 +23,10 @@ from .world_map import map_for_owner
 @login_required
 @require_safe
 def overview(request):
-    owned = Vacation.objects.filter(source__owner=request.user)
+    cover = VacationPhoto.objects.filter(vacation_id=OuterRef("pk")).order_by("-is_cover", "slot")
+    owned = Vacation.objects.filter(source__owner=request.user).annotate(
+        cover_photo_id=Subquery(cover.values("pk")[:1]),
+    )
     if apps.is_installed("tracks"):
         owned = owned.annotate(
             track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),

@@ -1,3 +1,53 @@
+.vacation-cover {
+  object-fit: cover;
+  border-radius: .5rem;
+  flex: none;
+}
+
+.vacation-cover + span {
+  flex: 1;
+}
+
+@media (max-width: 40rem) {
+  .vacation-entry:has(.vacation-cover) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: .35rem;
+  }
+
+  .vacation-cover {
+    width: 24vw;
+    max-width: 120px;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    grid-row: span 2;
+  }
+
+  .vacation-entry .tag {
+    justify-self: start;
+  }
+}
+
+.vacation-photos form {
+  display: grid;
+  gap: .5rem;
+}
+
+.vacation-photos .button,
+.vacation-cover-label {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.vacation-cover-label {
+  display: grid;
+  place-items: center;
+  background: var(--mint);
+  border-radius: .5rem;
+  font-weight: 600;
+}
+
 .vacation-filters,
 .vacation-year {
   margin-bottom: 16px;
