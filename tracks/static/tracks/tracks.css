@@ -91,6 +91,60 @@
   margin-block-start: .75rem;
 }
 
-.track-map-actions [hidden] {
+.track-section [hidden] {
   display: none;
+}
+
+.track-map-selecting {
+  cursor: crosshair;
+}
+
+.track-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
+  color: var(--muted);
+}
+
+.track-line-key {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.track-line-key::before {
+  content: "";
+  width: 1.5rem;
+  border-top: 3px solid var(--green);
+}
+
+.track-line-key-excluded::before {
+  border-top: 3px dashed currentColor;
+}
+
+.track-end-form,
+.track-end-reset {
+  margin-block-start: 1rem;
+}
+
+.track-end-form .track-actions {
+  align-items: end;
+}
+
+.track-end-field {
+  min-width: 0;
+}
+
+.track-end-error {
+  margin-inline: 0;
+}
+
+.track-end-form button:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+#track-map-select[aria-pressed="true"] {
+  border-color: var(--focus);
+  background: var(--hover-tint);
 }

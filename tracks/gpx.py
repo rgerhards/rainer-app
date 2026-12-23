@@ -55,8 +55,7 @@ def distance_between(previous, current):
     return 2 * EARTH_RADIUS_M * asin(sqrt(min(1, a)))
 
 
-def analyze(raw):
-    """Derive a view of the GPX. The caller stores the original bytes separately."""
+def _read_gpx(raw):
     if not raw or len(raw) > MAX_GPX_BYTES:
         raise ValueError("GPX-Dateigröße außerhalb des unterstützten Bereichs.")
     try:
@@ -66,6 +65,47 @@ def analyze(raw):
     qname = GPX_PREFIXES.get(root.tag)
     if qname is None:
         raise ValueError("GPX-Wurzelelement fehlt.")
+    return root, qname
+
+
+def _position(point):
+    lat = _number(point.get("lat"), -90, 90)
+    lon = _number(point.get("lon"), -180, 180)
+    return (lat, lon) if lat is not None and lon is not None else None
+
+
+def editable_segments(raw):
+    """Return positioned points with their original XML indices and timestamps."""
+    root, qname = _read_gpx(raw)
+    segments = []
+    point_index = 0
+    for source_segment in root.iterfind(f"{qname}trk/{qname}trkseg"):
+        segment = []
+        for point in source_segment.iterfind(qname + "trkpt"):
+            point_index += 1
+            if point_index > MAX_POINTS:
+                raise ValueError("GPX-Datei enthält zu viele GPS-Punkte.")
+            position = _position(point)
+            if position is None:
+                if segment:
+                    segments.append(segment)
+                    segment = []
+                continue
+            lat, lon = position
+            segment.append({
+                "index": point_index, "lat": lat, "lon": lon,
+                "time": _instant(point.findtext(qname + "time") or ""),
+            })
+        if segment:
+            segments.append(segment)
+    return segments
+
+
+def analyze(raw, *, end_index=None):
+    """Derive a view of the GPX, optionally ending at an inclusive original point index."""
+    if end_index is not None and (type(end_index) is not int or not 1 <= end_index <= MAX_POINTS):
+        raise ValueError("Ungültiger GPS-Endpunkt.")
+    root, qname = _read_gpx(raw)
 
     def child_text(element, name):
         return (element.findtext(qname + name) or "").strip()
@@ -84,25 +124,22 @@ def analyze(raw):
     if not title:
         title = child_text(metadata if metadata is not None else root, "name")
     source_segments = [segment for trk in tracks for segment in trk.findall(qname + "trkseg")]
-    if len(source_segments) > 1:
-        flag("segment_break")
-
     segments = []
     point_count = valid_point_count = 0
     distance = ascent = descent = 0.0
     elevation_pairs = 0
     started_at = ended_at = max_speed = None
 
-    for source_segment in source_segments:
+    for segment_index, source_segment in enumerate(source_segments):
+        if segment_index == 1:
+            flag("segment_break")
         segment = []
         previous_position = previous_time = previous_elevation = None
         for point in source_segment.iterfind(qname + "trkpt"):
             point_count += 1
             if point_count > MAX_POINTS:
                 raise ValueError("GPX-Datei enthält zu viele GPS-Punkte.")
-            lat = _number(point.get("lat"), -90, 90)
-            lon = _number(point.get("lon"), -180, 180)
-            position = (lat, lon) if lat is not None and lon is not None else None
+            position = _position(point)
             time_text = child_text(point, "time")
             instant = _instant(time_text)
             elevation_text = child_text(point, "ele")
@@ -115,7 +152,7 @@ def analyze(raw):
                     segment = []
             else:
                 valid_point_count += 1
-                segment.append([round(lat, 6), round(lon, 6)])
+                segment.append([round(coordinate, 6) for coordinate in position])
 
             if instant is None:
                 flag("invalid_time" if time_text else "missing_time", point_count)
@@ -157,9 +194,17 @@ def analyze(raw):
                             flag("high_speed", point_count)
 
             previous_position, previous_time, previous_elevation = position, instant, elevation
+            if point_count == end_index:
+                if position is None:
+                    raise ValueError("Am GPS-Endpunkt fehlt eine gültige Position.")
+                break
         if segment:
             segments.append(segment)
+        if point_count == end_index:
+            break
 
+    if end_index is not None and point_count != end_index:
+        raise ValueError("Der GPS-Endpunkt liegt außerhalb der Originalaufzeichnung.")
     if valid_point_count < 2:
         flag("few_points")
     geometry = json.dumps(segments, separators=(",", ":")).encode("ascii")

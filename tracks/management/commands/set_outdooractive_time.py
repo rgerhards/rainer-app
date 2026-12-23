@@ -2,6 +2,7 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from tracks.gpx import analyze
 from tracks.models import Track
 
 
@@ -22,7 +23,11 @@ class Command(BaseCommand):
         if track is None:
             raise CommandError("Kein passender GPX-Track für dieses Konto.")
         seconds = options["seconds"]
-        if track.duration_s is None or not 0 <= seconds <= track.duration_s:
+        duration = track.duration_s
+        marker = getattr(track, "end_marker", None)
+        if marker and marker.end_index is not None:
+            duration = analyze(bytes(track.original_gpx))["duration_s"]
+        if duration is None or not 0 <= seconds <= duration:
             raise CommandError("Bewegungszeit außerhalb der Zeitspanne.")
         if track.moving_time_s is not None:
             if track.moving_time_s != seconds:

@@ -25,12 +25,33 @@
 
 <section class="card track-section" aria-labelledby="track-map-heading">
   <h2 id="track-map-heading">Streckenkarte</h2>
+  {% if editor_error and not time_form.is_bound %}<p class="notice warning track-end-error" role="alert">{{ editor_error }}</p>{% endif %}
   {% if track.valid_point_count %}
     <div id="track-map" class="track-map" role="region" aria-label="GPS-Strecke"></div>
     <div class="track-actions track-map-actions">
       <button id="track-map-reset" class="button secondary" type="button" hidden>Strecke einpassen</button>
+      {% if editor_data %}
+        <button id="track-map-select" class="button secondary" type="button" aria-pressed="false" aria-controls="track-map-end-form" hidden>Endpunkt auf Karte wählen</button>
+      {% endif %}
       {% include "map_background.html" with control_id="track-map-tiles" name="track-map-background" describedby="track-map-privacy" only %}
     </div>
+    <p id="track-map-legend" class="track-map-legend"{% if not marker %} hidden{% endif %}>
+      <span class="track-line-key">Strecke bis zum Endpunkt</span>
+      <span class="track-line-key track-line-key-excluded">Ausgeschlossene Aufzeichnung</span>
+    </p>
+    {% if editor_data %}
+      <form method="post" id="track-map-end-form" class="track-end-form" hidden>
+        {% csrf_token %}
+        <input type="hidden" name="end_index" id="track-map-end-index">
+        <p id="track-map-selection" role="status">Tippe nahe an die Strecke oder wähle einen Punkt mit den Schaltflächen.</p>
+        <div class="track-actions">
+          <button type="button" class="button secondary" id="track-map-prev">Vorheriger Punkt</button>
+          <button type="button" class="button secondary" id="track-map-next">Nächster Punkt</button>
+          <button type="submit" class="button primary" name="decision" value="map" id="track-map-save" disabled>Gewählten Endpunkt speichern</button>
+        </div>
+      </form>
+      {{ editor_data|json_script:"track-end-editor" }}
+    {% endif %}
     <p id="track-map-privacy" class="track-muted">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild kommt von Esri oder, ohne hinterlegten Esri-Schlüssel, von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="track-map-status" role="status" hidden></p>
     {{ track.segments|json_script:"track-geometry" }}
@@ -40,13 +61,57 @@
   {% endif %}
 </section>
 
+{% if marker or editor_data and has_point_times %}
+<section class="card track-section" id="track-end" aria-labelledby="track-end-heading">
+  <h2 id="track-end-heading">Track-Ende</h2>
+  {% if marker %}
+    <p><strong>{% if marker.automatic %}Automatisch gekürzt{% else %}Manuell gekürzt{% endif %}.</strong> {{ marker.reason }}</p>
+    <dl class="track-metrics">
+      <div>
+        <dt>Original</dt>
+        <dd>{{ original_distance_km|floatformat:2 }} km</dd>
+        <dd>{% if track.original_ended_at %}{{ track.original_ended_at|date:"d.m.Y, H:i:s T" }}{% else %}Endzeit unbekannt{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Nach Korrektur</dt>
+        <dd>{{ distance_km|floatformat:2 }} km</dd>
+        <dd>{% if track.ended_at %}{{ track.ended_at|date:"d.m.Y, H:i:s T" }}{% else %}Endzeit unbekannt{% endif %}</dd>
+      </div>
+    </dl>
+  {% elif track.ended_at %}
+    <p>Aufgezeichnetes Ende am {{ track.ended_at|date:"d.m.Y" }} um {{ track.ended_at|date:"H:i:s T" }}.</p>
+  {% endif %}
+  {% if editor_data and has_point_times %}
+    <form method="post" class="track-end-form">
+      {% csrf_token %}
+      <p class="track-muted" id="track-end-time-help">Verwendet den letzten GPS-Punkt zur angegebenen Zeit oder davor. Die Uhrzeit gilt für Mitteleuropa.</p>
+      {% if editor_error and time_form.is_bound %}<p class="notice warning track-end-error" role="alert">{{ editor_error }}</p>{% endif %}
+      <div class="track-actions">
+        <div class="track-end-field">
+          {{ time_form.end_time.label_tag }}
+          {{ time_form.end_time }}
+          {{ time_form.end_time.errors }}
+        </div>
+        <button type="submit" class="button primary" name="decision" value="time" id="track-end-time-save">Ende nach Uhrzeit speichern</button>
+      </div>
+    </form>
+  {% endif %}
+  {% if marker %}
+    <form method="post" class="track-end-reset">
+      {% csrf_token %}
+      <button type="submit" class="button secondary" name="decision" value="reset" id="track-end-reset">Originalstrecke wiederherstellen</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card track-section" aria-labelledby="track-metrics-heading">
-  <h2 id="track-metrics-heading">Aus der Aufzeichnung berechnet</h2>
+  <h2 id="track-metrics-heading">{% if marker %}Für die gekürzte Strecke berechnet{% else %}Aus der Aufzeichnung berechnet{% endif %}</h2>
   <dl class="track-metrics">
     <div><dt>Streckenlänge</dt><dd>{% if track.valid_point_count >= 2 %}{{ distance_km|floatformat:2 }} km{% else %}—{% endif %}</dd></div>
     <div><dt>Zeitspanne</dt><dd>{% if duration %}{{ duration.0 }} h {{ duration.1 }} min{% else %}—{% endif %}</dd></div>
     {% if moving_time %}
-      <div><dt>Zeit in Bewegung</dt><dd>{{ moving_time.0 }} h {{ moving_time.1 }} min</dd></div>
+      <div><dt>Zeit in Bewegung{% if marker %} (Originalstrecke){% endif %}</dt><dd>{{ moving_time.0 }} h {{ moving_time.1 }} min</dd></div>
     {% endif %}
     <div><dt>Aufstieg / Abstieg</dt><dd>{% if track.ascent_m is not None %}{{ track.ascent_m }} / {{ track.descent_m }} m{% else %}—{% endif %}</dd></div>
     <div><dt>Höchste berechnete Geschwindigkeit</dt><dd>{% if track.max_speed_kmh is not None %}{{ track.max_speed_kmh|floatformat:1 }} km/h{% else %}—{% endif %}</dd></div>
@@ -84,7 +149,7 @@
     </ul>
   {% endif %}
   {% if not issues and not same_track and not overlaps %}<p>Keine Auffälligkeiten festgestellt.</p>{% endif %}
-  <p class="track-muted">Prüfstand {{ track.analysis_version }}. GPS-Sprünge bleiben sichtbar und fließen in die berechneten Werte ein.</p>
+  <p class="track-muted">Prüfstand {{ track.analysis_version }}. GPS-Sprünge auf der berücksichtigten Strecke fließen in die berechneten Werte ein.</p>
 </section>
 
 <details class="card track-section">

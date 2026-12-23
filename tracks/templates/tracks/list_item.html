@@ -4,6 +4,7 @@
     <div class="track-muted">
       {% if track.started_at %}{{ track.started_at|date:"j. F Y" }}{% else %}Datum unbekannt{% endif %}
       · {{ track.point_count }} GPS-Punkte
+      {% if track.end_marker.end_index %}· Ende korrigiert{% endif %}
     </div>
   </div>
   {% if track.quality_issues %}<span class="track-review-label">Prüfhinweise</span>{% endif %}

@@ -189,6 +189,47 @@ class ImportAndAccessTests(TestCase):
                 call_command("import_outdooractive_tracks", self.owner.user.username, directory, "--apply")
         self.assertFalse(Track.objects.exists())
 
+    def test_owner_can_set_extend_and_reset_track_end(self):
+        track = Track.objects.create(
+            owner=self.owner.user, source_id="1", source_sha256=sha256(GPS).hexdigest(),
+            original_gpx=GPS, moving_time_s=1200, **analyze(GPS),
+        )
+        detail = reverse("tracks:detail", args=[track.pk])
+        self.login(self.other)
+        self.assertEqual(self.client.post(detail, {"decision": "map", "end_index": "2"}).status_code, 404)
+
+        self.login(self.owner)
+        self.assertRedirects(self.client.post(detail, {"decision": "map", "end_index": "2"}), detail)
+        corrected = self.client.get(detail)
+        self.assertContains(corrected, "Manuell gekürzt")
+        self.assertContains(corrected, "Nach Korrektur")
+        self.assertContains(corrected, "Zeit in Bewegung (Originalstrecke)")
+        self.assertContains(corrected, "0 h 20 min")
+        self.assertEqual(corrected.context["track"].point_count, 2)
+        self.assertEqual(corrected.context["editor_data"]["endIndex"], 2)
+        self.assertEqual(corrected.context["editor_data"]["segments"][-1][-1][2], 6)
+
+        invalid = self.client.post(detail, {"decision": "map", "end_index": "3"})
+        self.assertContains(invalid, "Wähle einen früheren Endpunkt")
+        track.refresh_from_db()
+        self.assertEqual(track.point_count, 2)
+
+        self.assertRedirects(
+            self.client.post(detail, {"decision": "time", "end_time": "2026-01-01T11:30:00"}), detail,
+        )
+        track.refresh_from_db()
+        self.assertEqual(track.point_count, 4)
+        self.assertEqual(track.end_marker.end_index, 4)
+        self.assertEqual(b"".join(self.client.get(reverse("tracks:original", args=[track.pk])).streaming_content), GPS)
+
+        self.assertRedirects(self.client.post(detail, {"decision": "reset"}), detail)
+        track.refresh_from_db()
+        self.assertEqual(track.point_count, 6)
+        self.assertIsNone(track.end_marker.end_index)
+        self.assertEqual(track.moving_time_s, 1200)
+        self.assertContains(self.client.get(detail), "<dt>Zeit in Bewegung</dt>")
+        self.assertNotContains(self.client.get(detail), "Manuell gekürzt")
+
     def test_detail_shows_moving_time_only_when_available(self):
         track = Track.objects.create(
             owner=self.owner.user, source_id="1", original_gpx=GPS,
@@ -221,6 +262,10 @@ class ImportAndAccessTests(TestCase):
         for kw in [{"user": self.other.user}, {"checksum": "0"*64}, {"seconds": -1}, {"seconds": 9000}]:
             with self.assertRaises(CommandError):
                 store(**kw)
+        from .end_markers import set_end_marker
+
+        set_end_marker(track, 2, "Test")
+        self.assertLess(track.duration_s, 100)
         store()
         store()
         with self.assertRaises(CommandError):
