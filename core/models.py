@@ -20,11 +20,17 @@ class AppConfiguration(models.Model):
 
     # Bewusst unverschlüsselt: Der Schlüssel landet ohnehin in den Kachel-URLs im Browser.
     esri_api_key = models.CharField(max_length=1024, blank=True)
+    esri_expires_on = models.DateField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @classmethod
     def current(cls):
         return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+
+class EsriTileUsage(models.Model):
+    date = models.DateField(primary_key=True)
+    count = models.PositiveBigIntegerField()
 
 
 class AgentToken(models.Model):

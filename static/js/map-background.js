@@ -4,12 +4,42 @@
   const esriService = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer";
   const esriAttribution = (sources) => 'Powered by <a href="https://www.esri.com">Esri</a> | Quellen: '
     + sources.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
+  // One counter per page, including pages with several independent maps.
+  // Count starts even if the browser serves a cached tile or cancels a load.
+  let pending = 0;
+  let timer;
+  const flushUsage = () => {
+    if (!pending) return;
+    clearTimeout(timer);
+    const count = pending;
+    pending = 0;
+    const usageUrl = document.querySelector("[data-map-background][data-usage-url]")?.dataset.usageUrl;
+    const usageCsrf = document.querySelector('input[name="csrfmiddlewaretoken"]')?.value;
+    if (!usageUrl || !usageCsrf) return;
+    fetch(usageUrl, {
+      method: "POST",
+      mode: "same-origin",
+      referrerPolicy: "same-origin",
+      keepalive: true,
+      headers: {"Content-Type": "application/json", "X-CSRFToken": usageCsrf},
+      body: JSON.stringify({count}),
+    }).catch(() => {}); // Retrying an unconfirmed batch could count it twice.
+  };
+  window.addEventListener("pagehide", flushUsage);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushUsage();
+  });
   const esriImagery = (key) => {
     const token = encodeURIComponent(key);
     const layer = L.tileLayer(`${esriService}/tile/{z}/{y}/{x}?token=${token}`, {
       attribution: esriAttribution("Esri und Partner"),
       maxZoom: 19,
       zIndex: 2,
+    });
+    layer.on("tileloadstart", () => {
+      pending += 1;
+      if (pending === 1) timer = setTimeout(flushUsage, 1000);
+      if (pending === 1000) flushUsage();
     });
     // Esri verlangt die aktuellen Datenquellen aus den Dienst-Metadaten.
     fetch(`${esriService}?f=json&token=${token}`, {mode: "cors", credentials: "omit", referrerPolicy: "strict-origin-when-cross-origin"})

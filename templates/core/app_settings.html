@@ -1,9 +1,76 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Einstellungen{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/app-settings.css' %}">{% endblock %}
 {% block content %}
-<h1>Einstellungen</h1>
-<section class="card">
-  <h2>Luftbilder auf Karten</h2>
+<header class="page-heading"><h1>Einstellungen</h1></header>
+{% if usage %}
+<section class="card esri-usage" aria-labelledby="esri-usage-heading">
+  <h2 id="esri-usage-heading">Esri-Nutzung</h2>
+  <div class="esri-usage-summary">
+    <div class="card stat stat-main">
+      <h3>Aktueller Abrechnungszeitraum</h3>
+      <p class="stat-value">{{ usage.total|floatformat:"0g" }}</p>
+      <p>Kachelabrufe vom {{ usage.start|date:"d.m.Y" }} bis {{ usage.end|date:"d.m.Y" }}</p>
+      <div class="esri-usage-quota" data-warning="{{ usage.warning }}">
+        {% with percent=usage.percent_display|floatformat:"-2" %}
+          <p><strong>{% if usage.percent > 0 and usage.percent < 0.01 %}&lt;&nbsp;0,01{% else %}{{ percent }}{% endif %}&nbsp;%</strong> von {{ usage.limit|floatformat:"0g" }} freien Kachelabrufen</p>
+          <meter min="0" max="100" value="{{ usage.progress }}" aria-label="Auslastung des Freikontingents" aria-valuetext="{% if usage.percent > 0 and usage.percent < 0.01 %}Weniger als 0,01{% else %}{{ percent }}{% endif %} Prozent"></meter>
+        {% endwith %}
+      </div>
+    </div>
+    <div class="card stat">
+      <h3>Heute</h3>
+      <p class="stat-value">{{ usage.today|floatformat:"0g" }}</p>
+      <p>Kachelabrufe</p>
+    </div>
+  </div>
+  {% if usage.warning %}
+    <p class="esri-usage-warning{% if usage.warning == 95 %} esri-usage-warning-critical{% endif %}">
+      <strong>Mindestens {{ usage.warning }}&nbsp;% des Freikontingents erreicht.</strong> Prüfe den tatsächlichen Verbrauch bei Esri.
+    </p>
+  {% endif %}
+  <figure class="esri-usage-chart">
+    <figcaption>Kachelabrufe pro Tag · letzte 30 Tage</figcaption>
+    {% if usage.peak %}<p class="esri-usage-chart-scale">Höchster Tageswert <strong>{{ usage.peak|floatformat:"0g" }}</strong></p>{% endif %}
+    <div aria-hidden="true">
+      <svg class="esri-usage-bars" viewBox="0 0 30 100" preserveAspectRatio="none" focusable="false">
+        <g transform="translate(0 100) scale(1 -1)">
+          {% for day in usage.days %}
+            <rect x="{{ forloop.counter0 }}" width="0.72" height="{{ day.height }}"></rect>
+          {% endfor %}
+        </g>
+      </svg>
+      {% with first_day=usage.days|first last_day=usage.days|last %}
+        <div class="esri-usage-chart-dates">
+          <span>{{ first_day.date|date:"d.m." }}</span>
+          <span>{{ last_day.date|date:"d.m." }}</span>
+        </div>
+      {% endwith %}
+    </div>
+    <details class="esri-usage-days">
+      <summary>Tageswerte anzeigen</summary>
+      <table aria-label="Kachelabrufe pro Tag in den letzten 30 Tagen">
+        <thead><tr><th scope="col">Datum</th><th scope="col">Abrufe</th></tr></thead>
+        <tbody>
+          {% for day in usage.days %}
+            <tr>
+              <td><time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:"d.m.Y" }}</time></td>
+              <td>{{ day.count|floatformat:"0g" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  </figure>
+  <div class="esri-usage-source">
+    <p>Die Rainer-App zählt eingeleitete Abrufe seit Beginn der Erfassung. Dazu können auch Kacheln aus dem Browser-Cache und fehlgeschlagene Abrufe gehören. Esris Abrechnung kann von dieser Schätzung abweichen.</p>
+    <a class="button secondary" href="https://location.arcgis.com/usage/#basemap-tiles">Verbrauch bei Esri ansehen</a>
+  </div>
+</section>
+{% endif %}
+<section class="card esri-settings" aria-labelledby="esri-settings-heading">
+  <h2 id="esri-settings-heading">Luftbilder auf Karten</h2>
   <p>
     {% if configuration.esri_api_key %}
       Die Checkbox „Luftbild“ zeigt hochauflösende Luftbilder von Esri (World Imagery).
