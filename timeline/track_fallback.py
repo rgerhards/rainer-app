@@ -57,11 +57,12 @@ def _timed_points(original, point_limit):
 def _clipped_segments(original, start, end, point_limit):
     segments, segment = [], []
     for point in _timed_points(original, point_limit):
-        if point and start <= point[0] < end:
-            segment.append(point[1])
-        elif segment:
+        on_day = point is not None and start <= point[0] < end
+        if segment and (not on_day or not timedelta(0) <= point[0] - segment[-1][0] <= timedelta(minutes=15)):
             segments.append(segment)
             segment = []
+        if on_day:
+            segment.append(point)
     if segment:
         segments.append(segment)
     return segments
@@ -83,7 +84,7 @@ def _sample(segments, limit):
 
 
 @sensitive_variables()
-def track_segments(owner, day):
+def timed_track_segments(owner, day):
     owned = _owned_tracks(owner)
     if owned is None:
         return [], False
@@ -92,23 +93,24 @@ def track_segments(owner, day):
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
     candidates = list(owned.filter(started_at__lt=end).filter(
         Q(ended_at__gte=start) | Q(started_at__gte=start),
-    ).only("started_at", "ended_at", "quality_issues").order_by("started_at", "pk")[:TRACK_LIMIT + 1])
+    ).values_list("pk", flat=True).order_by("started_at", "pk")[:TRACK_LIMIT + 1])
     limited = len(candidates) > TRACK_LIMIT
     result = []
     limit = POINT_LIMIT // max(1, min(len(candidates), TRACK_LIMIT))
-    for track in candidates[:TRACK_LIMIT]:
-        source = owned.filter(pk=track.pk)
-        if (start <= track.started_at <= (track.ended_at or track.started_at) < end
-                and not {"missing_time", "invalid_time"}.intersection(track.quality_issues)):
-            segments = source.values_list("segments", flat=True).first() or []
-        else:
-            # The original GPX includes any drive after the effective endpoint.
-            raw = source.values_list("original_gpx", "point_count").first()
-            segments = _clipped_segments(raw[0], start, end, raw[1]) if raw else []
+    for pk in candidates[:TRACK_LIMIT]:
+        # The effective point count excludes any points after a corrected endpoint.
+        raw = owned.filter(pk=pk).values_list("original_gpx", "point_count").first()
+        segments = _clipped_segments(raw[0], start, end, raw[1]) if raw else []
         sampled, truncated = _sample(segments, limit)
         result.extend(sampled)
         limited |= truncated
     return result, limited
+
+
+@sensitive_variables()
+def track_segments(owner, day):
+    segments, limited = timed_track_segments(owner, day)
+    return [[coordinates for _, coordinates in segment] for segment in segments], limited
 
 
 @sensitive_variables()

@@ -1,20 +1,23 @@
+from bisect import bisect_left
 from datetime import time, timedelta
 from itertools import groupby
 
 from django.db.models import Exists, OuterRef
 from django.db.models.functions import Coalesce, Greatest, Least
+from django.views.decorators.debug import sensitive_variables
 
+from .health_fallback import timed_health_segments
 from .inspect_google import _field, _local_time, _timestamp
 from .models import TimelinePoint, TimelineRecord
 from .queries import DAY_MAP_KINDS, records_in_period
+from .track_fallback import timed_track_segments
 
 
 DAY_RECORD_LIMIT = 500
 DAY_POINT_LIMIT = 5000
 
 
-def map_segments(kind, points):
-    """Keep source order and avoid joining points across recording gaps."""
+def _point_segments(kind, points):
     segments = []
     previous = None
     for point in points:
@@ -27,9 +30,18 @@ def map_segments(kind, points):
         )
         if kind != "timelinePath" or not continuous:
             segments.append([])
-        segments[-1].append([point.latitude, point.longitude])
+        segments[-1].append(point)
         previous = point
     return segments
+
+
+def _coordinates(segments):
+    return [[[point.latitude, point.longitude] for point in segment] for segment in segments]
+
+
+def map_segments(kind, points):
+    """Keep source order and avoid joining points across recording gaps."""
+    return _coordinates(_point_segments(kind, points))
 
 
 def _point_day(record, point):
@@ -98,14 +110,13 @@ def _day_segments_for_records(owned, day):
     has_path = False
     for record_id, group in groupby(points[:DAY_POINT_LIMIT], key=lambda point: point.record_id):
         record = records[record_id]
-        record_segments = map_segments(record.kind, _points_for_day(record, group, day))
+        record_segments = _point_segments(record.kind, _points_for_day(record, group, day))
         has_path |= record.kind == "timelinePath" and bool(record_segments)
         segments.extend(record_segments)
     return segments, len(ids) > DAY_RECORD_LIMIT or len(points) > DAY_POINT_LIMIT, has_path
 
 
-def day_map_segments(owner, day):
-    """Return bounded day geometry, separated by source record and point continuity."""
+def _day_point_segments(owner, day):
     owned = records_in_period(TimelineRecord.objects.filter(owner=owner, kind__in=DAY_MAP_KINDS), day, day)
     segments, limited, has_path = _day_segments_for_records(owned.exclude(kind="position"), day)
     if not has_path:
@@ -113,6 +124,66 @@ def day_map_segments(owner, day):
         segments.extend(locations)
         limited |= locations_limited
     return segments, limited
+
+
+def day_map_segments(owner, day):
+    """Return bounded day geometry, separated by source record and point continuity."""
+    segments, limited = _day_point_segments(owner, day)
+    return _coordinates(segments), limited
+
+
+@sensitive_variables()
+def _coverage(*sources):
+    intervals = sorted(
+        (segment[0][0], segment[-1][0])
+        for source in sources for segment in source
+        if segment[0][0] < segment[-1][0]
+    )
+    merged = []
+    for start, end in intervals:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _exclude_covered_points(segments, coverage):
+    ends = [end for _, end in coverage]
+    for segment in segments:
+        part = []
+        previous_interval = None
+        for point in segment:
+            timestamp = point.observed_at
+            interval = bisect_left(ends, timestamp) if timestamp is not None else len(ends)
+            covered = timestamp is not None and interval < len(coverage) and coverage[interval][0] <= timestamp
+            if part and (covered or interval != previous_interval):
+                yield part
+                part = []
+            if not covered:
+                part.append(point)
+                previous_interval = interval
+        if part:
+            yield part
+
+
+@sensitive_variables()
+def mixed_day_map(owner, day):
+    """Overlay independently recorded routes and keep Google points outside their spans."""
+    google, google_limited = _day_point_segments(owner, day)
+    tracks, tracks_limited = timed_track_segments(owner, day)
+    health, health_limited = timed_health_segments(owner, day)
+    sources = (
+        ("google", "Google-Zeitachse", _coordinates(_exclude_covered_points(google, _coverage(tracks, health)))),
+        ("tracks", "Tracks", [[point for _, point in segment] for segment in tracks]),
+        ("health", "Google Health", [[point for _, point in segment] for segment in health]),
+    )
+    segments, legend = [], []
+    for key, label, geometry in sources:
+        if geometry:
+            legend.append({"key": key, "label": label, "segments": len(geometry)})
+            segments.extend(geometry)
+    return segments, google_limited or tracks_limited or health_limited, legend
 
 
 def previous_drawable_day(owner, before):

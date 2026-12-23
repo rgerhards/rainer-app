@@ -70,6 +70,40 @@ class HealthFallbackTests(TestCase):
             point = point.replace("<Trackpoint>", f"<Trackpoint><Time>{timestamp}</Time>")
         return point
 
+    def test_day_page_keeps_google_outside_archived_walk(self):
+        from datetime import datetime
+        from django.urls import reverse
+        from accounts.models import Account
+        from .models import TimelinePoint, TimelineRecord
+
+        account = Account.objects.create(user=self.user)
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+        start = self.point((48, 9), f"{self.day}T08:00:00Z")
+        end = self.point((49, 9), f"{self.day}T08:15:00Z")
+        self.workout(f"<Track>{start}{end}</Track>")
+        path = TimelineRecord.objects.create(
+            owner=self.user, kind="timelinePath", local_start=self.day, local_end=self.day, sha256="a" * 64,
+        )
+        for ordinal, clock in enumerate(("07:30", "08:10", "08:30")):
+            TimelinePoint.objects.create(
+                record=path, ordinal=ordinal, latitude=45 + ordinal, longitude=9,
+                observed_at=datetime.fromisoformat(f"{self.day}T{clock}:00Z"),
+            )
+        response = self.client.get(reverse("timeline:overview"), {"tag": self.day.isoformat()})
+        self.assertEqual(response.context["map_segments"], [[[45, 9]], [[47, 9]], [[48, 9], [49, 9]]])
+        self.assertContains(response, "timeline-source-google")
+        self.assertContains(response, "timeline-source-health")
+        self.assertEqual([(s["key"], s["segments"]) for s in response.context["map_sources"]],
+                         [("google", 2), ("health", 1)])
+
+    def test_recording_pause_splits_health_route(self):
+        points = "".join(self.point((48, 9), f"{self.day}T08:{minute}:00Z") for minute in ("00", "16"))
+        self.workout(f"<Track>{points}</Track>")
+        self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]], [[48, 9]]], False))
+
     def test_local_midnight_only_exposes_points_on_requested_day(self):
         before = self.point((48, 9), "2026-01-03T22:59:00Z")
         then = self.point((49, 9), "2026-01-03T23:01:00Z")
