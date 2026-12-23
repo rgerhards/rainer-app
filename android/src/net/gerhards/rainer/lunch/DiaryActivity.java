@@ -17,7 +17,7 @@ import org.json.*;
 public final class DiaryActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout body;
-    private TextView status, charge;
+    private TextView status, charge, network;
     private BatteryChart chart;
     private Button start, stop, window;
     private final Handler timer = new Handler(Looper.getMainLooper());
@@ -82,6 +82,38 @@ public final class DiaryActivity extends Activity {
         chart = new BatteryChart();
         body.addView(chart,new LinearLayout.LayoutParams(-1,dp(105)));
         label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
+        label("Synchronisation",22);
+        network = label("",15);
+        action("Jetzt synchronisieren",()->{
+            if (!new Store(this).paired()) { toast("Bitte zuerst auf der Startseite koppeln."); return; }
+            SyncJob.schedule(this);
+            toast("Abgleich vorgemerkt");
+        });
+        action("Aktuelles WLAN als Heimnetz festlegen",()->{
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=0) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION},10);
+                return;
+            }
+            String name=SyncJob.wifi(this);
+            if (name==null) { toast("WLAN verbinden und Standort einschalten."); return; }
+            new AlertDialog.Builder(this).setTitle("Heim-WLAN festlegen?")
+                .setMessage(name+" · Die App nutzt dieses WLAN oder ein VPN. Für die WLAN-Erkennung im Hintergrund kann Android den Standortzugriff „Immer zulassen“ benötigen.")
+                .setPositiveButton("Übernehmen",(d,i)->{
+                    prefs.edit().putString("home",name).apply();
+                    if (new Store(this).paired()) SyncJob.schedule(this);
+                    refresh();
+                }).setNegativeButton("Abbrechen",null).show();
+        });
+        CheckBox hourly = new CheckBox(this);
+        hourly.setText("Etwa stündlich synchronisieren");
+        hourly.setChecked(prefs.getBoolean("hourly",true));
+        hourly.setOnCheckedChangeListener((v,on)->{
+            prefs.edit().putBoolean("hourly",on).apply();
+            if (new Store(this).paired()) SyncJob.watch(this);
+        });
+        body.addView(hourly);
+        label("Bei Rückkehr ins Heimnetz oder ins VPN wird ein Abgleich angestoßen. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         label("Messungen",22);
         choice("Intervall unterwegs", "interval", new int[]{5,10}, " min",10);
         choice("Zielgenauigkeit", "accuracy", new int[]{10,20,30}," m",20);
@@ -133,6 +165,8 @@ public final class DiaryActivity extends Activity {
         info+="\n"+store.queued()+" Punkte ausstehend";
         if (!store.paired()) info+=" · noch nicht gekoppelt";
         status.setText(info);
+        network.setText("Heimnetz · "+prefs.getString("home","noch nicht gewählt")+"\n"+
+            (store.paired()?store.status():"Noch nicht gekoppelt"));
         start.setText(end>0?"Verlängern":"Aufzeichnung starten");
         stop.setVisibility(end>0?View.VISIBLE:View.GONE);
         window.setText(!prefs.getBoolean("window",false)?"Zeitfenster einrichten":

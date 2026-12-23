@@ -114,6 +114,7 @@ public class MainActivity extends Activity {
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
         selected = state == null ? today : restoredDate(state.getString("selected"));
+        if (store.paired()) SyncJob.watch(this);
         buildHome();
 
         if (state != null && state.containsKey("editing")) {
@@ -584,7 +585,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (!online()) {
-                    message.setText("Für die Kopplung brauchst du eine Internetverbindung.");
+                    message.setText("Unter „Standort & Akku“ Heim-WLAN wählen oder VPN verbinden.");
                     return;
                 }
                 pairing = true;
@@ -625,7 +626,11 @@ public class MainActivity extends Activity {
     }
 
     private void requestSync(boolean userAction) {
-        if (!store.paired() || pairing || !online()) return;
+        if (!store.paired() || pairing) return;
+        if (!online()) {
+            if (userAction) SyncJob.schedule(this);
+            return;
+        }
         if (syncing) {
             syncAgain = syncAgain || userAction;
             return;
@@ -654,7 +659,7 @@ public class MainActivity extends Activity {
         if (connections == null) return true;
         try {
             NetworkCapabilities caps = connections.getNetworkCapabilities(connections.getActiveNetwork());
-            return caps != null;
+            return caps != null && SyncJob.reachable(this);
         } catch (SecurityException noPermission) {
             return true;
         }

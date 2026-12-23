@@ -227,6 +227,10 @@ final class Store {
     void sync() throws Exception {
         synchronized (NETWORK) {
             if (!paired()) return;
+            if (!SyncJob.reachable(context)) {
+                SyncJob.schedule(context);
+                return;
+            }
             try {
                 String token;
                 ArrayList<String> dates = new ArrayList<>();
@@ -248,7 +252,9 @@ final class Store {
                 }
                 uploadDiary(token);
             } catch (Exception e) {
-                message = e instanceof ApiError ? e.getMessage() : "Offline · Server nicht erreichbar";
+                message = e instanceof ApiError && ((ApiError)e).code < 500
+                    ? e.getMessage() : "Abgleich vorgemerkt";
+                SyncJob.schedule(context);
                 throw new IOException(message,e);
             }
         }

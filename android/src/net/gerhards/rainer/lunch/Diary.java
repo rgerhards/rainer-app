@@ -26,7 +26,7 @@ final class Diary {
 
     static void flush(Context c) {
         Store store = new Store(c);
-        if (store.paired() && store.queued()>0) SyncJob.schedule(c);
+        if (store.paired() && store.queued()>0 && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
     static void live(Context c, Location fix) {
@@ -64,7 +64,7 @@ final class Diary {
                 edit.putLong("fix", fix.getTime()).putFloat("radius", fix.getAccuracy())
                     .remove("error");
                 long now = System.currentTimeMillis();
-                if (store.paired() && now - p.getLong("job", 0) >= 1800000L) {
+                if (store.paired() && !SyncJob.reachable(c) && now - p.getLong("job", 0) >= 3600000L) {
                     SyncJob.schedule(c);
                     edit.putLong("job", now);
                 }
