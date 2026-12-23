@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -20,10 +21,14 @@ docker() {
             echo "start $RAINER_APP_VERSION" >> events
             echo "$RAINER_APP_VERSION" > version
             ;;
-        *pg_dump*) echo dump ;;
-        *pg_restore*) cat >/dev/null; test "$FAIL" != backup ;;
+        *pg_dump*) echo dump >> backup-events; echo dump ;;
+        *pg_restore*) echo restore >> backup-events; cat >/dev/null; test "$FAIL" != backup ;;
         *sha256sum*) echo "$apk" ;;
-        *migrate*) echo "$*" >> migrations; [[ $FAIL != migration || $* != *--noinput* ]] ;;
+        *migrate*)
+            echo "$*" >> migrations
+            [[ $FAIL != migration || $* != *--noinput* ]] &&
+                [[ $FAIL != pending || $* != *--check* ]]
+            ;;
     esac
 }
 curl() {
@@ -57,7 +62,7 @@ direct_check() {
 
 
 class Rehearsal(unittest.TestCase):
-    def run_case(self, fail="", mode="apply"):
+    def run_case(self, fail="", mode="apply", recent_backups=None):
         import shlex
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -70,6 +75,34 @@ class Rehearsal(unittest.TestCase):
                 os.utime(path / "database.dump", (i, i))
             config = backups / "release-aaaaaaaa" / "app.env"
             config.write_text("test")
+            if recent_backups is not None:
+                oldest = config.parent / "database.dump"
+                newest = backups / "release-bbbbbbbb/database.dump"
+                now = time.time()
+                os.utime(newest, (now, now))
+                if recent_backups == "missing":
+                    oldest.unlink()
+                elif recent_backups == "empty":
+                    oldest.write_bytes(b"")
+                elif recent_backups == "partial":
+                    oldest.rename(oldest.with_suffix(".partial"))
+                elif recent_backups == "symlink":
+                    oldest.unlink()
+                    oldest.symlink_to(backups / "postimport-cccccccc/database.dump")
+                elif recent_backups == "symlink-directory":
+                    oldest.unlink()
+                    (backups / "release-dddddddd").symlink_to(
+                        backups / "postimport-cccccccc", target_is_directory=True
+                    )
+                elif recent_backups == "stale":
+                    os.utime(newest, (now - 86460, now - 86460))
+                elif recent_backups == "future":
+                    os.utime(newest, (now + 3600, now + 3600))
+                elif recent_backups == "fresh":
+                    third = backups / "release-dddddddd"
+                    third.mkdir()
+                    (third / "database.dump").write_text("extra")
+                    os.utime(third / "database.dump", (0, 0))
             (root / ".env").write_text("RAINER_APP_VERSION=" + OLD[:12] + "\n")
             (root / "version").write_text(OLD[:12])
             (root / "ca.pem").write_text("public")
@@ -94,7 +127,7 @@ class Rehearsal(unittest.TestCase):
                 self.assertIn(target, command[2])
                 marker = "previous=$(docker inspect"
                 self.assertIn(marker, command[2])
-                command[2] = STUBS + command[2].replace(target, "cd .").replace(
+                command[2] = "exec 2>release-log\n" + STUBS + command[2].replace(target, "cd .").replace(
                     marker, ROLLING_STUBS + marker, 1
                 )
                 return REAL_POPEN(command, cwd=root, env=dict(os.environ, OLD=OLD, FAIL=fail), **kw)
@@ -120,9 +153,22 @@ class Rehearsal(unittest.TestCase):
             self.assertTrue(config.exists())
             self.assertTrue((backups / "postimport-cccccccc/database.dump").exists())
             self.assertTrue((backups / "release-bbbbbbbb/database.dump").exists())
-            self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 2)
-            self.assertEqual((config.parent / "database.dump").exists(), fail == "backup" or mode == "plan")
-            if fail in ("backup", "migration") or mode == "plan":
+            if recent_backups is None:
+                self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 2)
+                self.assertEqual((config.parent / "database.dump").exists(), fail == "backup" or mode == "plan")
+            else:
+                reused = recent_backups == "fresh" and mode == "apply" and fail != "pending"
+                self.assertEqual(
+                    "Skipping new release backup and rotation" in (root / "release-log").read_text(),
+                    reused,
+                )
+                backup_events = root / "backup-events"
+                if reused or fail == "pending":
+                    self.assertFalse(backup_events.exists())
+                    self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 3)
+                else:
+                    self.assertEqual(backup_events.read_text().splitlines()[:3], ["dump", "restore", "restore"])
+            if fail in ("backup", "migration", "pending") or mode == "plan":
                 self.assertEqual(events, [])
             elif fail == "bridge":
                 self.assertEqual(events, ["bridge up"])
@@ -148,6 +194,15 @@ class Rehearsal(unittest.TestCase):
                            ("direct", "apply"), ("asset", "apply")]:
             with self.subTest(failure=fail, mode=mode):
                 self.run_case(fail, mode)
+
+    def test_release_backup_reuse(self):
+        for backups in ("fresh", "missing", "empty", "partial", "symlink",
+                        "symlink-directory", "stale", "future"):
+            with self.subTest(backups=backups):
+                self.run_case(recent_backups=backups)
+        self.run_case(fail="pending", recent_backups="fresh")
+        self.run_case(fail="asset", recent_backups="fresh")
+        self.run_case(mode="migrate", recent_backups="fresh")
 
 
 if __name__ == "__main__":
