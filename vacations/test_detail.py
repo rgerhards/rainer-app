@@ -106,6 +106,53 @@ class VacationDetailTests(TestCase):
         self.assertRedirects(self.client.post(self.detail_url, remove), f"{self.detail_url}#reisebilder")
         self.assertEqual(self.client.get(photo_url).status_code, 404)
 
+    def test_select_cover_updates_overview_and_falls_back_when_removed(self):
+        self.login(self.owner)
+        overview_url = reverse("vacations:overview")
+
+        def assert_cover(photo_id):
+            overview = self.client.get(overview_url)
+            self.assertEqual(overview.context["entries"][0].cover_photo_id, photo_id)
+            detail = self.client.get(self.detail_url)
+            self.assertEqual(detail.context["cover_photo_id"], photo_id)
+
+        assert_cover(None)
+        for color in ("red", "green", "blue"):
+            self.assertEqual(self.upload(image_upload(color)).status_code, 302)
+        first, second, third = self.vacation.photos.all()
+        assert_cover(first.pk)
+
+        for item in (second, third, third):
+            self.assertRedirects(
+                self.client.post(self.detail_url, {"action": "select-cover", "photo_id": item.pk}),
+                f"{self.detail_url}#reisebilder",
+            )
+            self.assertEqual(self.vacation.photos.get(is_cover=True).pk, item.pk)
+            assert_cover(item.pk)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.vacation.photos.filter(pk=first.pk).update(is_cover=True)
+
+        self.assertRedirects(
+            self.client.post(self.detail_url, {"action": "remove-photo", "photo_id": third.pk}),
+            f"{self.detail_url}#reisebilder",
+        )
+        self.assertFalse(self.vacation.photos.filter(is_cover=True).exists())
+        assert_cover(first.pk)
+
+    def test_cover_selection_requires_photo_from_current_owned_vacation(self):
+        other_trip = Vacation.objects.create(source=self.vacation.source, first_line=1, last_line=1)
+        photo = other_trip.photos.create(slot=1, image=b"photo", original_image=b"photo", checksum="b" * 64)
+        action = {"action": "select-cover", "photo_id": photo.pk}
+
+        self.login(self.owner)
+        self.assertEqual(self.client.post(self.detail_url, action).status_code, 404)
+        self.assertEqual(self.client.post(self.detail_url, action | {"photo_id": "bad"}).status_code, 400)
+        self.login(self.other)
+        other_url = reverse("vacations:detail", args=[other_trip.pk])
+        self.assertEqual(self.client.post(other_url, action).status_code, 404)
+        photo.refresh_from_db()
+        self.assertFalse(photo.is_cover)
+
     def test_upload_rejects_wrong_format_size_or_more_than_three(self):
         self.login(self.owner)
         invalid = SimpleUploadedFile("fake.png", b"<svg></svg>", content_type="image/png")

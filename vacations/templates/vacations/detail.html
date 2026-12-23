@@ -195,9 +195,14 @@
           <a href="{{ photo_url }}"><img src="{{ photo_url }}" alt="Reisefoto {{ forloop.counter }}" loading="lazy"></a>
           <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reisebilder">
             {% csrf_token %}
-            <input type="hidden" name="action" value="remove-photo">
             <input type="hidden" name="photo_id" value="{{ photo.pk }}">
-            <button class="button secondary" type="submit" aria-label="Reisefoto {{ forloop.counter }} entfernen">Entfernen</button>
+            {% if photo.pk == cover_photo_id %}
+              <span class="vacation-cover-label">✓ Übersichtsfoto</span>
+            {% elif photos|length > 1 %}
+              <button class="button secondary" type="submit" name="action" value="select-cover"
+                      aria-label="Reisefoto {{ forloop.counter }} als Übersichtsfoto wählen">Als Übersichtsfoto wählen</button>
+            {% endif %}
+            <button class="button secondary" type="submit" name="action" value="remove-photo" aria-label="Reisefoto {{ forloop.counter }} entfernen">Entfernen</button>
           </form>
         </li>
       {% endfor %}
