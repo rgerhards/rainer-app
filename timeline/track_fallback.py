@@ -84,6 +84,16 @@ def _sample(segments, limit):
 
 
 @sensitive_variables()
+def day_tracks(owned, day):
+    zone = timezone.get_current_timezone()
+    start = datetime.combine(day, time.min, tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+    return owned.filter(started_at__lt=end).filter(
+        Q(ended_at__gte=start) | Q(started_at__gte=start),
+    ).order_by("started_at", "pk")[:TRACK_LIMIT + 1]
+
+
+@sensitive_variables()
 def timed_track_segments(owner, day):
     owned = _owned_tracks(owner)
     if owned is None:
@@ -91,9 +101,7 @@ def timed_track_segments(owner, day):
     zone = timezone.get_current_timezone()
     start = datetime.combine(day, time.min, tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
-    candidates = list(owned.filter(started_at__lt=end).filter(
-        Q(ended_at__gte=start) | Q(started_at__gte=start),
-    ).values_list("pk", flat=True).order_by("started_at", "pk")[:TRACK_LIMIT + 1])
+    candidates = list(day_tracks(owned, day).values_list("pk", flat=True))
     limited = len(candidates) > TRACK_LIMIT
     result = []
     limit = POINT_LIMIT // max(1, min(len(candidates), TRACK_LIMIT))

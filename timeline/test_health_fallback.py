@@ -99,6 +99,24 @@ class HealthFallbackTests(TestCase):
         self.assertEqual([(s["key"], s["segments"]) for s in response.context["map_sources"]],
                          [("google", 2), ("health", 1)])
 
+    def test_late_google_import_reuses_workout_and_disconnect_purges_cache(self):
+        from .day_cache import cached_day_map
+        from .models import DayMapCache, TimelinePoint, TimelineRecord
+
+        route = self.workout(f"<Track>{self.point((48, 9))}</Track>")
+        expected = cached_day_map(self.user, self.day)
+        self.assertEqual(expected[0], [[[48, 9]]])
+        with patch("health.tcx.parse_tcx", side_effect=AssertionError):
+            self.assertEqual(cached_day_map(self.user, self.day), expected)
+            record = TimelineRecord.objects.create(
+                owner=self.user, kind="position", local_start=self.day, sha256="d" * 64,
+            )
+            TimelinePoint.objects.create(record=record, ordinal=0, latitude=49, longitude=10)
+            self.assertEqual(cached_day_map(self.user, self.day)[0], [[[49, 10]], [[48, 9]]])
+        route.measurement.stream.connection.delete()
+        self.assertFalse(DayMapCache.objects.exists())
+        self.assertEqual(cached_day_map(self.user, self.day)[0], [[[49, 10]]])
+
     def test_recording_pause_splits_health_route(self):
         points = "".join(self.point((48, 9), f"{self.day}T08:{minute}:00Z") for minute in ("00", "16"))
         self.workout(f"<Track>{points}</Track>")

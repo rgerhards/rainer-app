@@ -170,9 +170,16 @@ def _exclude_covered_points(segments, coverage):
 @sensitive_variables()
 def mixed_day_map(owner, day):
     """Overlay independently recorded routes and keep Google points outside their spans."""
-    google, google_limited = _day_point_segments(owner, day)
-    tracks, tracks_limited = timed_track_segments(owner, day)
-    health, health_limited = timed_health_segments(owner, day)
+    return combine_day_map(
+        _day_point_segments(owner, day), timed_track_segments(owner, day), timed_health_segments(owner, day),
+    )
+
+
+@sensitive_variables()
+def combine_day_map(google_data, track_data, health_data):
+    google, google_limited = google_data
+    tracks, tracks_limited = track_data
+    health, health_limited = health_data
     sources = (
         ("google", "Google-Zeitachse", _coordinates(_exclude_covered_points(google, _coverage(tracks, health)))),
         ("tracks", "Tracks", [[point for _, point in segment] for segment in tracks]),

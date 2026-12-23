@@ -1,0 +1,10 @@
+[Unit]
+Description=Tageskartenbestand der Rainer-App prüfen
+
+[Timer]
+OnCalendar=Sun *-*-* 03:15:00 Europe/Berlin
+Persistent=true
+Unit=rainer-day-maps@full.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Aktuelle Tageskarten der Rainer-App vorbereiten
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 03:15:00 Europe/Berlin
+Persistent=true
+Unit=rainer-day-maps@recent.service
+
+[Install]
+WantedBy=timers.target
