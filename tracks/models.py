@@ -36,6 +36,16 @@ class Track(models.Model):
         ]
 
 
+class TrackEndMarker(models.Model):
+    track = models.OneToOneField(Track, on_delete=models.CASCADE, related_name="end_marker")
+    # A null index records an intentional reset and prevents automatic corrections.
+    end_index = models.PositiveIntegerField(null=True, blank=True)
+    source_sha256 = models.CharField(max_length=64)
+    reason = models.CharField(max_length=250)
+    automatic = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class TrackVacationAssignment(models.Model):
     track = models.OneToOneField(Track, on_delete=models.CASCADE, related_name="vacation_assignment")
     # A row without a vacation records the explicit decision that the track belongs to no vacation.

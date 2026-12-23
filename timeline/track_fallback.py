@@ -27,7 +27,7 @@ def _owned_tracks(owner):
 
 
 @sensitive_variables()
-def _timed_points(original):
+def _timed_points(original, point_limit):
     if not 0 < len(original) <= MAX_GPX_BYTES:
         return
     try:
@@ -41,7 +41,7 @@ def _timed_points(original):
     for source in root.iterfind(f"{namespace}trk/{namespace}trkseg"):
         for point in source.iterfind(f"{namespace}trkpt"):
             point_count += 1
-            if point_count > MAX_POINTS:
+            if point_count > MAX_POINTS or point_count > point_limit:
                 return
             instant = _instant(point.findtext(f"{namespace}time") or "")
             lat = _number(point.get("lat"), -90, 90)
@@ -54,9 +54,9 @@ def _timed_points(original):
 
 
 @sensitive_variables()
-def _clipped_segments(original, start, end):
+def _clipped_segments(original, start, end, point_limit):
     segments, segment = [], []
-    for point in _timed_points(original):
+    for point in _timed_points(original, point_limit):
         if point and start <= point[0] < end:
             segment.append(point[1])
         elif segment:
@@ -102,8 +102,9 @@ def track_segments(owner, day):
                 and not {"missing_time", "invalid_time"}.intersection(track.quality_issues)):
             segments = source.values_list("segments", flat=True).first() or []
         else:
-            original = source.values_list("original_gpx", flat=True).first()
-            segments = _clipped_segments(original, start, end) if original else []
+            # The original GPX includes any drive after the effective endpoint.
+            raw = source.values_list("original_gpx", "point_count").first()
+            segments = _clipped_segments(raw[0], start, end, raw[1]) if raw else []
         sampled, truncated = _sample(segments, limit)
         result.extend(sampled)
         limited |= truncated
@@ -122,8 +123,8 @@ def latest_track_day(owner):
         if latest and timezone.localdate(candidate) <= latest:
             break
         if "invalid_position" in track.quality_issues:
-            original = owned.filter(pk=track.pk).values_list("original_gpx", flat=True).first()
-            candidate = max((point[0] for point in _timed_points(original) if point), default=None) if original else None
+            raw = owned.filter(pk=track.pk).values_list("original_gpx", "point_count").first()
+            candidate = max((point[0] for point in _timed_points(*raw) if point), default=None) if raw else None
         if candidate:
             day = timezone.localdate(candidate)
             latest = max(latest, day) if latest else day

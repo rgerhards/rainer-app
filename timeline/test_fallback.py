@@ -60,6 +60,16 @@ class DayFallbackTests(TestCase):
         self.assertEqual(track_segments(self.owner, DAY), ([[[42, 9]], [[44, 9]], [[46, 9]]], False))
         self.assertEqual(latest_track_day(self.owner), date(2026, 3, 30))
 
+    def test_cross_day_fallback_respects_corrected_end(self):
+        from tracks.end_markers import set_end_marker
+
+        track = self.track("trim", "".join([
+            point(41, "2026-03-28T22:59:59Z"), point(42, "2026-03-28T23:00:00Z"),
+            point(43, "2026-03-29T10:00:00Z"), point(44, "2026-03-29T11:00:00Z"),
+        ]))
+        set_end_marker(track, 3, "Rückfahrt")
+        self.assertEqual(track_segments(self.owner, DAY), ([[[42, 9], [43, 9]]], False))
+
     def test_default_ignores_invalid_coordinates_and_other_accounts(self):
         self.track("ours", point(41, "2026-03-29T08:00:00Z") + point(120, "2026-04-04T08:00:00Z"))
         self.track("theirs", point(43, "2026-04-09T08:00:00Z"), owner=self.other)
