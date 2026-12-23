@@ -8,7 +8,7 @@ class BrowserPolicy:
         map_page = response.status_code == 200 and (
             view_name in {"vacations:create", "vacations:detail", "vacations:accommodation_map"}
             or (request.method in {"GET", "HEAD"} and view_name in {
-                "tracks:detail", "timeline:detail", "timeline:overview", "health:training",
+                "tracks:detail", "tracks:hike", "timeline:detail", "timeline:overview", "health:training",
             })
         )
         image_sources = "'self' data:"

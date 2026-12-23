@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if hike %}Wanderung bearbeiten{% else %}Track zuordnen{% endif %} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">{% endblock %}
+{% block content %}
+{% if hike %}
+  {% url 'tracks:hike' hike.pk as back_url %}
+  <a class="back-link" href="{{ back_url }}">Zur Wanderung</a>
+{% else %}
+  {% url 'tracks:detail' track.pk as back_url %}
+  <a class="back-link" href="{{ back_url }}">Zum Track</a>
+{% endif %}
+<header class="page-heading">
+  {% if hike %}
+    <h1>Wanderung bearbeiten</h1>
+    <p>{{ hike.name }}</p>
+  {% else %}
+    <h1>Track einer Wanderung zuordnen</h1>
+    <p>{{ track.title|default:"Unbenannter Track" }}{% if track.started_at %} · {{ track.started_at|date:"j. F Y" }}{% endif %}</p>
+  {% endif %}
+</header>
+
+{% if form.existing.field.queryset and not hike %}
+  <section class="card track-section" aria-labelledby="hike-existing-heading">
+    <h2 id="hike-existing-heading">Bestehende Wanderung</h2>
+    <form method="post" class="hike-form">
+      {% csrf_token %}
+      {% if mode == "assign" %}{{ form.non_field_errors }}{% endif %}
+      <div>{{ form.existing.as_field_group }}</div>
+      <div><button class="button primary" type="submit" name="mode" value="assign">Track zuordnen</button></div>
+    </form>
+  </section>
+{% endif %}
+
+<section class="card track-section" aria-labelledby="hike-form-heading">
+  <h2 id="hike-form-heading">{% if hike %}Angaben zur Wanderung{% else %}Neue Wanderung{% endif %}</h2>
+  <form method="post" class="hike-form">
+    {% csrf_token %}
+    {% if mode != "assign" %}{{ form.non_field_errors }}{% endif %}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    {% for field in form.visible_fields %}
+      {% if field.name != "existing" %}<div>{{ field.as_field_group }}</div>{% endif %}
+    {% endfor %}
+    <div class="track-actions">
+      <button class="button primary" type="submit" name="mode" value="create">{% if hike %}Änderungen speichern{% else %}Wanderung anlegen{% endif %}</button>
+      <a class="button secondary" href="{{ back_url }}">Abbrechen</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

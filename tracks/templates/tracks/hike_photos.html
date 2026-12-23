@@ -1,0 +1,36 @@
+<section class="card track-section" id="wanderfotos" aria-labelledby="wanderfotos-heading">
+  <h2 id="wanderfotos-heading">Fotos</h2>
+  {% with photos=hike.photos.all %}
+    {% if photos %}
+      <ul class="hike-photo-grid">
+        {% for photo in photos %}
+          <li>
+            <a class="hike-photo-link" href="{% url 'tracks:hike-photo' hike.pk photo.pk %}"
+               aria-label="Wanderfoto {{ forloop.counter }} öffnen">
+              <img src="{% url 'tracks:hike-photo' hike.pk photo.pk %}" alt="Wanderfoto {{ forloop.counter }}" loading="lazy">
+            </a>
+            <details class="hike-photo-remove">
+              <summary aria-label="Foto entfernen – Wanderfoto {{ forloop.counter }}">Foto entfernen</summary>
+              <form action="{% url 'tracks:hike-photo-delete' hike.pk photo.pk %}" method="post">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Foto endgültig entfernen</button>
+              </form>
+            </details>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Noch keine Fotos hinzugefügt.</p>
+    {% endif %}
+  {% endwith %}
+  <form class="hike-photo-upload" action="{% url 'tracks:hike-photo-upload' hike.pk %}" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div>
+      <label for="hike-photo-file">Foto auswählen</label>
+      <input id="hike-photo-file" type="file" name="photo" accept="image/jpeg,image/png,image/webp"
+             aria-describedby="hike-photo-formats" required>
+      <p id="hike-photo-formats" class="track-muted">JPEG, PNG oder WebP bis 12 MB. Gespeichert wird eine JPEG-Kopie mit maximal 2.048 Pixeln an der langen Seite, ohne Standort- und Kameradaten.</p>
+    </div>
+    <button class="button primary" type="submit">Foto hochladen</button>
+  </form>
+</section>

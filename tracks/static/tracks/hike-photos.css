@@ -1,0 +1,46 @@
+.hike-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  margin: 0 0 1rem;
+  list-style: none;
+}
+
+.hike-photo-link,
+.hike-photo-link img {
+  display: block;
+  border-radius: .55rem;
+}
+
+.hike-photo-link img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.hike-photo-remove summary {
+  align-content: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.hike-photo-upload input {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+.hike-photo-upload input::file-selector-button {
+  min-height: 44px;
+}
+
+.hike-photo-upload p {
+  margin-block: .25rem .75rem;
+}
+
+.hike-photo-upload .button,
+.hike-photo-remove .button {
+  min-height: 44px;
+}

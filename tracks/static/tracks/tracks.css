@@ -148,3 +148,99 @@
   border-color: var(--focus);
   background: var(--hover-tint);
 }
+
+.hike-list-link {
+  display: grid;
+  gap: .25rem;
+  min-height: 44px;
+  padding: .8rem 1rem;
+  border-radius: inherit;
+  overflow-wrap: anywhere;
+}
+
+.hike-list-link:hover {
+  background: var(--hover-tint);
+}
+
+.hike-story,
+.hike-entries {
+  overflow-wrap: anywhere;
+}
+
+.hike-form {
+  display: grid;
+  gap: .9rem;
+}
+
+.hike-form input:not([type=hidden]),
+.hike-form select,
+.hike-form textarea {
+  width: 100%;
+}
+
+.hike-form textarea {
+  resize: vertical;
+}
+
+.hike-form .helptext {
+  margin-block: .25rem 0;
+  color: var(--muted);
+}
+
+.hike-entries,
+.hike-entry-meta {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.hike-entries > li {
+  display: grid;
+  gap: .35rem;
+  padding-block: .65rem;
+}
+
+.hike-entries > li + li {
+  border-top: 1px solid var(--separator);
+}
+
+.hike-entry-heading,
+.hike-entry-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: .85rem;
+}
+
+.hike-entry-meta {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.hike-entry-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+.hike-entry-edit summary {
+  width: fit-content;
+  min-height: 44px;
+  padding-block: .65rem;
+  cursor: pointer;
+  color: var(--green-deep);
+}
+
+.hike-notes {
+  margin: 0;
+}
+
+.hike-form {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.hike-form > *, .hike-form input, .hike-form textarea, .hike-form select {
+  min-width: 0;
+  max-width: 100%;
+}

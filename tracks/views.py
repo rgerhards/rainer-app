@@ -14,7 +14,7 @@ from .end_marker_forms import EndTimeForm, point_at_or_before
 from .end_markers import apply_end_marker, set_end_marker
 from .gpx import ISSUE_LABELS, editable_segments
 from .groups import route_groups
-from .models import Track
+from .models import Hike, Track
 
 
 @login_required
@@ -105,6 +105,9 @@ def detail(request, pk):
         )[:10]
     return render(request, "tracks/detail.html", {
         "track": track,
+        "hikes": Hike.objects.filter(owner=request.user, standard_track__owner=request.user).filter(
+            Q(standard_track=track) | Q(visits__track=track, visits__confirmed=True),
+        ).distinct(),
         "distance_km": track.distance_m / 1000,
         "original_distance_km": track.original_distance_m / 1000 if corrected else None,
         "editor_data": editor_data,

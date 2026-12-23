@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Wiederkehrende Wanderungen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'tracks:overview' %}">Alle Tracks</a>
+<header class="page-heading">
+  <h1>Wiederkehrende Wanderungen</h1>
+</header>
+
+{% if hikes %}
+  <ul class="track-list">
+    {% for hike in hikes %}
+      <li class="card">
+        <a class="hike-list-link" href="{% url 'tracks:hike' hike.pk %}">
+          <strong>{{ hike.name }}</strong>
+          {% if hike.description %}<span class="track-muted">{{ hike.description|truncatewords:24 }}</span>{% endif %}
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="card track-section">
+    <p>Es sind noch keine Wanderungen angelegt. Öffne einen Track, um daraus eine Wanderung anzulegen.</p>
+    <a class="button secondary" href="{% url 'tracks:overview' %}">Tracks ansehen</a>
+  </div>
+{% endif %}
+{% endblock %}

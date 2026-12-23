@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ hike.name }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">
+<link rel="stylesheet" href="{% static 'tracks/hike-photos.css' %}">
+{% if route_segments %}{% include "tracks/map_assets.html" %}{% endif %}
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'tracks:hikes' %}">Wiederkehrende Wanderungen</a>
+<header class="page-heading">
+  <h1>{{ hike.name }}</h1>
+  <a class="button secondary" href="{% url 'tracks:hike_edit' hike.pk %}">Wanderung bearbeiten</a>
+</header>
+
+{% if hike.description or hike.variants or hike.memories %}
+  <section class="card track-section hike-story" aria-labelledby="hike-story-heading">
+    <h2 id="hike-story-heading">Über die Wanderung</h2>
+    {% if hike.description %}<p>{{ hike.description|linebreaksbr }}</p>{% endif %}
+    {% if hike.variants %}
+      <h3>Varianten</h3>
+      <p>{{ hike.variants|linebreaksbr }}</p>
+    {% endif %}
+    {% if hike.memories %}
+      <h3>Erinnerungen</h3>
+      <p>{{ hike.memories|linebreaksbr }}</p>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% if route_segments %}
+  {% include "tracks/track_map.html" with track=hike.standard_track map_segments=route_segments map_heading="Standardroute" show_track_link=True %}
+{% elif hike.standard_track %}
+  <section class="card track-section" aria-labelledby="hike-standard-heading">
+    <h2 id="hike-standard-heading">Standardroute</h2>
+    <a class="button secondary" href="{% url 'tracks:detail' hike.standard_track.pk %}">Track der Standardroute ansehen</a>
+  </section>
+{% endif %}
+
+<section class="card track-section" aria-labelledby="hike-visits-heading">
+  <h2 id="hike-visits-heading">Bestätigte Begehungen</h2>
+  <dl class="track-metrics">
+    <div><dt>Anzahl</dt><dd>{{ count }}</dd></div>
+    <div><dt>Jahreszeiten</dt><dd>{{ seasons|default:"—" }}</dd></div>
+    <div><dt>Gehzeiten</dt><dd>{{ walking_times|default:"—" }}</dd></div>
+  </dl>
+  {% if visits %}
+    <ul class="hike-entries">
+      {% for item in visits %}
+        <li>
+          {% include "tracks/hike_entry.html" %}
+          {% if item.notes %}<p class="hike-notes">{{ item.notes|linebreaksbr }}</p>{% endif %}
+          <details class="hike-entry-edit">
+            <summary>Begehung bearbeiten</summary>
+            <form method="post" class="hike-form" action="{% url 'tracks:hike_decide' hike.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="key" value="{{ item.key }}">
+              <div>
+                <label for="visit-notes-{{ forloop.counter }}">Notiz zur Begehung</label>
+                <textarea id="visit-notes-{{ forloop.counter }}" name="notes" rows="3">{{ item.notes }}</textarea>
+              </div>
+              <div class="track-actions">
+                <button class="button primary" type="submit" name="action" value="save">Notiz speichern</button>
+                {% if item.track.pk != hike.standard_track_id %}
+                  <button class="button secondary" type="submit" name="action" value="remove">Zuordnung lösen</button>
+                {% endif %}
+              </div>
+            </form>
+          </details>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Für diese Wanderung gibt es noch keine bestätigten Begehungen.</p>
+  {% endif %}
+</section>
+
+<section class="card track-section" aria-labelledby="hike-candidates-heading">
+  <h2 id="hike-candidates-heading">Vorgeschlagene Begehungen</h2>
+  {% if candidates %}
+    <p>Verglichen werden Streckenpunkte mit bis zu 300 m Abstand. Prüfe bitte den Weg und die Fortbewegungsart.</p>
+    <ul class="hike-entries">
+      {% for item in candidates %}
+        <li>
+          {% include "tracks/hike_entry.html" %}
+          <form method="post" class="track-actions" action="{% url 'tracks:hike_decide' hike.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="key" value="{{ item.key }}">
+            <button class="button secondary" type="submit" name="action" value="confirm">Begehung bestätigen</button>
+            <button class="button subtle" type="submit" name="action" value="reject">Vorschlag verwerfen</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Derzeit gibt es keine Vorschläge für diese Wanderung.</p>
+  {% endif %}
+  {% if rejected %}
+    <details class="hike-entry-edit">
+      <summary>Verworfene Vorschläge ({{ rejected|length }})</summary>
+      {% for item in rejected %}
+        {% include "tracks/hike_entry.html" %}
+        <form method="post" action="{% url 'tracks:hike_decide' hike.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="key" value="{{ item.key }}">
+          <button class="button secondary" name="action" value="remove">Erneut prüfen</button>
+        </form>
+      {% endfor %}
+    </details>
+  {% endif %}
+</section>
+
+{% include "tracks/hike_photos.html" %}
+{% endblock %}
