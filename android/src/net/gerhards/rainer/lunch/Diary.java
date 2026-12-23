@@ -33,12 +33,13 @@ final class Diary {
         if (!liveScreen || !fix.hasAccuracy() || fix.getAccuracy()<=0
                 || fix.getAccuracy()>prefs(c).getInt("accuracy",20)) return;
         if (System.currentTimeMillis()-prefs(c).getLong("batteryAt",0)>=60000L) battery(c);
-        if (moved(fix)) save(c,fix);
+        if (due(fix)) save(c,fix);
     }
 
-    private static boolean moved(Location fix) {
-        return anchor == null || (fix.getElapsedRealtimeNanos()>anchor.getElapsedRealtimeNanos()
-            && anchor.distanceTo(fix) >= Math.max(5f, Math.max(fix.getAccuracy(), Math.min(30f,anchor.getAccuracy()))));
+    private static boolean due(Location fix) {
+        return anchor == null || LiveSampling.due(
+            fix.getElapsedRealtimeNanos()-anchor.getElapsedRealtimeNanos(),
+            anchor.distanceTo(fix),anchor.getAccuracy(),fix.getAccuracy());
     }
 
     static void begin(Context c) {
@@ -50,7 +51,7 @@ final class Diary {
 
     static void record(Context c, Location fix) {
         battery(c);
-        if (liveScreen && fix != null && !moved(fix)) return;
+        if (liveScreen && fix != null && !due(fix)) return;
         save(c,fix);
     }
 

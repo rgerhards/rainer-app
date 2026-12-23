@@ -301,7 +301,7 @@ public final class GpsActivity extends Activity {
         heading(page, "GPS live", 34, 12);
         status = text("", 17, GREEN);
         add(page, status, 5);
-        add(page, text(record ? "Tagebuch aktiv · ab 5 m, bei ungenauem GPS mehr. Zurück beendet die Live-Aufzeichnung." : "Nur Anzeige · keine zusätzlichen Tagebuchpunkte.", 15, MUTED), 6);
+        add(page, text(record ? "Tagebuch aktiv · ab 5 m, bei ungenauem GPS mehr. Am selben Ort alle 5 Minuten. Zurück beendet die Live-Aufzeichnung." : "Nur Anzeige · keine zusätzlichen Tagebuchpunkte.", 15, MUTED), 6);
         action = new Button(this);
         action.setAllCaps(false);
         action.setMinHeight(dp(48));
