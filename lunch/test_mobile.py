@@ -218,6 +218,34 @@ class MobileLunchTests(TestCase):
             self.assertEqual(self._post("rests", {"rests": [phase]}, token).status_code, 400)
         self.assertFalse(LocationRest.objects.exists())
 
+    def test_doze_rest_accepts_wake_stop_and_interrupted_with_optional_point_refs(self):
+        token = self._pair()
+        phases = [
+            self._rest(sensor="doze", reason=reason, before=None, after=None)
+            for reason in ("awake", "stop", "interrupted")
+        ]
+        response = self._post("rests", {"rests": phases}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"rest_ids": [phase["id"] for phase in phases]})
+        self.assertEqual(
+            set(LocationRest.objects.values_list("sensor", "reason", "before_id", "after_id")),
+            {("doze", phase["reason"], None, None) for phase in phases},
+        )
+
+    def test_doze_rejects_mismatched_reason_or_wifi_place(self):
+        token = self._pair()
+        phases = [
+            self._rest(sensor="doze", reason="motion"),
+            self._rest(sensor="doze", reason="disconnected"),
+            self._rest(sensor="doze", reason="awake", place="Zuhause"),
+            self._rest(reason="awake"),
+            self._rest(sensor="wifi", reason="awake"),
+        ]
+        for phase in phases:
+            with self.subTest(sensor=phase["sensor"], reason=phase["reason"]):
+                self.assertEqual(self._post("rests", {"rests": [phase]}, token).status_code, 400)
+        self.assertFalse(LocationRest.objects.exists())
+
     def test_rest_upload_requires_current_device_token(self):
         payload = {"rests": [self._rest()]}
         self.assertEqual(self._post("rests", payload).status_code, 401)

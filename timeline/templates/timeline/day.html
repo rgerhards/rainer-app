@@ -103,6 +103,6 @@
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
 {% if rest_phases %}
-  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays only %}
+  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases only %}
 {% endif %}
 {% endblock %}

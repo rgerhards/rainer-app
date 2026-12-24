@@ -17,7 +17,7 @@ from .health_fallback import latest_health_day
 from .inspect_google import SEGMENT_KINDS
 from .location_diary import latest_diary_day
 from .location_measurements import day_measurements
-from .location_rests import day_rests, latest_rest_day
+from .location_rests import day_rests, has_day_rests, latest_rest_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
@@ -81,6 +81,7 @@ def overview(request):
         "map_sources": source_legend,
         "rest_phases": rest_phases,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
+        "has_doze_phases": any(phase["doze"] for phase in rest_phases),
         "has_measurements_page": apps.is_installed("lunch"),
         "diary": next((source for source in source_legend if source["key"] == "diary"), None),
     })
@@ -99,6 +100,7 @@ def measurements(request):
     day = day_form.cleaned_data["tag"]
     return render(request, "timeline/measurement_day.html", {
         "day": day,
+        "has_rest_phases": has_day_rests(request.user, day),
         "measurements": day_measurements(request.user, day, request.GET.get("messseite")),
     })
 

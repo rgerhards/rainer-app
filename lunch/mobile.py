@@ -322,6 +322,18 @@ def _rest_phases(request, account_id):
         "id", "session", "start", "end", "before", "after", "battery_start", "battery_end",
         "plugged_start", "plugged_end", "sensor", "reason", "interval_s",
     }
+    sensor_type = LocationRest.Sensor
+    end_reason = LocationRest.Reason
+    reasons_by_sensor = {
+        sensor_type.STATIONARY_MOTION: {
+            end_reason.MOTION, end_reason.STOP, end_reason.DISABLED, end_reason.INTERRUPTED,
+        },
+        sensor_type.WIFI: {
+            end_reason.DISCONNECTED, end_reason.CHANGED, end_reason.STOP,
+            end_reason.DISABLED, end_reason.INTERRUPTED,
+        },
+        sensor_type.DOZE: {end_reason.AWAKE, end_reason.STOP, end_reason.INTERRUPTED},
+    }
     by_id = {}
     for phase in _location_batch(request, "rests", REST_JSON_BYTES):
         if not isinstance(phase, dict) or phase.keys() - {"place"} != keys:
@@ -340,12 +352,11 @@ def _rest_phases(request, account_id):
         after = phase["after"]
         sensor = phase["sensor"]
         reason = phase["reason"]
-        if sensor not in LocationRest.Sensor.values or reason not in LocationRest.Reason.values:
+        if not isinstance(sensor, str) or not isinstance(reason, str):
             raise ValueError
-        wifi = sensor == LocationRest.Sensor.WIFI
-        if wifi and reason == LocationRest.Reason.MOTION:
+        if reason not in reasons_by_sensor.get(sensor, ()):
             raise ValueError
-        if not wifi and ("place" in phase or reason in {LocationRest.Reason.DISCONNECTED, LocationRest.Reason.CHANGED}):
+        if sensor != sensor_type.WIFI and "place" in phase:
             raise ValueError
         place = phase.get("place", "")
         if not isinstance(place, str) or len(place) > 80:

@@ -212,6 +212,7 @@ class LocationRest(models.Model):
     class Sensor(models.TextChoices):
         STATIONARY_MOTION = "stationary_motion"
         WIFI = "wifi"
+        DOZE = "doze"
 
     class Reason(models.TextChoices):
         MOTION = "motion"
@@ -220,6 +221,7 @@ class LocationRest(models.Model):
         INTERRUPTED = "interrupted"
         DISCONNECTED = "disconnected"
         CHANGED = "changed"
+        AWAKE = "awake"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     rest_id = models.UUIDField()

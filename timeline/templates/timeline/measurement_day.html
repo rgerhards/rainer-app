@@ -8,6 +8,9 @@
 <a class="back-link" href="{% url 'timeline:overview' %}?tag={{ day|date:'Y-m-d' }}">Zur Tageskarte</a>
 <header class="page-heading">
   <h1>Messdauer &amp; Akku</h1>
+  {% if has_rest_phases %}
+    <a class="button secondary" href="{% url 'timeline:overview' %}?tag={{ day|date:'Y-m-d' }}#ruhephasen">Ruhephasen ansehen</a>
+  {% endif %}
 </header>
 {% include "timeline/measurements.html" with measurements=measurements day=day only %}
 {% endblock %}

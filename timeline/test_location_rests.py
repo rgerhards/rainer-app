@@ -93,12 +93,19 @@ class LocationRestDayTests(TestCase):
             sensor="wifi", reason="disconnected", place="Ferienwohnung",
             session_id=session, before_id=arrival.point_id, after_id=departure.point_id,
         )
+        self.rest(
+            "2026-03-29T08:03:00+00:00", "2026-03-29T08:15:00+00:00",
+            sensor="doze", reason="awake", session_id=session,
+        )
         geometry, _, source = diary_map(self.owner, DAY)
         self.assertEqual(geometry, [[[49, 9]], [[49.01, 9]]])
         self.assertTrue(source["gaps"][0]["wifi"])
         self.assertFalse(source["gaps"][0]["connected"])
         self.assertEqual(source["points"][1][0]["departure"], str(departure.point_id))
-        phase, = day_rests(self.owner, DAY)
+        phase, doze = day_rests(self.owner, DAY)
+        self.assertTrue(doze["doze"])
+        self.assertEqual(doze["duration"], "00:12:00")
+        self.assertEqual(doze["skipped"], 0)
         self.assertEqual(phase["departure_time"], departure.recorded_at)
         self.assertEqual(phase["departure_id"], departure.point_id)
         self.client.force_login(self.owner)
@@ -110,3 +117,20 @@ class LocationRestDayTests(TestCase):
         self.assertContains(response, "WLAN erreicht")
         self.assertContains(response, "WLAN verlassen")
         self.assertContains(response, f'data-wifi-departure="{departure.point_id}"')
+        self.assertContains(response, "Android Doze")
+        self.assertContains(response, "Android hat Doze beendet")
+        response = self.client.get(reverse("timeline:measurements"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "?tag=2026-03-29#ruhephasen")
+
+    def test_doze_skipped_estimate_only_counts_time_outside_overlapping_phases(self):
+        session = uuid4()
+        self.rest("2026-03-29T08:02:00+00:00", "2026-03-29T08:32:00+00:00",
+                  sensor="doze", reason="awake", session_id=session)
+        self.rest("2026-03-29T08:07:00+00:00", "2026-03-29T08:18:00+00:00",
+                  sensor="wifi", reason="stop", session_id=session)
+        self.rest("2026-03-29T08:21:00+00:00", "2026-03-29T08:27:00+00:00", session_id=session)
+        # Another recording cannot account for this device's skipped measurements.
+        self.rest("2026-03-29T08:00:00+00:00", "2026-03-29T08:34:00+00:00")
+        doze, = (phase for phase in day_rests(self.owner, DAY) if phase["doze"])
+        self.assertEqual(doze["duration"], "00:30:00")
+        self.assertEqual(doze["skipped"], 1)
