@@ -1,0 +1,45 @@
+{% extends "tasks/base.html" %}
+{% block title %}Posteingang · Rainer{% endblock %}
+{% block content %}
+<div class="task-content">
+  <header class="task-heading">
+    <h1>Posteingang</h1>
+    {% include "tasks/navigation.html" %}
+  </header>
+  <section aria-label="Benachrichtigungen">
+    {% if page.object_list %}
+      <ul class="card task-list">
+        {% for note in page %}
+          <li class="task-row">
+            <div class="task-row-copy">
+              <h2 class="task-note-title">{{ note.title }}</h2>
+              <ul class="task-meta">
+                {% if note.read_at %}<li>Gelesen</li>{% else %}<li class="task-unread">Ungelesen</li>{% endif %}
+                <li>{% if note.source == "task" %}Aufgabenerinnerung{% elif note.source == "manual" %}Mitteilung{% else %}{{ note.source }}{% endif %}</li>
+                <li>{% if note.area == "private" %}Privat{% else %}{{ note.area }}{% endif %}</li>
+                <li><time datetime="{{ note.at|date:'c' }}">{{ note.at|date:"d.m.Y, H:i" }}</time></li>
+              </ul>
+            </div>
+            {% if not note.read_at or note.task and not note.task.completed_at %}
+              <form class="task-row-actions" method="post" action="{% url 'tasks:notification_action' note.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="version" value="{{ note.version }}">
+                {% if note.task and not note.task.completed_at %}
+                  <button class="button secondary" type="submit" name="action" value="done" aria-label="Aufgabe erledigen – {{ note.title }}">Erledigen</button>
+                  <button class="button subtle" type="submit" name="action" value="tomorrow" aria-label="Auf morgen verschieben – {{ note.title }}">Auf morgen</button>
+                {% endif %}
+                {% if not note.read_at %}
+                  <button class="button subtle" type="submit" name="action" value="read" aria-label="Als gelesen markieren – {{ note.title }}">Als gelesen markieren</button>
+                {% endif %}
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="card task-empty">Keine Benachrichtigungen im Posteingang.</p>
+    {% endif %}
+    {% include "tasks/pagination.html" %}
+  </section>
+</div>
+{% endblock %}

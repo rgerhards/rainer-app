@@ -37,6 +37,8 @@ class AccountAccessMiddleware:
         # Django's runserver static-file handler sits outside application middleware.
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
+        if match.view_name == "tasks:mobile":
+            return None
         if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
             return None
         # Agent-API (core.agents.agent_endpoint) prüft Token, Konto-Epoche und Ablauf selbst.

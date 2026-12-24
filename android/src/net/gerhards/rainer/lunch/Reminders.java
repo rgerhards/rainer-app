@@ -1,0 +1,271 @@
+package net.gerhards.rainer.lunch;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+final class Reminders {
+    static final String UPDATED = "net.gerhards.rainer.lunch.REMINDERS_UPDATED";
+    private static final String ALARM = "net.gerhards.rainer.lunch.REMINDERS_ALARM";
+    private static final String ACTION = "net.gerhards.rainer.lunch.REMINDER_ACTION";
+    private static final String CACHE = "reminders";
+    private static final String CHANNEL = "reminders";
+    private static final String TAG = "reminder:";
+    private static final String ENABLED = "reminder_notifications";
+    private static final int NOTICE = 1;
+
+    interface Request { JSONObject send(JSONObject body) throws Exception; }
+
+    static void sync(Context context, Store store, Request request) throws Exception {
+        boolean fetched = false;
+        // Store serializes syncs. Never hold the reminder lock during network I/O.
+        while (true) {
+            JSONObject action = pending(snapshot(store)).optJSONObject(0);
+            if (action == null && fetched) break;
+            JSONArray items = request.send(action).getJSONArray("items");
+            validate(items);
+            synchronized (Reminders.class) {
+                if (!store.cacheAllowed()) return;
+                JSONObject state = store.cache(CACHE);
+                JSONArray waiting = pending(state);
+                if (action != null) waiting.remove(0);
+                fetched = true;
+                JSONObject delivered = delivered(state);
+                JSONObject retained = new JSONObject();
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject item = items.getJSONObject(i);
+                    String id = item.getString("id");
+                    if (item.getString("version").equals(delivered.optString(id))) {
+                        retained.put(id,delivered.get(id));
+                    }
+                }
+                store.cache(CACHE,state.put("items",items).put("pending",waiting).put("delivered",retained));
+                refresh(context);
+                changed(context);
+            }
+        }
+    }
+
+    private static void validate(JSONArray items) throws Exception {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            item.getLong("id");
+            item.getString("version");
+            item.getString("title");
+            item.getLong("at");
+            if (!item.has("expires") || !item.isNull("expires")) item.getLong("expires");
+            item.getBoolean("task");
+            item.getBoolean("read");
+        }
+    }
+
+    static synchronized JSONObject snapshot(Store store) { return store.cache(CACHE); }
+
+    static JSONArray items(JSONObject state) {
+        JSONArray items = state.optJSONArray("items");
+        return items == null ? new JSONArray() : items;
+    }
+
+    private static JSONArray pending(JSONObject state) {
+        JSONArray actions = state.optJSONArray("pending");
+        return actions == null ? new JSONArray() : actions;
+    }
+
+    private static JSONObject delivered(JSONObject state) {
+        JSONObject versions = state.optJSONObject("delivered");
+        return versions == null ? new JSONObject() : versions;
+    }
+
+    static String pendingAction(JSONObject state, JSONObject item) {
+        JSONArray actions = pending(state);
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject action = actions.optJSONObject(i);
+            if (item.optLong("id") == action.optLong("id")
+                    && item.optString("version").equals(action.optString("version"))) {
+                return action.optString("action");
+            }
+        }
+        return "";
+    }
+
+    static long now() { return System.currentTimeMillis() / 1000; }
+
+    static boolean expired(JSONObject item, long now) {
+        return !item.isNull("expires") && item.optLong("expires") <= now;
+    }
+
+    static synchronized void queue(Context context, long id, String version, String action) throws Exception {
+        Store store = new Store(context);
+        JSONObject state = store.cache(CACHE);
+        JSONArray items = items(state);
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (item.getLong("id") != id || !item.getString("version").equals(version)
+                    || expired(item,now()) || !pendingAction(state,item).isEmpty()) continue;
+            boolean allowed = item.getBoolean("task") ? "done".equals(action) || "tomorrow".equals(action)
+                    : "read".equals(action) && !item.getBoolean("read");
+            if (!allowed) return;
+            JSONArray waiting = pending(state);
+            waiting.put(new JSONObject().put("id",id).put("version",version).put("action",action));
+            store.cache(CACHE,state.put("pending",waiting));
+            refresh(context);
+            changed(context);
+            SyncJob.requestNow(context);
+            return;
+        }
+    }
+
+    private static void changed(Context context) {
+        context.sendBroadcast(new Intent(UPDATED).setPackage(context.getPackageName()));
+    }
+
+    static boolean enabled(Context context) {
+        return Diary.prefs(context).getBoolean(ENABLED,false);
+    }
+
+    static void enable(Context context, boolean enabled) {
+        Diary.prefs(context).edit().putBoolean(ENABLED,enabled).apply();
+        refresh(context);
+    }
+
+    static boolean systemAllows(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+        return manager.areNotificationsEnabled()
+                && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+    }
+
+    private static PendingIntent alarm(Context context) {
+        Intent intent = new Intent(context,Receiver.class).setAction(ALARM);
+        return PendingIntent.getBroadcast(context,0,intent,PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static synchronized void revoke(Context context) {
+        refresh(context);
+        changed(context);
+    }
+
+    static synchronized void refresh(Context context) {
+        try {
+            updateNotifications(context);
+        } catch (Exception failure) {
+            Log.w("RainerReminders","Lokale Hinweise konnten nicht aktualisiert werden ("
+                    +failure.getClass().getSimpleName()+").");
+        }
+    }
+
+    private static void updateNotifications(Context context) throws Exception {
+        Store store = new Store(context);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        boolean permitted = enabled(context) && store.cacheAllowed() && systemAllows(context);
+        JSONObject state = permitted ? store.cache(CACHE) : new JSONObject();
+        JSONObject versions = delivered(state);
+        JSONArray items = items(state);
+        long now = now();
+        long next = Long.MAX_VALUE;
+        boolean dirty = false;
+        java.util.Set<String> visible = new java.util.HashSet<>();
+        if (permitted) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,"Aufgaben & Hinweise",
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(channel);
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.getJSONObject(i);
+            if (expired(item,now) || item.getBoolean("read") || !pendingAction(state,item).isEmpty()) continue;
+            long at = item.getLong("at");
+            if (at > now) {
+                if (item.isNull("expires") || item.getLong("expires") > at) next = Math.min(next,at);
+                continue;
+            }
+            String id = item.getString("id");
+            String version = item.getString("version");
+            String tag = TAG + id;
+            visible.add(tag);
+            if (!item.isNull("expires")) next = Math.min(next,item.getLong("expires"));
+            if (version.equals(versions.optString(id))) continue;
+            manager.notify(tag,NOTICE,notification(context,item,now));
+            versions.put(id,version);
+            dirty = true;
+        }
+        for (StatusBarNotification active : manager.getActiveNotifications()) {
+            String tag = active.getTag();
+            if (tag != null && tag.startsWith(TAG) && !visible.contains(tag)) manager.cancel(tag,NOTICE);
+        }
+        if (next != Long.MAX_VALUE) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next * 1000,alarm(context));
+        } else alarms.cancel(alarm(context));
+        if (dirty) store.cache(CACHE,state.put("delivered",versions));
+    }
+
+    private static Notification notification(Context context, JSONObject item, long now) throws Exception {
+        PendingIntent open = PendingIntent.getActivity(context,0,
+                new Intent(context,RemindersActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
+        String kind = item.getBoolean("task") ? "Aufgabe" : "Hinweis";
+        Notification publicVersion = new Notification.Builder(context,CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Rainer")
+                .setContentText("Neuer Hinweis")
+                .build();
+        Notification.Builder builder = new Notification.Builder(context,CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(item.getString("title"))
+                .setSubText(kind)
+                .setContentIntent(open)
+                .setWhen(item.getLong("at") * 1000)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion);
+        if (!item.isNull("expires")) builder.setTimeoutAfter((item.getLong("expires")-now)*1000);
+        if (item.getBoolean("task")) {
+            builder.addAction(action(context,item,"done","Erledigt"));
+            builder.addAction(action(context,item,"tomorrow","Morgen"));
+        } else builder.addAction(action(context,item,"read","Gelesen"));
+        return builder.build();
+    }
+
+    private static Notification.Action action(Context context, JSONObject item, String action, String label)
+            throws Exception {
+        Uri key = new Uri.Builder().scheme("rainer-reminder").authority("action")
+                .appendPath(item.getString("id")).appendPath(item.getString("version")).appendPath(action).build();
+        Intent intent = new Intent(context,Receiver.class).setAction(ACTION).setData(key);
+        PendingIntent pending = PendingIntent.getBroadcast(context,0,intent,PendingIntent.FLAG_IMMUTABLE);
+        Notification.Action.Builder builder = new Notification.Action.Builder((android.graphics.drawable.Icon)null,label,pending);
+        if (Build.VERSION.SDK_INT >= 31) builder.setAuthenticationRequired(true);
+        return builder.build();
+    }
+
+    public static final class Receiver extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!ACTION.equals(intent.getAction())) {
+                refresh(context);
+                return;
+            }
+            Uri uri = intent.getData();
+            if (uri == null) return;
+            java.util.List<String> parts = uri.getPathSegments();
+            if (parts.size() != 3) return;
+            try {
+                queue(context,Long.parseLong(parts.get(0)),parts.get(1),parts.get(2));
+            } catch (Exception failure) {
+                android.widget.Toast.makeText(context,"Änderung konnte nicht gespeichert werden.",
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+}

@@ -173,6 +173,7 @@ public class MainActivity extends Activity {
         }
         renderHome();
         updateDiaryStatus.run();
+        Reminders.refresh(this);
     }
 
     @Override protected void onPause() {
@@ -248,6 +249,7 @@ public class MainActivity extends Activity {
                       "Fahrtmodus","Ladeparks",DriveActivity.class,0);
             shortcuts("Mittagessen","Letzte 14 Tage",MainActivity.class,
                       "Reisen","Reisejournal",VacationActivity.class,2);
+            add(home,button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class)),12);
             add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
             add(home,status,14);
             renderHome();

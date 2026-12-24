@@ -19,6 +19,7 @@ import javax.net.ssl.*;
 
 final class Store {
     private static final String BASE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
+    private static final String REMINDERS = "https://rainerapp.grf.gerhards.net/tasks/mobile/";
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
     private static final Object NETWORK = new Object();
@@ -130,11 +131,12 @@ final class Store {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
                 commit(copy(state).put("revoked",true));
             }
-            for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
+            for (String name:new String[]{"drive","drives","trips","today","reminders"}) cacheFile(name).delete();
             File[] files=context.getNoBackupFilesDir().listFiles();
             if(files!=null) for(File f:files)
                 if(f.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(f).delete();
         }
+        Reminders.revoke(context);
     }
 
     JSONObject cache(String name) {
@@ -467,6 +469,15 @@ final class Store {
                     token = state.getString("token");
                     object(state,"pending").keys().forEachRemaining(dates::add);
                 }
+                Exception remindersFailure = null;
+                try {
+                    if (cacheAllowed()) Reminders.sync(context, this, body -> request("reminders",body,token));
+                } catch (ApiError unavailable) {
+                    // Mobile clients can be upgraded before the matching server route.
+                    if (unavailable.code != 404) remindersFailure = unavailable;
+                } catch (Exception unavailable) {
+                    remindersFailure = unavailable;
+                }
                 for (String date : dates) send(date,token);
                 JSONArray entries = request("daten",null,token).getJSONArray("entries");
                 JSONObject snapshot = new JSONObject();
@@ -503,6 +514,7 @@ final class Store {
                     // A previous server may not yet have the diagnostic endpoint.
                     if (error.code != 404) throw error;
                 }
+                if (remindersFailure != null) throw remindersFailure;
             } catch (Exception e) {
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";
@@ -562,7 +574,8 @@ final class Store {
         trust.init(roots);
         SSLContext ssl = SSLContext.getInstance("TLS");
         ssl.init(null,trust.getTrustManagers(),null);
-        HttpsURLConnection http=(HttpsURLConnection)new URL(BASE+endpoint+"/").openConnection();
+        String address = endpoint.equals("reminders") ? REMINDERS : BASE+endpoint+"/";
+        HttpsURLConnection http=(HttpsURLConnection)new URL(address).openConnection();
         try {
             http.setSSLSocketFactory(ssl.getSocketFactory());
             http.setInstanceFollowRedirects(false);
