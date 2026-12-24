@@ -22,6 +22,8 @@
 !timeline/**
 !investments/
 !investments/**
+!tasks/
+!tasks/**
 !static/
 !static/**
 !templates/
