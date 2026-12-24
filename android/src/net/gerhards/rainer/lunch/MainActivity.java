@@ -70,7 +70,8 @@ public class MainActivity extends Activity {
     private final Handler diaryStatusTimer = new Handler(Looper.getMainLooper());
     private final Runnable updateDiaryStatus = new Runnable() {
         @Override public void run() {
-            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this));
+            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this)
+                    + "\n" + LastAltitude.label(MainActivity.this));
             diaryStatusTimer.postDelayed(this, 5_000L);
         }
     };

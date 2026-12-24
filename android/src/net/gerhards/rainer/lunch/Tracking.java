@@ -57,7 +57,7 @@ public final class Tracking extends Service {
     private LocationListener listener;
     private Runnable timeout;
     private PowerManager.WakeLock wakeLock;
-    private Location best;
+    private Location best, lastHeightFix;
     private RestMonitor rest;
     private String notificationText;
     private boolean running;
@@ -449,6 +449,7 @@ public final class Tracking extends Service {
 
     private void beginSample() {
         best = null;
+        lastHeightFix = null;
         attemptIntervalSeconds = intervalSeconds(this);
         accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
         if (departing) accuracy=5;
@@ -463,6 +464,10 @@ public final class Tracking extends Service {
                 if (listener != this || !location.hasAccuracy() || location.getAccuracy() <= 0
                         || location.getElapsedRealtimeNanos() < sampleStartedNanos) {
                     return;
+                }
+                if (LastAltitude.available(location) && (lastHeightFix == null
+                        || location.getElapsedRealtimeNanos() > lastHeightFix.getElapsedRealtimeNanos())) {
+                    lastHeightFix = location;
                 }
                 if (best == null || location.getAccuracy() < best.getAccuracy()) best = location;
                 if (location.getAccuracy() <= accuracy) finishSample("fix");
@@ -506,6 +511,8 @@ public final class Tracking extends Service {
     private void completeSample(String result, Location fix) {
         long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
         releaseSample();
+        LastAltitude.remember(this, lastHeightFix, true);
+        lastHeightFix = null;
         String previous=settings(this).getString("last_point",null);
         Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy);
         departing=false;

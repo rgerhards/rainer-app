@@ -62,6 +62,7 @@ public final class GpsActivity extends Activity {
             }
             if (fix == null || location.getElapsedRealtimeNanos() >= fix.getElapsedRealtimeNanos()) {
                 fix = location;
+                if (LastAltitude.available(location)) lastHeightFix = location;
                 renderPosition();
                 render();
             }
@@ -110,6 +111,7 @@ public final class GpsActivity extends Activity {
     private int usedSatellites;
     private long satellitesAt;
     private long lastLiveCallback;
+    private Location lastHeightFix;
     private boolean firstLiveCallback;
     private TextView status;
     private Button action;
@@ -154,6 +156,8 @@ public final class GpsActivity extends Activity {
         }
         listening = false;
         monitoringSatellites = false;
+        LastAltitude.remember(this, lastHeightFix, record);
+        lastHeightFix = null;
         fix = null;
         satellitesAt = 0L;
         if (record) Diary.screen(this,false);
