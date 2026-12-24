@@ -35,13 +35,14 @@
   function drawDiaryLines(group, movement, style) {
     const matched = movement.filter((section) => section.geometry);
     const toggle = document.getElementById("timeline-road-matching");
-    if (matched.length && toggle) document.getElementById("timeline-road-choice").hidden = false;
+    const info = document.getElementById("timeline-road-info");
 
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
+      if (info) info.hidden = !toggle?.checked;
       if (!matched.length || !toggle?.checked) {
         const continuous = group.filter((segment) => segment.length > 1);
         rawOutline.setLatLngs(continuous);
@@ -103,8 +104,8 @@
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
         const endpoint = [after[0], lng];
         const line = L.polyline([before, endpoint], {
-          color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8, interactive: false,
-        }).bindPopup("Messlücke · " + gap.start + " – " + gap.end).addTo(map);
+          color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
+        }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];

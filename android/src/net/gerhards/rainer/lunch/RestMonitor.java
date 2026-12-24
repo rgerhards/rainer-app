@@ -69,7 +69,7 @@ final class RestMonitor {
         return manager==null?null:manager.getDefaultSensor(type,true);
     }
 
-    private static boolean usable(Sensor sensor) {
+    static boolean usable(Sensor sensor) {
         return sensor!=null && sensor.isWakeUpSensor() &&
             sensor.getReportingMode()==Sensor.REPORTING_MODE_ONE_SHOT && sensor.getPower()<=1f;
     }
@@ -120,7 +120,7 @@ final class RestMonitor {
 
     void settingsChanged() {
         if (!wifi.isEmpty() && !liveScreen) return;
-        if (liveScreen || !Diary.prefs(context).getBoolean("rest_enabled",true)) {
+        if (liveScreen || WifiStay.testingHome() || !Diary.prefs(context).getBoolean("rest_enabled",true)) {
             disarm();
             finish("disabled");
             unavailable=false;
@@ -131,7 +131,7 @@ final class RestMonitor {
 
     // Only persisted fixes count. Never start GPS just to qualify for a pause.
     void observe(Location fix) {
-        if (!fallback || liveScreen || started!=0 || Tracking.dozing()
+        if (!fallback || liveScreen || WifiStay.testingHome() || started!=0 || Tracking.dozing()
                 || !Diary.prefs(context).getBoolean("rest_enabled",true)) return;
         if (probe!=null) disarm();
         if (fix==null || !fix.hasAccuracy()) {

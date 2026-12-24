@@ -17,7 +17,9 @@ from PIL import Image
 
 from accounts.models import Account
 
-from .models import Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite
+from .models import (
+    Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
+)
 
 
 TODAY = date(2026, 12, 12)
@@ -218,6 +220,93 @@ class MobileLunchTests(TestCase):
             "interval_s": 120,
             **overrides,
         }
+
+    def _power_event(self, **overrides):
+        return {
+            "id": str(uuid4()),
+            "session": str(uuid4()),
+            "time": 1_767_225_600_123,
+            "kind": "screen_off",
+            "elapsed_ms": 125_000,
+            "light_idle": False,
+            "deep_idle": False,
+            "interactive": False,
+            "locked": True,
+            "power_save": True,
+            "battery": 99,
+            "plugged": False,
+            "home_test": True,
+            **overrides,
+        }
+
+    def test_diagnostics_upload_is_idempotent_per_account(self):
+        token = self._pair()
+        another_device = self._pair()
+        another_account = self._pair(self._sign_in(self.other))
+        event = self._power_event()
+        expected = {"event_ids": [event["id"]]}
+        response = self._post("diagnostics", {"events": [event, event]}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), expected)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+        updated = {"events": [{**event, "battery": 50}]}
+        self.assertEqual(self._post("diagnostics", updated, another_device).json(), expected)
+        self.assertEqual(self._post("diagnostics", updated, another_account).json(), expected)
+        self.assertEqual(PowerEvent.objects.count(), 2)
+
+        saved = PowerEvent.objects.get(account=self.owner)
+        self.assertEqual(saved.event_id, UUID(event["id"]))
+        self.assertEqual(saved.session_id, UUID(event["session"]))
+        self.assertEqual(saved.recorded_at, datetime(2026, 1, 1, 0, 0, 0, 123000, tzinfo=UTC))
+        for key in ("kind", "elapsed_ms", "light_idle", "deep_idle", "interactive",
+                    "locked", "power_save", "battery", "plugged", "home_test"):
+            self.assertEqual(getattr(saved, key), event[key])
+        self.assertEqual(PowerEvent.objects.get(account=self.other).battery, 50)
+
+    def test_diagnostics_accept_full_batch_with_unavailable_telemetry(self):
+        token = self._pair()
+        events = [
+            self._power_event(kind=kind, light_idle=None, plugged=None, battery=None)
+            for kind in PowerEvent.Kind.values
+        ]
+        events.extend(self._power_event() for _ in range(100 - len(events)))
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertEqual(PowerEvent.objects.count(), 100)
+        saved = PowerEvent.objects.get(event_id=events[0]["id"])
+        self.assertIsNone(saved.light_idle)
+        self.assertIsNone(saved.plugged)
+        self.assertIsNone(saved.battery)
+
+    def test_diagnostics_reject_invalid_batches_without_partial_writes(self):
+        token = self._pair()
+        missing_key = self._power_event()
+        del missing_key["light_idle"]
+        invalid_fields = [
+            {"id": "invalid"}, {"session": None}, {"time": True}, {"time": 2**63 - 1},
+            {"elapsed_ms": -1}, {"elapsed_ms": 2**63}, {"elapsed_ms": 1.0}, {"kind": "unknown"},
+            {"light_idle": 0}, {"deep_idle": None}, {"interactive": "false"}, {"locked": 1},
+            {"power_save": None}, {"home_test": 1}, {"battery": True}, {"battery": 101},
+            {"plugged": 0}, {"lat": 49.757}, {"ssid": "private"},
+        ]
+        valid_event = self._power_event()
+        for invalid_event in [missing_key, *(self._power_event(**fields) for fields in invalid_fields)]:
+            with self.subTest(event=invalid_event):
+                payload = {"events": [valid_event, invalid_event]}
+                self.assertEqual(self._post("diagnostics", payload, token).status_code, 400)
+        self.assertEqual(self._post("diagnostics", {"events": [valid_event] * 101}, token).status_code, 400)
+        self.assertEqual(self._post("diagnostics", " " * 64_000 + '{"events":[]}', token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
+    def test_diagnostics_upload_requires_current_device_token(self):
+        payload = {"events": [self._power_event()]}
+        self.assertEqual(self._post("diagnostics", payload).status_code, 401)
+        token = self._pair()
+        MobileDevice.objects.filter(account=self.owner).delete()
+        self.assertEqual(self._post("diagnostics", payload, token).status_code, 401)
+        self.assertFalse(PowerEvent.objects.exists())
 
     def test_rest_upload_is_idempotent_per_account_before_points_arrive(self):
         token = self._pair()

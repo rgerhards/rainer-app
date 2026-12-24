@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
 import json
@@ -57,7 +58,8 @@ class MovementTests(TestCase):
         self.fix(450, 49.03155)
         self.fix(600, 49.032, accuracy=90)
         self.fix(301, 50, account=self.other)
-        analyze_day(self.owner, DAY)
+        with patch("timeline.modes.road_match", return_value=None):
+            analyze_day(self.owner, DAY)
         self.assertEqual(
             [(section["mode"], section["confidence"]) for section in day_segments(self.account, DAY)],
             [("foot", "medium"), ("car", "high"), ("unknown", "low")],
@@ -90,20 +92,39 @@ class MovementTests(TestCase):
         self.assertEqual(diary_map(self.owner, DAY)[2]["movement"], [])
 
     def test_explicit_waypoint_gap_has_priority(self):
-        self.fix(0, 49)
+        first = self.fix(0, 49)
         before = self.fix(150, 49.02)
         after = self.fix(300, 49.04, missed=True)
-        self.fix(450, 49.06)
+        last = self.fix(450, 49.06)
         DiaryWaypoint.objects.create(
             owner=self.owner, day=DAY, before_point=before.point_id, after_point=after.point_id,
             latitude=49.031, longitude=9.04,
         )
-        with patch("timeline.modes.road_match") as road:
+        with patch("timeline.modes.road_match", return_value=None) as road:
             analyze_day(self.owner, DAY)
-            road.assert_not_called()
+            self.assertEqual([call.args[1] for call in road.call_args_list], [[first, before], [after, last]])
         raw, _, diary = diary_map(self.owner, DAY)
         self.assertEqual(len(raw), 2)
         self.assertEqual(diary["gaps"][0]["waypoints"][0]["longitude"], 9.04)
+
+    def test_only_short_two_fix_car_sections_are_matched(self):
+        first = self.fix(0, 49)
+        second = self.fix(150, 49.025)
+        self.fix(180, 49.03, missed=True)
+        self.fix(510, 49.055)
+        self.fix(540, 49.07, missed=True)
+        self.fix(690, 49.17)
+        shape = [[49, 9], [49.01, 9.002], [49.025, 9]]
+
+        with patch("timeline.modes.road_match", return_value=(shape, 2800, 0.92)) as road:
+            self.assertEqual(analyze_day(self.owner, DAY), "updated")
+            road.assert_called_once()
+            self.assertEqual(road.call_args.args[1], [first, second])
+
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(raw[0], [[49, 9], [49.025, 9]])
+        self.assertEqual([section["mode"] for section in diary["movement"]], ["car"] * 3)
+        self.assertEqual([section.get("geometry") for section in diary["movement"]], [shape, None, None])
 
     def test_failed_map_service_retries_and_mode_remains(self):
         self.fix(0, 49)
@@ -165,3 +186,40 @@ class MovementTests(TestCase):
             payload["tracepoints"][1]["alternatives_count"] = 1
             opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
             self.assertIsNone(road_match(OSRM, points, 8900))
+
+    def test_two_fix_match_requires_strong_unambiguous_and_plausible_shape(self):
+        points = [self.fix(0, 49), self.fix(150, 49.02)]
+        coords = [[9, 49], [9, 49.02]]
+        payload = {
+            "code": "Ok",
+            "matchings": [{
+                "confidence": 0.92, "duration": 140, "distance": 2300,
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }],
+            "tracepoints": [
+                {"matchings_index": 0, "alternatives_count": 0, "location": coord}
+                for coord in coords
+            ],
+        }
+        changes = [
+            ("low confidence", ("matchings", 0, "confidence"), 0.64),
+            ("ambiguous projection", ("tracepoints", 0, "alternatives_count"), 1),
+            ("distant projection", ("tracepoints", 0, "location"), [9, 49.001]),
+            ("detour", ("matchings", 0, "distance"), 3100),
+            ("excessive time", ("matchings", 0, "duration"), 220),
+            ("shape with wrong endpoints", ("matchings", 0, "geometry", "coordinates"), coords[::-1]),
+            ("shape longer than reported", ("matchings", 0, "geometry", "coordinates"),
+             [coords[0], [9.05, 49.01], coords[1]]),
+        ]
+        with patch("timeline.movement_routing.build_opener") as opener:
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            self.assertEqual(road_match(OSRM, points, 2224), ([[49, 9], [49.02, 9]], 2300, 0.92))
+            for label, path, value in changes:
+                with self.subTest(case=label):
+                    rejected = deepcopy(payload)
+                    field = rejected
+                    for part in path[:-1]:
+                        field = field[part]
+                    field[path[-1]] = value
+                    opener.return_value.open.return_value = BytesIO(json.dumps(rejected).encode())
+                    self.assertIsNone(road_match(OSRM, points, 2224))

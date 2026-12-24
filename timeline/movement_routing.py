@@ -1,6 +1,7 @@
 """Approximate road shapes via the explicitly configured, private OSRM service."""
 import json
 import math
+from itertools import pairwise
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
@@ -32,6 +33,16 @@ def _coordinate(raw):
     return [latitude, longitude]
 
 
+def _two_fix_shape_fits(shape, projections, distance):
+    # A two-fix estimate has no intermediate observations to confirm its shape.
+    return (
+        distance_between(shape[0], projections[0]) <= 5
+        and distance_between(shape[-1], projections[-1]) <= 5
+        and distance_between(*projections) <= distance + 5
+        and sum(distance_between(a, b) for a, b in pairwise(shape)) <= distance + 25
+    )
+
+
 def _accepted_match(payload, points, direct_distance):
     matchings = payload["matchings"]
     traces = payload["tracepoints"]
@@ -43,7 +54,8 @@ def _accepted_match(payload, points, direct_distance):
         return None
     if any(trace is None or trace["matchings_index"] != 0 for trace in traces):
         return None
-    if sum(trace.get("alternatives_count", 0) > 0 for trace in traces) > 1:
+    two_fixes = len(points) == 2
+    if sum(trace.get("alternatives_count", 0) > 0 for trace in traces) > (0 if two_fixes else 1):
         return None
     # At diary intervals OSRM can rate an otherwise coherent match poorly.
     # An uncertain shape requires more points, unique intermediate projections,
@@ -56,9 +68,12 @@ def _accepted_match(payload, points, direct_distance):
         or distance > direct_distance * 1.18 + 100
     ):
         return None
-    for point, trace in zip(points, traces):
-        snap_limit = max(8, point.accuracy) if uncertain else max(18, point.accuracy * 2)
-        snapped = _coordinate(trace["location"])
+    projections = [_coordinate(trace["location"]) for trace in traces]
+    for point, snapped in zip(points, projections):
+        if two_fixes:
+            snap_limit = max(12, point.accuracy)
+        else:
+            snap_limit = max(8, point.accuracy) if uncertain else max(18, point.accuracy * 2)
         if distance_between((point.latitude, point.longitude), snapped) > snap_limit:
             return None
     seconds = (points[-1].recorded_at - points[0].recorded_at).total_seconds()
@@ -66,11 +81,19 @@ def _accepted_match(payload, points, direct_distance):
         return None
     if not 0 <= match["duration"] <= seconds * 1.35 + 60:
         return None
+    if two_fixes and (
+        distance > direct_distance * 1.30 + 100
+        or not 0 < match["duration"] <= seconds * 1.15 + 30
+    ):
+        return None
     geometry = match["geometry"]
     coords = geometry["coordinates"]
     if geometry["type"] != "LineString" or not 2 <= len(coords) <= MAX_GEOMETRY_POINTS:
         return None
-    return [_coordinate(coord) for coord in coords], round(distance), confidence
+    shape = [_coordinate(coord) for coord in coords]
+    if two_fixes and not _two_fix_shape_fits(shape, projections, distance):
+        return None
+    return shape, round(distance), confidence
 
 
 @sensitive_variables()

@@ -46,12 +46,12 @@
       });
     });
 
-    places.forEach(({label, point: coordinate, inferred, base}) => {
+    places.forEach(({label, point: coordinate, inferred, base, hotel}) => {
       const point = projectPoint(coordinate);
       const marker = L.circleMarker(point, {
-        radius: base ? 12 : 8,
-        color: base ? "#59377c" : inferred ? "#704a23" : "#155741",
-        fill: !base,
+        radius: base || hotel ? 12 : 8,
+        color: base || hotel ? "#59377c" : inferred ? "#704a23" : "#155741",
+        fill: !base && !hotel,
         fillColor: inferred ? "#f7d8a1" : "#2b9d77",
         fillOpacity: 0.95,
         dashArray: inferred ? "3 2" : null,
@@ -92,12 +92,14 @@
       pickStatus.textContent = active ? "Wähle die Position mit einem Klick auf die Karte." : "";
     };
 
+    let stopChosen = false;
     const selectedStop = L.circleMarker([0, 0], {
       color: "#155741", fillColor: "#2b9d77", fillOpacity: 0.95,
       radius: 8, interactive: false,
     });
     const chooseStop = (point) => {
       const wrapped = point.wrap();
+      stopChosen = true;
       selectedStop.setLatLng(point).addTo(map);
       latitude.value = wrapped.lat.toFixed(6);
       longitude.value = wrapped.lng.toFixed(6);
@@ -106,14 +108,76 @@
       fields.open = true;
     };
 
-    [latitude, longitude].forEach((input) => input.addEventListener("input", () => selectedStop.remove()));
+    const hotel = document.getElementById("hotel-form");
+    const hotelPick = document.getElementById("hotel-pick");
+    const selection = hotel.elements.accommodation_id;
+    const save = hotel.querySelector('[type="submit"]');
+    const position = document.getElementById("hotel-position");
+    const pin = L.marker([0, 0], {draggable: true, alt: "Hotel verschieben", autoPan: true});
+    function markHotel(point) {
+      const wrapped = point?.wrap();
+      hotel.elements.latitude.value = wrapped ? wrapped.lat.toFixed(6) : "";
+      hotel.elements.longitude.value = wrapped ? wrapped.lng.toFixed(6) : "";
+      if (point) pin.setLatLng(point).addTo(map);
+      else pin.remove();
+      save.disabled = !point || Boolean(selection && !selection.value);
+      position.textContent = point
+        ? "Markierung · " + hotel.elements.latitude.value + "°, " + hotel.elements.longitude.value + "°"
+        : "Noch keine Markierung gewählt.";
+    }
+    function loadHotel() {
+      const saved = selection?.selectedOptions[0]?.dataset;
+      const point = saved?.lat ? L.latLng(Number(saved.lat), Number(saved.lng)) : null;
+      markHotel(point);
+      if (point) map.setView(point, 17);
+    }
+    function editHotel(open) {
+      setPicking(false);
+      hotel.hidden = !open;
+      hotelPick.textContent = open ? "Hotelmarkierung schließen" : "Hotel markieren";
+      hotelPick.setAttribute("aria-expanded", String(open));
+      container.classList.toggle("vacation-map-picking", open);
+      if (open) {
+        selectedStop.remove();
+        loadHotel();
+      } else {
+        pin.remove();
+        if (stopChosen) selectedStop.addTo(map);
+      }
+    }
+    document.getElementById("hotel-tools").hidden = false;
+    hotelPick.addEventListener("click", () => editHotel(hotel.hidden));
+    selection?.addEventListener("change", loadHotel);
+    pin.on("dragend", () => markHotel(pin.getLatLng()));
+    document.getElementById("hotel-center").addEventListener("click", () => markHotel(map.getCenter()));
+    document.getElementById("hotel-cancel").addEventListener("click", () => {
+      editHotel(false);
+      hotelPick.focus();
+    });
+    if (hotel.querySelector('[role="alert"]')) {
+      const lat = hotel.elements.latitude.value;
+      const lng = hotel.elements.longitude.value;
+      editHotel(true);
+      if (lat && lng && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180) {
+        const point = L.latLng(Number(lat), Number(lng));
+        markHotel(point);
+        map.setView(point, 17);
+      }
+    }
+
+    [latitude, longitude].forEach((input) => input.addEventListener("input", () => { stopChosen = false; selectedStop.remove(); }));
     window.enableVacationPlaceSearch?.(document.querySelector("[data-vacation-place-search]"), (point) => {
-      map.setView(point, 13);
+      map.setView(point, hotel.hidden ? 13 : 17);
+      if (!hotel.hidden) return;
       chooseStop(point);
     });
     pick.hidden = false;
-    pick.addEventListener("click", () => setPicking(pick.getAttribute("aria-pressed") !== "true"));
+    pick.addEventListener("click", () => {
+      if (!hotel.hidden) editHotel(false);
+      setPicking(pick.getAttribute("aria-pressed") !== "true");
+    });
     map.on("click", ({latlng}) => {
+      if (!hotel.hidden) { map.closePopup(); markHotel(latlng); return; }
       if (pick.getAttribute("aria-pressed") !== "true") return;
       chooseStop(latlng);
       const name = stopForm.elements.namedItem("name");

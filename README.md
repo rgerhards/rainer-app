@@ -89,3 +89,7 @@ In einer getrennten Linux-Test-VM die Produktionsabhängigkeiten und die PDF-Wer
 Die Suite enthält konkurrierende PostgreSQL-Anmeldeversuche, virtuelle signierte WebAuthn-Antworten, TOTP- und Recovery-Replay, Eigentümer- und Not-Admin-Grenzen, Preisberechnung, Gmail-Wiederanlauf, echten PDF-Textabruf in der Sandbox und wiederholten Chat-Import. Die Prüfung mit den eigenen Sicherheitsschlüsseln und die OAuth-Zustimmung für das dauerhafte Postfach sind Teil der Inbetriebnahme.
 
 Für einen dedizierten internen Host setzt die Anwendung HSTS auf dessen Namen. Djangos Deployment-Check weist zusätzlich auf die optionalen Einstellungen für Subdomains und öffentliche HSTS-Preload-Listen hin. Die mitgelieferte Konfiguration setzt beides für die lokale Domain bewusst nicht.
+
+## Aufgaben und Benachrichtigungen
+
+[Private Aufgaben, Posteingang, Android-Erinnerungen und Agentenzugriff](docs/aufgaben.md).

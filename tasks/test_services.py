@@ -1,0 +1,162 @@
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Account
+
+from .models import Notification, Task
+from .services import act, complete, notify, save_task, tomorrow
+
+
+NOW = datetime(2026, 3, 28, 12, tzinfo=UTC)
+
+
+class TaskServicesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.owner = create(username="task-owner")
+        cls.other = create(username="other-task-owner")
+
+    def setUp(self):
+        now = patch("tasks.services.timezone.now", return_value=NOW)
+        now.start()
+        self.addCleanup(now.stop)
+
+    def test_edit_invalidates_old_reminder_version(self):
+        task = save_task(Task(owner=self.owner, title="Wartung", remind_at=NOW))
+        original = Notification.objects.get(task=task)
+        save_task(task)
+        self.assertEqual(Notification.objects.get(task=task).version, original.version)
+        self.assertTrue(act(self.owner, original.pk, original.version, "read"))
+
+        task.title = "Jährliche Wartung"
+        save_task(task)
+        edited = Notification.objects.get(task=task)
+        self.assertEqual(edited.pk, original.pk)
+        self.assertEqual(edited.title, task.title)
+        self.assertIsNone(edited.read_at)
+        self.assertNotEqual(edited.version, original.version)
+        self.assertFalse(act(self.owner, original.pk, original.version, "done"))
+        self.assertFalse(act(self.other, edited.pk, edited.version, "done"))
+
+        task.remind_at = None
+        save_task(task)
+        self.assertFalse(Notification.objects.filter(task=task).exists())
+
+    def test_repeat_after_late_completion_creates_one_next_occurrence(self):
+        task = save_task(Task(
+            owner=self.owner, title="Wartung", due=date(2026, 3, 26),
+            revisit=date(2026, 3, 25), remind_at=datetime(2026, 3, 26, 8, tzinfo=UTC),
+            repeat_days=7,
+        ))
+        reminder = Notification.objects.get(task=task)
+        self.assertTrue(act(self.owner, reminder.pk, reminder.version, "read"))
+        self.assertTrue(act(self.owner, reminder.pk, reminder.version, "done"))
+        self.assertFalse(act(self.owner, reminder.pk, reminder.version, "done"))
+        self.assertIsNone(complete(task))
+        task.refresh_from_db()
+        self.assertEqual(task.completed_at, NOW)
+        self.assertFalse(Notification.objects.filter(task=task).exists())
+
+        next_task = Task.objects.get(owner=self.owner, completed_at__isnull=True)
+        self.assertEqual(next_task.due, date(2026, 4, 4))
+        self.assertEqual(next_task.revisit, date(2026, 4, 3))
+        new_reminder = Notification.objects.get(task=next_task)
+        self.assertEqual(new_reminder.at, datetime(2026, 4, 4, 7, tzinfo=UTC))
+        self.assertEqual(new_reminder.title, task.title)
+
+    def test_tomorrow_preserves_due_and_local_reminder_time(self):
+        task = save_task(Task(
+            owner=self.owner, title="Wartung", due=date(2026, 3, 28),
+            remind_at=datetime(2026, 3, 28, 8, tzinfo=UTC),
+        ))
+        original = Notification.objects.get(task=task)
+        self.assertTrue(act(self.owner, original.pk, original.version, "tomorrow"))
+        self.assertFalse(act(self.owner, original.pk, original.version, "tomorrow"))
+        task.refresh_from_db()
+        self.assertEqual(task.due, date(2026, 3, 28))
+        self.assertEqual(task.revisit, date(2026, 3, 29))
+        self.assertEqual(task.remind_at, datetime(2026, 3, 29, 7, tzinfo=UTC))
+
+        without_reminder = save_task(Task(owner=self.owner, title="Prüfen"))
+        postponed = tomorrow(without_reminder)
+        self.assertEqual(postponed.revisit, task.revisit)
+        self.assertEqual(Notification.objects.get(task=postponed).at, task.remind_at)
+
+    def test_completion_with_date_beyond_next_possible_occurrence(self):
+        task = save_task(Task(owner=self.owner, title="Aufgabe", due=date.max, repeat_days=1))
+        complete(task)
+        self.assertFalse(Task.objects.filter(owner=self.owner, completed_at__isnull=True).exists())
+
+
+class TaskMobileTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        if not apps.is_installed("lunch"):
+            return
+        from lunch.mobile import _digest
+        from lunch.models import MobileDevice
+
+        create = get_user_model().objects.create_user
+        cls.token = "T" * 43
+        cls.account = Account.objects.create(user=create(username="task-mobile"))
+        cls.other = create(username="other-task-mobile")
+        cls.device = MobileDevice.objects.create(
+            account=cls.account, account_epoch=cls.account.epoch, paired_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(minutes=10), token_digest=_digest("token", cls.token),
+        )
+
+    def setUp(self):
+        if not apps.is_installed("lunch"):
+            self.skipTest("Mittagessen-Modul nicht installiert")
+        self.api = Client(enforce_csrf_checks=True)
+        self.url = reverse("tasks:mobile")
+        self.headers = {"Authorization": f"Bearer {self.token}"}
+
+    def _post(self, payload):
+        return self.api.post(
+            self.url, payload, content_type="application/json", headers=self.headers, secure=True,
+        )
+
+    def test_mobile_snapshot_and_versioned_actions(self):
+        now = timezone.now()
+        owner = self.account.user
+        task = save_task(Task(owner=owner, title="Wartung", remind_at=now + timedelta(days=1)))
+        reminder = Notification.objects.get(task=task)
+        memo = notify(owner, "Hinweis", at=now, expires=now + timedelta(days=1))
+        notify(owner, "Abgelaufen", at=now - timedelta(days=1), expires=now)
+        hidden = notify(self.other, "Privat")
+
+        response = self.api.get(self.url, headers=self.headers, secure=True)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"items": [
+            {"id": memo.pk, "version": str(memo.version), "title": memo.title, "at": int(now.timestamp()),
+             "expires": int(memo.expires.timestamp()), "task": False, "read": False},
+            {"id": reminder.pk, "version": str(reminder.version), "title": task.title,
+             "at": int(reminder.at.timestamp()), "expires": None, "task": True, "read": False},
+        ]})
+
+        payload = {"id": reminder.pk, "version": str(reminder.version), "action": "read"}
+        self.assertEqual(self._post({**payload, "version": str(uuid4())}).json(), response.json())
+        self.assertEqual(self._post({
+            "id": hidden.pk, "version": str(hidden.version), "action": "read",
+        }).json(), response.json())
+        hidden.refresh_from_db()
+        self.assertIsNone(hidden.read_at)
+        self.assertTrue(self._post(payload).json()["items"][1]["read"])
+        self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
+        self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
+
+    def test_mobile_rejects_bad_requests_and_revoked_token(self):
+        self.assertEqual(self.api.get(self.url, secure=True).status_code, 401)
+        self.assertEqual(self._post({"id": True, "version": str(uuid4()), "action": "read"}).status_code, 400)
+        self.assertEqual(self._post({"id": 1, "version": str(uuid4()), "action": []}).status_code, 400)
+        self.device.delete()
+        self.assertEqual(self.api.get(self.url, headers=self.headers, secure=True).status_code, 401)

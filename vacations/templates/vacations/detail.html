@@ -32,7 +32,7 @@
 </header>
 
 <nav class="vacation-trip-tabs" aria-label="Reisebereiche" data-vacation-trip-tabs
-     data-default-panel="{% if edit_comment or comment_form.errors %}reisetagebuch{% elif photo_form.errors %}reisebilder{% elif edit_stop or stop_form.errors %}reiseorte{% else %}reiseuebersicht{% endif %}">
+     data-default-panel="{% if edit_comment or comment_form.errors %}reisetagebuch{% elif photo_form.errors %}reisebilder{% elif edit_stop or stop_form.errors or hotel_error %}reiseorte{% else %}reiseuebersicht{% endif %}">
   <a id="vacation-trip-overview-tab" href="#reiseuebersicht">Übersicht</a>
   <a id="vacation-trip-map-tab" href="#reiseorte">Karte</a>
   <a id="vacation-trip-photos-tab" href="#reisebilder">Bilder</a>
@@ -80,6 +80,7 @@
 <section class="card import-card vacation-detail-section vacation-trip-panel" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
   {% include "vacations/map_search.html" %}
+  {% include "vacations/hotel_picker.html" %}
   <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte" hidden></div>
   <div class="page-actions vacation-map-actions">
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>

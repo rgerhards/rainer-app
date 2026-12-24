@@ -59,14 +59,18 @@
     {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
-      {% if diary.movement %}
-        <label id="timeline-road-choice" hidden>
+      {% if diary %}
+        <label id="timeline-road-choice" title="Geschätzten Straßenverlauf zeigen">
           <input type="checkbox" id="timeline-road-matching" checked>
-          Geschätzten Straßenverlauf zeigen
+          An Straßennetz anpassen
         </label>
       {% endif %}
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
+    {% if diary %}
+      <p id="timeline-road-info">Blau gestrichelt ist die geschätzte Autofahrt. Ziehe die orange Verbindung auf die gewünschte Straße und speichere den Wegpunkt.</p>
+      <p id="timeline-road-status" role="status" hidden></p>
+    {% endif %}
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="timeline-map-status" role="status" hidden></p>
     {{ map_segments|json_script:"timeline-map-points" }}
@@ -106,7 +110,8 @@
           {% for gap in diary.gaps %}
             <li>
               {{ gap.start }} – {{ gap.end }}
-              {% if gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
+              {% if gap.doze_bridge %} · <a href="#ruhephasen">Doze-Pause</a> · geschätzte Verbindung <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% elif gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
               {% elif gap.connected %} · überbrückt <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
               {% endif %}
             </li>

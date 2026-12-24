@@ -1,0 +1,181 @@
+package net.gerhards.rainer.lunch;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class RemindersActivity extends Activity {
+    private static final int REQUEST_NOTIFICATIONS = 13;
+    private static final DateTimeFormatter DATE = DateTimeFormatter
+            .ofPattern("EEE, dd.MM.yyyy 'um' HH:mm",Locale.GERMANY).withZone(ZoneId.of("Europe/Berlin"));
+
+    private Store store;
+    private AppStyle style;
+    private LinearLayout items;
+    private Button toggle;
+    private TextView notificationStatus;
+    private final BroadcastReceiver changes = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { render(); }
+    };
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        store = new Store(this);
+        style = new AppStyle(this);
+        LinearLayout page = style.page("Aufgaben & Hinweise");
+        LinearLayout notifications = style.card(page,"Gerätebenachrichtigungen");
+        notificationStatus = style.text("",15,AppStyle.MUTED,false);
+        notificationStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        style.add(notifications,notificationStatus,4);
+        toggle = style.button("",false,v -> toggleNotifications());
+        style.add(notifications,toggle,8);
+        items = style.column();
+        style.add(page,items,0);
+        if (store.cacheAllowed() && !Reminders.snapshot(store).has("items")) SyncJob.schedule(this);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        IntentFilter filter = new IntentFilter(Reminders.UPDATED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(changes,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(changes,filter);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Reminders.refresh(this);
+        render();
+    }
+
+    @Override protected void onStop() {
+        unregisterReceiver(changes);
+        super.onStop();
+    }
+
+    private void toggleNotifications() {
+        if (Reminders.enabled(this)) {
+            Reminders.enable(this,false);
+        } else if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_NOTIFICATIONS);
+            return;
+        } else {
+            Reminders.enable(this,true);
+        }
+        render();
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if (code != REQUEST_NOTIFICATIONS) return;
+        if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
+            Reminders.enable(this,true);
+        }
+        render();
+    }
+
+    private void render() {
+        boolean enabled = Reminders.enabled(this);
+        if (enabled && !Reminders.systemAllows(this)) {
+            notificationStatus.setText("Android blockiert Gerätebenachrichtigungen für diese App.");
+        } else {
+            notificationStatus.setText(enabled ? "Auf diesem Gerät eingeschaltet."
+                    : "Auf diesem Gerät ausgeschaltet. Die Liste ist weiterhin verfügbar.");
+        }
+        toggle.setText(enabled ? "Benachrichtigungen ausschalten" : "Benachrichtigungen einschalten");
+        if (!store.cacheAllowed()) {
+            empty(store.paired() ? "Die Kopplung wurde widerrufen." : "Bitte zuerst auf der Startseite koppeln.");
+            return;
+        }
+        JSONObject snapshot = Reminders.snapshot(store);
+        if (!snapshot.has("items")) {
+            empty("Aufgaben und Hinweise erscheinen nach dem ersten Abgleich im Heimnetz oder VPN.");
+            return;
+        }
+        items.removeAllViews();
+        JSONArray rows = Reminders.items(snapshot);
+        ArrayList<JSONObject> tasks = new ArrayList<>();
+        ArrayList<JSONObject> notes = new ArrayList<>();
+        long now = Reminders.now();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item != null && !Reminders.expired(item,now)) {
+                (item.optBoolean("task") ? tasks : notes).add(item);
+            }
+        }
+        if (tasks.isEmpty() && notes.isEmpty()) {
+            empty("Keine Aufgaben oder Hinweise vorhanden.");
+            return;
+        }
+        tasks.sort(Comparator.comparingLong(item -> item.optLong("at")));
+        notes.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("at")).reversed());
+        section("Aufgaben",tasks,snapshot);
+        section("Hinweise",notes,snapshot);
+    }
+
+    private void empty(String message) {
+        items.removeAllViews();
+        style.add(items,style.text(message,16,AppStyle.MUTED,false),16);
+    }
+
+    private void section(String title,ArrayList<JSONObject> rows,JSONObject state) {
+        if (rows.isEmpty()) return;
+        TextView heading = style.text(title,22,AppStyle.INK,true);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        style.add(items,heading,22);
+        for (JSONObject item : rows) {
+            String label = item.optString("title");
+            LinearLayout card = style.card(items,label);
+            long at = item.optLong("at");
+            String date = DATE.format(Instant.ofEpochSecond(at));
+            style.add(card,style.text(at > Reminders.now() ? "Geplant für "+date : date,
+                    15,AppStyle.MUTED,false),4);
+            String pending = Reminders.pendingAction(state,item);
+            if (!pending.isEmpty()) {
+                String description = "tomorrow".equals(pending) ? "Auf morgen verschieben"
+                        : "done".equals(pending) ? "Als erledigt markieren" : "Als gelesen markieren";
+                style.add(card,style.text(description+" · Abgleich vorgemerkt",
+                        15,AppStyle.MUTED,false),8);
+            } else if (item.optBoolean("task")) {
+                action(card,item,label,"done","Erledigt");
+                action(card,item,label,"tomorrow","Auf morgen verschieben");
+            } else if (item.optBoolean("read")) {
+                style.add(card,style.text("Gelesen",15,AppStyle.MUTED,false),8);
+            } else {
+                action(card,item,label,"read","Als gelesen markieren");
+            }
+        }
+    }
+
+    private void action(LinearLayout card,JSONObject item,String title,String action,String label) {
+        Button button = style.button(label,false,v -> {
+            try {
+                Reminders.queue(this,item.getLong("id"),item.getString("version"),action);
+                render();
+            } catch (Exception failure) {
+                Toast.makeText(this,"Änderung konnte nicht gespeichert werden.",Toast.LENGTH_LONG).show();
+            }
+        });
+        button.setContentDescription(label+": "+title);
+        style.add(card,button,8);
+    }
+}

@@ -19,7 +19,7 @@ class AccountAccessMiddleware:
         "login", "security", "emergency", "webauthn_begin", "webauthn_complete", "logout",
     }
     lunch_mobile_views = {
-        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests",
+        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests", "mobile_diagnostics",
         "mobile_save", "mobile_delete", "mobile_today", "mobile_trips", "mobile_drive",
     }
 
@@ -37,6 +37,8 @@ class AccountAccessMiddleware:
         # Django's runserver static-file handler sits outside application middleware.
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
+        if match.view_name == "tasks:mobile":
+            return None
         if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
             return None
         # Agent-API (core.agents.agent_endpoint) prüft Token, Konto-Epoche und Ablauf selbst.

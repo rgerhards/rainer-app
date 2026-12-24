@@ -70,7 +70,8 @@ def rest_intersections(owner, day):
         wifi = rest.sensor == "wifi"
         if wifi and rest.after_id:
             departures.add((rest.account_id, rest.after_id))
-        starts, ends = by_session.setdefault((rest.session_id, wifi), ([], []))
+        kind = "wifi" if wifi else "doze" if rest.sensor in PAUSING_DOZE_SENSORS else "motion"
+        starts, ends = by_session.setdefault((rest.session_id, kind), ([], []))
         if ends and rest.started_at <= ends[-1]:
             ends[-1] = max(ends[-1], rest.ended_at)
         else:
@@ -81,12 +82,12 @@ def rest_intersections(owner, day):
         if before.recorded_at >= after.recorded_at:
             return None
         sessions = {before.session_id, after.session_id}
-        for wifi in (True, False):
+        for kind in ("wifi", "motion", "doze"):
             for session in sessions:
-                starts, ends = by_session.get((session, wifi), ((), ()))
+                starts, ends = by_session.get((session, kind), ((), ()))
                 index = bisect_right(ends, before.recorded_at)
                 if index < len(starts) and starts[index] < after.recorded_at:
-                    return "wifi" if wifi else "motion"
+                    return kind
         return None
 
     return intersects, departures
