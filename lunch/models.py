@@ -208,6 +208,19 @@ class LocationMeasurement(models.Model):
         UNAVAILABLE = "unavailable"
         CANCELLED = "cancelled"
 
+    class IdleMode(models.TextChoices):
+        ACTIVE = "active"
+        LIGHT = "light"
+        DEEP = "deep"
+        UNKNOWN = "unknown"
+
+    class Trigger(models.TextChoices):
+        INITIAL = "initial"
+        INTERVAL = "interval"
+        WIFI_EXIT = "wifi_exit"
+        MOTION = "motion"
+        RESUME = "resume"
+
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     measurement_id = models.UUIDField()
     session_id = models.UUIDField()
@@ -221,6 +234,12 @@ class LocationMeasurement(models.Model):
     accuracy = models.FloatField(null=True, blank=True)
     interval_s = models.IntegerField()
     target_m = models.IntegerField()
+    planned_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    idle_mode = models.CharField(max_length=7, choices=IdleMode.choices, null=True, blank=True)
+    end_idle_mode = models.CharField(max_length=7, choices=IdleMode.choices, null=True, blank=True)
+    trigger = models.CharField(max_length=9, choices=Trigger.choices, null=True, blank=True)
+    missed_intervals = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -236,6 +255,8 @@ class LocationRest(models.Model):
         STATIONARY_MOTION = "stationary_motion"
         WIFI = "wifi"
         DOZE = "doze"
+        LIGHT_DOZE = "light_doze"
+        DEEP_DOZE = "deep_doze"
 
     class Reason(models.TextChoices):
         MOTION = "motion"
@@ -245,6 +266,7 @@ class LocationRest(models.Model):
         DISCONNECTED = "disconnected"
         CHANGED = "changed"
         AWAKE = "awake"
+        TRANSITION = "transition"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     rest_id = models.UUIDField()

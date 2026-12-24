@@ -188,6 +188,19 @@ class MobileLunchTests(TestCase):
             **overrides,
         }
 
+    def _timed_measurement(self, **overrides):
+        measurement = self._measurement()
+        return {
+            **measurement,
+            "planned_at": measurement["time"] - 125_000,
+            "started_at": measurement["time"] - measurement["duration_ms"],
+            "idle_mode": "light",
+            "end_idle_mode": "deep",
+            "trigger": "resume",
+            "missed_intervals": 1,
+            **overrides,
+        }
+
     def _rest(self, **overrides):
         return {
             "id": str(uuid4()),
@@ -296,15 +309,20 @@ class MobileLunchTests(TestCase):
     def test_doze_rest_accepts_wake_stop_and_interrupted_with_optional_point_refs(self):
         token = self._pair()
         phases = [
-            self._rest(sensor="doze", reason=reason, before=None, after=None)
+            self._rest(sensor=sensor, reason=reason, before=None, after=None)
+            for sensor in ("doze", "light_doze", "deep_doze")
             for reason in ("awake", "stop", "interrupted")
         ]
+        phases.extend([
+            self._rest(sensor="light_doze", reason="transition", before=None, after=None),
+            self._rest(sensor="deep_doze", reason="transition", before=None, after=None),
+        ])
         response = self._post("rests", {"rests": phases}, token)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"rest_ids": [phase["id"] for phase in phases]})
         self.assertEqual(
             set(LocationRest.objects.values_list("sensor", "reason", "before_id", "after_id")),
-            {("doze", phase["reason"], None, None) for phase in phases},
+            {(phase["sensor"], phase["reason"], None, None) for phase in phases},
         )
 
     def test_doze_rejects_mismatched_reason_or_wifi_place(self):
@@ -313,6 +331,9 @@ class MobileLunchTests(TestCase):
             self._rest(sensor="doze", reason="motion"),
             self._rest(sensor="doze", reason="disconnected"),
             self._rest(sensor="doze", reason="awake", place="Zuhause"),
+            self._rest(sensor="doze", reason="transition"),
+            self._rest(sensor="light_doze", reason="motion"),
+            self._rest(sensor="deep_doze", reason="awake", place="Zuhause"),
             self._rest(reason="awake"),
             self._rest(sensor="wifi", reason="awake"),
         ]
@@ -357,12 +378,53 @@ class MobileLunchTests(TestCase):
         self.assertEqual(saved.accuracy, 14.5)
         self.assertEqual(saved.interval_s, 120)
         self.assertEqual(saved.target_m, 20)
+        self.assertIsNone(saved.planned_at)
+        self.assertIsNone(saved.started_at)
+        self.assertIsNone(saved.idle_mode)
+        self.assertIsNone(saved.end_idle_mode)
+        self.assertIsNone(saved.trigger)
+        self.assertIsNone(saved.missed_intervals)
         self.assertEqual(LocationMeasurement.objects.get(account=self.other).battery, 42)
 
         self.assertFalse(LocationDiaryPoint.objects.exists())
         self.assertEqual(self._post("diary", {"diary": [point]}, token).json(), {"diary_ids": [point["id"]]})
         self.assertEqual(LocationDiaryPoint.objects.get(account=self.owner).point_id, saved.point_id)
         self.assertEqual(self._data(token).json(), {"entries": []})
+
+    def test_measurements_accept_a_full_batch_with_periodic_timing_diagnostics(self):
+        token = self._pair()
+        measurements = [self._timed_measurement() for _ in range(100)]
+        measurements[-1].pop("end_idle_mode")
+        payload = {"measurements": measurements}
+        expected = {"measurement_ids": [measurement["id"] for measurement in measurements]}
+        self.assertEqual(self._post("measurements", payload, token).json(), expected)
+        self.assertEqual(self._post("measurements", payload, token).json(), expected)
+        self.assertEqual(LocationMeasurement.objects.filter(account=self.owner).count(), 100)
+        saved = LocationMeasurement.objects.get(measurement_id=measurements[0]["id"])
+        self.assertEqual(saved.started_at - saved.planned_at, timedelta(minutes=2))
+        self.assertEqual(saved.recorded_at - saved.started_at, timedelta(seconds=5))
+        self.assertEqual(saved.idle_mode, "light")
+        self.assertEqual(saved.end_idle_mode, "deep")
+        self.assertEqual(saved.trigger, "resume")
+        self.assertEqual(saved.missed_intervals, 1)
+        self.assertIsNone(LocationMeasurement.objects.get(measurement_id=measurements[-1]["id"]).end_idle_mode)
+
+    def test_measurements_reject_invalid_or_incomplete_timing_diagnostics(self):
+        token = self._pair()
+        measurement = self._timed_measurement()
+        invalid = [
+            {"mode": "live"}, {"planned_at": None}, {"planned_at": measurement["started_at"] + 1},
+            {"started_at": True}, {"started_at": measurement["time"] + 1},
+            {"idle_mode": "doze"}, {"end_idle_mode": "doze"}, {"trigger": "manual"},
+            {"missed_intervals": -1}, {"missed_intervals": False}, {"missed_intervals": 2**31},
+        ]
+        incomplete = measurement.copy()
+        incomplete.pop("missed_intervals")
+        for invalid_measurement in [incomplete, *({**measurement, **fields} for fields in invalid)]:
+            with self.subTest(measurement=invalid_measurement):
+                payload = {"measurements": [self._measurement(), invalid_measurement]}
+                self.assertEqual(self._post("measurements", payload, token).status_code, 400)
+        self.assertFalse(LocationMeasurement.objects.exists())
 
     def test_measurements_accept_a_full_batch_with_optional_values_null(self):
         token = self._pair()

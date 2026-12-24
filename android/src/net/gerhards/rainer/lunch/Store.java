@@ -395,7 +395,8 @@ final class Store {
             // A retry after a process interruption is safe: the server deduplicates by ID.
             if (complete) DiaryQueue.get(context).addRest(key(),draft);
             JSONObject next=copy(state);
-            String field="doze".equals(draft.getString("sensor"))?"dozeDraft":"restDraft";
+            String sensor=draft.getString("sensor");
+            String field=("doze".equals(sensor) || sensor.endsWith("_doze"))?"dozeDraft":"restDraft";
             if (complete) next.remove(field);
             else next.put(field,draft);
             commit(next);

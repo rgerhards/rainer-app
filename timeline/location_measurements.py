@@ -16,6 +16,19 @@ RESULT_LABELS = {
     "unavailable": "Standort nicht verfügbar",
     "cancelled": "Abgebrochen",
 }
+IDLE_MODE_LABELS = {
+    "active": "Aktiv",
+    "light": "Android Doze (leicht)",
+    "deep": "Android Doze (tief)",
+    "unknown": "Unbekannt",
+}
+TRIGGER_LABELS = {
+    "initial": "Aufzeichnungsstart",
+    "interval": "Reguläres Intervall",
+    "wifi_exit": "WLAN verlassen",
+    "motion": "Bewegung erkannt",
+    "resume": "Aufzeichnung fortgesetzt",
+}
 LIVE_DURATION_LABELS = {
     "first_fix": "Zeit bis zum ersten Fix",
     "fix": "Seit letzter Live-Messung",
@@ -75,4 +88,12 @@ def day_measurements(owner, day, page_number):
         if row.result == "timeout":
             row.result_label = "Zeitlimit · Punkt gespeichert" if row.point_id else "Zeitlimit · ohne Position"
         row.duration_label = LIVE_DURATION_LABELS.get(row.result, "Dauer") if row.mode == "live" else "Messdauer"
+        row.has_schedule = row.mode == "periodic" and row.planned_at is not None and row.started_at is not None
+        if row.has_schedule:
+            row.delay_s = (row.started_at - row.planned_at).total_seconds()
+            row.idle_mode_label = IDLE_MODE_LABELS.get(row.idle_mode, "Unbekannt")
+            row.end_idle_mode_label = IDLE_MODE_LABELS.get(row.end_idle_mode)
+            row.trigger_label = TRIGGER_LABELS.get(row.trigger, "Unbekannt")
+            if row.result == "cancelled" and row.end_idle_mode == "deep":
+                row.result_label = "Abbruch durch tiefen Android-Doze"
     return {"summary": summary, "page": page}

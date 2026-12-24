@@ -39,12 +39,12 @@ final class Diary {
         // A continuous listener is one active request. Avoid a disk write per
         // second for unchanged or inaccurate fixes. Keep the whole elapsed interval.
         if (!first && !keep) return false;
-        save(c,fix,keep,durationMs,"live",first?"first_fix":"fix",1,target);
+        save(c,fix,keep,durationMs,"live",first?"first_fix":"fix",1,target,null,null);
         return true;
     }
 
     static void liveEnd(Context c, long durationMs) {
-        save(c,null,false,durationMs,"live","cancelled",1,prefs(c).getInt("accuracy",20));
+        save(c,null,false,durationMs,"live","cancelled",1,prefs(c).getInt("accuracy",20),null,null);
     }
 
     private static boolean due(Location fix) {
@@ -64,13 +64,15 @@ final class Diary {
     }
 
     static void record(Context c, Location fix, long durationMs, String result,
-                       int intervalSeconds, int targetMeters) {
+                       int intervalSeconds, int targetMeters,
+                       SampleSchedule attempt, SampleSchedule.Idle endIdle) {
         boolean keep=fix!=null && ("timeout".equals(result) || !liveScreen || due(fix));
-        save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters);
+        save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters,attempt,endIdle);
     }
 
     private static void save(Context c, Location fix, boolean keep, long durationMs,
-                             String mode, String result, int intervalSeconds, int targetMeters) {
+                             String mode, String result, int intervalSeconds, int targetMeters,
+                       SampleSchedule attempt, SampleSchedule.Idle endIdle) {
         SharedPreferences p=prefs(c);
         long now=System.currentTimeMillis();
         boolean periodic="periodic".equals(mode);
@@ -95,8 +97,18 @@ final class Diary {
                 .put("mode",mode).put("result",result).put("point",JSONObject.NULL)
                 .put("accuracy",valid?fix.getAccuracy():JSONObject.NULL)
                 .put("interval_s",intervalSeconds).put("target_m",targetMeters);
+            if (periodic) {
+                // Both wall timestamps share one reference, even if the device
+                // clock changed while GPS was running.
+                long startedAt=now-durationMs;
+                measurement.put("planned_at",startedAt-attempt.delayMs).put("started_at",startedAt)
+                    .put("trigger",attempt.trigger).put("missed_intervals",attempt.missed)
+                    .put("idle_mode",attempt.idle.wire).put("end_idle_mode",endIdle.wire);
+                edit.putLong("last_delay_ms",attempt.delayMs).putLong("last_skipped",attempt.missed);
+            }
             Store store=new Store(c);
-            store.enqueue(keep?fix:null,p.getBoolean("miss",false),measurement);
+            boolean gap=p.getBoolean("miss",false) || (periodic && attempt.missed>0);
+            store.enqueue(keep?fix:null,gap,measurement);
             edit.remove("error");
             if (periodic) edit.putLong("attempt",now).putLong("durationMs",durationMs);
             if (keep) {

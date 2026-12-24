@@ -3,7 +3,7 @@
 {% block title %}Zeitachse · Rainer{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'timeline/detail.css' %}">
-{% if rest_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
+{% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
 {% if map_segments %}
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
@@ -48,7 +48,7 @@
     <p><a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a></p>
   {% endif %}
   {% if rest_phases %}
-    <p><a class="button secondary" href="#ruhephasen">{% if has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
+    <p><a class="button secondary" href="#ruhephasen">{% if has_light_doze_phases %}{% if has_pause_phases %}Ruhephasen und Android Doze{% else %}Android Doze ansehen{% endif %}{% elif has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
   {% endif %}
   {% if map_segments %}
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
@@ -101,7 +101,7 @@
     {% if diary.gaps %}
       <details>
         <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
-        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if rest_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
+        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if has_pause_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
         <ul>
           {% for gap in diary.gaps %}
             <li>
@@ -121,6 +121,6 @@
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
 {% if rest_phases %}
-  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases only %}
+  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases has_light_doze_phases=has_light_doze_phases has_pause_phases=has_pause_phases only %}
 {% endif %}
 {% endblock %}

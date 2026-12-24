@@ -11,6 +11,7 @@ from accounts.models import Account
 
 from .location_diary import diary_map
 from .location_rests import day_rests
+from .modes import _snapshot
 
 
 DAY = date(2026, 3, 29)
@@ -134,3 +135,47 @@ class LocationRestDayTests(TestCase):
         doze, = (phase for phase in day_rests(self.owner, DAY) if phase["doze"])
         self.assertEqual(doze["duration"], "00:30:00")
         self.assertEqual(doze["skipped"], 1)
+
+    def test_light_doze_is_informational_and_deep_doze_breaks_the_route(self):
+        session_id = uuid4()
+        for minute, latitude in [(0, 49), (12, 49.01)]:
+            apps.get_model("lunch", "LocationDiaryPoint").objects.create(
+                account=self.account, point_id=uuid4(), session_id=session_id, missed=False,
+                recorded_at=datetime.fromisoformat(f"2026-03-29T08:{minute:02}:00+00:00"),
+                latitude=latitude, longitude=9, accuracy=10,
+            )
+        _, fingerprint = _snapshot(self.owner, DAY, False)
+        self.rest("2026-03-29T08:01:00+00:00", "2026-03-29T08:11:00+00:00",
+                  sensor="light_doze", reason="transition", session_id=session_id)
+        geometry, _, source = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [[[49, 9], [49.01, 9]]])
+        self.assertEqual(source["gaps"], [])
+        self.assertEqual(_snapshot(self.owner, DAY, False)[1], fingerprint)
+        light, = day_rests(self.owner, DAY)
+        self.assertTrue(light["light_doze"])
+        self.assertIsNone(light["skipped"])
+
+        self.client.force_login(self.owner)
+        browser_session = self.client.session
+        browser_session["account_epoch"] = self.account.epoch
+        browser_session.save()
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "Android Doze (leicht)")
+        self.assertContains(response, "Android hat die Doze-Stufe gewechselt")
+        self.assertNotContains(response, "Ausgelassene Messungen")
+        self.assertNotContains(response, "timeline-rest-chart")
+
+        self.rest("2026-03-29T08:11:00+00:00", "2026-03-29T08:22:00+00:00",
+                  sensor="deep_doze", reason="awake", session_id=session_id)
+        geometry, _, source = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [[[49, 9]], [[49.01, 9]]])
+        self.assertTrue(source["gaps"][0]["rest"])
+        self.assertFalse(source["gaps"][0]["connected"])
+        self.assertNotEqual(_snapshot(self.owner, DAY, False)[1], fingerprint)
+        light, deep = day_rests(self.owner, DAY)
+        self.assertIsNone(light["skipped"])
+        self.assertEqual(deep["skipped"], 2)
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "Android Doze (tief)")
+        self.assertContains(response, "Ausgelassene Messungen", count=1)
+        self.assertContains(response, "data-offset=", count=1)

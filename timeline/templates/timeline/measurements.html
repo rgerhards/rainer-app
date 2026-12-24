@@ -53,6 +53,14 @@
               <div><dt>Genauigkeit</dt><dd>{% if measurement.accuracy is not None %}{{ measurement.accuracy|floatformat:"-1" }} m{% else %}—{% endif %}</dd></div>
               <div><dt>Intervall</dt><dd>{% if measurement.interval_s > 0 %}{{ measurement.interval_s }} s{% else %}—{% endif %}</dd></div>
               <div><dt>Zielgenauigkeit</dt><dd>{% if measurement.target_m > 0 %}{{ measurement.target_m }} m{% else %}—{% endif %}</dd></div>
+              {% if measurement.has_schedule %}
+                <div><dt>Geplant</dt><dd><time datetime="{{ measurement.planned_at|date:'c' }}">{{ measurement.planned_at|date:"j.n. H:i:s T" }}</time></dd></div>
+                <div><dt>Gestartet</dt><dd><time datetime="{{ measurement.started_at|date:'c' }}">{{ measurement.started_at|date:"j.n. H:i:s T" }}</time></dd></div>
+                <div><dt>Startverzögerung</dt><dd>{{ measurement.delay_s|floatformat:"-3" }} s</dd></div>
+                <div><dt>Gerätezustand beim Start{% if measurement.end_idle_mode_label and measurement.end_idle_mode != measurement.idle_mode %} und Ende{% endif %}</dt><dd>{{ measurement.idle_mode_label }}{% if measurement.end_idle_mode_label and measurement.end_idle_mode != measurement.idle_mode %} → {{ measurement.end_idle_mode_label }}{% endif %}</dd></div>
+                <div><dt>Auslöser</dt><dd>{{ measurement.trigger_label }}</dd></div>
+                <div><dt>Verpasste Intervalle</dt><dd>{{ measurement.missed_intervals }}</dd></div>
+              {% endif %}
             </dl>
           </li>
         {% endfor %}

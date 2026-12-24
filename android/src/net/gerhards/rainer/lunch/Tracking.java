@@ -64,29 +64,30 @@ public final class Tracking extends Service {
     private boolean running;
     private int accuracy;
     private boolean departing;
-    private boolean idle;
+    private SampleSchedule.Idle idle = SampleSchedule.Idle.ACTIVE;
+    private SampleSchedule attempt;
+    private boolean wasPaused;
     private final BroadcastReceiver idleChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { tick(); }
     };
 
-    static boolean dozing() { return instance != null && instance.idle; }
-
-    private boolean deviceIdle() {
-        PowerManager power = getSystemService(PowerManager.class);
-        return power.isDeviceIdleMode() || (Build.VERSION.SDK_INT >= 33 && power.isDeviceLightIdleMode());
-    }
+    static boolean dozing() { return instance != null && instance.idle.pausesGps(); }
+    static boolean lightIdle() { return instance != null && instance.idle == SampleSchedule.Idle.LIGHT; }
 
     private boolean updateIdle() {
-        boolean nowIdle = deviceIdle();
-        if (idle == nowIdle) return false;
-        idle = nowIdle;
-        if (idle && listener != null) {
+        PowerManager power = getSystemService(PowerManager.class);
+        SampleSchedule.Idle observed = SampleSchedule.Idle.observed(power.isDeviceIdleMode(),
+                Build.VERSION.SDK_INT >= 33 && power.isDeviceLightIdleMode());
+        if (idle == observed) return false;
+        boolean wasDeep = idle.pausesGps();
+        idle = observed;
+        if (idle.pausesGps() && listener != null) {
             boolean retryDeparture = departing && best == null;
             completeSample("cancelled", best);
             departing = retryDeparture;
         }
         rest.doze(idle, "awake");
-        return !idle;
+        return wasDeep;
     }
 
     static void wifiChanged(boolean edited, boolean known) {
@@ -381,7 +382,8 @@ public final class Tracking extends Service {
             text.append("Automatik bis ").append(clock(auto));
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
-        if (idle) return text.append("\nAndroid Doze · GPS pausiert").toString();
+        if (idle.pausesGps()) return text.append("\nDeep Doze · GPS pausiert").toString();
+        if (idle == SampleSchedule.Idle.LIGHT) text.append("\nLight Doze");
         if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
         if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
         if (listener != null) return text.append("\nStandortmessung läuft").toString();
@@ -415,7 +417,7 @@ public final class Tracking extends Service {
     }
 
     private boolean resting() {
-        return idle || (listener == null && rest != null && rest.paused());
+        return idle.pausesGps() || (listener == null && rest != null && rest.paused());
     }
 
     static long nextFix(Context context) {
@@ -449,14 +451,20 @@ public final class Tracking extends Service {
             return;
         }
         boolean resumed = updateIdle();
-        boolean wake = !idle && rest.consumeWake();
+        boolean wake = !idle.pausesGps() && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
         long lastFix = settings(this).getLong("fix", 0L);
         boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
-        if (listener == null && !resting()
-                && (departing || elapsed >= nextSample() || (resumed && stale)
-                    || wake)) {
-            beginSample();
+        boolean paused = resting();
+        if (listener == null && !paused) {
+            int interval = intervalSeconds(this);
+            long due = sampleStarted == 0 ? 0 : sampleStarted + interval * SECOND;
+            boolean restart = (resumed && stale) || (wasPaused && elapsed >= due);
+            SampleSchedule schedule = SampleSchedule.due(idle,elapsed,due,interval,departing,wake,restart);
+            wasPaused = false;
+            if (schedule != null) beginSample(schedule,interval);
+        } else if (paused) {
+            wasPaused = true;
         }
         if (running) {
             armNextWake();
@@ -490,10 +498,11 @@ public final class Tracking extends Service {
         }
     }
 
-    private void beginSample() {
+    private void beginSample(SampleSchedule schedule,int interval) {
+        attempt = schedule;
         best = null;
         lastHeightFix = null;
-        attemptIntervalSeconds = intervalSeconds(this);
+        attemptIntervalSeconds = interval;
         accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
         if (departing) accuracy=5;
         long limit=departing?2*FIX_TIMEOUT:FIX_TIMEOUT;
@@ -557,7 +566,7 @@ public final class Tracking extends Service {
         LastAltitude.remember(this, lastHeightFix, true);
         lastHeightFix = null;
         String previous=settings(this).getString("last_point",null);
-        Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy);
+        Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy, attempt, idle);
         departing=false;
         String point=settings(this).getString("last_point",null);
         if (fix!=null && point!=null && !point.equals(previous)) {
@@ -592,7 +601,6 @@ public final class Tracking extends Service {
         if (!running) return;
         running = false;
         unregisterReceiver(idleChanges);
-        idle = false;
         instance = null;
         handler.removeCallbacks(tick);
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));
@@ -601,6 +609,8 @@ public final class Tracking extends Service {
             rest.close();
             rest = null;
         }
+        idle = SampleSchedule.Idle.ACTIVE;
+        wasPaused = false;
         notificationText = null;
         sampleStarted = 0L;
         Diary.battery(this);

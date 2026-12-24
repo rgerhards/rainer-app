@@ -295,18 +295,20 @@ final class RestMonitor {
     }
 
     // Doze can start and end inside another pause. Never replace its draft.
-    void doze(boolean idle, String endReason) {
-        if (idle && fallback && started==0) disarm();
+    void doze(SampleSchedule.Idle idle, String endReason) {
+        if (idle.pausesGps() && fallback && started==0) disarm();
         try {
-            if (idle && dozeDraft==null) {
-                dozeDraft=newPhase("doze");
-                new Store(context).saveRest(dozeDraft,false);
-            } else if (!idle && dozeDraft!=null) {
+            String sensor=idle.sensor();
+            if (dozeDraft!=null && !dozeDraft.getString("sensor").equals(sensor)) {
                 dozeDraft.put("end",Math.max(dozeDraft.getLong("start"),System.currentTimeMillis()))
-                    .put("reason",endReason);
+                    .put("reason",sensor==null?endReason:"transition");
                 power(context,dozeDraft,"end");
                 new Store(context).saveRest(dozeDraft,true);
                 dozeDraft=null;
+            }
+            if (sensor!=null && dozeDraft==null) {
+                dozeDraft=newPhase(sensor);
+                new Store(context).saveRest(dozeDraft,false);
             }
         } catch (Exception failure) { failedWrite(context); }
     }
@@ -376,7 +378,7 @@ final class RestMonitor {
     void close() {
         disarm();
         finish("stop");
-        doze(false,"stop");
+        doze(SampleSchedule.Idle.ACTIVE,"stop");
         recover(context);
         current=null;
     }

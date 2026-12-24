@@ -296,9 +296,15 @@ def _bounded_int(value, minimum, maximum):
 def _location_measurements(request, account_id):
     keys = {"id", "session", "time", "duration_ms", "battery", "plugged", "mode", "result",
             "point", "accuracy", "interval_s", "target_m"}
+    periodic_keys = {"planned_at", "started_at", "idle_mode", "trigger", "missed_intervals"}
+    extended_keys = keys | periodic_keys
     by_id = {}
     for measurement in _location_batch(request, "measurements", MEASUREMENT_JSON_BYTES):
-        if not isinstance(measurement, dict) or measurement.keys() != keys:
+        if not isinstance(measurement, dict):
+            raise ValueError
+        provided_keys = measurement.keys()
+        has_timing = extended_keys <= provided_keys <= extended_keys | {"end_idle_mode"}
+        if not has_timing and provided_keys != keys:
             raise ValueError
         battery = measurement["battery"]
         plugged = measurement["plugged"]
@@ -310,6 +316,31 @@ def _location_measurements(request, account_id):
             raise ValueError
         if mode not in LocationMeasurement.Mode.values or result not in LocationMeasurement.Result.values:
             raise ValueError
+        recorded_at = _recorded_at(measurement["time"])
+        timing = {}
+        if has_timing:
+            if mode != LocationMeasurement.Mode.PERIODIC:
+                raise ValueError
+            planned_at = _recorded_at(measurement["planned_at"])
+            started_at = _recorded_at(measurement["started_at"])
+            if not planned_at <= started_at <= recorded_at:
+                raise ValueError
+            idle_mode = measurement["idle_mode"]
+            end_idle_mode = measurement.get("end_idle_mode")
+            trigger = measurement["trigger"]
+            idle_modes = LocationMeasurement.IdleMode.values
+            if idle_mode not in idle_modes or (end_idle_mode is not None and end_idle_mode not in idle_modes):
+                raise ValueError
+            if trigger not in LocationMeasurement.Trigger.values:
+                raise ValueError
+            timing = {
+                "planned_at": planned_at,
+                "started_at": started_at,
+                "idle_mode": idle_mode,
+                "end_idle_mode": end_idle_mode,
+                "trigger": trigger,
+                "missed_intervals": _bounded_int(measurement["missed_intervals"], 0, 2**31 - 1),
+            }
         if accuracy is not None:
             accuracy = _bounded_number(accuracy, 0, math.inf)
             if accuracy == 0:
@@ -319,7 +350,7 @@ def _location_measurements(request, account_id):
             account_id=account_id,
             measurement_id=measurement_id,
             session_id=_uuid(measurement["session"]),
-            recorded_at=_recorded_at(measurement["time"]),
+            recorded_at=recorded_at,
             duration_ms=_bounded_int(measurement["duration_ms"], 0, 2**63 - 1),
             battery=_bounded_int(battery, 0, 100) if battery is not None else None,
             plugged=plugged,
@@ -329,6 +360,7 @@ def _location_measurements(request, account_id):
             accuracy=accuracy,
             interval_s=_bounded_int(measurement["interval_s"], 1, 2**31 - 1),
             target_m=_bounded_int(measurement["target_m"], 1, 2**31 - 1),
+            **timing,
         ))
     return by_id
 
@@ -340,6 +372,8 @@ def _rest_phases(request, account_id):
     }
     sensor_type = LocationRest.Sensor
     end_reason = LocationRest.Reason
+    doze_reasons = {end_reason.AWAKE, end_reason.STOP, end_reason.INTERRUPTED}
+    doze_state_reasons = doze_reasons | {end_reason.TRANSITION}
     reasons_by_sensor = {
         sensor_type.STATIONARY_MOTION: {
             end_reason.MOTION, end_reason.STOP, end_reason.DISABLED, end_reason.INTERRUPTED,
@@ -348,7 +382,9 @@ def _rest_phases(request, account_id):
             end_reason.DISCONNECTED, end_reason.CHANGED, end_reason.STOP,
             end_reason.DISABLED, end_reason.INTERRUPTED,
         },
-        sensor_type.DOZE: {end_reason.AWAKE, end_reason.STOP, end_reason.INTERRUPTED},
+        sensor_type.DOZE: doze_reasons,
+        sensor_type.LIGHT_DOZE: doze_state_reasons,
+        sensor_type.DEEP_DOZE: doze_state_reasons,
     }
     by_id = {}
     for phase in _location_batch(request, "rests", REST_JSON_BYTES):

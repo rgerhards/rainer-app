@@ -123,3 +123,35 @@ class LocationMeasurementDayTests(TestCase):
         data = response.context["measurements"]
         self.assertEqual(len(data["page"]), 1)
         self.assertEqual(data["summary"]["periodic_count"], 51)
+
+    def test_periodic_diagnostics_distinguish_delay_from_measurement_duration(self):
+        planned = START - timedelta(minutes=5)
+        started = START + timedelta(milliseconds=125)
+        self.measurement(
+            START + timedelta(seconds=2), planned_at=planned, started_at=started,
+            idle_mode="light", end_idle_mode="deep", trigger="interval",
+            missed_intervals=1, result="cancelled",
+        )
+        self.measurement(START + timedelta(seconds=3))
+        self.measurement(START + timedelta(seconds=4), mode="live", result="fix")
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+
+        self.assertContains(response, 'datetime="2026-03-28T23:55:00+01:00"')
+        self.assertContains(response, 'datetime="2026-03-29T00:00:00.125000+01:00"')
+        self.assertContains(response, "<dt>Startverzögerung</dt><dd>300,125 s</dd>", count=1)
+        self.assertContains(response, "<dt>Messdauer</dt><dd>1,500 s</dd>", count=2)
+        self.assertContains(response, "Android Doze (leicht) → Android Doze (tief)")
+        self.assertContains(response, "Abbruch durch tiefen Android-Doze")
+        self.assertContains(response, "Reguläres Intervall", count=1)
+        self.assertContains(response, "<dt>Verpasste Intervalle</dt><dd>1</dd>", count=1)
+
+    def test_periodic_diagnostics_show_zero_delay_and_unknown_idle_mode(self):
+        self.measurement(
+            START + timedelta(seconds=2), planned_at=START, started_at=START,
+            idle_mode="unknown", trigger="wifi_exit", missed_intervals=0,
+        )
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "<dt>Startverzögerung</dt><dd>0 s</dd>")
+        self.assertContains(response, "<dt>Gerätezustand beim Start</dt><dd>Unbekannt</dd>")
+        self.assertContains(response, "WLAN verlassen")
+        self.assertContains(response, "<dt>Verpasste Intervalle</dt><dd>0</dd>")

@@ -82,6 +82,8 @@ def overview(request):
         "rest_phases": rest_phases,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
         "has_doze_phases": any(phase["doze"] for phase in rest_phases),
+        "has_light_doze_phases": any(phase["light_doze"] for phase in rest_phases),
+        "has_pause_phases": any(not phase["light_doze"] for phase in rest_phases),
         "has_measurements_page": apps.is_installed("lunch"),
         "diary": next((source for source in source_legend if source["key"] == "diary"), None),
     })

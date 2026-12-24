@@ -429,7 +429,8 @@ public final class DiaryActivity extends Activity {
             long resting = RestMonitor.since(context);
             long nextFix = Tracking.nextFix(context);
             String place = WifiStay.label();
-            if (Tracking.dozing()) text.append("\nAndroid Doze · GPS pausiert");
+            if (Tracking.lightIdle()) text.append("\nLight Doze · normales Messintervall");
+            if (Tracking.dozing()) text.append("\nDeep Doze · GPS pausiert");
             else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
             else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
             else if (nextFix > 0) text.append("\nNächste Messung · ")
@@ -460,11 +461,17 @@ public final class DiaryActivity extends Activity {
         int count=store.queued();
         if (prefs.contains("durationMs")) info.add(String.format(Locale.GERMANY,
             "Letzter Ortungsversuch · %.2f s",prefs.getLong("durationMs",0)/1000d));
+        if (prefs.contains("last_delay_ms")) {
+            long delay=prefs.getLong("last_delay_ms",0);
+            long missed=prefs.getLong("last_skipped",0);
+            info.add("Letzter Messstart · "+(delay<1000?"pünktlich":(delay/1000)+" s verspätet")
+                +(missed>0?" · "+missed+" ausgelassen":""));
+        }
         int logs=store.measurements();
         int rests=store.rests();
         info.add("Nur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte"));
         info.add(logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend");
-        info.add(rests+(rests==1?" Ruhephase":" Ruhephasen")+" ausstehend");
+        info.add(rests+(rests==1?" Phase":" Phasen")+" ausstehend");
         if (!store.paired()) info.add("Noch nicht gekoppelt");
         status.setText(info.toString());
         WifiPlaces.Place home = WifiPlaces.home(this);

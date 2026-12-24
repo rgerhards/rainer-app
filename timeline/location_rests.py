@@ -8,6 +8,15 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 
+PAUSING_DOZE_SENSORS = {"doze", "deep_doze"}
+LIGHT_DOZE_SENSOR = "light_doze"
+DOZE_LABELS = {
+    "doze": "Android Doze",
+    "deep_doze": "Android Doze (tief)",
+    "light_doze": "Android Doze (leicht)",
+}
+
+
 REASONS = {
     "motion": "Bewegung erkannt",
     "stop": "Aufzeichnung beendet",
@@ -16,6 +25,7 @@ REASONS = {
     "disconnected": "WLAN verlassen",
     "changed": "WLAN-Ort geändert",
     "awake": "Android hat Doze beendet",
+    "transition": "Android hat die Doze-Stufe gewechselt",
 }
 
 
@@ -55,6 +65,8 @@ def rest_intersections(owner, day):
     by_session = {}
     departures = set()
     for rest in _overlapping_rests(owner, *_bounds(day)):
+        if rest.sensor == LIGHT_DOZE_SENSOR:
+            continue
         wifi = rest.sensor == "wifi"
         if wifi and rest.after_id:
             departures.add((rest.account_id, rest.after_id))
@@ -102,7 +114,7 @@ def _rest_periods_without_doze(rests):
     periods = {}
     # The input is ordered by start time. Merge all intervals for each recording.
     for rest in rests:
-        if rest.sensor == "doze":
+        if rest.sensor in DOZE_LABELS:
             continue
         starts, ends = periods.setdefault((rest.account_id, rest.session_id), ([], []))
         if ends and rest.started_at <= ends[-1]:
@@ -114,8 +126,10 @@ def _rest_periods_without_doze(rests):
 
 
 def _skipped_for_display(rest, start, end, other_periods):
+    if rest.sensor == LIGHT_DOZE_SENSOR:
+        return None
     skipped = _estimated_skipped(rest, start, end)
-    if rest.sensor != "doze" or skipped is None:
+    if rest.sensor not in PAUSING_DOZE_SENSORS or skipped is None:
         return skipped
     starts, ends = other_periods.get((rest.account_id, rest.session_id), ((), ()))
     index = bisect_right(ends, start)
@@ -153,10 +167,12 @@ def day_rests(owner, day):
         hours, remainder = divmod(int(duration.total_seconds()), 3600)
         minutes, seconds = divmod(remainder, 60)
         wifi = rest.sensor == "wifi"
-        departure = departures.get((rest.account_id, rest.after_id)) if end == rest.ended_at else None
+        departure = departures.get((rest.account_id, rest.after_id)) if wifi and end == rest.ended_at else None
         phases.append({
             "wifi": wifi,
-            "doze": rest.sensor == "doze",
+            "doze": rest.sensor in PAUSING_DOZE_SENSORS,
+            "doze_label": DOZE_LABELS.get(rest.sensor),
+            "light_doze": rest.sensor == LIGHT_DOZE_SENSOR,
             "place": rest.place,
             "starts_here": start == rest.started_at,
             "ends_here": end == rest.ended_at,
