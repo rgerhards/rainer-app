@@ -20,5 +20,5 @@ class ChargingSite(models.Model):
 class DrivePlan(models.Model):
     owner = models.OneToOneField("accounts.Account", on_delete=models.CASCADE)
     payload = models.JSONField()
-    motorway_access = models.JSONField(default=dict)
+    motorway_access = models.JSONField(default=dict, db_default={})
     updated_at = models.DateTimeField(auto_now=True)
