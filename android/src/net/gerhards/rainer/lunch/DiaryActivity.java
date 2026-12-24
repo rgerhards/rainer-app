@@ -493,7 +493,7 @@ public final class DiaryActivity extends Activity {
         if (RestMonitor.failed(this)) {
             sensorStatus += "\nRuheerkennung nicht aktiv · normales Intervall";
         } else if (!RestMonitor.supported(this)) {
-            sensorStatus += "\nSensor nicht verfügbar · normales Intervall";
+            sensorStatus += "\nNormales Messintervall. Die WLAN-Pause funktioniert unabhängig davon.";
         }
         restAvailability.setText(sensorStatus);
         chart.load();

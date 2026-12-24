@@ -71,12 +71,12 @@ final class RestMonitor {
         SensorManager manager=c.getSystemService(SensorManager.class);
         if (sensor==null && manager!=null && !manager.getSensorList(type).isEmpty())
             return "vorhanden · kein Wecksensor";
-        return sensor==null?"nicht vorhanden":"vorhanden · ungeeignet";
+        return sensor==null?"von Android nicht gemeldet":"vorhanden · ungeeignet";
     }
 
     static String sensorStatus(Context c) {
-        return "Stillstand · "+describe(c,Sensor.TYPE_STATIONARY_DETECT)
-            +"\nBewegung · "+describe(c,Sensor.TYPE_MOTION_DETECT);
+        return "Stillstand (Stationary Detect) · "+describe(c,Sensor.TYPE_STATIONARY_DETECT)
+            +"\nBewegung (Motion Detect) · "+describe(c,Sensor.TYPE_MOTION_DETECT);
     }
 
     static boolean supported(Context c) {
