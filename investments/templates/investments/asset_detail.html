@@ -45,6 +45,9 @@
 {% if position.stale %}<p class="notice warning">Der letzte Wert ist älter als drei Monate.</p>{% endif %}
 {% if asset.notes %}<section class="card"><h2>Notizen</h2><p>{{ asset.notes|linebreaksbr }}</p></section>{% endif %}
 
+{% if market_price_history != None %}
+  {% include "investments/asset_chart.html" with chart_history=market_price_history chart_id="market-price-chart" market_chart=True only %}
+{% endif %}
 {% include "investments/asset_chart.html" %}
 <div class="finance-split">
   <section class="card" aria-labelledby="asset-values">
