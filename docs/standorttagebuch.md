@@ -1,6 +1,14 @@
 # Standorttagebuch auf Android
 
-Unter „Standort & Akku“ das aktuelle Heim-WLAN auswählen und anschließend auf der Startseite koppeln. Die App verwendet die vorhandene Gerätekopplung von Mittagessen. Für den Server sind die Lunch-Migration 0011 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen zuerst die Koordinaten ergänzen. Die App verwendet die vorhandene Gerätekopplung von Mittagessen. Für den Server sind die Lunch-Migration 0012 und für die Tageskarte das Modul Zeitachse erforderlich.
+
+## WLAN-Aufenthalte
+
+Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Position. Sie muss im Radius liegen und die gemeldete Unsicherheit darf höchstens 100 m und höchstens den Radius betragen. Bei mehreren passenden Orten zählt der nächstgelegene. Nur ein bestätigtes Heimnetz oder eine VPN-Verbindung ermöglicht die Synchronisation. Weitere Orte wie eine Ferienwohnung pausieren lediglich die Messungen.
+
+Bei bestätigter Ankunft wird der letzte Punkt mit dem Beginn des Aufenthalts verknüpft. Der Vordergrunddienst wartet ohne GPS-Abfragen auf Androids WLAN-Ereignisse. Beim Verbindungsverlust beginnt eine Messung mit 5 m Zielgenauigkeit und bis zu 80 Sekunden Laufzeit. Auch bei Zeitablauf bleibt die beste frische Position erhalten. Bei einem WLAN-Abbruch im Haus kann eine zusätzliche Messung entstehen. GPS live hebt die Pause auf.
+
+Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkudaten und Verweisen auf vorhandene Messpunkte übertragen. Die SSID und die eingerichteten Referenzkoordinaten bleiben lokal. Nach einem Prozessabbruch wird ein offener Aufenthalt als unterbrochen markiert. Jeder Aufzeichnungsstart prüft den Standort erneut.
 
 ## Aufzeichnen
 

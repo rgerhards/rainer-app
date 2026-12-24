@@ -74,13 +74,15 @@ def overview(request):
         day_form = TimelineDay(initial={"tag": day})
     if not month_form.is_bound:
         month_form = TimelineMonth(initial={"jahr": day.year, "monat": day.month})
+    rest_phases = day_rests(request.user, day)
     return render(request, "timeline/day.html", {
         "day": day, "today": today, "day_form": day_form, "month_form": month_form,
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
         "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
-        "rest_phases": day_rests(request.user, day),
+        "rest_phases": rest_phases,
+        "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
         "measurements": day_measurements(request.user, day, request.GET.get("messseite")),
         "diary": next((source for source in source_legend if source["key"] == "diary"), None),
     })

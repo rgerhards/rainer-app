@@ -100,7 +100,8 @@
         prev.disabled = index === 0;
         next.disabled = index === track.length - 1;
         time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
-          (index + 1) + " von " + track.length + (fix.rest ? " · nach Ruhephase" : fix.gap ? " · nach Messlücke" : "");
+          (index + 1) + " von " + track.length +
+          (fix.wifi ? " · nach WLAN-Aufenthalt" : fix.rest ? " · nach Ruhephase" : fix.gap ? " · nach Messlücke" : "");
         slider.setAttribute("aria-valuetext", time.textContent);
         uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
         cursor.setLatLng(fix.point).addTo(map).bringToFront();
@@ -111,7 +112,7 @@
         const sample = source.points[segmentIndex][pointIndex];
         const index = track.length;
         const gap = pointIndex === 0 ? source.gaps[segmentIndex - 1] : null;
-          track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest)});
+        track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest), wifi: Boolean(gap?.wifi)});
         if (index % stride && pointIndex !== segment.length - 1) return;
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
@@ -131,6 +132,20 @@
         next.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) + 1); });
         control.hidden = false;
         select(0, false);
+        const departures = new Map();
+        track.forEach((fix, index) => {
+          if (fix.departure) departures.set(fix.departure, index);
+        });
+        document.querySelectorAll("[data-wifi-departure]").forEach((button) => {
+          const index = departures.get(button.dataset.wifiDeparture);
+          if (index === undefined) return;
+          button.hidden = false;
+          button.addEventListener("click", () => {
+            map.closePopup();
+            select(index);
+            container.scrollIntoView({block: "start"});
+          });
+        });
       }
       source.stays.forEach((stay) => {
         const [latitude, longitude] = stay.coordinates;

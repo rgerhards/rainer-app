@@ -121,9 +121,9 @@ def _gaps(owner, day, segments, intersects_rest):
     waypoints = None
     for before, after in pairwise(segments):
         a, b = before[-1], after[0]
-        has_rest = intersects_rest(a, b)
-        connected = bool(not has_rest and a.session_id and a.session_id == b.session_id and _plausible_speed(a, b))
-        gap = {"start": _clock(a), "end": _clock(b), "rest": has_rest, "connected": connected}
+        rest = intersects_rest(a, b)
+        connected = bool(not rest and a.session_id and a.session_id == b.session_id and _plausible_speed(a, b))
+        gap = {"start": _clock(a), "end": _clock(b), "rest": bool(rest), "wifi": rest == "wifi", "connected": connected}
         if connected:
             if waypoints is None:
                 waypoints = manual_waypoints(owner, day)
@@ -131,6 +131,13 @@ def _gaps(owner, day, segments, intersects_rest):
             gap.update(before=before_id, after=after_id, waypoint=waypoints.get((before_id, after_id)))
         gaps.append(gap)
     return gaps
+
+
+def _map_sample(point, departures):
+    sample = {"time": _clock(point), "accuracy": point.accuracy}
+    if (point.account_id, point.point_id) in departures:
+        sample["departure"] = str(point.point_id)
+    return sample
 
 
 @sensitive_variables()
@@ -147,7 +154,7 @@ def diary_map(owner, day):
     if not points:
         return [], False, None
 
-    intersects_rest = rest_intersections(owner, day)
+    intersects_rest, departures = rest_intersections(owner, day)
     segments, excluded = _segments(points[:POINT_LIMIT], intersects_rest)
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     summary = {
@@ -156,7 +163,7 @@ def diary_map(owner, day):
         "segments": len(segments),
         "excluded": excluded,
         "points": [
-            [{"time": _clock(point), "accuracy": point.accuracy} for point in segment]
+            [_map_sample(point, departures) for point in segment]
             for segment in segments
         ],
         "stays": [stay for segment in segments for stay in _stays(segment)],

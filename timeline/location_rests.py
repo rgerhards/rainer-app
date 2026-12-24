@@ -13,6 +13,8 @@ REASONS = {
     "stop": "Aufzeichnung beendet",
     "disabled": "Ruhemodus ausgeschaltet",
     "interrupted": "Aufzeichnung unterbrochen",
+    "disconnected": "WLAN verlassen",
+    "changed": "WLAN-Ort geändert",
 }
 
 
@@ -50,8 +52,12 @@ def _overlapping_rests(owner, start, end):
 @sensitive_variables()
 def rest_intersections(owner, day):
     by_session = {}
+    departures = set()
     for rest in _overlapping_rests(owner, *_bounds(day)):
-        starts, ends = by_session.setdefault(rest.session_id, ([], []))
+        wifi = rest.sensor == "wifi"
+        if wifi and rest.after_id:
+            departures.add((rest.account_id, rest.after_id))
+        starts, ends = by_session.setdefault((rest.session_id, wifi), ([], []))
         if ends and rest.started_at <= ends[-1]:
             ends[-1] = max(ends[-1], rest.ended_at)
         else:
@@ -60,15 +66,17 @@ def rest_intersections(owner, day):
 
     def intersects(before, after):
         if before.recorded_at >= after.recorded_at:
-            return False
-        for session in {before.session_id, after.session_id}:
-            starts, ends = by_session.get(session, ((), ()))
-            index = bisect_right(ends, before.recorded_at)
-            if index < len(starts) and starts[index] < after.recorded_at:
-                return True
-        return False
+            return None
+        sessions = {before.session_id, after.session_id}
+        for wifi in (True, False):
+            for session in sessions:
+                starts, ends = by_session.get((session, wifi), ((), ()))
+                index = bisect_right(ends, before.recorded_at)
+                if index < len(starts) and starts[index] < after.recorded_at:
+                    return "wifi" if wifi else "motion"
+        return None
 
-    return intersects
+    return intersects, departures
 
 
 def _estimated_skipped(rest, start, end):
@@ -82,11 +90,24 @@ def _estimated_skipped(rest, start, end):
 
 
 @sensitive_variables()
+def _departure_points(rests, owner):
+    ids = {rest.after_id for rest in rests if rest.sensor == "wifi" and rest.after_id}
+    if not ids:
+        return {}
+    points = apps.get_model("lunch", "LocationDiaryPoint").objects.filter(
+        account__user=owner, point_id__in=ids,
+    ).values_list("account_id", "point_id", "recorded_at", "accuracy")
+    return {(account, point): (recorded, accuracy) for account, point, recorded, accuracy in points}
+
+
+@sensitive_variables()
 def day_rests(owner, day):
     day_start, day_end = _bounds(day)
     day_seconds = (day_end - day_start).total_seconds()
     phases = []
-    for rest in _overlapping_rests(owner, day_start, day_end):
+    rests = list(_overlapping_rests(owner, day_start, day_end))
+    departures = _departure_points(rests, owner)
+    for rest in rests:
         start = max(rest.started_at, day_start)
         end = min(rest.ended_at, day_end)
         if end <= start:
@@ -94,7 +115,16 @@ def day_rests(owner, day):
         duration = end - start
         hours, remainder = divmod(int(duration.total_seconds()), 3600)
         minutes, seconds = divmod(remainder, 60)
+        wifi = rest.sensor == "wifi"
+        departure = departures.get((rest.account_id, rest.after_id)) if end == rest.ended_at else None
         phases.append({
+            "wifi": wifi,
+            "place": rest.place,
+            "starts_here": start == rest.started_at,
+            "ends_here": end == rest.ended_at,
+            "departure_time": timezone.localtime(departure[0]) if departure else None,
+            "departure_accuracy": departure[1] if departure else None,
+            "departure_id": rest.after_id if departure and timezone.localdate(departure[0]) == day else None,
             "start": timezone.localtime(start),
             "end": timezone.localtime(end),
             "duration": f"{hours:02}:{minutes:02}:{seconds:02}",

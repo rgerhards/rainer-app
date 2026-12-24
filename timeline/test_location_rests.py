@@ -74,3 +74,39 @@ class LocationRestDayTests(TestCase):
         self.assertEqual(response.context["map_segments"], [])
         self.assertContains(response, 'id="ruhephasen"')
         self.assertContains(response, "Aufzeichnung beendet")
+
+    def test_wifi_stay_has_a_map_link_to_the_departure_fix_and_no_interpolated_route(self):
+        session = uuid4()
+        point_model = apps.get_model("lunch", "LocationDiaryPoint")
+        arrival = point_model.objects.create(
+            account=self.account, point_id=uuid4(), session_id=session, missed=False,
+            recorded_at=datetime.fromisoformat("2026-03-29T08:00:00+00:00"),
+            latitude=49, longitude=9, accuracy=10,
+        )
+        departure = point_model.objects.create(
+            account=self.account, point_id=uuid4(), session_id=session, missed=False,
+            recorded_at=datetime.fromisoformat("2026-03-29T08:20:30+00:00"),
+            latitude=49.01, longitude=9, accuracy=5,
+        )
+        self.rest(
+            "2026-03-29T08:00:01+00:00", "2026-03-29T08:20:00+00:00",
+            sensor="wifi", reason="disconnected", place="Ferienwohnung",
+            session_id=session, before_id=arrival.point_id, after_id=departure.point_id,
+        )
+        geometry, _, source = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [[[49, 9]], [[49.01, 9]]])
+        self.assertTrue(source["gaps"][0]["wifi"])
+        self.assertFalse(source["gaps"][0]["connected"])
+        self.assertEqual(source["points"][1][0]["departure"], str(departure.point_id))
+        phase, = day_rests(self.owner, DAY)
+        self.assertEqual(phase["departure_time"], departure.recorded_at)
+        self.assertEqual(phase["departure_id"], departure.point_id)
+        self.client.force_login(self.owner)
+        browser_session = self.client.session
+        browser_session["account_epoch"] = self.account.epoch
+        browser_session.save()
+        response = self.client.get(reverse("timeline:overview"))
+        self.assertContains(response, "Ferienwohnung")
+        self.assertContains(response, "WLAN erreicht")
+        self.assertContains(response, "WLAN verlassen")
+        self.assertContains(response, f'data-wifi-departure="{departure.point_id}"')

@@ -62,6 +62,18 @@ public final class Tracking extends Service {
     private String notificationText;
     private boolean running;
     private int accuracy;
+    private boolean departing;
+
+    static void wifiChanged(boolean edited, boolean known) {
+        Tracking t=instance;
+        if (t==null || !t.running || t.rest==null) return;
+        boolean staying=!RestMonitor.wifiLabel().isEmpty();
+        if (!staying && !known) return;
+        boolean left=t.rest.leave(edited);
+        if (left && !edited) t.departing=true;
+        if (t.listener==null) t.sampleStarted=0;
+        t.tick();
+    }
     private int attemptIntervalSeconds;
     private long sampleStarted;
 
@@ -298,6 +310,7 @@ public final class Tracking extends Service {
             locations = getSystemService(LocationManager.class);
             Diary.begin(this);
             rest = new RestMonitor(this, this::tick);
+            WifiStay.watch(this);
         }
         schedule(this, false);
         tick();
@@ -336,6 +349,7 @@ public final class Tracking extends Service {
             text.append("Automatik bis ").append(clock(auto));
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
+        if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
         if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
         if (listener != null) return text.append("\nStandortmessung läuft").toString();
         long next = nextFix(this);
@@ -437,15 +451,17 @@ public final class Tracking extends Service {
         best = null;
         attemptIntervalSeconds = intervalSeconds(this);
         accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
+        if (departing) accuracy=5;
+        long limit=departing?2*FIX_TIMEOUT:FIX_TIMEOUT;
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         sampleStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
         PowerManager power = getSystemService(PowerManager.class);
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":diary-fix");
-        wakeLock.acquire(FIX_TIMEOUT + 5000L);
+        wakeLock.acquire(limit + 5000L);
         listener = new LocationListener() {
             @Override public void onLocationChanged(Location location) {
                 if (listener != this || !location.hasAccuracy() || location.getAccuracy() <= 0
-                        || location.getElapsedRealtimeNanos() < sampleStartedNanos - TimeUnit.SECONDS.toNanos(10)) {
+                        || location.getElapsedRealtimeNanos() < sampleStartedNanos) {
                     return;
                 }
                 if (best == null || location.getAccuracy() < best.getAccuracy()) best = location;
@@ -460,7 +476,7 @@ public final class Tracking extends Service {
         listening = listen(LocationManager.NETWORK_PROVIDER) || listening;
         if (listening) {
             timeout = () -> finishSample("timeout");
-            handler.postDelayed(timeout, FIX_TIMEOUT);
+            handler.postDelayed(timeout, limit);
         } else {
             finishSample("unavailable");
         }
@@ -490,7 +506,14 @@ public final class Tracking extends Service {
     private void completeSample(String result, Location fix) {
         long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
         releaseSample();
+        String previous=settings(this).getString("last_point",null);
         Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy);
+        departing=false;
+        String point=settings(this).getString("last_point",null);
+        if (fix!=null && point!=null && !point.equals(previous)) {
+            WifiPlaces.Place place=WifiStay.check(fix);
+            if (place!=null) rest.arrive(place);
+        }
     }
 
     private void releaseSample() {

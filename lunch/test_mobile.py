@@ -196,6 +196,28 @@ class MobileLunchTests(TestCase):
         self.assertEqual(self._post("rests", {"rests": [phase] * 101}, token).status_code, 400)
         self.assertFalse(LocationRest.objects.exists())
 
+    def test_wifi_rest_can_log_arrival_and_departure_with_a_label(self):
+        token = self._pair()
+        phase = self._rest(sensor="wifi", reason="disconnected", place=" Ferienwohnung ")
+        self.assertEqual(self._post("rests", {"rests": [phase]}, token).json(), {"rest_ids": [phase["id"]]})
+        saved = LocationRest.objects.get(account=self.owner)
+        self.assertEqual((saved.sensor, saved.reason, saved.place), ("wifi", "disconnected", "Ferienwohnung"))
+        self.assertEqual((saved.before_id, saved.after_id), (UUID(phase["before"]), UUID(phase["after"])))
+
+    def test_rest_rejects_wifi_fields_for_motion_and_invalid_wifi_labels(self):
+        token = self._pair()
+        invalid = [
+            self._rest(place="Zuhause"),
+            self._rest(reason="changed"),
+            self._rest(sensor="wifi", reason="motion"),
+            self._rest(sensor="wifi", reason="changed", ssid="Guest"),
+            self._rest(sensor="wifi", reason="changed", place="x" * 81),
+            self._rest(sensor="wifi", reason="changed", place="\x00"),
+        ]
+        for phase in invalid:
+            self.assertEqual(self._post("rests", {"rests": [phase]}, token).status_code, 400)
+        self.assertFalse(LocationRest.objects.exists())
+
     def test_rest_upload_requires_current_device_token(self):
         payload = {"rests": [self._rest()]}
         self.assertEqual(self._post("rests", payload).status_code, 401)

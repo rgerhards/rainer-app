@@ -87,6 +87,24 @@ final class Store {
         }
     }
 
+    JSONArray wifiPlaces() {
+        synchronized (LOCK) {
+            JSONArray rows = state.optJSONArray("wifi_places");
+            if (rows == null) return new JSONArray();
+            try {
+                return new JSONArray(rows.toString());
+            } catch (JSONException failure) {
+                throw new IllegalStateException("WLAN-Orte konnten nicht gelesen werden.", failure);
+            }
+        }
+    }
+
+    void saveWifiPlaces(JSONArray rows) throws Exception {
+        synchronized (LOCK) {
+            commit(copy(state).put("wifi_places", new JSONArray(rows.toString())));
+        }
+    }
+
     boolean paired() { synchronized (LOCK) { return !state.optString("token").isEmpty(); } }
     boolean pending() { synchronized (LOCK) { return object(state,"pending").length() > 0; } }
     boolean conflict(String date) {

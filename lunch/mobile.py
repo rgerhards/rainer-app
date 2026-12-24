@@ -37,7 +37,7 @@ MAX_JSON_BYTES = PHOTO_BASE64_LIMIT + 60_000
 LOCATION_BATCH_SIZE = 100
 DIARY_JSON_BYTES = 32_000
 MEASUREMENT_JSON_BYTES = 64_000
-REST_JSON_BYTES = 64_000
+REST_JSON_BYTES = 160_000
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
@@ -324,7 +324,7 @@ def _rest_phases(request, account_id):
     }
     by_id = {}
     for phase in _location_batch(request, "rests", REST_JSON_BYTES):
-        if not isinstance(phase, dict) or phase.keys() != keys:
+        if not isinstance(phase, dict) or phase.keys() - {"place"} != keys:
             raise ValueError
         started_at = _recorded_at(phase["start"])
         ended_at = _recorded_at(phase["end"])
@@ -342,6 +342,17 @@ def _rest_phases(request, account_id):
         reason = phase["reason"]
         if sensor not in LocationRest.Sensor.values or reason not in LocationRest.Reason.values:
             raise ValueError
+        wifi = sensor == LocationRest.Sensor.WIFI
+        if wifi and reason == LocationRest.Reason.MOTION:
+            raise ValueError
+        if not wifi and ("place" in phase or reason in {LocationRest.Reason.DISCONNECTED, LocationRest.Reason.CHANGED}):
+            raise ValueError
+        place = phase.get("place", "")
+        if not isinstance(place, str) or len(place) > 80:
+            raise ValueError
+        if any(ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF for char in place):
+            raise ValueError
+        place = place.strip()
         rest_id = _uuid(phase["id"])
         by_id.setdefault(rest_id, LocationRest(
             account_id=account_id,
@@ -357,6 +368,7 @@ def _rest_phases(request, account_id):
             plugged_end=plugged_end,
             sensor=sensor,
             reason=reason,
+            place=place,
             interval_s=_bounded_int(phase["interval_s"], 1, 2**31 - 1),
         ))
     return by_id

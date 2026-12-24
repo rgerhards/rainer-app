@@ -211,12 +211,15 @@ class LocationMeasurement(models.Model):
 class LocationRest(models.Model):
     class Sensor(models.TextChoices):
         STATIONARY_MOTION = "stationary_motion"
+        WIFI = "wifi"
 
     class Reason(models.TextChoices):
         MOTION = "motion"
         STOP = "stop"
         DISABLED = "disabled"
         INTERRUPTED = "interrupted"
+        DISCONNECTED = "disconnected"
+        CHANGED = "changed"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     rest_id = models.UUIDField()
@@ -230,7 +233,8 @@ class LocationRest(models.Model):
     plugged_start = models.BooleanField(null=True, blank=True)
     plugged_end = models.BooleanField(null=True, blank=True)
     sensor = models.CharField(max_length=17, choices=Sensor.choices)
-    reason = models.CharField(max_length=11, choices=Reason.choices)
+    reason = models.CharField(max_length=12, choices=Reason.choices)
+    place = models.CharField(max_length=80, blank=True, default="")
     interval_s = models.PositiveIntegerField()
 
     class Meta:

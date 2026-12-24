@@ -3,10 +3,13 @@ package net.gerhards.rainer.lunch;
 import android.Manifest;
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.*;
+import android.location.*;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -21,7 +24,8 @@ public final class DiaryActivity extends Activity {
     private LinearLayout body;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
-    private Button start, stop, window;
+    private Button start, stop, window, verifyHome;
+    private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private static final int GREEN = 0xff195742, INK = 0xff20372f, AMBER = 0xffa3550b;
     private final Runnable update = new Runnable() {
@@ -96,21 +100,9 @@ public final class DiaryActivity extends Activity {
             SyncJob.requestNow(this);
             toast("Abgleich vorgemerkt");
         });
-        action("Aktuelles WLAN als Heimnetz festlegen",()->{
-            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=0) {
-                requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
-                    Manifest.permission.ACCESS_FINE_LOCATION},10);
-                return;
-            }
-            String name=SyncJob.wifi(this);
-            if (name==null) { toast("WLAN verbinden und Standort einschalten."); return; }
-            new AlertDialog.Builder(this).setTitle("Heim-WLAN festlegen?")
-                .setMessage(name+" · Die App nutzt dieses WLAN oder ein VPN. Für die WLAN-Erkennung im Hintergrund kann Android den Standortzugriff „Immer zulassen“ benötigen.")
-                .setPositiveButton("Übernehmen",(d,i)->{
-                    prefs.edit().putString("home",name).apply();
-                    if (new Store(this).paired()) SyncJob.requestNow(this);
-                    refresh();
-                }).setNegativeButton("Abbrechen",null).show();
+        action("WLAN-Orte einrichten", this::chooseWifiPlace);
+        verifyHome = action("Heimnetz prüfen", () -> {
+            if (allowWifiLocation()) WifiStay.verify(this);
         });
         CheckBox hourly = new CheckBox(this);
         hourly.setText("Etwa stündlich synchronisieren");
@@ -120,8 +112,9 @@ public final class DiaryActivity extends Activity {
             if (new Store(this).paired()) SyncJob.watch(this);
         });
         body.addView(hourly);
-        label("Bei Rückkehr ins Heimnetz oder ins VPN wird ein Abgleich angestoßen. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
+        label("Das konfigurierte Heimnetz und ein VPN lösen einen Abgleich aus. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         label("Messungen",22);
+        label("An einem bestätigten WLAN-Ort pausiert die automatische Standortmessung bis zum Verlassen des WLANs.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
         CheckBox rest = new CheckBox(this);
@@ -142,6 +135,215 @@ public final class DiaryActivity extends Activity {
         label("Automatik",22);
         window = action("",this::configure);
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+    }
+
+    private void chooseWifiPlace() {
+        List<WifiPlaces.Place> places = WifiPlaces.list(this);
+        String[] options = new String[places.size()+1];
+        for (int i = 0; i < places.size(); i++) {
+            WifiPlaces.Place place = places.get(i);
+            options[i] = place.name + " · " + WifiPlaces.displaySsid(place.ssid)
+                + (place.home ? " · Heimnetz" : "");
+        }
+        options[places.size()] = "WLAN-Ort hinzufügen";
+        new AlertDialog.Builder(this).setTitle("WLAN-Orte")
+            .setItems(options, (dialog, index) -> editWifiPlace(index == places.size() ? null : places.get(index)))
+            .setNegativeButton("Schließen", null).show();
+    }
+
+    private EditText placeField(LinearLayout form, String title, String value, int type) {
+        TextView fieldLabel = new TextView(this);
+        fieldLabel.setText(title);
+        EditText field = new EditText(this);
+        field.setId(View.generateViewId());
+        fieldLabel.setLabelFor(field.getId());
+        field.setInputType(type);
+        field.setSingleLine();
+        field.setText(value);
+        form.addView(fieldLabel);
+        form.addView(field);
+        return field;
+    }
+
+    private void editWifiPlace(WifiPlaces.Place place) {
+        String legacy = WifiPlaces.home(this) == null ? prefs.getString("home", null) : null;
+        String originalSsid = place == null ? legacy : place.ssid;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(24), dp(12), dp(24), dp(8));
+        int plain = InputType.TYPE_CLASS_TEXT;
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
+            | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        EditText name = placeField(form, "Bezeichnung im Tagebuch (wird synchronisiert)", place == null ? "" : place.name, plain);
+        EditText ssid = placeField(form, "WLAN-Name (SSID)", WifiPlaces.displaySsid(originalSsid), plain);
+        String[] selectedSsid = {originalSsid};
+        Button useWifi = new Button(this);
+        useWifi.setAllCaps(false);
+        useWifi.setText("Verbundenes WLAN übernehmen");
+        useWifi.setOnClickListener(v -> {
+            if (!allowWifiLocation()) return;
+            String connected = SyncJob.wifi(this);
+            if (connected == null) {
+                toast("WLAN verbinden und Standort einschalten.");
+                return;
+            }
+            selectedSsid[0] = connected;
+            ssid.setText(WifiPlaces.displaySsid(connected));
+        });
+        form.addView(useWifi);
+        EditText lat = placeField(form, "Breitengrad", place == null ? "" : Double.toString(place.lat), decimal);
+        EditText lon = placeField(form, "Längengrad", place == null ? "" : Double.toString(place.lon), decimal);
+        Button capture = new Button(this);
+        capture.setAllCaps(false);
+        capture.setText("Aktuelle GPS-Koordinaten übernehmen");
+        form.addView(capture);
+        TextView gpsStatus = new TextView(this);
+        gpsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        form.addView(gpsStatus);
+        EditText radius = placeField(form, "Radius in Metern (25–1000)",
+            Integer.toString(place == null ? WifiPlaces.DEFAULT_RADIUS : place.radius), InputType.TYPE_CLASS_NUMBER);
+        CheckBox home = new CheckBox(this);
+        home.setText("Als Heimnetz für die Synchronisation verwenden");
+        home.setChecked(place == null ? legacy != null : place.home);
+        form.addView(home);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(place == null ? "WLAN-Ort hinzufügen" : "WLAN-Ort bearbeiten")
+            .setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
+        if (place != null) builder.setNeutralButton("Entfernen", null);
+        AlertDialog dialog = builder.create();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        PlaceCapture request = new PlaceCapture(lat, lon, gpsStatus, capture);
+        dialog.setOnDismissListener(d -> {
+            request.stop();
+            if (placeCapture == request) placeCapture = null;
+        });
+        capture.setOnClickListener(v -> {
+            if (allowWifiLocation()) {
+                placeCapture = request;
+                request.start();
+            }
+        });
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                String displayedSsid = ssid.getText().toString();
+                String rawSsid = selectedSsid[0];
+                if (!displayedSsid.equals(WifiPlaces.displaySsid(rawSsid))) {
+                    rawSsid = WifiPlaces.rawSsid(displayedSsid);
+                }
+                WifiPlaces.Place entry = new WifiPlaces.Place(place == null ? UUID.randomUUID().toString() : place.id,
+                    name.getText().toString().trim(), rawSsid, decimalDegrees(lat), decimalDegrees(lon),
+                    Integer.parseInt(radius.getText().toString().trim()), home.isChecked());
+                if (!entry.valid()) throw new IllegalArgumentException();
+                WifiPlaces.save(this, entry);
+                dialog.dismiss();
+                wifiPlacesChanged();
+            } catch (IllegalArgumentException invalid) {
+                toast("Bezeichnung, WLAN-Name, gültige Koordinaten und Radius von 25 bis 1000 m eingeben.");
+            } catch (Exception failure) {
+                toast("Der WLAN-Ort konnte nicht gespeichert werden.");
+            }
+        });
+        if (place != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+            new AlertDialog.Builder(this).setTitle("WLAN-Ort entfernen?")
+                .setMessage(place.name)
+                .setNegativeButton("Abbrechen", null)
+                .setPositiveButton("Entfernen", (confirm, which) -> {
+                    try {
+                        WifiPlaces.remove(this, place.id);
+                        dialog.dismiss();
+                        wifiPlacesChanged();
+                    } catch (Exception failure) {
+                        toast("Der WLAN-Ort konnte nicht entfernt werden.");
+                    }
+                }).show());
+    }
+
+    private void wifiPlacesChanged() {
+        prefs.edit().remove("home").apply();
+        WifiStay.changed(this);
+        refresh();
+    }
+
+    private boolean allowWifiLocation() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            return true;
+        }
+        toast("Bitte genauen Standort erlauben und erneut versuchen.");
+        requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION}, 10);
+        return false;
+    }
+
+    private static double decimalDegrees(EditText field) {
+        return Double.parseDouble(field.getText().toString().trim().replace(',', '.'));
+    }
+
+    private final class PlaceCapture implements LocationListener {
+        private final EditText lat, lon;
+        private final TextView message;
+        private final Button capture;
+        private final LocationManager manager = getSystemService(LocationManager.class);
+        private final Runnable timeout = this::finish;
+        private Location best;
+        private long started;
+
+        PlaceCapture(EditText lat, EditText lon, TextView message, Button capture) {
+            this.lat = lat;
+            this.lon = lon;
+            this.message = message;
+            this.capture = capture;
+        }
+
+        void start() {
+            if (started != 0) return;
+            if (manager == null || !manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                message.setText("GPS einschalten oder Koordinaten eingeben.");
+                return;
+            }
+            started = SystemClock.elapsedRealtimeNanos();
+            capture.setEnabled(false);
+            message.setText("GPS-Position wird gesucht …");
+            try {
+                manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this, Looper.getMainLooper());
+                timer.postDelayed(timeout, 40_000L);
+            } catch (IllegalArgumentException | SecurityException unavailable) {
+                finish();
+            }
+        }
+
+        @Override public void onLocationChanged(Location location) {
+            if (started == 0 || location.getElapsedRealtimeNanos() < started || !location.hasAccuracy()
+                    || !Float.isFinite(location.getAccuracy()) || location.getAccuracy() <= 0) return;
+            if (best == null || location.getAccuracy() < best.getAccuracy()) best = new Location(location);
+            if (best.getAccuracy() <= 30) finish();
+        }
+
+        @Override public void onProviderDisabled(String provider) { finish(); }
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+
+        private void finish() {
+            Location location = best;
+            stop();
+            if (location == null || location.getAccuracy() > 150) {
+                message.setText("Keine ausreichend genaue GPS-Position. Koordinaten können eingegeben werden.");
+                return;
+            }
+            lat.setText(Double.toString(location.getLatitude()));
+            lon.setText(Double.toString(location.getLongitude()));
+            message.setText("GPS-Position übernommen · ±" + Math.round(location.getAccuracy()) + " m");
+        }
+
+        void stop() {
+            if (started != 0) manager.removeUpdates(this);
+            timer.removeCallbacks(timeout);
+            started = 0;
+            best = null;
+            capture.setEnabled(true);
+        }
     }
 
     private static String intervalLabel(int seconds) {
@@ -195,6 +397,7 @@ public final class DiaryActivity extends Activity {
     }
     @Override protected void onPause() {
         timer.removeCallbacks(update);
+        if (placeCapture != null) placeCapture.stop();
         super.onPause();
     }
 
@@ -224,7 +427,9 @@ public final class DiaryActivity extends Activity {
             if (automatic > now) text.append("\nAutomatisch bis ").append(clock(automatic));
             long resting = RestMonitor.since(context);
             long nextFix = Tracking.nextFix(context);
-            if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
+            String place = WifiStay.label();
+            if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
+            else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
             else if (nextFix > 0) text.append("\nNächste Messung · ")
                     .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
             else text.append("\nKeine weitere Messung bis zum Ende vorgesehen");
@@ -260,8 +465,13 @@ public final class DiaryActivity extends Activity {
         info.add(rests+(rests==1?" Ruhephase":" Ruhephasen")+" ausstehend");
         if (!store.paired()) info.add("Noch nicht gekoppelt");
         status.setText(info.toString());
-        network.setText("Heimnetz · "+prefs.getString("home","noch nicht gewählt")+"\n"+
-            (store.paired()?store.status():"Noch nicht gekoppelt"));
+        WifiPlaces.Place home = WifiPlaces.home(this);
+        String homeLabel = home == null
+            ? (prefs.contains("home") ? "Koordinaten ergänzen" : "noch nicht eingerichtet")
+            : home.name + " · " + WifiPlaces.displaySsid(home.ssid);
+        network.setText("Heimnetz · " + homeLabel + "\n" +
+            (store.paired() ? store.status() : "Noch nicht gekoppelt"));
+        verifyHome.setVisibility(home == null ? View.GONE : View.VISIBLE);
         start.setText(Tracking.manualUntil(this)>0?"Manuell verlängern":"Manuell starten");
         stop.setVisibility(end>0?View.VISIBLE:View.GONE);
         String period = prefs.getBoolean("all_day",false) ? "Ganztägig"

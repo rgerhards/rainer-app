@@ -28,6 +28,24 @@ final class RestMonitor {
     private boolean unavailable, wake;
     private long qualifyAt, started;
     private JSONObject draft;
+    private String wifi="";
+
+    static String wifiLabel() { return current==null?"":current.wifi; }
+
+    void arrive(WifiPlaces.Place place) {
+        if (liveScreen || started!=0) return;
+        disarm();
+        startRest(place.name);
+        if (started!=0) wifi=place.name;
+    }
+
+    boolean leave(boolean edited) {
+        boolean departing=!wifi.isEmpty();
+        disarm();
+        finish(departing?(edited?"changed":"disconnected"):"disabled");
+        settingsChanged();
+        return departing;
+    }
 
     RestMonitor(Context c,Runnable tick) {
         context=c.getApplicationContext();
@@ -76,6 +94,7 @@ final class RestMonitor {
     }
 
     void settingsChanged() {
+        if (!wifi.isEmpty() && !liveScreen) return;
         if (liveScreen || !Diary.prefs(context).getBoolean("rest_enabled",true)) {
             disarm();
             finish("disabled");
@@ -138,7 +157,7 @@ final class RestMonitor {
         if (qualifyAt!=0 && SystemClock.elapsedRealtime()>=qualifyAt) {
             qualifyAt=0;
             handler.removeCallbacks(qualify);
-            startRest();
+            startRest(null);
         }
         return started!=0;
     }
@@ -158,7 +177,7 @@ final class RestMonitor {
         Diary.battery(c);
     }
 
-    private void startRest() {
+    private void startRest(String place) {
         SharedPreferences p=Diary.prefs(context);
         try {
             Store store=new Store(context);
@@ -171,6 +190,7 @@ final class RestMonitor {
                 .put("before",p.contains("last_point")?p.getString("last_point",null):JSONObject.NULL)
                 .put("after",JSONObject.NULL).put("sensor","stationary_motion")
                 .put("interval_s",Tracking.intervalSeconds(context));
+            if (place!=null) row.put("sensor","wifi").put("place",place);
             power(context,row,"start");
             store.saveRest(row,false);
             draft=row;
@@ -191,9 +211,10 @@ final class RestMonitor {
         try {
             draft.put("end",Math.max(started,System.currentTimeMillis())).put("reason",reason);
             power(context,draft,"end");
-            new Store(context).saveRest(draft,!"motion".equals(reason));
+            new Store(context).saveRest(draft,!"motion".equals(reason) && !"disconnected".equals(reason));
         } catch (Exception failure) { failedWrite(context); }
         started=0;
+        wifi="";
         draft=null;
     }
 

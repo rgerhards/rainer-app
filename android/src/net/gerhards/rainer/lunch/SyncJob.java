@@ -22,12 +22,12 @@ public final class SyncJob extends JobService {
 
     static boolean reachable(Context c) {
         ConnectivityManager manager=c.getSystemService(ConnectivityManager.class);
-        NetworkCapabilities caps=manager.getNetworkCapabilities(manager.getActiveNetwork());
+        Network active=manager.getActiveNetwork();
+        NetworkCapabilities caps=manager.getNetworkCapabilities(active);
         if (caps==null) return false;
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false;
-        String home=Diary.prefs(c).getString("home",null);
-        return home!=null && home.equals(wifi(c));
+        return active!=null && WifiStay.home(c,active);
     }
 
     private static JobInfo.Builder job(Context c,int id) {

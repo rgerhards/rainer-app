@@ -42,7 +42,7 @@
     <p><a class="button secondary" href="#messungen">Messdauer &amp; Akku</a></p>
   {% endif %}
   {% if rest_phases %}
-    <p><a class="button secondary" href="#ruhephasen">Ruhephasen ansehen</a></p>
+    <p><a class="button secondary" href="#ruhephasen">{% if has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
   {% endif %}
   {% if map_segments %}
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
@@ -86,9 +86,9 @@
     {% if diary.gaps %}
       <details>
         <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
-        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if rest_phases %} Ruhephasen unterbrechen die Spur.{% endif %}</p>
+        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if rest_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
         <ul>
-          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}{% if gap.rest %} · enthält <a href="#ruhephasen">Ruhephase</a>{% elif gap.connected %} · überbrückt <button type="button" class="button secondary timeline-waypoint-edit" data-waypoint-gap="{{ forloop.counter0 }}" hidden>Verlauf korrigieren</button>{% endif %}</li>{% endfor %}
+          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}{% if gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>{% elif gap.connected %} · überbrückt <button type="button" class="button secondary timeline-waypoint-edit" data-waypoint-gap="{{ forloop.counter0 }}" hidden>Verlauf korrigieren</button>{% endif %}</li>{% endfor %}
         </ul>
       </details>
     {% endif %}
@@ -99,7 +99,7 @@
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
 {% if rest_phases %}
-  {% include "timeline/rests.html" with rest_phases=rest_phases only %}
+  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays only %}
 {% endif %}
 {% if measurements %}
   {% include "timeline/measurements.html" with measurements=measurements day=day only %}
