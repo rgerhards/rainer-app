@@ -1,6 +1,6 @@
 # Standorttagebuch auf Android
 
-Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migration 0012 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0014 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Android Doze
 
@@ -40,3 +40,9 @@ Unter „Zeitachse“ den Tag wählen und „Messdauer & Akku“ öffnen. Erst d
 - Im normalen Betrieb zählt die Zeit vom Start der Standortabfrage bis zum Ergebnis, Zeitlimit, fehlenden Anbieter oder Abbruch. Nach Erreichen des Zeitlimits kann es trotzdem einen weniger genauen Punkt geben.
 - Bei GPS live mit Aufzeichnung sind die Zeit bis zur ersten Meldung, die Abstände zwischen protokollierten Live-Punkten und die restliche Zeit bis zum Verlassen getrennt gekennzeichnet. Die reine Anzeige erzeugt keine Messprotokolle. Ein abrupt beendeter Prozess kann einen offenen Versuch nicht mehr protokollieren.
 - Die Dauer stammt aus der monotonen Geräteuhr. Sie misst die Wartezeit der App. Aus dem Akkustand des gesamten Telefons lässt sich der Anteil der App allein nicht ableiten. Gleichzeitige Live- und Intervallmessungen können sich zeitlich überschneiden.
+
+## Höhen im Standorttagebuch
+
+Zuerst den Server mit Migration 0014 aktualisieren, anschließend Android 0.4.2 installieren. Ältere Clients bleiben kompatibel.
+
+Die App übernimmt die GPS-Höhe über dem WGS84-Ellipsoid und die vertikale Genauigkeit aus derselben Messung wie die Koordinaten. Liefert Android eine Meereshöhe, wird sie direkt übernommen. Andernfalls versucht die App ab Android 14 beim Synchronisieren eine Offline-Umrechnung. Der Server speichert die Herkunft der Meereshöhe und deren eigene Genauigkeit, soweit verfügbar. Alle Werte sind in Metern. Es gibt keine zusätzliche Standortabfrage. Fehlende Werte bleiben leer, auch bei älteren Punkten.

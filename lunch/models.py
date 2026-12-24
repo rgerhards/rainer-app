@@ -163,6 +163,11 @@ class LocationDiaryPoint(models.Model):
     latitude = models.FloatField()
     longitude = models.FloatField()
     accuracy = models.FloatField()
+    altitude_wgs84_m = models.FloatField(null=True, blank=True)
+    vertical_accuracy_m = models.FloatField(null=True, blank=True)
+    altitude_msl_m = models.FloatField(null=True, blank=True)
+    msl_accuracy_m = models.FloatField(null=True, blank=True)
+    msl_calculated = models.BooleanField(null=True, blank=True)
 
     class Meta:
         constraints = [

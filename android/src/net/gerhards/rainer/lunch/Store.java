@@ -243,6 +243,7 @@ final class Store {
                 .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
                 .put("accuracy",fix.getAccuracy()).put("session",measurement.getString("session"))
                 .put("missed",missed);
+            PointAltitude.capture(point,fix);
         }
         DiaryQueue.get(context).add(key(),point,measurement);
     }
@@ -303,8 +304,10 @@ final class Store {
                 }
                 uploadDiary(token);
                 DiaryQueue queue=DiaryQueue.get(context);
-                queue.drain(key(),"diary", rows -> request("tagebuch",
-                    new JSONObject().put("diary",rows),token).getJSONArray("diary_ids"));
+                queue.drain(key(),"diary", rows -> {
+                    PointAltitude.prepareUpload(context,rows);
+                    return request("tagebuch",new JSONObject().put("diary",rows),token).getJSONArray("diary_ids");
+                });
                 queue.drain(key(),"rests", rows -> request("ruhephasen",
                     new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
                 queue.drain(key(),"measurements", rows -> request("messungen",

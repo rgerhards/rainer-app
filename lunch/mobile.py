@@ -35,7 +35,7 @@ CODE_LIFETIME = timedelta(minutes=10)
 PHOTO_BASE64_LIMIT = 4 * ((PHOTO_MAX_BYTES + 2) // 3)
 MAX_JSON_BYTES = PHOTO_BASE64_LIMIT + 60_000
 LOCATION_BATCH_SIZE = 100
-DIARY_JSON_BYTES = 32_000
+DIARY_JSON_BYTES = 64_000
 MEASUREMENT_JSON_BYTES = 64_000
 REST_JSON_BYTES = 160_000
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -246,9 +246,16 @@ def _recorded_at(value):
     return UNIX_EPOCH + timedelta(milliseconds=value)
 
 
+def _optional_number(value, minimum=-math.inf):
+    return None if value is None else _bounded_number(value, minimum, math.inf)
+
+
 def _diary_points(request, account_id):
     required_keys = {"id", "time", "lat", "lon", "accuracy"}
-    allowed_keys = required_keys | {"session", "missed"}
+    allowed_keys = required_keys | {
+        "session", "missed", "altitude_wgs84_m", "vertical_accuracy_m", "altitude_msl_m", "msl_accuracy_m",
+        "msl_calculated",
+    }
     by_id = {}
     for point in _location_batch(request, "diary", DIARY_JSON_BYTES):
         if not isinstance(point, dict) or not required_keys <= point.keys() <= allowed_keys:
@@ -256,6 +263,10 @@ def _diary_points(request, account_id):
         session = point.get("session")
         missed = point.get("missed", False)
         if not isinstance(missed, bool):
+            raise ValueError
+        altitude_msl = _optional_number(point.get("altitude_msl_m"))
+        msl_calculated = point.get("msl_calculated")
+        if msl_calculated is not None and (type(msl_calculated) is not bool or altitude_msl is None):
             raise ValueError
         point_id = _uuid(point["id"])
         by_id.setdefault(point_id, LocationDiaryPoint(
@@ -267,6 +278,11 @@ def _diary_points(request, account_id):
             latitude=_bounded_number(point["lat"], -90, 90),
             longitude=_bounded_number(point["lon"], -180, 180),
             accuracy=_bounded_number(point["accuracy"], 0, math.inf),
+            altitude_wgs84_m=_optional_number(point.get("altitude_wgs84_m")),
+            vertical_accuracy_m=_optional_number(point.get("vertical_accuracy_m"), 0),
+            altitude_msl_m=altitude_msl,
+            msl_accuracy_m=_optional_number(point.get("msl_accuracy_m"), 0),
+            msl_calculated=msl_calculated,
         ))
     return by_id
 

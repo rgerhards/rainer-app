@@ -375,6 +375,56 @@ class MobileLunchTests(TestCase):
         self.assertEqual(saved.count(), 100)
         self.assertEqual(saved.get(missed=True).point_id, UUID(points[42]["id"]))
 
+    def test_diary_syncs_optional_altitude_in_mixed_batches(self):
+        token = self._pair()
+        legacy = self._diary_point()
+        no_altitude = self._diary_point(
+            altitude_wgs84_m=None, vertical_accuracy_m=None, altitude_msl_m=None,
+            msl_accuracy_m=None, msl_calculated=None,
+        )
+        raw_only = self._diary_point(altitude_wgs84_m=-74.125, vertical_accuracy_m=3.375)
+        converted = self._diary_point(
+            altitude_wgs84_m=248.73546, vertical_accuracy_m=8.3125, altitude_msl_m=199.42351,
+            msl_accuracy_m=8.625, msl_calculated=True,
+        )
+        provided = self._diary_point(altitude_msl_m=0, msl_accuracy_m=0, msl_calculated=False)
+        points = [legacy, no_altitude, raw_only, converted, provided]
+        payload = {"diary": points}
+        expected = {"diary_ids": [point["id"] for point in points]}
+        response = self._post("diary", payload, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), expected)
+        self.assertEqual(self._post("diary", payload, token).json(), expected)
+        retry_legacy = {key: converted[key] for key in ("id", "time", "lat", "lon", "accuracy")}
+        self.assertEqual(
+            self._post("diary", {"diary": [retry_legacy]}, token).json(), {"diary_ids": [converted["id"]]},
+        )
+
+        fields = ("altitude_wgs84_m", "vertical_accuracy_m", "altitude_msl_m", "msl_accuracy_m", "msl_calculated")
+        saved = {str(row.point_id): row for row in LocationDiaryPoint.objects.filter(account=self.owner)}
+        self.assertEqual(len(saved), len(points))
+        for point in points:
+            for field in fields:
+                self.assertEqual(getattr(saved[point["id"]], field), point.get(field))
+
+    def test_diary_accepts_a_full_batch_with_altitude(self):
+        token = self._pair()
+        session = str(uuid4())
+        points = [
+            self._diary_point(
+                time=1_767_225_600_123, session=session, missed=False,
+                lat=-49.75713276531689, lon=-156.64223172938877, accuracy=0.000000000000000000015152196884155273,
+                altitude_wgs84_m=-1.2345678901234567e308, vertical_accuracy_m=1.2345678901234567e308,
+                altitude_msl_m=-1.2345678901234567e-308, msl_accuracy_m=1.2345678901234567e-308,
+                msl_calculated=False,
+            )
+            for _ in range(100)
+        ]
+        response = self._post("diary", {"diary": points}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"diary_ids": [point["id"] for point in points]})
+        self.assertEqual(LocationDiaryPoint.objects.filter(account=self.owner).count(), 100)
+
     def test_diary_rejects_bad_batches_without_partial_writes(self):
         token = self._pair()
         point = self._diary_point()
@@ -382,6 +432,11 @@ class MobileLunchTests(TestCase):
             {"id": None}, {"id": "invalid"}, {"time": True}, {"time": 1.5}, {"time": 10**30},
             {"lat": 91}, {"lon": -181}, {"accuracy": -1}, {"accuracy": "10"}, {"lat": True},
             {"session": "invalid"}, {"session": 123}, {"missed": 1}, {"missed": None},
+            {"altitude_wgs84_m": True}, {"altitude_wgs84_m": "12.5"},
+            {"altitude_msl_m": float("inf")}, {"altitude_msl_m": float("nan")},
+            {"vertical_accuracy_m": -1}, {"vertical_accuracy_m": float("inf")},
+            {"msl_accuracy_m": -1}, {"msl_accuracy_m": "7"},
+            {"msl_calculated": False}, {"altitude_msl_m": 5, "msl_calculated": 1},
         ]
         for field in invalid:
             with self.subTest(field=field):
