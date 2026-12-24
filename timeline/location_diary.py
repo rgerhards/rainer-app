@@ -17,6 +17,7 @@ MAX_ACCURACY_M = 100
 # A stationary sample is due every 15 minutes. Allow for fix and wake-up delays.
 MAX_GAP = timedelta(minutes=20)
 MAX_SPEED_M_S = 300 / 3.6
+MIN_DOZE_DISTANCE_M = 150
 STAY_RADIUS_M = 60
 MIN_STAY_DURATION = timedelta(minutes=10)
 
@@ -124,7 +125,14 @@ def _gaps(owner, day, segments, intersects_rest):
         rest = intersects_rest(a, b)
         connected = bool(not rest and a.session_id and a.session_id == b.session_id and _plausible_speed(a, b))
         gap = {"start": _clock(a), "end": _clock(b), "rest": bool(rest), "wifi": rest == "wifi", "connected": connected}
-        if connected:
+        # A visual hint only. Keep pauses out of measured distances.
+        gap["doze_bridge"] = bool(
+            rest == "doze" and a.session_id and a.session_id == b.session_id
+            and _distance(a, b) > max(MIN_DOZE_DISTANCE_M, a.accuracy + b.accuracy)
+            and _plausible_speed(a, b)
+        )
+        gap["connected"] = connected or gap["doze_bridge"]
+        if gap["connected"]:
             if waypoints is None:
                 waypoints = manual_waypoints(owner, day)
             before_id, after_id = str(a.point_id), str(b.point_id)

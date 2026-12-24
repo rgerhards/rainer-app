@@ -103,8 +103,8 @@
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
         const endpoint = [after[0], lng];
         const line = L.polyline([before, endpoint], {
-          color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8, interactive: false,
-        }).bindPopup("Messlücke · " + gap.start + " – " + gap.end).addTo(map);
+          color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
+        }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];

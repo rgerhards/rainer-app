@@ -62,6 +62,54 @@ class LocationRestDayTests(TestCase):
         self.assertEqual(geometry, [[[49, 9]], [[49, 9]], [[49, 9]]])
         self.assertEqual([(gap["rest"], gap["connected"]) for gap in source["gaps"]],
                          [(True, False), (False, True)])
+        self.assertFalse(any(gap["doze_bridge"] for gap in source["gaps"]))
+
+    def test_legacy_doze_bridge_requires_displacement_and_plausible_same_session_fixes(self):
+        session_id = uuid4()
+        point_model = apps.get_model("lunch", "LocationDiaryPoint")
+        before = point_model.objects.create(
+            account=self.account, point_id=uuid4(), session_id=session_id, missed=False,
+            recorded_at=datetime.fromisoformat("2026-03-29T08:00:00+00:00"),
+            latitude=49, longitude=9, accuracy=10,
+        )
+        after = point_model.objects.create(
+            account=self.account, point_id=uuid4(), session_id=session_id, missed=False,
+            recorded_at=datetime.fromisoformat("2026-03-29T08:12:00+00:00"),
+            latitude=49.0016, longitude=9, accuracy=10,
+        )
+        self.rest("2026-03-29T08:01:00+00:00", "2026-03-29T08:11:00+00:00",
+                  sensor="doze", reason="awake", session_id=session_id)
+
+        cases = [
+            ("plausible movement", 49.0016, 10, session_id, True),
+            ("parked with GPS drift", 49.0004, 10, session_id, False),
+            ("displacement just below 150 metres", 49.00134, 10, session_id, False),
+            ("overlapping fix uncertainties", 49.0016, 95, session_id, False),
+            ("implausible speed", 51, 10, session_id, False),
+            ("different recording", 49.0016, 10, uuid4(), False),
+        ]
+        for label, latitude, accuracy, after_session, expected_bridge in cases:
+            with self.subTest(case=label):
+                point_model.objects.filter(pk=before.pk).update(accuracy=accuracy)
+                point_model.objects.filter(pk=after.pk).update(
+                    latitude=latitude, accuracy=accuracy, session_id=after_session,
+                )
+                geometry, _, source = diary_map(self.owner, DAY)
+                self.assertEqual(geometry, [[[49, 9]], [[latitude, 9]]])
+                gap, = source["gaps"]
+                self.assertIs(gap["doze_bridge"], expected_bridge)
+                self.assertIs(gap["connected"], expected_bridge)
+
+        self.rest("2026-03-29T08:04:00+00:00", "2026-03-29T08:06:00+00:00",
+                  session_id=session_id)
+        point_model.objects.filter(pk=before.pk).update(accuracy=before.accuracy)
+        point_model.objects.filter(pk=after.pk).update(
+            latitude=after.latitude, accuracy=after.accuracy, session_id=after.session_id,
+        )
+        _, _, source = diary_map(self.owner, DAY)
+        gap, = source["gaps"]
+        self.assertFalse(gap["doze_bridge"])
+        self.assertFalse(gap["connected"])
 
     def test_day_with_only_a_rest_is_available_by_default(self):
         self.rest("2026-03-29T21:40:00+00:00", "2026-03-29T22:00:00+00:00", reason="stop")
@@ -102,6 +150,7 @@ class LocationRestDayTests(TestCase):
         self.assertEqual(geometry, [[[49, 9]], [[49.01, 9]]])
         self.assertTrue(source["gaps"][0]["wifi"])
         self.assertFalse(source["gaps"][0]["connected"])
+        self.assertFalse(source["gaps"][0]["doze_bridge"])
         self.assertEqual(source["points"][1][0]["departure"], str(departure.point_id))
         phase, doze = day_rests(self.owner, DAY)
         self.assertTrue(doze["doze"])
@@ -170,7 +219,8 @@ class LocationRestDayTests(TestCase):
         geometry, _, source = diary_map(self.owner, DAY)
         self.assertEqual(geometry, [[[49, 9]], [[49.01, 9]]])
         self.assertTrue(source["gaps"][0]["rest"])
-        self.assertFalse(source["gaps"][0]["connected"])
+        self.assertTrue(source["gaps"][0]["connected"])
+        self.assertTrue(source["gaps"][0]["doze_bridge"])
         self.assertNotEqual(_snapshot(self.owner, DAY, False)[1], fingerprint)
         light, deep = day_rests(self.owner, DAY)
         self.assertIsNone(light["skipped"])
