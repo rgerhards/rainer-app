@@ -10,6 +10,21 @@
 .ev .errorlist { margin: 0; color: var(--error-ink); background: var(--error-bg); border-radius: .65rem; padding: .875rem 1.75rem; }
 .ev-inputs, .ev-filters { display: grid; gap: .875rem; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 .ev-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); }
+.ev-motorway {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: .5rem 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  min-width: 0;
+}
+.ev-motorway legend { font-weight: 650; padding-inline: .35rem; }
+.ev-motorway p { grid-column: 1 / -1; }
+#ev-road-status:empty { display: none; }
+#ev-road-status { color: var(--ink); }
 .ev-controls, .ev-between { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .ev-between { justify-content: space-between; }
 .ev-note, .ev-card-status { font-size: .9375rem; line-height: 1.45; color: var(--muted); }

@@ -86,6 +86,22 @@
           <label class="checkbox"><input type="checkbox" id="ev-ewe">Nur EWE Go</label>
           <label class="checkbox"><input type="checkbox" id="ev-preferred">Nur Favoriten</label>
         {% endif %}
+        <fieldset class="ev-motorway" data-url="{% url 'timeline:motorway' %}" id="ev-motorway">
+          <legend>Autobahn</legend>
+          <label class="checkbox"><input type="checkbox" id="ev-rest" autocomplete="off">Nur Autobahnraststätten</label>
+          <label class="checkbox"><input type="checkbox" id="ev-near" autocomplete="off">Fahrstrecke ab Autobahn begrenzen</label>
+          <label>Maximale Anfahrt
+            <select id="ev-radius" disabled>
+              <option value="500">500 m</option><option value="600">600 m</option>
+              <option value="650">650 m</option><option value="1000">1 km</option>
+              <option value="1100" selected>1,1 km</option><option value="1500">1,5 km</option><option value="2000">2 km</option>
+              <option value="3000">3 km</option><option value="5000">5 km</option>
+            </select>
+          </label>
+          <p class="ev-note">Die Anfahrt zählt ab Beginn der Ausfahrt bis zum Ladeort, einschließlich der Ausfahrtsrampe. Die Zusatzstrecke oben umfasst auch die Rückfahrt zur Route. Beide Autobahnfilter lassen sich kombinieren.</p>
+          <p id="ev-road-status" role="status" class="ev-note"></p>
+          <button type="button" class="button secondary" id="ev-road-retry" hidden>Erneut prüfen</button>
+        </fieldset>
         <button class="button secondary" type="reset">Filter zurücksetzen</button>
       </form>
       <p class="ev-note">Berücksichtigt werden Ladeorte bis 1,5 km seitlich der Route mit höchstens 15 Minuten zusätzlicher Fahrzeit. Geschätzte Umwege umfassen Hin- und Rückweg zur Route. Nennleistungen je Ladepunkt sind Höchstwerte. Belegung und Öffnungszeiten vor Ort prüfen.</p>

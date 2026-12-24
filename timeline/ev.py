@@ -42,7 +42,7 @@ def planner(request):
         except PlanningError as error:
             form.add_error(None, str(error))
         else:
-            DrivePlan.objects.update_or_create(owner=request.account, defaults={"payload": new_plan})
+            DrivePlan.objects.update_or_create(owner=request.account, defaults={"payload": new_plan, "motorway_access": {}})
             return redirect("timeline:ev")
     if payload and apps.is_installed("lunch"):
         from lunch.cards import annotate_stops

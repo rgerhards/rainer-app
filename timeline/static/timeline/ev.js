@@ -87,6 +87,73 @@
     if (stop.unknown_cards.length) details.push("Unbekannt · " + stop.unknown_cards.join(", "));
     return details.join(" / ");
   }
+  // Enrich a saved plan only on request. The index is scoped to its creation time.
+  const roads = new Map();
+  const active = () => get("rest").checked || get("near").checked;
+  let offset = plan.stops.length ? 0 : null;
+  let checking = false;
+  let failed = false;
+  function roadLabel(stop) {
+    const road = roads.get(stop);
+    if (!active() || !road) return "";
+    const parts = [];
+    if (road.rest_area) parts.push("Autobahnraststätte");
+    parts.push(road.motorway_m === null ? "Anfahrt ab Autobahn unbekannt"
+      : number.format(road.motorway_m) + " m ab Autobahn");
+    return parts.join(" · ");
+  }
+  function roadStatus() {
+    get("radius").disabled = !get("near").checked;
+    get("road-retry").hidden = !active() || !failed;
+    const progress = roads.size + " von " + plan.stops.length + " Ladeorten geprüft.";
+    let message = "";
+    if (active()) {
+      if (failed) message = progress + " Prüfung unterbrochen. Bei geänderter Route die Seite neu laden.";
+      else if (offset !== null) message = progress + " Die Liste zeigt bisher bestätigte Treffer.";
+      else {
+        const unknown = Array.from(roads.values()).filter(r => r.motorway_m === null).length;
+        message = progress + (unknown ? " Anfahrt bei " + unknown + " unbekannt." : "");
+      }
+    }
+    get("road-status").textContent = message;
+  }
+  async function checkRoads() {
+    if (checking || !active() || offset === null || failed) return;
+    checking = true;
+    try {
+      while (active() && offset !== null) {
+        const body = new URLSearchParams({
+          created: plan.created_at, offset,
+          csrfmiddlewaretoken: get("form").querySelector("[name=csrfmiddlewaretoken]").value,
+        });
+        const response = await fetch(get("motorway").dataset.url, {method: "POST", body, mode: "same-origin"});
+        if (!response.ok) throw new Error();
+        const {results, next} = await response.json();
+        if (!Array.isArray(results) || (next !== null &&
+            (!Number.isInteger(next) || next <= offset || next > plan.stops.length))) throw new Error();
+        const page = new Map();
+        for (const point of results) {
+          const {index, motorway_m, rest_area} = point;
+          if (!Number.isInteger(index) || index < offset || index >= (next ?? plan.stops.length)
+              || typeof rest_area !== "boolean" || (motorway_m !== null &&
+              (!Number.isInteger(motorway_m) || motorway_m < 0))) throw new Error();
+          page.set(plan.stops[index], point);
+        }
+        if (page.size !== (next ?? plan.stops.length) - offset) throw new Error();
+        for (const [stop, point] of page) roads.set(stop, point);
+        offset = next;
+        if (active()) filter();
+      }
+    } catch {
+      failed = true;
+      roadStatus();
+    } finally { checking = false; }
+  }
+  get("road-retry").addEventListener("click", () => {
+    failed = false;
+    roadStatus();
+    checkRoads();
+  });
   let matches = [];
   let visible = 0;
   function confirmation(stop, content) {
@@ -140,6 +207,7 @@
         text("p", stop.name),
         text("p", count + (count === 1 ? " Ladepunkt · " : " Ladepunkte · ") + power, "ev-power"),
         text("p", "+" + km(stop.detour_m) + " · +" + Math.ceil(stop.detour_s / 60) + " Min. Umweg"));
+      if (roadLabel(stop)) content.append(text("p", roadLabel(stop)));
       const card = cardDetails(stop);
       if (card) content.append(text("p", card, "ev-card-status"));
       confirmation(stop, content);
@@ -156,6 +224,8 @@
     get("more").hidden = visible >= matches.length;
   }
   function filter() {
+    roadStatus();
+    checkRoads();
     layers.clearLayers();
     matches = [];
     visible = 0;
@@ -165,6 +235,9 @@
     for (const stop of plan.stops) {
       if ((operator && stop.operator !== operator) || stop.detour_m > Number(get("detour").value)
           || (get("ewe")?.checked && !stop.ewe_go) || (get("preferred")?.checked && !stop.preferred)) continue;
+      const road = roads.get(stop);
+      if (get("rest").checked && !road?.rest_area) continue;
+      if (get("near").checked && (road?.motorway_m == null || road.motorway_m > Number(get("radius").value))) continue;
       const points = stop.points.filter(p => !threshold || p.dc_kw >= threshold);
       if (points.length < Number(get("min").value)) continue;
       const power = ratings(points, threshold);
@@ -174,12 +247,15 @@
       }).addTo(layers);
       const popup = document.createElement("div");
       popup.append(text("strong", stop.operator), text("p", stop.name), text("p", power),
-        text("p", "+" + km(stop.detour_m) + " Umweg"), text("p", cardDetails(stop)));
+        text("p", "+" + km(stop.detour_m) + " Umweg"));
+      if (roadLabel(stop)) popup.append(text("p", roadLabel(stop)));
+      popup.append(text("p", cardDetails(stop)));
       marker.bindPopup(popup);
       matches.push({stop, marker, power, count: points.length});
     }
     get("count").textContent = matches.length
       ? matches.length + " von " + plan.stops.length + " Ladeorten"
+      : active() && offset !== null ? "Bisher keine bestätigten Treffer."
       : "Keine passenden Ladeorte. Filter erweitern oder eine andere Route wählen.";
     showNext();
   }

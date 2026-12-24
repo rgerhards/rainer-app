@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import ev, views, waypoints
+from . import ev, motorway, views, waypoints
 
 
 app_name = "timeline"
 urlpatterns = [
     path("ladeplanung/", ev.planner, name="ev"),
+    path("ladeplanung/autobahn/", motorway.motorway, name="motorway"),
     path("", views.overview, name="overview"),
     path("messungen/", views.measurements, name="measurements"),
     path("eintraege/", views.records, name="records"),
