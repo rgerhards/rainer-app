@@ -1,13 +1,12 @@
-(() => {
-  const section = document.querySelector("[data-asset-chart]");
-  if (!section) return;
-
+document.querySelectorAll("[data-asset-chart]").forEach((section) => {
+  const market = section.hasAttribute("data-market-chart");
+  const primaryMetric = market ? "close" : "value";
   const dayMs = 86_400_000;
-  const rows = JSON.parse(section.querySelector("#asset-chart-data").textContent).map((row) => ({
+  const rows = JSON.parse(section.querySelector('script[type="application/json"]').textContent).map((row) => ({
     ...row,
     timestamp: Date.parse(row.date),
-    value: Number(row.value),
-    unit_price: row.unit_price === null ? null : Number(row.unit_price),
+    [primaryMetric]: Number(row[primaryMetric]),
+    unit_price: market || row.unit_price === null ? null : Number(row.unit_price),
   }));
   const lastDate = new Date(rows.at(-1).timestamp);
   const metrics = [...section.querySelectorAll("[data-chart-metric]")];
@@ -24,7 +23,7 @@
 
   const money = new Intl.NumberFormat("de-DE", {style: "currency", currency: "EUR"});
   const unit = new Intl.NumberFormat("de-DE", {
-    style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 6,
+    style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: market ? 8 : 6,
   });
   const percent = new Intl.NumberFormat("de-DE", {
     style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 2,
@@ -35,7 +34,7 @@
   const monthDate = new Intl.DateTimeFormat("de-DE", {month: "short", year: "2-digit", timeZone: "UTC"});
   const dateYear = new Intl.DateTimeFormat("de-DE", {year: "numeric", timeZone: "UTC"});
 
-  let metric = "value";
+  let metric = primaryMetric;
   let range = "max";
   let period = rows;
   let points = [];
@@ -178,9 +177,11 @@
     ranges.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.chartRange === range)));
     plot.hidden = !points.length;
     noData.hidden = points.length > 0;
-    basis.textContent = metric === "value"
-      ? "Der Anlagewert ändert sich auch durch Käufe und Verkäufe."
-      : "Stückkurs aus Anlagewert geteilt durch Stückzahl. Ohne positive Stückzahl bleibt eine Lücke.";
+    if (basis) {
+      basis.textContent = metric === "value"
+        ? "Der Anlagewert ändert sich auch durch Käufe und Verkäufe."
+        : "Stückkurs aus Anlagewert geteilt durch Stückzahl. Ohne positive Stückzahl bleibt eine Lücke.";
+    }
     change.textContent = "—";
     mark = null;
     if (!points.length) {
@@ -191,7 +192,7 @@
     }
     plot.setAttribute("aria-valuemax", points.length);
     setActive(points.length - 1);
-    if (points.length === 1) change.textContent = "Nur ein Stichtag im Zeitraum";
+    if (points.length === 1) change.textContent = market ? "Nur ein Handelstag im Zeitraum" : "Nur ein Stichtag im Zeitraum";
     if (points.length > 1) {
       const firstPoint = points[0];
       const lastPoint = points.at(-1);
@@ -244,4 +245,4 @@
   section.hidden = false;
   update();
   new ResizeObserver(render).observe(svg);
-})();
+});

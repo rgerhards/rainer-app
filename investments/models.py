@@ -1,8 +1,9 @@
 """Geldanlagen: Banken, Depots/Verträge, Anlagen, Stichtagswerte und Buchungen.
 
-Jede Zeile gehört genau einem Konto (``owner``). Werte und Buchungen erben den
-Eigentümer über ihre Anlage. Eine Depotfreigabe gibt einem anderen Konto
-Lesezugriff auf genau dieses Depot.
+Banken, Depots und Anlagen gehören einem Konto (``owner``). Werte und Buchungen
+erben den Eigentümer über ihre Anlage. Eine Depotfreigabe gibt einem anderen
+Konto Lesezugriff auf genau dieses Depot. Börsenkurse sind über die ISIN
+zugeordnet.
 """
 import re
 
@@ -131,6 +132,20 @@ class ImportRun(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class MarketPrice(models.Model):
+    """Unbereinigter Xetra-Schlusskurs in Euro."""
+
+    isin = models.CharField("ISIN", max_length=12, validators=[validate_isin])
+    date = models.DateField("Handelstag")
+    close = models.DecimalField("Schlusskurs in €", max_digits=18, decimal_places=8)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["isin", "date"], name="investments_marketprice_isin_date"),
+            models.CheckConstraint(condition=Q(close__gt=0), name="investments_marketprice_positive"),
+        ]
 
 
 class Valuation(models.Model):
