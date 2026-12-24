@@ -55,7 +55,7 @@ class LocationRestDayTests(TestCase):
             apps.get_model("lunch", "LocationDiaryPoint").objects.create(
                 account=self.account, point_id=uuid4(), session_id=session, missed=missed,
                 recorded_at=datetime.fromisoformat(f"2026-03-29T08:{minute:02}:00+00:00"),
-                latitude=49, longitude=9,
+                latitude=49, longitude=9, accuracy=10,
             )
         geometry, _, source = diary_map(self.owner, DAY)
         self.assertEqual(geometry, [[[49, 9]], [[49, 9]], [[49, 9]]])

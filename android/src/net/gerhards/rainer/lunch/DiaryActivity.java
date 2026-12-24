@@ -129,7 +129,7 @@ public final class DiaryActivity extends Activity {
         rest.setTextColor(INK);
         rest.setMinHeight(dp(48));
         rest.setEnabled(RestMonitor.supported(this));
-        rest.setChecked(prefs.getBoolean("rest_enabled", true));
+        rest.setChecked(rest.isEnabled() && prefs.getBoolean("rest_enabled", true));
         rest.setOnCheckedChangeListener((view, checked) -> {
             prefs.edit().putBoolean("rest_enabled", checked).apply();
             Tracking.samplingChanged();
@@ -269,7 +269,9 @@ public final class DiaryActivity extends Activity {
         window.setText(!prefs.getBoolean("window",false)?"Zeitfenster einrichten":
             period+(Tracking.canSchedule(this)?" · ändern":" · blockiert"));
         String sensorStatus = RestMonitor.sensorStatus(this);
-        if (!RestMonitor.supported(this) || RestMonitor.failed(this)) {
+        if (RestMonitor.failed(this)) {
+            sensorStatus += "\nRuheerkennung nicht aktiv · normales Intervall";
+        } else if (!RestMonitor.supported(this)) {
             sensorStatus += "\nSensor nicht verfügbar · normales Intervall";
         }
         restAvailability.setText(sensorStatus);

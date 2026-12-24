@@ -368,7 +368,7 @@ public final class Tracking extends Service {
     }
 
     private boolean resting() {
-        return rest != null && rest.paused();
+        return listener == null && rest != null && rest.paused();
     }
 
     static long nextFix(Context context) {
@@ -403,9 +403,7 @@ public final class Tracking extends Service {
         }
         boolean wake = rest != null && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
-        if (resting()) {
-            if (listener != null) completeSample("cancelled", null);
-        } else if (listener == null
+        if (listener == null && !resting()
                 && (elapsed >= nextSample() || (wake && elapsed - sampleStarted > WAKE_MIN_AGE))) {
             beginSample();
         }

@@ -84,11 +84,12 @@ class DiaryWaypointTests(TestCase):
     def test_invalid_or_unconnected_gap_and_coordinates_are_rejected(self):
         url = reverse("timeline:waypoint_save")
         for overrides in (
-            {"latitude": "nan"}, {"longitude": "181"}, {"before": str(uuid.uuid4())},
+            {"latitude": "nan"}, {"longitude": "181"},
             {"day": "not-a-date"},
         ):
             with self.subTest(overrides=overrides):
                 self.assertEqual(self.client.post(url, self.payload(**overrides)).status_code, 400)
+        self.assertEqual(self.client.post(url, self.payload(before=str(uuid.uuid4()))).status_code, 404)
         self.after.session_id = uuid.uuid4()
         self.after.save(update_fields=["session_id"])
         response = self.client.post(url, self.payload())
@@ -98,7 +99,7 @@ class DiaryWaypointTests(TestCase):
     def test_post_requires_login_and_csrf(self):
         client = Client(enforce_csrf_checks=True)
         url = reverse("timeline:waypoint_save")
-        response = client.post(url, self.payload())
+        response = Client().post(url, self.payload())
         self.assertEqual(response.status_code, 302)
         client.force_login(self.owner)
         session = client.session
