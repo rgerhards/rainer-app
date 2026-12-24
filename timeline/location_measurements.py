@@ -34,6 +34,23 @@ LIVE_DURATION_LABELS = {
     "fix": "Seit letzter Live-Messung",
     "cancelled": "Restzeit bis zum Ende",
 }
+POWER_EVENT_LABELS = {
+    "start": "Diagnoseaufzeichnung gestartet",
+    "stop": "Diagnoseaufzeichnung beendet",
+    "screen_on": "Bildschirm eingeschaltet",
+    "screen_off": "Bildschirm ausgeschaltet",
+    "user_present": "Gerät entsperrt",
+    "light_changed": "Leichter Doze geändert",
+    "deep_changed": "Tiefer Doze geändert",
+    "saver_changed": "Energiesparmodus geändert",
+    "power_connected": "Strom angeschlossen",
+    "power_disconnected": "Strom getrennt",
+    "motion": "Signifikante Bewegung erkannt",
+    "test_on": "Doze-Test im Heimnetz eingeschaltet",
+    "test_off": "Doze-Test im Heimnetz ausgeschaltet",
+    "sample_start": "Messung gestartet",
+    "sample_end": "Messung beendet",
+}
 
 
 def _owned_measurements(owner):
@@ -52,6 +69,11 @@ def day_measurements(owner, day, page_number):
     start = datetime.combine(day, time.min, tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
     rows = owned.filter(recorded_at__gte=start, recorded_at__lt=end)
+    power_events = list(apps.get_model("lunch", "PowerEvent").objects.filter(
+        account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
+    ).order_by("recorded_at", "pk"))
+    for event in power_events:
+        event.label = POWER_EVENT_LABELS.get(event.kind, "Unbekanntes Ereignis")
 
     periodic = Q(mode="periodic")
     live = Q(mode="live")
@@ -73,7 +95,7 @@ def day_measurements(owner, day, page_number):
         unplugged_count=Count("pk", filter=Q(plugged=False)),
     )
     if not summary["count"]:
-        return {"summary": summary}
+        return {"summary": summary, "power_events": power_events}
 
     average = summary.pop("periodic_average_ms")
     summary["periodic_average_s"] = average / 1000 if average is not None else None
@@ -96,4 +118,4 @@ def day_measurements(owner, day, page_number):
             row.trigger_label = TRIGGER_LABELS.get(row.trigger, "Unbekannt")
             if row.result == "cancelled" and row.end_idle_mode == "deep":
                 row.result_label = "Abbruch durch tiefen Android-Doze"
-    return {"summary": summary, "page": page}
+    return {"summary": summary, "page": page, "power_events": power_events}

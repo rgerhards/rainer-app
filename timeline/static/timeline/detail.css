@@ -136,6 +136,24 @@
   gap: 0.5rem;
 }
 
+.timeline-power-log summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 0.625rem;
+}
+
+.timeline-power-log ol {
+  margin-block-start: 0;
+}
+
+.timeline-power-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  margin-block-start: 0.25rem;
+  font-size: 0.9em;
+}
+
 .timeline-rest-bar {
   position: relative;
   height: 0.75rem;

@@ -41,6 +41,15 @@ class LocationMeasurementDayTests(TestCase):
         }
         return apps.get_model("lunch", "LocationMeasurement").objects.create(**(defaults | fields))
 
+    def power_event(self, recorded_at, kind, **fields):
+        defaults = {
+            "account": self.account, "event_id": uuid4(), "session_id": uuid4(),
+            "recorded_at": recorded_at, "kind": kind, "elapsed_ms": 60000,
+            "deep_idle": False, "interactive": False, "locked": True,
+            "power_save": False, "home_test": False,
+        }
+        return apps.get_model("lunch", "PowerEvent").objects.create(**(defaults | fields))
+
     def test_selected_day_partitions_modes_at_local_midnight_and_scopes_owner(self):
         self.measurement(START - timedelta(seconds=1), battery=100)
         self.measurement(START, battery=90, plugged=False)
@@ -85,8 +94,9 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "Zeitlimit · Punkt gespeichert", count=2)
         self.assertContains(response, "Zeitlimit · ohne Position", count=1)
 
-    def test_day_overview_never_reads_measurements(self):
+    def test_day_overview_never_reads_measurements_or_power_events(self):
         self.measurement(START)
+        self.power_event(START, "start")
         overview_url = reverse("timeline:overview")
         for params in ({}, {"tag": DAY.isoformat()}):
             with self.subTest(params=params), CaptureQueriesContext(connection) as queries:
@@ -96,6 +106,7 @@ class LocationMeasurementDayTests(TestCase):
                 self.assertContains(response, f'href="{self.url}?tag={day}"')
                 self.assertNotContains(response, 'id="messungen"')
                 self.assertFalse(any("lunch_locationmeasurement" in query["sql"] for query in queries))
+                self.assertFalse(any("lunch_powerevent" in query["sql"] for query in queries))
 
     def test_measurement_only_days_remain_accessible_and_empty_day_is_explained(self):
         self.measurement(END)
@@ -105,6 +116,35 @@ class LocationMeasurementDayTests(TestCase):
 
         response = self.client.get(self.url, {"tag": DAY.isoformat()})
         self.assertContains(response, "Für diesen Tag liegen keine Messdaten")
+        self.assertNotContains(response, "Android-Diagnoseprotokoll")
+
+    def test_power_events_are_chronological_for_owner_and_local_day_without_measurements(self):
+        last = self.power_event(
+            END - timedelta(seconds=1), "deep_changed", light_idle=False, deep_idle=True,
+            power_save=True, plugged=False, home_test=True, battery=0,
+        )
+        first = self.power_event(START, "screen_off")
+        self.power_event(START - timedelta(milliseconds=1), "screen_on")
+        self.power_event(END, "user_present")
+        self.power_event(START, "motion", account=self.other)
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertEqual(response.context["measurements"]["power_events"], [first, last])
+        self.assertContains(response, '<details class="timeline-power-log">')
+        self.assertContains(response, "Android-Diagnoseprotokoll (2)")
+        self.assertContains(response, "Für diesen Tag liegen keine Standortmessungen vor.")
+        self.assertContains(response, 'datetime="2026-03-29T00:00:00+01:00"')
+        self.assertContains(response, 'datetime="2026-03-29T23:59:59+02:00"')
+        self.assertContains(response, "Bildschirm ausgeschaltet")
+        self.assertContains(response, "Tiefer Doze geändert")
+        self.assertContains(response, "Doze leicht unbekannt")
+        self.assertContains(response, "Stromanschluss unbekannt")
+        self.assertContains(response, "Doze tief an")
+        self.assertContains(response, "Energiesparmodus an")
+        self.assertContains(response, "Doze-Test im Heimnetz aktiv")
+        self.assertContains(response, "Akku 0 %")
+        self.assertNotContains(response, str(first.event_id))
+        self.assertNotContains(response, str(first.session_id))
 
     def test_invalid_or_missing_day_returns_not_found_without_reading_measurements(self):
         for params in ({}, {"tag": "9999-12-31"}, {"tag": "broken"}):

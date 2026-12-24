@@ -405,6 +405,12 @@ final class Store {
         }
     }
 
+    static void addEvent(Context c, JSONObject event) throws Exception {
+        DiaryQueue.get(c).addEvent(key(),event);
+    }
+
+    int events() { return DiaryQueue.get(context).count("events"); }
+
     int measurements() { return DiaryQueue.get(context).count("measurements"); }
 
     void enqueue(android.location.Location fix, boolean missed, JSONObject measurement) throws Exception {
@@ -500,6 +506,13 @@ final class Store {
                 if (changed || System.currentTimeMillis()-cacheFile("trips").getBaseFile().lastModified()>=86_400_000L) {
                     try { cache("trips",request("reisen",null,token)); }
                     catch (Exception offline) { /* retain the most recent usable list */ }
+                }
+                try {
+                    queue.drain(key(),"events", rows -> request("diagnose",
+                        new JSONObject().put("events",rows),token).getJSONArray("event_ids"));
+                } catch (ApiError error) {
+                    // A previous server may not yet have the diagnostic endpoint.
+                    if (error.code != 404) throw error;
                 }
                 if (remindersFailure != null) throw remindersFailure;
             } catch (Exception e) {

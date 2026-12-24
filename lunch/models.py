@@ -295,3 +295,45 @@ class LocationRest(models.Model):
             models.Index(fields=["account", "started_at"], name="lunch_rest_account_start"),
             models.Index(fields=["account", "ended_at"], name="lunch_rest_account_end"),
         ]
+
+
+class PowerEvent(models.Model):
+    class Kind(models.TextChoices):
+        START = "start"
+        STOP = "stop"
+        SCREEN_ON = "screen_on"
+        SCREEN_OFF = "screen_off"
+        USER_PRESENT = "user_present"
+        LIGHT_CHANGED = "light_changed"
+        DEEP_CHANGED = "deep_changed"
+        SAVER_CHANGED = "saver_changed"
+        POWER_CONNECTED = "power_connected"
+        POWER_DISCONNECTED = "power_disconnected"
+        MOTION = "motion"
+        TEST_ON = "test_on"
+        TEST_OFF = "test_off"
+        SAMPLE_START = "sample_start"
+        SAMPLE_END = "sample_end"
+
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    event_id = models.UUIDField()
+    session_id = models.UUIDField()
+    recorded_at = models.DateTimeField()
+    kind = models.CharField(max_length=18, choices=Kind.choices)
+    elapsed_ms = models.PositiveBigIntegerField()
+    light_idle = models.BooleanField(null=True, blank=True)
+    deep_idle = models.BooleanField()
+    interactive = models.BooleanField()
+    locked = models.BooleanField()
+    power_save = models.BooleanField()
+    battery = models.PositiveSmallIntegerField(null=True, blank=True)
+    plugged = models.BooleanField(null=True, blank=True)
+    home_test = models.BooleanField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "event_id"], name="lunch_power_event_account_id"),
+        ]
+        indexes = [
+            models.Index(fields=["account", "recorded_at"], name="lunch_power_event_account_time"),
+        ]

@@ -67,8 +67,22 @@ public final class Tracking extends Service {
     private SampleSchedule.Idle idle = SampleSchedule.Idle.ACTIVE;
     private SampleSchedule attempt;
     private boolean wasPaused;
+    private PowerDiagnostics diagnostics;
+
+    static void diagnosticsChanged(boolean homeChanged) {
+        Tracking t = instance;
+        if (t == null || !t.running || t.diagnostics == null) return;
+        boolean enabled = PowerDiagnostics.enabled(t);
+        if (enabled) t.diagnostics.start();
+        if (homeChanged) t.diagnostics.record(settings(t).getBoolean(WifiStay.HOME_TEST,false)
+            ? "test_on" : "test_off");
+        if (!enabled) t.diagnostics.stop();
+    }
     private final BroadcastReceiver idleChanges = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { tick(); }
+        @Override public void onReceive(Context context, Intent intent) {
+            if (diagnostics != null) diagnostics.idleChanged(intent);
+            tick();
+        }
     };
 
     static boolean dozing() { return instance != null && instance.idle.pausesGps(); }
@@ -335,6 +349,8 @@ public final class Tracking extends Service {
             instance = this;
             locations = getSystemService(LocationManager.class);
             Diary.begin(this);
+            diagnostics = new PowerDiagnostics(this);
+            diagnosticsChanged(false);
             rest = new RestMonitor(this, this::tick);
             IntentFilter filter = new IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
             if (Build.VERSION.SDK_INT >= 33) {
@@ -500,6 +516,7 @@ public final class Tracking extends Service {
     }
 
     private void beginSample(SampleSchedule schedule,int interval) {
+        diagnostics.record("sample_start");
         attempt = schedule;
         best = null;
         lastHeightFix = null;
@@ -564,6 +581,7 @@ public final class Tracking extends Service {
     private void completeSample(String result, Location fix) {
         long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
         releaseSample();
+        diagnostics.record("sample_end");
         LastAltitude.remember(this, lastHeightFix, true);
         lastHeightFix = null;
         String previous=settings(this).getString("last_point",null);
@@ -613,6 +631,8 @@ public final class Tracking extends Service {
             rest.close();
             rest = null;
         }
+        diagnostics.stop();
+        diagnostics = null;
         idle = SampleSchedule.Idle.ACTIVE;
         wasPaused = false;
         notificationText = null;
