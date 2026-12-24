@@ -495,7 +495,7 @@ public final class DiaryActivity extends Activity {
         } else if (!RestMonitor.supported(this)) {
             sensorStatus += "\nNormales Messintervall. Die WLAN-Pause funktioniert unabhängig davon.";
         }
-        restAvailability.setText(sensorStatus);
+        restAvailability.setText(sensorStatus + "\n\n" + RestMonitor.alternatives(this));
         chart.load();
     }
 

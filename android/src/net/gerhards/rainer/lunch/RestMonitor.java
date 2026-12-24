@@ -79,6 +79,14 @@ final class RestMonitor {
             +"\nBewegung (Motion Detect) · "+describe(c,Sensor.TYPE_MOTION_DETECT);
     }
 
+    static String alternatives(Context c) {
+        SensorManager manager=c.getSystemService(SensorManager.class);
+        boolean accelerometer=manager!=null && !manager.getSensorList(Sensor.TYPE_ACCELEROMETER).isEmpty();
+        return "Weitere Sensoren (nur Anzeige)\nBeschleunigungsmesser · "
+            +(accelerometer?"vorhanden":"von Android nicht gemeldet")
+            +"\nDeutliche Bewegung (Significant Motion) · "+describe(c,Sensor.TYPE_SIGNIFICANT_MOTION);
+    }
+
     static boolean supported(Context c) {
         return usable(find(c,Sensor.TYPE_STATIONARY_DETECT)) && usable(find(c,Sensor.TYPE_MOTION_DETECT));
     }
