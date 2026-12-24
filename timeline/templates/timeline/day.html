@@ -106,7 +106,8 @@
           {% for gap in diary.gaps %}
             <li>
               {{ gap.start }} – {{ gap.end }}
-              {% if gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
+              {% if gap.doze_bridge %} · <a href="#ruhephasen">Doze-Pause</a> · geschätzte Verbindung <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% elif gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
               {% elif gap.connected %} · überbrückt <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
               {% endif %}
             </li>
