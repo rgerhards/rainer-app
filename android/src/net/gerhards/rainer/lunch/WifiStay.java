@@ -23,6 +23,16 @@ final class WifiStay {
         return place!=null && place.home && active.equals(network) && place.ssid.equals(SyncJob.wifi(c));
     }
 
+    static final String HOME_TEST = "measure_at_home";
+
+    static boolean confirmedHome() {
+        return proof != null && proof.home;
+    }
+
+    static boolean testingHome() {
+        return confirmedHome() && Diary.prefs(app).getBoolean(HOME_TEST, false);
+    }
+
     static String label() { return RestMonitor.wifiLabel(); }
 
     // One app-scoped subscription, independent of default-route and VPN changes.
@@ -61,6 +71,7 @@ final class WifiStay {
         Network next=networks.size()==1?networks.iterator().next():null;
         String name=next==null?null:SyncJob.wifi(app);
         if (!edited && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
+        boolean leavingTest=testingHome();
         proof=null;
         network=next;
         ssid=name;
@@ -68,7 +79,7 @@ final class WifiStay {
         boolean known=false;
         if (ssid!=null) for (WifiPlaces.Place p:WifiPlaces.list(app))
             if (ssid.equals(p.ssid)) known=true;
-        Tracking.wifiChanged(edited,known);
+        Tracking.wifiChanged(edited,known || leavingTest);
     }
 
     static WifiPlaces.Place check(Location fix) {

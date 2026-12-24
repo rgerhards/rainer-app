@@ -382,6 +382,7 @@ public final class Tracking extends Service {
             text.append("Automatik bis ").append(clock(auto));
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
+        if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
         if (idle.pausesGps()) return text.append("\nDeep Doze · GPS pausiert").toString();
         if (idle == SampleSchedule.Idle.LIGHT) text.append("\nLight Doze");
         if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
@@ -570,7 +571,10 @@ public final class Tracking extends Service {
         departing=false;
         String point=settings(this).getString("last_point",null);
         if (fix!=null && point!=null && !point.equals(previous)) {
+            boolean testing=WifiStay.testingHome();
             WifiPlaces.Place place=WifiStay.check(fix);
+            if (testing!=WifiStay.testingHome()) rest.settingsChanged();
+            if (WifiStay.testingHome()) return;
             if (place!=null) rest.arrive(place);
             else rest.observe(fix);
         } else if (rest!=null) rest.observe(null);

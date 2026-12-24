@@ -104,7 +104,18 @@ public final class DiaryActivity extends Activity {
         body.addView(hourly);
         label("Das konfigurierte Heimnetz und ein VPN lösen einen Abgleich aus. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         body=ui.card(page,"Messungen");
-        label("An einem bestätigten WLAN-Ort pausiert die automatische Standortmessung bis zum Verlassen des WLANs.",14);
+        CheckBox homeTest = new CheckBox(this);
+        homeTest.setText("Auch im Heimnetz messen (Doze-Test)");
+        homeTest.setTextColor(INK);
+        homeTest.setMinHeight(dp(48));
+        homeTest.setChecked(prefs.getBoolean(WifiStay.HOME_TEST, false));
+        homeTest.setOnCheckedChangeListener((view, checked) -> {
+            prefs.edit().putBoolean(WifiStay.HOME_TEST, checked).apply();
+            if (WifiStay.confirmedHome()) Tracking.wifiChanged(true, true);
+            refresh();
+        });
+        body.addView(homeTest);
+        label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, Deep Doze pausiert GPS. Der Test kann mehr Akku verbrauchen.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
         CheckBox rest = new CheckBox(this);
@@ -429,6 +440,7 @@ public final class DiaryActivity extends Activity {
             long resting = RestMonitor.since(context);
             long nextFix = Tracking.nextFix(context);
             String place = WifiStay.label();
+            if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
             if (Tracking.lightIdle()) text.append("\nLight Doze · normales Messintervall");
             if (Tracking.dozing()) text.append("\nDeep Doze · GPS pausiert");
             else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
