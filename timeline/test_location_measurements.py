@@ -70,6 +70,19 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "Restzeit bis zum Ende")
         self.assertNotContains(response, "88 %")
 
+    def test_timeout_breakdown_uses_saved_points_and_their_reported_accuracy(self):
+        self.measurement(START, result="timeout", point_id=uuid4(), accuracy=24)
+        self.measurement(START, result="timeout", point_id=uuid4(), accuracy=40)
+        self.measurement(START, result="timeout")
+        self.measurement(START, result="fix", point_id=uuid4(), accuracy=10)
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        summary = response.context["measurements"]["summary"]
+        self.assertEqual(summary["periodic_timeouts_with_point"], 2)
+        self.assertEqual(summary["periodic_timeouts_without_point"], 1)
+        self.assertEqual(summary["periodic_timeout_accuracy"], 32)
+        self.assertContains(response, "Zeitlimit · Punkt gespeichert", count=2)
+        self.assertContains(response, "Zeitlimit · ohne Position", count=1)
+
     def test_measurement_only_day_defaults_for_current_account_and_empty_day_is_explained(self):
         self.measurement(END)
         self.measurement(END + timedelta(days=1), account=self.other)

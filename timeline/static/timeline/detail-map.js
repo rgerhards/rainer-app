@@ -28,6 +28,7 @@
     diary: {color: "#b64c19"},
   };
   let offset = 0;
+  const editableGaps = [];
   sources.forEach((source) => {
     const style = styles[source.key] ?? {color: "#235ba8"};
     const group = segments.slice(offset, offset + source.segments);
@@ -44,9 +45,11 @@
         const before = group[i][group[i].length - 1];
         const after = group[i + 1][0];
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
-        L.polyline([before, [after[0], lng]], {
+        const endpoint = [after[0], lng];
+        const line = L.polyline([before, endpoint], {
           color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8,
         }).bindPopup("Messlücke · " + gap.start + " – " + gap.end).addTo(map);
+        editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];
       const control = document.getElementById("diary-track");
@@ -97,7 +100,7 @@
         prev.disabled = index === 0;
         next.disabled = index === track.length - 1;
         time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
-          (index + 1) + " von " + track.length + (fix.gap ? " · nach Messlücke" : "");
+          (index + 1) + " von " + track.length + (fix.rest ? " · nach Ruhephase" : fix.gap ? " · nach Messlücke" : "");
         slider.setAttribute("aria-valuetext", time.textContent);
         uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
         cursor.setLatLng(fix.point).addTo(map).bringToFront();
@@ -107,7 +110,8 @@
       group.forEach((segment, segmentIndex) => segment.forEach((point, pointIndex) => {
         const sample = source.points[segmentIndex][pointIndex];
         const index = track.length;
-        track.push({...sample, point, gap: segmentIndex > 0 && pointIndex === 0});
+        const gap = pointIndex === 0 ? source.gaps[segmentIndex - 1] : null;
+          track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest)});
         if (index % stride && pointIndex !== segment.length - 1) return;
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
@@ -144,6 +148,7 @@
     });
   });
 
+  window.enableTimelineWaypoints?.(map, editableGaps);
   L.control.scale({imperial: false}).addTo(map);
   const reset = document.getElementById("timeline-map-reset");
   reset.addEventListener("click", fitPoints);

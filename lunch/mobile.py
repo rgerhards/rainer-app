@@ -26,7 +26,7 @@ from accounts.services import rate_limited
 
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
-from .models import LocationDiaryPoint, LocationMeasurement, LunchEntry, MobileDevice, MobileWrite
+from .models import LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite
 
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -37,6 +37,7 @@ MAX_JSON_BYTES = PHOTO_BASE64_LIMIT + 60_000
 LOCATION_BATCH_SIZE = 100
 DIARY_JSON_BYTES = 32_000
 MEASUREMENT_JSON_BYTES = 64_000
+REST_JSON_BYTES = 64_000
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
@@ -316,6 +317,51 @@ def _location_measurements(request, account_id):
     return by_id
 
 
+def _rest_phases(request, account_id):
+    keys = {
+        "id", "session", "start", "end", "before", "after", "battery_start", "battery_end",
+        "plugged_start", "plugged_end", "sensor", "reason", "interval_s",
+    }
+    by_id = {}
+    for phase in _location_batch(request, "rests", REST_JSON_BYTES):
+        if not isinstance(phase, dict) or phase.keys() != keys:
+            raise ValueError
+        started_at = _recorded_at(phase["start"])
+        ended_at = _recorded_at(phase["end"])
+        if ended_at < started_at:
+            raise ValueError
+        battery_start = phase["battery_start"]
+        battery_end = phase["battery_end"]
+        plugged_start = phase["plugged_start"]
+        plugged_end = phase["plugged_end"]
+        if any(value is not None and not isinstance(value, bool) for value in (plugged_start, plugged_end)):
+            raise ValueError
+        before = phase["before"]
+        after = phase["after"]
+        sensor = phase["sensor"]
+        reason = phase["reason"]
+        if sensor not in LocationRest.Sensor.values or reason not in LocationRest.Reason.values:
+            raise ValueError
+        rest_id = _uuid(phase["id"])
+        by_id.setdefault(rest_id, LocationRest(
+            account_id=account_id,
+            rest_id=rest_id,
+            session_id=_uuid(phase["session"]),
+            started_at=started_at,
+            ended_at=ended_at,
+            before_id=_uuid(before) if before is not None else None,
+            after_id=_uuid(after) if after is not None else None,
+            battery_start=_bounded_int(battery_start, 0, 100) if battery_start is not None else None,
+            battery_end=_bounded_int(battery_end, 0, 100) if battery_end is not None else None,
+            plugged_start=plugged_start,
+            plugged_end=plugged_end,
+            sensor=sensor,
+            reason=reason,
+            interval_s=_bounded_int(phase["interval_s"], 1, 2**31 - 1),
+        ))
+    return by_id
+
+
 def _store_location_batch(request, model, parse, response_key):
     device = _device(request)
     if device is None:
@@ -343,6 +389,13 @@ def diary(request):
 @require_POST
 def measurements(request):
     return _store_location_batch(request, LocationMeasurement, _location_measurements, "measurement_ids")
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def rests(request):
+    return _store_location_batch(request, LocationRest, _rest_phases, "rest_ids")
 
 
 def _write_data(request, *, delete):

@@ -7,6 +7,9 @@ from django.views.decorators.debug import sensitive_variables
 
 from tracks.gpx import distance_between
 
+from .location_rests import rest_intersections
+from .waypoints import manual_waypoints
+
 
 # Even a 25-hour day at one fix per second fits. Marker density is capped separately.
 POINT_LIMIT = 100_000
@@ -52,11 +55,12 @@ def _plausible_link(before, after):
     )
 
 
-def _outliers(points):
+def _outliers(points, intersects_rest):
     for index in range(1, len(points) - 1):
         before, point, after = points[index - 1:index + 2]
         if (
             before.session_id == point.session_id == after.session_id
+            and not intersects_rest(before, after)
             and _plausible_link(before, after)
             and not _plausible_link(before, point)
             and not _plausible_link(point, after)
@@ -64,7 +68,7 @@ def _outliers(points):
             yield index
 
 
-def _segments(points):
+def _segments(points, intersects_rest):
     usable = []
     skipped = False
     for point in points:
@@ -74,14 +78,17 @@ def _segments(points):
         point.after_exclusion = skipped
         skipped = False
         usable.append(point)
-    rejected = set(_outliers(usable))
+    rejected = set(_outliers(usable, intersects_rest))
     segments = []
     previous = None
     for index, point in enumerate(usable):
         if index in rejected:
             previous = None
             continue
-        if previous is None or point.missed or point.after_exclusion or not _plausible_link(previous, point):
+        if (
+            previous is None or point.missed or point.after_exclusion
+            or not _plausible_link(previous, point) or intersects_rest(previous, point)
+        ):
             segments.append([])
         segments[-1].append(point)
         previous = point
@@ -109,6 +116,23 @@ def _clock(point):
     return timezone.localtime(point.recorded_at).strftime("%H:%M:%S %Z")
 
 
+def _gaps(owner, day, segments, intersects_rest):
+    gaps = []
+    waypoints = None
+    for before, after in pairwise(segments):
+        a, b = before[-1], after[0]
+        has_rest = intersects_rest(a, b)
+        connected = bool(not has_rest and a.session_id and a.session_id == b.session_id and _plausible_speed(a, b))
+        gap = {"start": _clock(a), "end": _clock(b), "rest": has_rest, "connected": connected}
+        if connected:
+            if waypoints is None:
+                waypoints = manual_waypoints(owner, day)
+            before_id, after_id = str(a.point_id), str(b.point_id)
+            gap.update(before=before_id, after=after_id, waypoint=waypoints.get((before_id, after_id)))
+        gaps.append(gap)
+    return gaps
+
+
 @sensitive_variables()
 def diary_map(owner, day):
     owned = _owned_points(owner)
@@ -123,7 +147,8 @@ def diary_map(owner, day):
     if not points:
         return [], False, None
 
-    segments, excluded = _segments(points[:POINT_LIMIT])
+    intersects_rest = rest_intersections(owner, day)
+    segments, excluded = _segments(points[:POINT_LIMIT], intersects_rest)
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     summary = {
         "key": "diary",
@@ -135,14 +160,6 @@ def diary_map(owner, day):
             for segment in segments
         ],
         "stays": [stay for segment in segments for stay in _stays(segment)],
-        "gaps": [
-            {
-                "start": _clock(a),
-                "end": _clock(b),
-                "connected": bool(a.session_id and a.session_id == b.session_id and _plausible_speed(a, b)),
-            }
-            for before, after in pairwise(segments)
-            for a, b in [(before[-1], after[0])]
-        ],
+        "gaps": _gaps(owner, day, segments, intersects_rest),
     }
     return geometry, len(points) > POINT_LIMIT, summary

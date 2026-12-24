@@ -19,7 +19,8 @@ class AccountAccessMiddleware:
         "login", "security", "emergency", "webauthn_begin", "webauthn_complete", "logout",
     }
     lunch_mobile_views = {
-        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_save", "mobile_delete",
+        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests",
+        "mobile_save", "mobile_delete",
     }
 
     def __init__(self, get_response):

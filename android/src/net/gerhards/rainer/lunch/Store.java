@@ -191,6 +191,25 @@ final class Store {
         }
     }
 
+    int rests() { return DiaryQueue.get(context).count("rests"); }
+
+    JSONObject restDraft() throws JSONException {
+        synchronized (LOCK) {
+            return state.has("restDraft") ? copy(state.getJSONObject("restDraft")) : null;
+        }
+    }
+
+    void saveRest(JSONObject draft, boolean complete) throws Exception {
+        synchronized (LOCK) {
+            // A retry after a process interruption is safe: the server deduplicates by ID.
+            if (complete) DiaryQueue.get(context).addRest(key(),draft);
+            JSONObject next=copy(state);
+            if (complete) next.remove("restDraft");
+            else next.put("restDraft",draft);
+            commit(next);
+        }
+    }
+
     int measurements() { return DiaryQueue.get(context).count("measurements"); }
 
     void enqueue(android.location.Location fix, boolean missed, JSONObject measurement) throws Exception {
@@ -264,6 +283,8 @@ final class Store {
                 DiaryQueue queue=DiaryQueue.get(context);
                 queue.drain(key(),"diary", rows -> request("tagebuch",
                     new JSONObject().put("diary",rows),token).getJSONArray("diary_ids"));
+                queue.drain(key(),"rests", rows -> request("ruhephasen",
+                    new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
                 queue.drain(key(),"measurements", rows -> request("messungen",
                     new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
             } catch (Exception e) {

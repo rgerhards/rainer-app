@@ -206,3 +206,41 @@ class LocationMeasurement(models.Model):
         indexes = [
             models.Index(fields=["account", "recorded_at"], name="lunch_measurement_account_time"),
         ]
+
+
+class LocationRest(models.Model):
+    class Sensor(models.TextChoices):
+        STATIONARY_MOTION = "stationary_motion"
+
+    class Reason(models.TextChoices):
+        MOTION = "motion"
+        STOP = "stop"
+        DISABLED = "disabled"
+        INTERRUPTED = "interrupted"
+
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    rest_id = models.UUIDField()
+    session_id = models.UUIDField()
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField()
+    before_id = models.UUIDField(null=True, blank=True)
+    after_id = models.UUIDField(null=True, blank=True)
+    battery_start = models.PositiveSmallIntegerField(null=True, blank=True)
+    battery_end = models.PositiveSmallIntegerField(null=True, blank=True)
+    plugged_start = models.BooleanField(null=True, blank=True)
+    plugged_end = models.BooleanField(null=True, blank=True)
+    sensor = models.CharField(max_length=17, choices=Sensor.choices)
+    reason = models.CharField(max_length=11, choices=Reason.choices)
+    interval_s = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "rest_id"], name="lunch_rest_account_id"),
+            models.CheckConstraint(
+                condition=models.Q(ended_at__gte=models.F("started_at")), name="lunch_rest_end_after_start",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["account", "started_at"], name="lunch_rest_account_start"),
+            models.Index(fields=["account", "ended_at"], name="lunch_rest_account_end"),
+        ]

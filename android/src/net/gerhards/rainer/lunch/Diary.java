@@ -19,6 +19,7 @@ final class Diary {
 
     static void screen(Context c, boolean active) {
         liveScreen = active;
+        RestMonitor.live(active);
         if (Tracking.until(c)==0) {
             if (active) begin(c);
             else battery(c);
@@ -28,7 +29,7 @@ final class Diary {
 
     static void flush(Context c) {
         Store store = new Store(c);
-        if (store.paired() && (store.queued()>0 || store.measurements()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
+        if (store.paired() && (store.queued()>0 || store.measurements()>0 || store.rests()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
     static boolean live(Context c, Location fix, long durationMs, boolean first) {
@@ -54,16 +55,17 @@ final class Diary {
 
     static void begin(Context c) {
         if (new Store(c).paired()) SyncJob.watch(c);
+        RestMonitor.recover(c);
         anchor = null;
         prefs(c).edit().putLong("session",System.currentTimeMillis())
-            .putString("recording",java.util.UUID.randomUUID().toString())
+            .remove("last_point").putString("recording",java.util.UUID.randomUUID().toString())
             .putBoolean("miss",false).apply();
         battery(c);
     }
 
     static void record(Context c, Location fix, long durationMs, String result,
                        int intervalSeconds, int targetMeters) {
-        boolean keep=fix!=null && (!liveScreen || due(fix));
+        boolean keep=fix!=null && ("timeout".equals(result) || !liveScreen || due(fix));
         save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters);
     }
 
@@ -99,6 +101,9 @@ final class Diary {
             if (periodic) edit.putLong("attempt",now).putLong("durationMs",durationMs);
             if (keep) {
                 anchor=new Location(fix);
+                String point=measurement.getString("point");
+                edit.putString("last_point",point);
+                RestMonitor.after(c,point);
                 edit.putLong("fix",fix.getTime()).putFloat("radius",fix.getAccuracy())
                     .putBoolean("miss",false);
             } else if (periodic && fix==null && !"cancelled".equals(result)) {
@@ -115,11 +120,11 @@ final class Diary {
         edit.apply();
     }
 
-    private static Intent readBattery(Context c) {
+    static Intent readBattery(Context c) {
         return c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     }
 
-    private static int percent(Intent b) {
+    static int percent(Intent b) {
         if (b==null) return -1;
         int level=b.getIntExtra(BatteryManager.EXTRA_LEVEL,-1);
         int scale=b.getIntExtra(BatteryManager.EXTRA_SCALE,0);

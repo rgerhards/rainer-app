@@ -10,6 +10,14 @@
           <dd>{% if stats.periodic_average_s is not None %}{{ stats.periodic_average_s|floatformat:"-2" }} s{% else %}—{% endif %}</dd>
         </div>
         <div><dt>Zeitlimits erreicht</dt><dd>{{ stats.periodic_timeouts }}</dd></div>
+        {% if stats.periodic_timeouts %}
+          <div><dt>Zeitlimits mit Punkt</dt><dd>{{ stats.periodic_timeouts_with_point }}</dd></div>
+          <div><dt>Zeitlimits ohne Position</dt><dd>{{ stats.periodic_timeouts_without_point }}</dd></div>
+          <div>
+            <dt>Mittlere Genauigkeit bei Zeitlimit</dt>
+            <dd>{% if stats.periodic_timeout_accuracy is not None %}{{ stats.periodic_timeout_accuracy|floatformat:"-1" }} m{% else %}—{% endif %}</dd>
+          </div>
+        {% endif %}
       </dl>
       {% if stats.live_count %}
         <h3>GPS live</h3>

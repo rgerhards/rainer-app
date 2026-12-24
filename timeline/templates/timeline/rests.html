@@ -1,0 +1,37 @@
+<section class="card" id="ruhephasen" aria-labelledby="rest-heading">
+  <h2 id="rest-heading">Ruhephasen</h2>
+  <p>Der Bewegungssensor schaltet die periodischen Standortmessungen in diesen Zeiträumen aus.</p>
+  <div class="timeline-rest-chart" hidden aria-hidden="true">
+    <div class="timeline-rest-bar">
+      {% for phase in rest_phases %}
+        <span data-offset="{{ phase.offset_percent|floatformat:'6u' }}" data-width="{{ phase.width_percent|floatformat:'6u' }}"></span>
+      {% endfor %}
+    </div>
+    <div class="timeline-rest-axis"><span>Tagesbeginn</span><span>Tagesende</span></div>
+  </div>
+  <ol class="timeline-measurement-list" role="list">
+    {% for phase in rest_phases %}
+      <li>
+        <strong><time datetime="{{ phase.start|date:'c' }}">{{ phase.start|date:"H:i:s T" }}</time> – <time datetime="{{ phase.end|date:'c' }}">{{ phase.end|date:"H:i:s T" }}</time></strong>
+        {% if phase.clipped %}<span> · Ausschnitt des gewählten Tages</span>{% endif %}
+        <dl class="timeline-measurement-fields">
+          <div><dt>Dauer</dt><dd>{{ phase.duration }}</dd></div>
+          <div><dt>Grund für das Ende</dt><dd>{{ phase.reason }}</dd></div>
+          <div>
+            <dt>Ausgelassene Messungen (geschätzt)</dt>
+            <dd>{% if phase.skipped is not None %}{{ phase.skipped }} bei {{ phase.interval_s }} s Intervall{% else %}—{% endif %}</dd>
+          </div>
+          <div>
+            <dt>Akku{% if phase.clipped %} der gesamten Phase{% endif %}</dt>
+            <dd>
+              {% if phase.battery_start is not None %}{{ phase.battery_start }} %{% else %}—{% endif %}
+              → {% if phase.battery_end is not None %}{{ phase.battery_end }} %{% else %}—{% endif %}
+              {% if phase.battery_delta is not None %}({% if phase.battery_delta > 0 %}+{% endif %}{{ phase.battery_delta }} Prozentpunkte){% endif %}
+            </dd>
+          </div>
+          <div><dt>Am Strom (Beginn → Ende)</dt><dd>{{ phase.plugged_start|yesno:"Ja,Nein,—" }} → {{ phase.plugged_end|yesno:"Ja,Nein,—" }}</dd></div>
+        </dl>
+      </li>
+    {% endfor %}
+  </ol>
+</section>

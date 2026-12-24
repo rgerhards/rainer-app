@@ -1,0 +1,116 @@
+from bisect import bisect_right
+from datetime import datetime, time, timedelta, timezone as datetime_timezone
+from math import ceil
+
+from django.apps import apps
+from django.db.models import F
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+
+
+REASONS = {
+    "motion": "Bewegung erkannt",
+    "stop": "Aufzeichnung beendet",
+    "disabled": "Ruhemodus ausgeschaltet",
+    "interrupted": "Aufzeichnung unterbrochen",
+}
+
+
+def _owned_rests(owner):
+    if not apps.is_installed("lunch"):
+        return None
+    return apps.get_model("lunch", "LocationRest").objects.filter(
+        account__user=owner, started_at__lt=F("ended_at"),
+    )
+
+
+def latest_rest_day(owner):
+    owned = _owned_rests(owner)
+    if owned is None:
+        return None
+    ended_at = owned.order_by("-ended_at").values_list("ended_at", flat=True).first()
+    return timezone.localdate(ended_at - timedelta(microseconds=1)) if ended_at else None
+
+
+def _bounds(day):
+    zone = timezone.get_current_timezone()
+    return (
+        datetime.combine(day, time.min, tzinfo=zone).astimezone(datetime_timezone.utc),
+        datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone).astimezone(datetime_timezone.utc),
+    )
+
+
+def _overlapping_rests(owner, start, end):
+    owned = _owned_rests(owner)
+    if owned is None:
+        return ()
+    return owned.filter(started_at__lt=end, ended_at__gt=start).order_by("started_at", "pk")
+
+
+@sensitive_variables()
+def rest_intersections(owner, day):
+    by_session = {}
+    for rest in _overlapping_rests(owner, *_bounds(day)):
+        starts, ends = by_session.setdefault(rest.session_id, ([], []))
+        if ends and rest.started_at <= ends[-1]:
+            ends[-1] = max(ends[-1], rest.ended_at)
+        else:
+            starts.append(rest.started_at)
+            ends.append(rest.ended_at)
+
+    def intersects(before, after):
+        if before.recorded_at >= after.recorded_at:
+            return False
+        for session in {before.session_id, after.session_id}:
+            starts, ends = by_session.get(session, ((), ()))
+            index = bisect_right(ends, before.recorded_at)
+            if index < len(starts) and starts[index] < after.recorded_at:
+                return True
+        return False
+
+    return intersects
+
+
+def _estimated_skipped(rest, start, end):
+    if rest.interval_s <= 0:
+        return None
+    interval = timedelta(seconds=rest.interval_s)
+    # First regular reading would be due one full interval after entering rest.
+    first = max(1, ceil((start - rest.started_at) / interval))
+    after_last = ceil((end - rest.started_at) / interval)
+    return max(0, after_last - first)
+
+
+@sensitive_variables()
+def day_rests(owner, day):
+    day_start, day_end = _bounds(day)
+    day_seconds = (day_end - day_start).total_seconds()
+    phases = []
+    for rest in _overlapping_rests(owner, day_start, day_end):
+        start = max(rest.started_at, day_start)
+        end = min(rest.ended_at, day_end)
+        if end <= start:
+            continue
+        duration = end - start
+        hours, remainder = divmod(int(duration.total_seconds()), 3600)
+        minutes, seconds = divmod(remainder, 60)
+        phases.append({
+            "start": timezone.localtime(start),
+            "end": timezone.localtime(end),
+            "duration": f"{hours:02}:{minutes:02}:{seconds:02}",
+            "offset_percent": (start - day_start).total_seconds() / day_seconds * 100,
+            "width_percent": duration.total_seconds() / day_seconds * 100,
+            "clipped": start != rest.started_at or end != rest.ended_at,
+            "reason": REASONS.get(rest.reason, "Unbekannt"),
+            "interval_s": rest.interval_s,
+            "skipped": _estimated_skipped(rest, start, end),
+            "battery_start": rest.battery_start,
+            "battery_end": rest.battery_end,
+            "battery_delta": (
+                rest.battery_end - rest.battery_start
+                if rest.battery_start is not None and rest.battery_end is not None else None
+            ),
+            "plugged_start": rest.plugged_start,
+            "plugged_end": rest.plugged_end,
+        })
+    return phases

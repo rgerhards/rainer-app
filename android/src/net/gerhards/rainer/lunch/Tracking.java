@@ -25,6 +25,7 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.text.DateFormat;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -36,12 +37,15 @@ public final class Tracking extends Service {
     private static final String OPEN_WINDOW = "net.gerhards.rainer.lunch.OPEN_DIARY_WINDOW";
     private static final String WAKE_SERVICE = "net.gerhards.rainer.lunch.WAKE_DIARY_SERVICE";
     private static final String STOP = "net.gerhards.rainer.lunch.STOP_DIARY";
-    private static final String DEADLINE = "tracking_until";
-    private static final String AUTOMATIC = "tracking_automatic";
+    private static final String MANUAL_END = "tracking_manual_until";
+    private static final String LEGACY_END = "tracking_until";
+    private static final String LEGACY_AUTOMATIC = "tracking_automatic";
     private static final String SKIP_WINDOW = "tracking_skip_window";
+    private static final String SKIP_DAY = "tracking_skip_day";
     private static final int NOTIFICATION_ID = 31;
-    static final int DEFAULT_INTERVAL = 5;
-    private static final long MINUTE = 60_000L;
+    static final int DEFAULT_INTERVAL_SECONDS = 150;
+    private static final long SECOND = 1000L;
+    private static final long WAKE_MIN_AGE = 60 * SECOND;
     private static final long FIX_TIMEOUT = 40_000L;
 
     private static Tracking instance;
@@ -54,11 +58,11 @@ public final class Tracking extends Service {
     private Runnable timeout;
     private PowerManager.WakeLock wakeLock;
     private Location best;
-    private Location previous;
+    private RestMonitor rest;
+    private String notificationText;
     private boolean running;
     private int accuracy;
     private int attemptIntervalSeconds;
-    private boolean lastStationary;
     private long sampleStarted;
 
     private static SharedPreferences settings(Context context) {
@@ -85,38 +89,65 @@ public final class Tracking extends Service {
                 && (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms());
     }
 
+    private static boolean active() {
+        return instance != null || starting;
+    }
+
     static long until(Context context) {
-        if (instance == null && !starting) return 0L;
-        long deadline = deadline(context);
-        return deadline > System.currentTimeMillis() ? deadline : 0L;
+        return active() ? deadline(context) : 0L;
+    }
+
+    static long manualUntil(Context context) {
+        return active() ? manualEnd(context) : 0L;
+    }
+
+    static long automaticUntil(Context context) {
+        return active() ? automaticEnd(context) : 0L;
+    }
+
+    private static long manualEnd(Context context) {
+        SharedPreferences preferences = settings(context);
+        long legacy = preferences.getBoolean(LEGACY_AUTOMATIC, false)
+                ? 0L : preferences.getLong(LEGACY_END, 0L);
+        long end = preferences.getLong(MANUAL_END, legacy);
+        return end > System.currentTimeMillis() ? end : 0L;
+    }
+
+    private static long automaticEnd(Context context) {
+        Window current = allowedWindow(context, ZonedDateTime.now());
+        return current == null ? 0L : current.end;
     }
 
     private static long deadline(Context context) {
-        return settings(context).getLong(DEADLINE, 0L);
+        return Math.max(manualEnd(context), automaticEnd(context));
     }
 
-    static boolean start(Context context, long untilEpochMs) {
-        return start(context, untilEpochMs, false);
-    }
-
-    private static boolean start(Context context, long end, boolean automatic) {
+    static boolean start(Context context, long end) {
         if (!ready(context) || end <= System.currentTimeMillis()) return false;
         SharedPreferences preferences = settings(context);
-        long previousEnd = deadline(context);
-        boolean previousAutomatic = preferences.getBoolean(AUTOMATIC, false);
-        preferences.edit().putLong(DEADLINE, end).putBoolean(AUTOMATIC, automatic).apply();
+        long previous = preferences.getLong(MANUAL_END, -1L);
+        long previousEnd = active() ? manualEnd(context) : 0L;
+        preferences.edit().putLong(MANUAL_END, Math.max(previousEnd, end)).apply();
+        if (requestStart(context)) return true;
+        SharedPreferences.Editor restore = preferences.edit();
+        if (previous == -1L) restore.remove(MANUAL_END);
+        else restore.putLong(MANUAL_END, previous);
+        restore.apply();
+        return false;
+    }
+
+    private static boolean requestStart(Context context) {
         if (instance != null && instance.running) {
-            instance.refresh();
+            instance.tick();
             return true;
         }
+        if (starting) return true;
         try {
             starting = true;
             context.startForegroundService(new Intent(context, Tracking.class));
             return true;
         } catch (IllegalStateException | SecurityException error) {
             starting = false;
-            preferences.edit().putLong(DEADLINE, previousEnd)
-                    .putBoolean(AUTOMATIC, previousAutomatic).apply();
             Log.w("LocationDiary", "Tracking could not start", error);
             return false;
         }
@@ -124,9 +155,16 @@ public final class Tracking extends Service {
 
     static void stop(Context context) {
         SharedPreferences preferences = settings(context);
-        Window current = currentWindow(preferences, ZonedDateTime.now());
+        ZonedDateTime now = ZonedDateTime.now();
+        Window current = currentWindow(preferences, now);
         if (current != null) {
-            preferences.edit().putLong(SKIP_WINDOW, current.start).apply();
+            SharedPreferences.Editor skip = preferences.edit();
+            if (preferences.getBoolean("all_day", false)) {
+                skip.putLong(SKIP_DAY, now.toLocalDate().toEpochDay());
+            } else {
+                skip.putLong(SKIP_WINDOW, current.start);
+            }
+            skip.apply();
         }
         clearSession(context);
         // A pending start must still be allowed to meet the foreground-service deadline.
@@ -135,45 +173,47 @@ public final class Tracking extends Service {
     }
 
     private static void clearSession(Context context) {
-        settings(context).edit().remove(DEADLINE).remove(AUTOMATIC).apply();
+        settings(context).edit().remove(MANUAL_END).remove(LEGACY_END).remove(LEGACY_AUTOMATIC).apply();
     }
 
     static void schedule(Context context) {
-        boolean allowed = canSchedule(context);
-        SharedPreferences preferences = settings(context);
-        Window current = currentWindow(preferences, ZonedDateTime.now());
-        if (until(context) != 0L && preferences.getBoolean(AUTOMATIC, false)) {
-            if (!allowed || current == null) {
-                clearSession(context);
-                if (instance != null) instance.endTracking();
-            } else {
-                preferences.edit().putLong(DEADLINE, current.end).apply();
-                if (instance != null && instance.running) instance.refresh();
-            }
-        }
         schedule(context, true);
+        if (instance != null) instance.tick();
+    }
+
+    static long nextStart(Context context) {
+        return nextStart(context, true);
+    }
+
+    private static long nextStart(Context context, boolean includeCurrent) {
+        SharedPreferences preferences = settings(context);
+        if (!preferences.getBoolean("window", false) || !canSchedule(context)) return 0L;
+
+        ZonedDateTime now = ZonedDateTime.now();
+        long epoch = now.toInstant().toEpochMilli();
+        if (includeCurrent && !active() && allowedWindow(context, now) != null) return epoch + SECOND;
+        for (int offset = 0; offset <= 7; offset++) {
+            Window candidate = window(preferences, now.toLocalDate().plusDays(offset), now.getZone());
+            if (candidate != null && candidate.start > epoch) return candidate.start;
+        }
+        return 0L;
+    }
+
+    private static Window allowedWindow(Context context, ZonedDateTime now) {
+        SharedPreferences preferences = settings(context);
+        Window current = currentWindow(preferences, now);
+        if (current == null || !canSchedule(context)) return null;
+        boolean skipped = preferences.getBoolean("all_day", false)
+                ? now.toLocalDate().toEpochDay() == preferences.getLong(SKIP_DAY, Long.MIN_VALUE)
+                : current.start == preferences.getLong(SKIP_WINDOW, 0L);
+        return skipped ? null : current;
     }
 
     private static void schedule(Context context, boolean includeCurrent) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         PendingIntent alarm = broadcast(context, OPEN_WINDOW);
         alarms.cancel(alarm);
-        SharedPreferences preferences = settings(context);
-        if (!preferences.getBoolean("window", false) || !canSchedule(context)) return;
-
-        ZonedDateTime now = ZonedDateTime.now();
-        long epoch = now.toInstant().toEpochMilli();
-        Window current = currentWindow(preferences, now);
-        long next = 0L;
-        if (includeCurrent && until(context) == 0L && current != null
-                && current.start != preferences.getLong(SKIP_WINDOW, 0L)) {
-            next = epoch + 1000L;
-        } else {
-            for (int offset = 0; offset <= 7 && next == 0L; offset++) {
-                Window candidate = window(preferences, now.toLocalDate().plusDays(offset), now.getZone());
-                if (candidate != null && candidate.start > epoch) next = candidate.start;
-            }
-        }
+        long next = nextStart(context, includeCurrent);
         if (next != 0L) {
             try {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm);
@@ -198,6 +238,11 @@ public final class Tracking extends Service {
     private static Window window(SharedPreferences settings, LocalDate date, ZoneId zone) {
         int days = settings.getInt("days", 127);
         if ((days & (1 << (date.getDayOfWeek().getValue() - 1))) == 0) return null;
+        if (settings.getBoolean("all_day", false)) {
+            long start = date.atStartOfDay(zone).toInstant().toEpochMilli();
+            long end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
+            return end > start ? new Window(start, end) : null;
+        }
         int from = settings.getInt("from", 8 * 60);
         int to = settings.getInt("to", 22 * 60);
         if (from < 0 || from >= 1440 || to < 0 || to >= 1440 || from == to) return null;
@@ -234,7 +279,8 @@ public final class Tracking extends Service {
         notifications.createNotificationChannel(new NotificationChannel(
                 CHANNEL, "Standorttagebuch", NotificationManager.IMPORTANCE_LOW));
         try {
-            startForeground(NOTIFICATION_ID, notification(end));
+            notificationText = statusText();
+            startForeground(NOTIFICATION_ID, notification(notificationText));
         } catch (IllegalStateException | SecurityException error) {
             Log.w("LocationDiary", "Location foreground service unavailable", error);
             clearSession(this);
@@ -251,19 +297,21 @@ public final class Tracking extends Service {
             instance = this;
             locations = getSystemService(LocationManager.class);
             Diary.begin(this);
+            rest = new RestMonitor(this, this::tick);
         }
+        schedule(this, false);
         tick();
         return START_STICKY;
     }
 
-    private Notification notification(long end) {
+    private Notification notification(String text) {
         Intent open = new Intent(this, DiaryActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent activity = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
-        String time = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(end));
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Standorttagebuch aktiv")
-                .setContentText("Zeichnet bis " + time + " Uhr auf")
+                .setContentTitle("Standorttagebuch")
+                .setContentText(text.replace("\n", " · "))
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentIntent(activity)
                 .setOngoing(true)
@@ -278,27 +326,70 @@ public final class Tracking extends Service {
         return builder.build();
     }
 
-    private void refresh() {
-        getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(deadline(this)));
-        tick();
+    private String statusText() {
+        long manual = manualEnd(this);
+        long auto = automaticEnd(this);
+        StringBuilder text = new StringBuilder();
+        if (manual != 0L) text.append("Manuell bis ").append(clock(manual));
+        if (auto != 0L) {
+            if (text.length() != 0) text.append('\n');
+            text.append("Automatik bis ").append(clock(auto));
+        }
+        if (text.length() == 0) return "Aufzeichnung beendet";
+        if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
+        if (listener != null) return text.append("\nStandortmessung läuft").toString();
+        long next = nextFix(this);
+        if (next != 0L) text.append("\nNächste Messung ca. ").append(clock(next));
+        return text.toString();
+    }
+
+    private static String clock(long epoch) {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate day = Instant.ofEpochMilli(epoch).atZone(zone).toLocalDate();
+        DateFormat format = day.equals(LocalDate.now(zone))
+                ? DateFormat.getTimeInstance(DateFormat.SHORT)
+                : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
+        return format.format(new Date(epoch));
+    }
+
+    private void updateNotification() {
+        String text = statusText();
+        if (!text.equals(notificationText)) {
+            notificationText = text;
+            getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(text));
+        }
     }
 
     static void samplingChanged() {
-        if (instance != null) instance.tick();
+        if (instance == null) return;
+        Tracking tracking = instance;
+        if (tracking.rest != null) tracking.rest.settingsChanged();
+        tracking.tick();
+    }
+
+    private boolean resting() {
+        return rest != null && rest.paused();
+    }
+
+    static long nextFix(Context context) {
+        if (instance == null || instance.resting()) return 0L;
+        long end = deadline(context);
+        long now = System.currentTimeMillis();
+        if (end <= now) return 0L;
+        long delay = instance.listener == null
+                ? Math.max(0L, instance.nextSample() - SystemClock.elapsedRealtime()) : 0L;
+        return now + delay < end ? now + delay : 0L;
     }
 
     private long nextSample() {
-        return sampleStarted == 0L ? 0L : sampleStarted + sampleInterval() * MINUTE;
+        return sampleStarted == 0L ? 0L : sampleStarted + intervalSeconds(this) * SECOND;
     }
 
-    private int sampleInterval() {
-        SharedPreferences preferences = settings(this);
-        int minutes = preferences.getInt("interval", DEFAULT_INTERVAL);
-        if (minutes != 1 && minutes != 2 && minutes != 5 && minutes != 10) {
-            minutes = DEFAULT_INTERVAL;
-        }
-        if (lastStationary && preferences.getBoolean("slow_when_stationary", false)) minutes = 15;
-        return minutes;
+    static int intervalSeconds(Context context) {
+        SharedPreferences preferences = settings(context);
+        int legacy = preferences.getInt("interval", 0);
+        int configured = preferences.getInt("interval_s", legacy * 60);
+        return configured >= 60 && configured <= 900 ? configured : DEFAULT_INTERVAL_SECONDS;
     }
 
     private void tick() {
@@ -307,19 +398,36 @@ public final class Tracking extends Service {
         if (remaining <= 0L || !ready(this)) {
             clearSession(this);
             endTracking();
+            schedule(this, false);
             return;
         }
-        if (listener == null && SystemClock.elapsedRealtime() >= nextSample()) {
+        boolean wake = rest != null && rest.consumeWake();
+        long elapsed = SystemClock.elapsedRealtime();
+        if (resting()) {
+            if (listener != null) completeSample("cancelled", null);
+        } else if (listener == null
+                && (elapsed >= nextSample() || (wake && elapsed - sampleStarted > WAKE_MIN_AGE))) {
             beginSample();
         }
-        if (running) armNextWake();
+        if (running) {
+            armNextWake();
+            updateNotification();
+        }
     }
 
     private void armNextWake() {
-        long remaining = Math.max(0L, deadline(this) - System.currentTimeMillis());
-        long delay = remaining;
+        long now = System.currentTimeMillis();
+        long manual = manualEnd(this);
+        long auto = automaticEnd(this);
+        long transition = Math.max(manual, auto);
+        if (manual != 0L && auto != 0L) transition = Math.min(manual, auto);
+        long nextWindow = nextStart(this, false);
+        if (nextWindow != 0L) transition = Math.min(transition, nextWindow);
+        long delay = Math.max(0L, transition - now);
         long elapsed = SystemClock.elapsedRealtime();
-        if (listener == null) delay = Math.min(delay, Math.max(0L, nextSample() - elapsed));
+        if (listener == null && !resting()) {
+            delay = Math.min(delay, Math.max(0L, nextSample() - elapsed));
+        }
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, delay);
         AlarmManager alarms = getSystemService(AlarmManager.class);
@@ -329,7 +437,7 @@ public final class Tracking extends Service {
 
     private void beginSample() {
         best = null;
-        attemptIntervalSeconds = sampleInterval() * 60;
+        attemptIntervalSeconds = intervalSeconds(this);
         accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         sampleStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
@@ -374,8 +482,6 @@ public final class Tracking extends Service {
     private void finishSample(String result) {
         long remaining = deadline(this) - System.currentTimeMillis();
         if (remaining > 0L && ready(this)) {
-            lastStationary = stationary();
-            previous = best;
             completeSample(result, best);
         } else {
             completeSample("cancelled", null);
@@ -387,13 +493,6 @@ public final class Tracking extends Service {
         long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
         releaseSample();
         Diary.record(this, fix, durationMs, result, attemptIntervalSeconds, accuracy);
-    }
-
-    private boolean stationary() {
-        if (best == null || previous == null) return false;
-        if (best.getAccuracy() > 50f || previous.getAccuracy() > 50f) return false;
-        if (best.hasSpeed() && best.getSpeed() > 0.8f) return false;
-        return best.distanceTo(previous) <= Math.max(30f, best.getAccuracy() + previous.getAccuracy());
     }
 
     private void releaseSample() {
@@ -424,9 +523,12 @@ public final class Tracking extends Service {
         handler.removeCallbacks(tick);
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));
         if (listener != null) completeSample("cancelled", null);
-        previous = null;
+        if (rest != null) {
+            rest.close();
+            rest = null;
+        }
+        notificationText = null;
         sampleStarted = 0L;
-        lastStationary = false;
         Diary.battery(this);
         Diary.flush(this);
     }
@@ -448,12 +550,7 @@ public final class Tracking extends Service {
             } else if (WAKE_SERVICE.equals(action)) {
                 if (instance != null) instance.tick();
             } else if (OPEN_WINDOW.equals(action)) {
-                SharedPreferences preferences = settings(context);
-                Window current = currentWindow(preferences, ZonedDateTime.now());
-                if (current != null && canSchedule(context) && until(context) == 0L
-                        && current.start != preferences.getLong(SKIP_WINDOW, 0L)) {
-                    start(context, current.end, true);
-                }
+                if (allowedWindow(context, ZonedDateTime.now()) != null) requestStart(context);
                 schedule(context, false);
             } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
                 if (until(context) == 0L) clearSession(context);
@@ -463,7 +560,6 @@ public final class Tracking extends Service {
                     || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)
                     || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
                 schedule(context);
-                if (instance != null && instance.running) instance.tick();
             }
         }
     }

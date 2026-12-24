@@ -135,3 +135,48 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+.timeline-rest-bar {
+  position: relative;
+  height: 0.75rem;
+  background: var(--line);
+  overflow: hidden;
+  border-radius: 0.25rem;
+}
+
+.timeline-rest-bar > span {
+  position: absolute;
+  inset-block: 0;
+  background: var(--accent-fill);
+  min-inline-size: 1px;
+}
+
+.timeline-rest-axis {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 0.75rem;
+}
+
+
+.timeline-waypoint-coordinates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+  max-width: 24rem;
+}
+
+.timeline-waypoint-coordinates input {
+  width: 100%;
+  min-width: 0;
+}
+
+.timeline-waypoint-edit {
+  margin-block: 0.25rem;
+}
+
+#timeline-waypoint-editor[hidden],
+.timeline-waypoint-edit[hidden],
+[data-waypoint-delete][hidden] {
+  display: none;
+}

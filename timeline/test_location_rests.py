@@ -1,0 +1,76 @@
+from datetime import date, datetime
+from unittest import skipUnless
+from uuid import uuid4
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+from .location_diary import diary_map
+from .location_rests import day_rests
+
+
+DAY = date(2026, 3, 29)
+
+
+@skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+class LocationRestDayTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = users.create_user(username="rest-owner")
+        cls.account = Account.objects.create(user=cls.owner)
+        cls.other = Account.objects.create(user=users.create_user(username="other-rest-owner"))
+
+    def rest(self, start, end, **fields):
+        defaults = {
+            "account": self.account, "rest_id": uuid4(), "session_id": uuid4(),
+            "started_at": datetime.fromisoformat(start), "ended_at": datetime.fromisoformat(end),
+            "sensor": "stationary_motion", "reason": "motion", "interval_s": 300,
+        }
+        return apps.get_model("lunch", "LocationRest").objects.create(**(defaults | fields))
+
+    def test_overnight_rest_uses_elapsed_time_on_dst_day_and_keeps_real_battery_endpoints(self):
+        self.rest("2026-03-28T22:55:00+00:00", "2026-03-29T01:06:00+00:00",
+                  battery_start=80, battery_end=79, plugged_start=False, plugged_end=True)
+        self.rest("2026-03-29T09:00:00+00:00", "2026-03-29T09:30:00+00:00", account=self.other)
+        self.rest("2026-03-28T22:50:00+00:00", "2026-03-28T23:00:00+00:00")
+        phases = day_rests(self.owner, DAY)
+        self.assertEqual(len(phases), 1)
+        phase = phases[0]
+        self.assertEqual(phase["duration"], "02:06:00")
+        self.assertEqual(phase["skipped"], 26)
+        self.assertAlmostEqual(phase["width_percent"], 2.1 / 23 * 100)
+        self.assertTrue(phase["clipped"])
+        self.assertEqual((phase["battery_start"], phase["battery_end"], phase["battery_delta"]), (80, 79, -1))
+        self.assertEqual((phase["plugged_start"], phase["plugged_end"]), (False, True))
+
+    def test_rest_breaks_short_route_link_and_does_not_add_a_point(self):
+        session = uuid4()
+        self.rest("2026-03-29T08:02:00+00:00", "2026-03-29T08:06:00+00:00", session_id=session)
+        for minute, missed in [(0, False), (7, False), (9, True)]:
+            apps.get_model("lunch", "LocationDiaryPoint").objects.create(
+                account=self.account, point_id=uuid4(), session_id=session, missed=missed,
+                recorded_at=datetime.fromisoformat(f"2026-03-29T08:{minute:02}:00+00:00"),
+                latitude=49, longitude=9,
+            )
+        geometry, _, source = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, [[[49, 9]], [[49, 9]], [[49, 9]]])
+        self.assertEqual([(gap["rest"], gap["connected"]) for gap in source["gaps"]],
+                         [(True, False), (False, True)])
+
+    def test_day_with_only_a_rest_is_available_by_default(self):
+        self.rest("2026-03-29T21:40:00+00:00", "2026-03-29T22:00:00+00:00", reason="stop")
+        self.rest("2026-03-30T10:00:00+00:00", "2026-03-30T12:00:00+00:00", account=self.other)
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        response = self.client.get(reverse("timeline:overview"))
+        self.assertEqual(response.context["day"], DAY)
+        self.assertEqual(response.context["map_segments"], [])
+        self.assertContains(response, 'id="ruhephasen"')
+        self.assertContains(response, "Aufzeichnung beendet")

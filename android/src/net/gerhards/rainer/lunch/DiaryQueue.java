@@ -63,6 +63,10 @@ final class DiaryQueue extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
+    void addRest(SecretKey key, JSONObject rest) throws Exception {
+        getWritableDatabase().insertOrThrow("pending",null,seal(key,"rests",rest));
+    }
+
     interface Sender { JSONArray send(JSONArray rows) throws Exception; }
 
     void drain(SecretKey key,String kind,Sender sender) throws Exception {

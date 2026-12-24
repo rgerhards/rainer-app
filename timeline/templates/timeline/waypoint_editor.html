@@ -1,0 +1,19 @@
+<form id="timeline-waypoint-editor" class="timeline-waypoint-editor" hidden
+      action="{% url 'timeline:waypoint_save' %}" method="post" data-delete-url="{% url 'timeline:waypoint_delete' %}">
+  {% csrf_token %}
+  <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
+  <h3>Manueller Wegpunkt</h3>
+  <p id="timeline-waypoint-interval"></p>
+  <p>Ziehe den Wegpunkt auf der Karte oder gib seine Koordinaten ein.</p>
+  <div class="timeline-waypoint-coordinates">
+    <label>Breitengrad <input type="number" name="latitude" step="any" min="-90" max="90" required inputmode="decimal"></label>
+    <label>Längengrad <input type="number" name="longitude" step="any" min="-180" max="180" required inputmode="decimal"></label>
+  </div>
+  <div class="timeline-map-actions">
+    <button class="button" type="submit">Wegpunkt speichern</button>
+    <button class="button secondary" type="button" data-waypoint-cancel>Abbrechen</button>
+    <button class="button secondary" type="button" data-waypoint-delete hidden>Wegpunkt entfernen</button>
+  </div>
+  <p id="timeline-waypoint-error" role="alert"></p>
+</form>
+<p id="timeline-waypoint-status" role="status" hidden></p>

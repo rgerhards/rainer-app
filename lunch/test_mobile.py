@@ -17,7 +17,7 @@ from PIL import Image
 
 from accounts.models import Account
 
-from .models import Dish, LocationDiaryPoint, LocationMeasurement, LunchEntry, MobileDevice, MobileWrite
+from .models import Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite
 
 
 TODAY = date(2026, 12, 12)
@@ -112,6 +112,97 @@ class MobileLunchTests(TestCase):
             "target_m": 20,
             **overrides,
         }
+
+    def _rest(self, **overrides):
+        return {
+            "id": str(uuid4()),
+            "session": str(uuid4()),
+            "start": 1_767_225_600_123,
+            "end": 1_767_225_720_123,
+            "before": str(uuid4()),
+            "after": str(uuid4()),
+            "battery_start": 99,
+            "battery_end": 98,
+            "plugged_start": False,
+            "plugged_end": True,
+            "sensor": "stationary_motion",
+            "reason": "motion",
+            "interval_s": 120,
+            **overrides,
+        }
+
+    def test_rest_upload_is_idempotent_per_account_before_points_arrive(self):
+        token = self._pair()
+        another_device = self._pair()
+        another_account = self._pair(self._sign_in(self.other))
+        before, after = self._diary_point(), self._diary_point()
+        phase = self._rest(before=before["id"], after=after["id"])
+        payload = {"rests": [phase, phase]}
+        expected = {"rest_ids": [phase["id"]]}
+        response = self._post("rests", payload, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), expected)
+        self.assertEqual(self._post("rests", payload, another_device).json(), expected)
+        changed = {"rests": [{**phase, "battery_end": 97}]}
+        self.assertEqual(self._post("rests", changed, another_device).json(), expected)
+        self.assertEqual(self._post("rests", changed, another_account).json(), expected)
+        saved = LocationRest.objects.get(account=self.owner)
+        self.assertEqual(saved.session_id, UUID(phase["session"]))
+        self.assertEqual(saved.started_at, datetime(2026, 1, 1, microsecond=123_000, tzinfo=UTC))
+        self.assertEqual(saved.ended_at - saved.started_at, timedelta(minutes=2))
+        self.assertEqual((saved.before_id, saved.after_id), (UUID(before["id"]), UUID(after["id"])))
+        self.assertEqual((saved.battery_start, saved.battery_end), (99, 98))
+        self.assertEqual((saved.plugged_start, saved.plugged_end), (False, True))
+        self.assertEqual(saved.sensor, "stationary_motion")
+        self.assertEqual(saved.reason, "motion")
+        self.assertEqual(saved.interval_s, 120)
+        self.assertEqual(LocationRest.objects.get(account=self.other).battery_end, 97)
+        self.assertFalse(LocationDiaryPoint.objects.exists())
+        self.assertEqual(self._post("diary", {"diary": [before, after]}, token).json(), {
+            "diary_ids": [before["id"], after["id"]],
+        })
+
+    def test_rests_accept_a_full_batch_of_phases_with_unavailable_telemetry(self):
+        token = self._pair()
+        phases = [
+            self._rest(
+                before=None, after=None, battery_start=None, battery_end=None,
+                plugged_start=None, plugged_end=None, reason="stop",
+            )
+            for _ in range(100)
+        ]
+        response = self._post("rests", {"rests": phases}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"rest_ids": [phase["id"] for phase in phases]})
+        self.assertEqual(LocationRest.objects.filter(
+            account=self.owner, before_id=None, after_id=None, battery_start=None, battery_end=None,
+            plugged_start=None, plugged_end=None, reason=LocationRest.Reason.STOP,
+        ).count(), 100)
+
+    def test_rests_reject_invalid_or_incomplete_phases_without_partial_writes(self):
+        token = self._pair()
+        phase = self._rest()
+        invalid = [
+            {"id": None}, {"session": None}, {"start": False}, {"end": None}, {"end": phase["start"] - 1},
+            {"before": ""}, {"after": 20}, {"battery_start": -1}, {"battery_end": True}, {"battery_end": 101},
+            {"plugged_start": 0}, {"plugged_end": "true"}, {"sensor": "gps"}, {"reason": "unknown"},
+            {"interval_s": 0}, {"interval_s": 1.5}, {"interval_s": 2**31}, {"extra": 0},
+        ]
+        for field in invalid:
+            with self.subTest(field=field):
+                payload = {"rests": [phase, self._rest(**field)]}
+                self.assertEqual(self._post("rests", payload, token).status_code, 400)
+        self.assertEqual(self._post("rests", {"rests": [phase] * 101}, token).status_code, 400)
+        self.assertFalse(LocationRest.objects.exists())
+
+    def test_rest_upload_requires_current_device_token(self):
+        payload = {"rests": [self._rest()]}
+        self.assertEqual(self._post("rests", payload).status_code, 401)
+        token = self._pair()
+        self.browser.post(reverse("lunch:mobile_revoke", args=[MobileDevice.objects.get().pk]), secure=True)
+        self.assertEqual(self._post("rests", payload, token).status_code, 401)
+        self.assertFalse(LocationRest.objects.exists())
 
     def test_measurement_replay_is_account_scoped_and_can_precede_diary_upload(self):
         token = self._pair()

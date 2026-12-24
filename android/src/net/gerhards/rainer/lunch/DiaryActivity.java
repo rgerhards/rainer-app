@@ -15,9 +15,11 @@ import java.time.format.DateTimeFormatter;
 import org.json.*;
 
 public final class DiaryActivity extends Activity {
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.GERMANY);
+    private static final int[] INTERVAL_SECONDS = {60, 120, 150, 300, 600};
     private SharedPreferences prefs;
     private LinearLayout body;
-    private TextView status, charge, network;
+    private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
     private Button start, stop, window;
     private final Handler timer = new Handler(Looper.getMainLooper());
@@ -42,11 +44,15 @@ public final class DiaryActivity extends Activity {
     }
 
     private Button action(String title, Runnable run) {
+        return button(title, v -> run.run());
+    }
+
+    private Button button(String title, View.OnClickListener run) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText(title);
         b.setTextColor(GREEN);
-        b.setOnClickListener(v -> run.run());
+        b.setOnClickListener(run);
         body.addView(b);
         return b;
     }
@@ -68,14 +74,15 @@ public final class DiaryActivity extends Activity {
         });
         setContentView(root);
         label("Standort & Akku",29);
-        action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
-        action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
-        status = label("",16);
+        recording = label("",16);
         start = action("",this::duration);
         stop = action("Aufzeichnung beenden",()->{
             Tracking.stop(this);
             refresh();
         });
+        action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
+        action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
+        status = label("",16);
         label("Die App speichert Standorte, Messdauer, Akkustand und Stromanschluss verschlüsselt in der Warteschlange und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
         label("Telefonakku",22);
         charge = label("",16);
@@ -115,22 +122,50 @@ public final class DiaryActivity extends Activity {
         body.addView(hourly);
         label("Bei Rückkehr ins Heimnetz oder ins VPN wird ein Abgleich angestoßen. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         label("Messungen",22);
-        choice("Messintervall", "interval", new int[]{1, 2, 5, 10}, " min", Tracking.DEFAULT_INTERVAL);
-        CheckBox slow = new CheckBox(this);
-        slow.setText("Bei erkanntem Stillstand alle 15 Minuten messen");
-        slow.setTextColor(INK);
-        slow.setMinHeight(dp(48));
-        slow.setChecked(prefs.getBoolean("slow_when_stationary", false));
-        slow.setOnCheckedChangeListener((view, checked) -> {
-            prefs.edit().putBoolean("slow_when_stationary", checked).apply();
+        label("Messintervall für manuelle und automatische Aufzeichnungen",16);
+        button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
+        CheckBox rest = new CheckBox(this);
+        rest.setText("GPS bei erkannter Ruhe pausieren");
+        rest.setTextColor(INK);
+        rest.setMinHeight(dp(48));
+        rest.setEnabled(RestMonitor.supported(this));
+        rest.setChecked(prefs.getBoolean("rest_enabled", true));
+        rest.setOnCheckedChangeListener((view, checked) -> {
+            prefs.edit().putBoolean("rest_enabled", checked).apply();
             Tracking.samplingChanged();
+            refresh();
         });
-        body.addView(slow);
+        body.addView(rest);
+        restAvailability = label("",14);
         label("Kurze Besuche zwischen zwei Messungen können fehlen. Android kann Messungen verzögern.",14);
         choice("Zielgenauigkeit", "accuracy", new int[]{10,20,30}," m",20);
         label("Automatik",22);
         window = action("",this::configure);
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+    }
+
+    private static String intervalLabel(int seconds) {
+        return seconds % 60 == 0 ? seconds / 60 + " min"
+                : String.format(Locale.GERMANY, "%.1f min", seconds / 60d);
+    }
+
+    private void chooseInterval(Button button) {
+        String[] items = new String[INTERVAL_SECONDS.length];
+        int current = Tracking.intervalSeconds(this);
+        int selected = -1;
+        for (int i = 0; i < INTERVAL_SECONDS.length; i++) {
+            items[i] = intervalLabel(INTERVAL_SECONDS[i]);
+            if (INTERVAL_SECONDS[i] == current) selected = i;
+        }
+        new AlertDialog.Builder(this).setTitle("Messintervall")
+            .setSingleChoiceItems(items, selected, (dialog, index) -> {
+                int seconds = INTERVAL_SECONDS[index];
+                prefs.edit().putInt("interval_s", seconds).apply();
+                Tracking.samplingChanged();
+                button.setText(intervalLabel(seconds));
+                dialog.dismiss();
+                refresh();
+            }).setNegativeButton("Abbrechen", null).show();
     }
 
     private void choice(String title, String key, int[] values, String unit, int fallback) {
@@ -163,35 +198,81 @@ public final class DiaryActivity extends Activity {
         super.onPause();
     }
 
-    private String clock(long millis) {
-        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (prefs.getBoolean("window",false)) Tracking.schedule(this);
+        refresh();
+    }
+
+    private static String clock(long millis) {
+        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(CLOCK);
     }
     private String hm(int m) { return String.format(Locale.GERMANY,"%02d:%02d",m/60,m%60); }
 
+    static String recordingStatus(Context context) {
+        long now = System.currentTimeMillis();
+        long manual = Tracking.manualUntil(context);
+        long automatic = Tracking.automaticUntil(context);
+        long end = Math.max(manual, automatic);
+        boolean scheduled = Diary.prefs(context).getBoolean("window", false);
+        boolean blocked = scheduled && !Tracking.canSchedule(context);
+        long nextStart = scheduled && !blocked ? Tracking.nextStart(context) : 0L;
+        StringBuilder text = new StringBuilder();
+        if (end > now) {
+            text.append("Aufzeichnung aktiv · lautlos");
+            if (manual > now) text.append("\nManuell bis ").append(clock(manual));
+            if (automatic > now) text.append("\nAutomatisch bis ").append(clock(automatic));
+            long resting = RestMonitor.since(context);
+            long nextFix = Tracking.nextFix(context);
+            if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
+            else if (nextFix > 0) text.append("\nNächste Messung · ")
+                    .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
+            else text.append("\nKeine weitere Messung bis zum Ende vorgesehen");
+        } else if (nextStart > 0) {
+            text.append("Aufzeichnung geplant");
+        } else if (!blocked) {
+            text.append("Aufzeichnung aus");
+        }
+        if (blocked) {
+            if (text.length() > 0) text.append('\n');
+            text.append("Automatik blockiert · Berechtigungen prüfen");
+        }
+        if (nextStart > 0) text.append("\nNächster automatischer Start · ").append(clock(nextStart));
+        return text.toString();
+    }
+
     private void refresh() {
         long end = Tracking.until(this);
+        recording.setText(recordingStatus(this));
         Store store = new Store(this);
-        String info = end>0 ? "Aktiv bis "+clock(end) : "Aufzeichnung aus";
+        StringJoiner info = new StringJoiner("\n");
         long fix = prefs.getLong("fix",0);
-        if (fix>0) info+="\nLetzter Standort "+clock(fix)+" · ±"+Math.round(prefs.getFloat("radius",0))+" m";
-        if (prefs.getBoolean("miss",false)) info+="\nZuletzt kein frischer Standort";
-        if (prefs.contains("error")) info+="\n"+prefs.getString("error","");
+        if (fix>0) info.add("Letzter Standort "+clock(fix)+" · ±"+Math.round(prefs.getFloat("radius",0))+" m");
+        if (prefs.getBoolean("miss",false)) info.add("Zuletzt kein frischer Standort");
+        if (prefs.contains("error")) info.add(prefs.getString("error",""));
         int count=store.queued();
-        if (prefs.contains("durationMs")) info+=String.format(Locale.GERMANY,
-            "\nLetzter Ortungsversuch · %.2f s",prefs.getLong("durationMs",0)/1000d);
+        if (prefs.contains("durationMs")) info.add(String.format(Locale.GERMANY,
+            "Letzter Ortungsversuch · %.2f s",prefs.getLong("durationMs",0)/1000d));
         int logs=store.measurements();
-        info+="\nNur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte");
-        info+="\n"+logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend";
-        if (!store.paired()) info+=" · noch nicht gekoppelt";
-        status.setText(info);
+        int rests=store.rests();
+        info.add("Nur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte"));
+        info.add(logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend");
+        info.add(rests+(rests==1?" Ruhephase":" Ruhephasen")+" ausstehend");
+        if (!store.paired()) info.add("Noch nicht gekoppelt");
+        status.setText(info.toString());
         network.setText("Heimnetz · "+prefs.getString("home","noch nicht gewählt")+"\n"+
             (store.paired()?store.status():"Noch nicht gekoppelt"));
-        start.setText(end>0?"Verlängern":"Aufzeichnung starten");
+        start.setText(Tracking.manualUntil(this)>0?"Manuell verlängern":"Manuell starten");
         stop.setVisibility(end>0?View.VISIBLE:View.GONE);
+        String period = prefs.getBoolean("all_day",false) ? "Ganztägig"
+                : hm(prefs.getInt("from",480))+" – "+hm(prefs.getInt("to",1320));
         window.setText(!prefs.getBoolean("window",false)?"Zeitfenster einrichten":
-            hm(prefs.getInt("from",480))+" – "+hm(prefs.getInt("to",1320))+
-            (Tracking.canSchedule(this)?" · ändern":" · Rechte fehlen"));
+            period+(Tracking.canSchedule(this)?" · ändern":" · blockiert"));
+        String sensorStatus = RestMonitor.sensorStatus(this);
+        if (!RestMonitor.supported(this) || RestMonitor.failed(this)) {
+            sensorStatus += "\nSensor nicht verfügbar · normales Intervall";
+        }
+        restAvailability.setText(sensorStatus);
         chart.load();
     }
 
@@ -222,10 +303,10 @@ public final class DiaryActivity extends Activity {
     private void duration() {
         if (!permissions()) return;
         int[] hours = {1,2,4,8,12};
-        new AlertDialog.Builder(this).setTitle(Tracking.until(this)>0?"Verlängern um":"Aufzeichnen für")
+        new AlertDialog.Builder(this).setTitle(Tracking.manualUntil(this)>0?"Verlängern um":"Aufzeichnen für")
             .setItems(new String[]{"1 Stunde","2 Stunden","4 Stunden","8 Stunden","12 Stunden"},
             (dialog,index)->{
-                long base = Math.max(Tracking.until(this),System.currentTimeMillis());
+                long base = Math.max(Tracking.manualUntil(this),System.currentTimeMillis());
                 if (!Tracking.start(this,base+hours[index]*3600000L)) toast("Start nicht möglich.");
                 refresh();
             }).show();
@@ -236,17 +317,28 @@ public final class DiaryActivity extends Activity {
         int[] mask = {prefs.getInt("days",127)};
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
+        CheckBox allDay = new CheckBox(this);
+        allDay.setText("Ganztägig");
+        allDay.setMinHeight(dp(48));
+        allDay.setChecked(prefs.getBoolean("all_day",false));
+        form.addView(allDay);
+        Button[] timeButtons = new Button[2];
         for (int i=0;i<2;i++) {
             int k=i;
             Button b = new Button(this);
+            timeButtons[i] = b;
             String prefix = i==0?"Von ":"Bis ";
             b.setText(prefix+hm(limits[k]));
+            b.setEnabled(!allDay.isChecked());
             b.setOnClickListener(v->new TimePickerDialog(this,(picker,h,m)->{
                 limits[k]=h*60+m;
                 b.setText(prefix+hm(limits[k]));
             },limits[k]/60,limits[k]%60,true).show());
             form.addView(b);
         }
+        allDay.setOnCheckedChangeListener((view, checked) -> {
+            for (Button button : timeButtons) button.setEnabled(!checked);
+        });
         String[] days={"Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"};
         for (int i=0;i<7;i++) {
             int bit=1<<i;
@@ -265,24 +357,28 @@ public final class DiaryActivity extends Activity {
                 refresh();
             }).setNegativeButton("Abbrechen",null).setPositiveButton("Aktivieren",null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if (mask[0]==0 || limits[0]==limits[1]) { toast("Tage und Zeitraum wählen."); return; }
+            if (mask[0]==0 || (!allDay.isChecked() && limits[0]==limits[1])) {
+                toast("Tage und Zeitraum wählen.");
+                return;
+            }
+            SharedPreferences.Editor change = prefs.edit().putInt("days",mask[0])
+                .putBoolean("all_day",allDay.isChecked()).putBoolean("window",true);
+            if (!allDay.isChecked()) change.putInt("from",limits[0]).putInt("to",limits[1]);
+            change.apply();
+            Tracking.schedule(this);
+            dialog.dismiss();
+            refresh();
             if (!permissions()) return;
             if (Build.VERSION.SDK_INT>=29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)!=0) {
-                toast("Für automatische Starts Standort „Immer zulassen“ wählen. Danach erneut aktivieren.");
+                toast("Für automatische Starts Standort „Immer zulassen“ wählen.");
                 if (Build.VERSION.SDK_INT==29) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION},12);
                 else settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                 return;
             }
             if (!Tracking.canSchedule(this) && Build.VERSION.SDK_INT>=31) {
-                toast("Für automatische Starts Alarme erlauben. Danach erneut aktivieren.");
+                toast("Für automatische Starts Alarme erlauben.");
                 settings(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
-                return;
             }
-            prefs.edit().putInt("days",mask[0]).putInt("from",limits[0]).putInt("to",limits[1])
-                .putBoolean("window",true).apply();
-            Tracking.schedule(this);
-            dialog.dismiss();
-            refresh();
         });
     }
 

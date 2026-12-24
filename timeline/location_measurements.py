@@ -50,11 +50,16 @@ def day_measurements(owner, day, page_number):
 
     periodic = Q(mode="periodic")
     live = Q(mode="live")
+    periodic_timeout = periodic & Q(result="timeout")
+    timeout_with_point = periodic_timeout & Q(point_id__isnull=False)
     summary = rows.aggregate(
         count=Count("pk"),
         periodic_count=Count("pk", filter=periodic),
         periodic_average_ms=Avg("duration_ms", filter=periodic),
-        periodic_timeouts=Count("pk", filter=periodic & Q(result="timeout")),
+        periodic_timeouts=Count("pk", filter=periodic_timeout),
+        periodic_timeouts_with_point=Count("pk", filter=timeout_with_point),
+        periodic_timeouts_without_point=Count("pk", filter=periodic_timeout & Q(point_id__isnull=True)),
+        periodic_timeout_accuracy=Avg("accuracy", filter=timeout_with_point),
         live_count=Count("pk", filter=live),
         live_first_fixes=Count("pk", filter=live & Q(result="first_fix")),
         live_fix_intervals=Count("pk", filter=live & Q(result="fix")),
@@ -75,5 +80,7 @@ def day_measurements(owner, day, page_number):
     for row in page:
         row.duration_s = Decimal(row.duration_ms) / 1000
         row.result_label = RESULT_LABELS.get(row.result, row.result)
+        if row.result == "timeout":
+            row.result_label = "Zeitlimit · Punkt gespeichert" if row.point_id else "Zeitlimit · ohne Position"
         row.duration_label = LIVE_DURATION_LABELS.get(row.result, "Dauer") if row.mode == "live" else "Messdauer"
     return {"summary": summary, "page": page}

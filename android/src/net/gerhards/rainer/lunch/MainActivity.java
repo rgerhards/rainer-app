@@ -17,6 +17,8 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
@@ -65,6 +67,13 @@ public class MainActivity extends Activity {
 
     private final ExecutorService networkWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService photoWorker = Executors.newSingleThreadExecutor();
+    private final Handler diaryStatusTimer = new Handler(Looper.getMainLooper());
+    private final Runnable updateDiaryStatus = new Runnable() {
+        @Override public void run() {
+            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this));
+            diaryStatusTimer.postDelayed(this, 5_000L);
+        }
+    };
     private final ConnectivityManager.NetworkCallback connectivity =
             new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network network) {
@@ -83,6 +92,7 @@ public class MainActivity extends Activity {
     private ConnectivityManager connections;
     private LinearLayout home;
     private LinearLayout status;
+    private TextView diaryStatus;
     private LinearLayout dateChips;
     private LinearLayout featured;
     private LinearLayout history;
@@ -157,6 +167,12 @@ public class MainActivity extends Activity {
             today = current;
         }
         renderHome();
+        updateDiaryStatus.run();
+    }
+
+    @Override protected void onPause() {
+        diaryStatusTimer.removeCallbacks(updateDiaryStatus);
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -228,6 +244,8 @@ public class MainActivity extends Activity {
         status = vertical();
         add(home, status, 15);
         add(home, button("Standort & Akku", false, v -> startActivity(new Intent(this, DiaryActivity.class))), 12);
+        diaryStatus = text("", 15, MUTED, false);
+        add(home, diaryStatus, 5);
         add(home, text("Tag auswählen", 18, INK, true), 23);
         dateScroll = new HorizontalScrollView(this);
         dateScroll.setHorizontalScrollBarEnabled(false);
