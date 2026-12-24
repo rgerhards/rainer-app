@@ -438,7 +438,8 @@ public final class DiaryActivity extends Activity {
             long resting = RestMonitor.since(context);
             long nextFix = Tracking.nextFix(context);
             String place = WifiStay.label();
-            if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
+            if (Tracking.dozing()) text.append("\nAndroid Doze · GPS pausiert");
+            else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
             else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
             else if (nextFix > 0) text.append("\nNächste Messung · ")
                     .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));

@@ -2,6 +2,12 @@
 
 Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migration 0012 und für die Tageskarte das Modul Zeitachse erforderlich.
 
+## Android Doze
+
+Während einer laufenden Aufzeichnung pausiert die App die periodische Ortung, sobald Android Doze meldet. Ab Android 13 zählen auch gemeldete leichte Ruhephasen. Die App beendet eine laufende periodische Abfrage und gibt ihre CPU-Sperre frei. Nur Zeitfenster und Aufzeichnungsgrenzen dürfen im Ruhezustand wecken. GPS live bleibt separat.
+
+Beim Ende der Einschränkung prüft die App, ob eine Messung fällig ist oder der letzte Standort mindestens eine Minute alt ist. Eine aktive WLAN- oder Sensorpause hat weiterhin Vorrang. Ein im Schlaf erkannter WLAN-Austritt wird beim Aufwachen nachgemessen. Android kann während eines Wartungsfensters kurz den aktiven Zustand melden. Das Tagebuch zeigt die beobachteten Phasen mit Akkustand separat, auch innerhalb eines WLAN-Aufenthalts. Eine unterbrochene Aufzeichnung belegt keine weitere Schlafdauer.
+
 ## WLAN-Aufenthalte
 
 Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Position. Sie muss im Radius liegen und die gemeldete Unsicherheit darf höchstens 100 m und höchstens den Radius betragen. Bei mehreren passenden Orten zählt der nächstgelegene. Nur ein bestätigtes Heimnetz oder eine VPN-Verbindung ermöglicht die Synchronisation. Weitere Orte wie eine Ferienwohnung pausieren lediglich die Messungen.
