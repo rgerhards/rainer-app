@@ -15,7 +15,11 @@
 {% block content %}
 <header class="page-heading">
   <h1>Zeitachse</h1>
-  <a class="button secondary" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
+  {% url 'lunch:mobile_manage' as android_app_url %}
+  <nav class="page-actions" aria-label="Zeitachse">
+    {% if android_app_url %}<a class="button secondary" href="{{ android_app_url }}">Android-App</a>{% endif %}
+    <a class="button secondary" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
+  </nav>
 </header>
 
 <section class="card timeline-day" aria-labelledby="timeline-day-heading">
@@ -38,8 +42,8 @@
       <button class="button secondary" type="submit">Monat öffnen</button>
     </form>
   </div>
-  {% if measurements.summary.count %}
-    <p><a class="button secondary" href="#messungen">Messdauer &amp; Akku</a></p>
+  {% if has_measurements_page %}
+    <p><a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a></p>
   {% endif %}
   {% if rest_phases %}
     <p><a class="button secondary" href="#ruhephasen">{% if has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
@@ -99,9 +103,6 @@
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
 {% if rest_phases %}
-  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays only %}
-{% endif %}
-{% if measurements %}
-  {% include "timeline/measurements.html" with measurements=measurements day=day only %}
+  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases only %}
 {% endif %}
 {% endblock %}

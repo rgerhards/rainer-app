@@ -15,6 +15,7 @@ REASONS = {
     "interrupted": "Aufzeichnung unterbrochen",
     "disconnected": "WLAN verlassen",
     "changed": "WLAN-Ort geändert",
+    "awake": "Android hat Doze beendet",
 }
 
 
@@ -79,6 +80,14 @@ def rest_intersections(owner, day):
     return intersects, departures
 
 
+def has_day_rests(owner, day):
+    owned = _owned_rests(owner)
+    if owned is None:
+        return False
+    start, end = _bounds(day)
+    return owned.filter(started_at__lt=end, ended_at__gt=start).exists()
+
+
 def _estimated_skipped(rest, start, end):
     if rest.interval_s <= 0:
         return None
@@ -87,6 +96,33 @@ def _estimated_skipped(rest, start, end):
     first = max(1, ceil((start - rest.started_at) / interval))
     after_last = ceil((end - rest.started_at) / interval)
     return max(0, after_last - first)
+
+
+def _rest_periods_without_doze(rests):
+    periods = {}
+    # The input is ordered by start time. Merge all intervals for each recording.
+    for rest in rests:
+        if rest.sensor == "doze":
+            continue
+        starts, ends = periods.setdefault((rest.account_id, rest.session_id), ([], []))
+        if ends and rest.started_at <= ends[-1]:
+            ends[-1] = max(ends[-1], rest.ended_at)
+        else:
+            starts.append(rest.started_at)
+            ends.append(rest.ended_at)
+    return periods
+
+
+def _skipped_for_display(rest, start, end, other_periods):
+    skipped = _estimated_skipped(rest, start, end)
+    if rest.sensor != "doze" or skipped is None:
+        return skipped
+    starts, ends = other_periods.get((rest.account_id, rest.session_id), ((), ()))
+    index = bisect_right(ends, start)
+    while index < len(starts) and starts[index] < end:
+        skipped -= _estimated_skipped(rest, max(start, starts[index]), min(end, ends[index]))
+        index += 1
+    return skipped
 
 
 @sensitive_variables()
@@ -107,6 +143,7 @@ def day_rests(owner, day):
     phases = []
     rests = list(_overlapping_rests(owner, day_start, day_end))
     departures = _departure_points(rests, owner)
+    other_periods = _rest_periods_without_doze(rests)
     for rest in rests:
         start = max(rest.started_at, day_start)
         end = min(rest.ended_at, day_end)
@@ -119,6 +156,7 @@ def day_rests(owner, day):
         departure = departures.get((rest.account_id, rest.after_id)) if end == rest.ended_at else None
         phases.append({
             "wifi": wifi,
+            "doze": rest.sensor == "doze",
             "place": rest.place,
             "starts_here": start == rest.started_at,
             "ends_here": end == rest.ended_at,
@@ -133,7 +171,7 @@ def day_rests(owner, day):
             "clipped": start != rest.started_at or end != rest.ended_at,
             "reason": REASONS.get(rest.reason, "Unbekannt"),
             "interval_s": rest.interval_s,
-            "skipped": _estimated_skipped(rest, start, end),
+            "skipped": _skipped_for_display(rest, start, end, other_periods),
             "battery_start": rest.battery_start,
             "battery_end": rest.battery_end,
             "battery_delta": (

@@ -27,7 +27,7 @@ final class RestMonitor {
     private Sensor armed;
     private boolean unavailable, wake;
     private long qualifyAt, started;
-    private JSONObject draft;
+    private JSONObject draft, dozeDraft;
     private String wifi="";
 
     static String wifiLabel() { return current==null?"":current.wifi; }
@@ -71,12 +71,20 @@ final class RestMonitor {
         SensorManager manager=c.getSystemService(SensorManager.class);
         if (sensor==null && manager!=null && !manager.getSensorList(type).isEmpty())
             return "vorhanden · kein Wecksensor";
-        return sensor==null?"nicht vorhanden":"vorhanden · ungeeignet";
+        return sensor==null?"von Android nicht gemeldet":"vorhanden · ungeeignet";
     }
 
     static String sensorStatus(Context c) {
-        return "Stillstand · "+describe(c,Sensor.TYPE_STATIONARY_DETECT)
-            +"\nBewegung · "+describe(c,Sensor.TYPE_MOTION_DETECT);
+        return "Stillstand (Stationary Detect) · "+describe(c,Sensor.TYPE_STATIONARY_DETECT)
+            +"\nBewegung (Motion Detect) · "+describe(c,Sensor.TYPE_MOTION_DETECT);
+    }
+
+    static String alternatives(Context c) {
+        SensorManager manager=c.getSystemService(SensorManager.class);
+        boolean accelerometer=manager!=null && !manager.getSensorList(Sensor.TYPE_ACCELEROMETER).isEmpty();
+        return "Weitere Sensoren (nur Anzeige)\nBeschleunigungsmesser · "
+            +(accelerometer?"vorhanden":"von Android nicht gemeldet")
+            +"\nDeutliche Bewegung (Significant Motion) · "+describe(c,Sensor.TYPE_SIGNIFICANT_MOTION);
     }
 
     static boolean supported(Context c) {
@@ -177,24 +185,44 @@ final class RestMonitor {
         Diary.battery(c);
     }
 
-    private void startRest(String place) {
+    private JSONObject newPhase(String sensor) throws Exception {
         SharedPreferences p=Diary.prefs(context);
+        JSONObject row=new JSONObject().put("id",UUID.randomUUID().toString())
+            .put("session",p.getString("recording",null)).put("start",System.currentTimeMillis())
+            .put("before",p.contains("last_point")?p.getString("last_point",null):JSONObject.NULL)
+            .put("after",JSONObject.NULL).put("sensor",sensor)
+            .put("interval_s",Tracking.intervalSeconds(context));
+        power(context,row,"start");
+        return row;
+    }
+
+    // Doze can start and end inside another pause. Never replace its draft.
+    void doze(boolean idle, String endReason) {
+        try {
+            if (idle && dozeDraft==null) {
+                dozeDraft=newPhase("doze");
+                new Store(context).saveRest(dozeDraft,false);
+            } else if (!idle && dozeDraft!=null) {
+                dozeDraft.put("end",Math.max(dozeDraft.getLong("start"),System.currentTimeMillis()))
+                    .put("reason",endReason);
+                power(context,dozeDraft,"end");
+                new Store(context).saveRest(dozeDraft,true);
+                dozeDraft=null;
+            }
+        } catch (Exception failure) { failedWrite(context); }
+    }
+
+    private void startRest(String place) {
         try {
             Store store=new Store(context);
             // A second quiet interval may start before another usable position arrives.
             JSONObject prior=store.restDraft();
             if (prior!=null && prior.has("end")) store.saveRest(prior,true);
-            long now=System.currentTimeMillis();
-            JSONObject row=new JSONObject().put("id",UUID.randomUUID().toString())
-                .put("session",p.getString("recording",null)).put("start",now)
-                .put("before",p.contains("last_point")?p.getString("last_point",null):JSONObject.NULL)
-                .put("after",JSONObject.NULL).put("sensor","stationary_motion")
-                .put("interval_s",Tracking.intervalSeconds(context));
-            if (place!=null) row.put("sensor","wifi").put("place",place);
-            power(context,row,"start");
+            JSONObject row=newPhase(place==null?"stationary_motion":"wifi");
+            if (place!=null) row.put("place",place);
             store.saveRest(row,false);
             draft=row;
-            started=now;
+            started=row.getLong("start");
         } catch (Exception failure) {
             failedWrite(context);
             unavailable=true;
@@ -228,9 +256,14 @@ final class RestMonitor {
     }
 
     static void recover(Context c) {
+        recover(c,false);
+        recover(c,true);
+    }
+
+    private static void recover(Context c, boolean doze) {
         try {
             Store store=new Store(c);
-            JSONObject pending=store.restDraft();
+            JSONObject pending=store.restDraft(doze);
             if (pending==null) return;
             if (!pending.has("end")) {
                 // There is no evidence for how long the device remained still after a crash.
@@ -244,6 +277,7 @@ final class RestMonitor {
     void close() {
         disarm();
         finish("stop");
+        doze(false,"stop");
         recover(context);
         current=null;
     }

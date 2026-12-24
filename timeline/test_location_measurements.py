@@ -4,7 +4,9 @@ from uuid import uuid4
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from accounts.models import Account
@@ -29,7 +31,7 @@ class LocationMeasurementDayTests(TestCase):
         session = self.client.session
         session["account_epoch"] = self.account.epoch
         session.save()
-        self.url = reverse("timeline:overview")
+        self.url = reverse("timeline:measurements")
 
     def measurement(self, recorded_at, **fields):
         defaults = {
@@ -64,7 +66,7 @@ class LocationMeasurementDayTests(TestCase):
         self.assertEqual(summary["last_battery"], 0)
         self.assertEqual(summary["plugged_count"], 1)
         self.assertEqual(summary["unplugged_count"], 1)
-        self.assertContains(response, 'href="#messungen"')
+        self.assertContains(response, f'href="{reverse("timeline:overview")}?tag={DAY.isoformat()}"')
         self.assertContains(response, "Zeit bis zum ersten Fix")
         self.assertContains(response, "Seit letzter Live-Messung")
         self.assertContains(response, "Restzeit bis zum Ende")
@@ -83,18 +85,32 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "Zeitlimit · Punkt gespeichert", count=2)
         self.assertContains(response, "Zeitlimit · ohne Position", count=1)
 
-    def test_measurement_only_day_defaults_for_current_account_and_empty_day_is_explained(self):
+    def test_day_overview_never_reads_measurements(self):
+        self.measurement(START)
+        overview_url = reverse("timeline:overview")
+        for params in ({}, {"tag": DAY.isoformat()}):
+            with self.subTest(params=params), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(overview_url, params)
+                self.assertEqual(response.status_code, 200)
+                day = response.context["day"].isoformat()
+                self.assertContains(response, f'href="{self.url}?tag={day}"')
+                self.assertNotContains(response, 'id="messungen"')
+                self.assertFalse(any("lunch_locationmeasurement" in query["sql"] for query in queries))
+
+    def test_measurement_only_days_remain_accessible_and_empty_day_is_explained(self):
         self.measurement(END)
-        self.measurement(END + timedelta(days=1), account=self.other)
-        response = self.client.get(self.url)
-        self.assertEqual(response.context["day"], date(2026, 3, 30))
-        self.assertEqual(response.context["map_segments"], [])
+        response = self.client.get(self.url, {"tag": "2026-03-30"})
         self.assertContains(response, 'id="messungen"')
         self.assertContains(response, "Für diesen Tag wurden keine Akkustände")
 
         response = self.client.get(self.url, {"tag": DAY.isoformat()})
         self.assertContains(response, "Für diesen Tag liegen keine Messdaten")
-        self.assertNotContains(response, 'href="#messungen"')
+
+    def test_invalid_or_missing_day_returns_not_found_without_reading_measurements(self):
+        for params in ({}, {"tag": "9999-12-31"}, {"tag": "broken"}):
+            with self.subTest(params=params), CaptureQueriesContext(connection) as queries:
+                self.assertEqual(self.client.get(self.url, params).status_code, 404)
+                self.assertFalse(any("lunch_locationmeasurement" in query["sql"] for query in queries))
 
     def test_pagination_keeps_the_date_and_summary_covers_the_entire_day(self):
         for index in range(51):

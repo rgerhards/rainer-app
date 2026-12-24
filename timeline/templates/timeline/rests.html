@@ -1,6 +1,7 @@
 <section class="card" id="ruhephasen" aria-labelledby="rest-heading">
   <h2 id="rest-heading">Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %}</h2>
-  <p>In Ruhephasen pausieren die Standortmessungen nach einem Signal des Bewegungssensors.
+  <p>In Ruhephasen pausieren die periodischen Standortmessungen.
+    {% if has_doze_phases %}Android Doze ist der Leerlaufmodus des Geräts. Bei überlappenden Phasen zählt die Schätzung für Doze nur Zeiten außerhalb anderer Pausen derselben Aufzeichnung.{% endif %}
     {% if has_wifi_stays %}Bei WLAN-Aufenthalten wurde der gespeicherte Ort bei der Ankunft bestätigt. Die Messungen pausieren, solange der WLAN-Aufenthalt andauert.{% endif %}
   </p>
   <div class="timeline-rest-chart" hidden aria-hidden="true">
@@ -14,7 +15,7 @@
   <ol class="timeline-measurement-list" role="list">
     {% for phase in rest_phases %}
       <li>
-        <strong>{% if phase.wifi %}WLAN{% if phase.place %} · {{ phase.place }}{% endif %} · {% endif %}<time datetime="{{ phase.start|date:'c' }}">{{ phase.start|date:"H:i:s T" }}</time> – <time datetime="{{ phase.end|date:'c' }}">{{ phase.end|date:"H:i:s T" }}</time></strong>
+        <strong>{% if phase.wifi %}WLAN{% if phase.place %} · {{ phase.place }}{% endif %} · {% elif phase.doze %}Android Doze · {% endif %}<time datetime="{{ phase.start|date:'c' }}">{{ phase.start|date:"H:i:s T" }}</time> – <time datetime="{{ phase.end|date:'c' }}">{{ phase.end|date:"H:i:s T" }}</time></strong>
         {% if phase.clipped %}<span> · Ausschnitt des gewählten Tages</span>{% endif %}
         <dl class="timeline-measurement-fields">
           <div><dt>Dauer</dt><dd>{{ phase.duration }}</dd></div>
@@ -31,7 +32,7 @@
               </dd></div>
             {% endif %}
           {% else %}
-            <div><dt>Grund für das Ende</dt><dd>{{ phase.reason }}</dd></div>
+            <div><dt>Grund für das Ende</dt><dd>{% if phase.ends_here %}{{ phase.reason }}{% else %}Ruhephase setzt sich nach Mitternacht fort{% endif %}</dd></div>
           {% endif %}
           <div>
             <dt>Ausgelassene Messungen (geschätzt)</dt>

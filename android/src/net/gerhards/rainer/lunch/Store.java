@@ -211,9 +211,12 @@ final class Store {
 
     int rests() { return DiaryQueue.get(context).count("rests"); }
 
-    JSONObject restDraft() throws JSONException {
+    JSONObject restDraft() throws JSONException { return restDraft(false); }
+
+    JSONObject restDraft(boolean doze) throws JSONException {
+        String field=doze?"dozeDraft":"restDraft";
         synchronized (LOCK) {
-            return state.has("restDraft") ? copy(state.getJSONObject("restDraft")) : null;
+            return state.has(field) ? copy(state.getJSONObject(field)) : null;
         }
     }
 
@@ -222,8 +225,9 @@ final class Store {
             // A retry after a process interruption is safe: the server deduplicates by ID.
             if (complete) DiaryQueue.get(context).addRest(key(),draft);
             JSONObject next=copy(state);
-            if (complete) next.remove("restDraft");
-            else next.put("restDraft",draft);
+            String field="doze".equals(draft.getString("sensor"))?"dozeDraft":"restDraft";
+            if (complete) next.remove(field);
+            else next.put(field,draft);
             commit(next);
         }
     }

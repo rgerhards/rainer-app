@@ -1,6 +1,12 @@
 # Standorttagebuch auf Android
 
-Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen zuerst die Koordinaten ergänzen. Die App verwendet die vorhandene Gerätekopplung von Mittagessen. Für den Server sind die Lunch-Migration 0012 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migration 0012 und für die Tageskarte das Modul Zeitachse erforderlich.
+
+## Android Doze
+
+Während einer laufenden Aufzeichnung pausiert die App die periodische Ortung, sobald Android Doze meldet. Ab Android 13 zählen auch gemeldete leichte Ruhephasen. Die App beendet eine laufende periodische Abfrage und gibt ihre CPU-Sperre frei. Nur Zeitfenster und Aufzeichnungsgrenzen dürfen im Ruhezustand wecken. GPS live bleibt separat.
+
+Beim Ende der Einschränkung prüft die App, ob eine Messung fällig ist oder der letzte Standort mindestens eine Minute alt ist. Eine aktive WLAN- oder Sensorpause hat weiterhin Vorrang. Ein im Schlaf erkannter WLAN-Austritt wird beim Aufwachen nachgemessen. Android kann während eines Wartungsfensters kurz den aktiven Zustand melden. Das Tagebuch zeigt die beobachteten Phasen mit Akkustand separat, auch innerhalb eines WLAN-Aufenthalts. Eine unterbrochene Aufzeichnung belegt keine weitere Schlafdauer.
 
 ## WLAN-Aufenthalte
 
@@ -28,7 +34,7 @@ Die Tageskarte zeigt die Spur chronologisch. Der Schieberegler und die Pfeile ge
 
 ## Messdauer und Akku ab Version 0.3.0
 
-Unter „Zeitachse“ den Tag wählen und „Messdauer & Akku“ öffnen. Erst der Abgleich überträgt die Messprotokolle. Alte Standortpunkte enthalten keine nachträglich rekonstruierbaren Messwerte. Für den Server ist die Migration lunch 0010 erforderlich.
+Unter „Zeitachse“ den Tag wählen und „Messdauer & Akku“ öffnen. Erst diese eigene Seite fragt die Messprotokolle und ihre Statistik ab. „Zur Tageskarte“ führt zum ausgewählten Tag zurück. Erst der Abgleich überträgt die Messprotokolle. Alte Standortpunkte enthalten keine nachträglich rekonstruierbaren Messwerte. Für den Server ist die Migration lunch 0010 erforderlich.
 
 - Die App protokolliert am Ende jedes Ortungsversuchs Zeitpunkt, Dauer in Millisekunden, Akkustand in Prozent, externen Stromanschluss, Intervall, Zielgenauigkeit, Ergebnis und gegebenenfalls gemeldete Genauigkeit sowie Punkt-ID. Fehlende Akkudaten bleiben leer.
 - Im normalen Betrieb zählt die Zeit vom Start der Standortabfrage bis zum Ergebnis, Zeitlimit, fehlenden Anbieter oder Abbruch. Nach Erreichen des Zeitlimits kann es trotzdem einen weniger genauen Punkt geben.

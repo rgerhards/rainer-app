@@ -39,6 +39,17 @@ class LocationDiaryMapTests(TestCase):
         session["account_epoch"] = self.account.epoch
         session.save()
 
+    def test_empty_day_links_to_android_app_from_the_page_header(self):
+        self.sign_in()
+
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+
+        self.assertFalse(response.context["map_segments"])
+        android_app_url = reverse("lunch:mobile_manage")
+        self.assertContains(
+            response, f'<a class="button secondary" href="{android_app_url}">Android-App</a>', html=True,
+        )
+
     def test_map_splits_route_and_keeps_saved_samples(self):
         self.sample("2026-03-29T10:00:00+02:00", accuracy=5)
         self.sample("2026-03-29T10:05:00+02:00", latitude=49.0001)

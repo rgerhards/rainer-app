@@ -10,6 +10,7 @@ import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -63,6 +64,30 @@ public final class Tracking extends Service {
     private boolean running;
     private int accuracy;
     private boolean departing;
+    private boolean idle;
+    private final BroadcastReceiver idleChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { tick(); }
+    };
+
+    static boolean dozing() { return instance != null && instance.idle; }
+
+    private boolean deviceIdle() {
+        PowerManager power = getSystemService(PowerManager.class);
+        return power.isDeviceIdleMode() || (Build.VERSION.SDK_INT >= 33 && power.isDeviceLightIdleMode());
+    }
+
+    private boolean updateIdle() {
+        boolean nowIdle = deviceIdle();
+        if (idle == nowIdle) return false;
+        idle = nowIdle;
+        if (idle && listener != null) {
+            boolean retryDeparture = departing && best == null;
+            completeSample("cancelled", best);
+            departing = retryDeparture;
+        }
+        rest.doze(idle, "awake");
+        return !idle;
+    }
 
     static void wifiChanged(boolean edited, boolean known) {
         Tracking t=instance;
@@ -310,6 +335,13 @@ public final class Tracking extends Service {
             locations = getSystemService(LocationManager.class);
             Diary.begin(this);
             rest = new RestMonitor(this, this::tick);
+            IntentFilter filter = new IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                filter.addAction(PowerManager.ACTION_DEVICE_LIGHT_IDLE_MODE_CHANGED);
+                registerReceiver(idleChanges, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(idleChanges, filter);
+            }
             WifiStay.watch(this);
         }
         schedule(this, false);
@@ -349,6 +381,7 @@ public final class Tracking extends Service {
             text.append("Automatik bis ").append(clock(auto));
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
+        if (idle) return text.append("\nAndroid Doze · GPS pausiert").toString();
         if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
         if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
         if (listener != null) return text.append("\nStandortmessung läuft").toString();
@@ -382,7 +415,7 @@ public final class Tracking extends Service {
     }
 
     private boolean resting() {
-        return listener == null && rest != null && rest.paused();
+        return idle || (listener == null && rest != null && rest.paused());
     }
 
     static long nextFix(Context context) {
@@ -415,10 +448,14 @@ public final class Tracking extends Service {
             schedule(this, false);
             return;
         }
-        boolean wake = rest != null && rest.consumeWake();
+        boolean resumed = updateIdle();
+        boolean wake = rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
+        long lastFix = settings(this).getLong("fix", 0L);
+        boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
         if (listener == null && !resting()
-                && (elapsed >= nextSample() || (wake && elapsed - sampleStarted > WAKE_MIN_AGE))) {
+                && (departing || elapsed >= nextSample() || (resumed && stale)
+                    || (wake && elapsed - sampleStarted > WAKE_MIN_AGE))) {
             beginSample();
         }
         if (running) {
@@ -437,14 +474,20 @@ public final class Tracking extends Service {
         if (nextWindow != 0L) transition = Math.min(transition, nextWindow);
         long delay = Math.max(0L, transition - now);
         long elapsed = SystemClock.elapsedRealtime();
-        if (listener == null && !resting()) {
-            delay = Math.min(delay, Math.max(0L, nextSample() - elapsed));
-        }
+        long sampleDelay = listener == null && !resting()
+                ? Math.max(0L, nextSample() - elapsed) : Long.MAX_VALUE;
+        boolean boundary = delay <= sampleDelay;
+        delay = Math.min(delay, sampleDelay);
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, delay);
         AlarmManager alarms = getSystemService(AlarmManager.class);
-        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                elapsed + delay, broadcast(this, WAKE_SERVICE));
+        PendingIntent alarm = broadcast(this, WAKE_SERVICE);
+        // Replacing the same pending intent removes any previous sampling alarm.
+        if (boundary) {
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsed + delay, alarm);
+        } else {
+            alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsed + delay, alarm);
+        }
     }
 
     private void beginSample() {
@@ -547,6 +590,8 @@ public final class Tracking extends Service {
     private void cleanUp() {
         if (!running) return;
         running = false;
+        unregisterReceiver(idleChanges);
+        idle = false;
         instance = null;
         handler.removeCallbacks(tick);
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));

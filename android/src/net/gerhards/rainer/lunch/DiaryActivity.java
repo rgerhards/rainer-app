@@ -24,7 +24,7 @@ public final class DiaryActivity extends Activity {
     private LinearLayout body;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
-    private Button start, stop, window, verifyHome;
+    private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
     private static final int GREEN = 0xff195742, INK = 0xff20372f, AMBER = 0xffa3550b;
@@ -95,6 +95,7 @@ public final class DiaryActivity extends Activity {
         label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
         label("Synchronisation",22);
         network = label("",15);
+        completeHome = action("Heimnetz-Koordinaten ergänzen", () -> editWifiPlace(null, true));
         action("Jetzt synchronisieren",()->{
             if (!new Store(this).paired()) { toast("Bitte zuerst auf der Startseite koppeln."); return; }
             SyncJob.requestNow(this);
@@ -139,15 +140,19 @@ public final class DiaryActivity extends Activity {
 
     private void chooseWifiPlace() {
         List<WifiPlaces.Place> places = WifiPlaces.list(this);
-        String[] options = new String[places.size()+1];
+        boolean incomplete = incompleteHome();
+        String[] options = new String[places.size() + (incomplete ? 2 : 1)];
         for (int i = 0; i < places.size(); i++) {
             WifiPlaces.Place place = places.get(i);
             options[i] = place.name + " · " + WifiPlaces.displaySsid(place.ssid)
                 + (place.home ? " · Heimnetz" : "");
         }
-        options[places.size()] = "WLAN-Ort hinzufügen";
+        if (incomplete) options[places.size()] = "Heimnetz-Koordinaten ergänzen · "
+                + WifiPlaces.displaySsid(prefs.getString("home", null));
+        options[options.length - 1] = "WLAN-Ort hinzufügen";
         new AlertDialog.Builder(this).setTitle("WLAN-Orte")
-            .setItems(options, (dialog, index) -> editWifiPlace(index == places.size() ? null : places.get(index)))
+            .setItems(options, (dialog, index) -> editWifiPlace(
+                index < places.size() ? places.get(index) : null, incomplete && index == places.size()))
             .setNegativeButton("Schließen", null).show();
     }
 
@@ -165,8 +170,12 @@ public final class DiaryActivity extends Activity {
         return field;
     }
 
-    private void editWifiPlace(WifiPlaces.Place place) {
-        String legacy = WifiPlaces.home(this) == null ? prefs.getString("home", null) : null;
+    private boolean incompleteHome() {
+        return prefs.contains("home") && WifiPlaces.home(this) == null;
+    }
+
+    private void editWifiPlace(WifiPlaces.Place place, boolean completing) {
+        String legacy = completing ? prefs.getString("home", null) : null;
         String originalSsid = place == null ? legacy : place.ssid;
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
@@ -174,7 +183,7 @@ public final class DiaryActivity extends Activity {
         int plain = InputType.TYPE_CLASS_TEXT;
         int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
             | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        EditText name = placeField(form, "Bezeichnung im Tagebuch (wird synchronisiert)", place == null ? "" : place.name, plain);
+        EditText name = placeField(form, "Bezeichnung im Tagebuch (wird synchronisiert)", completing ? "Zuhause" : place == null ? "" : place.name, plain);
         EditText ssid = placeField(form, "WLAN-Name (SSID)", WifiPlaces.displaySsid(originalSsid), plain);
         String[] selectedSsid = {originalSsid};
         Button useWifi = new Button(this);
@@ -204,12 +213,13 @@ public final class DiaryActivity extends Activity {
             Integer.toString(place == null ? WifiPlaces.DEFAULT_RADIUS : place.radius), InputType.TYPE_CLASS_NUMBER);
         CheckBox home = new CheckBox(this);
         home.setText("Als Heimnetz für die Synchronisation verwenden");
-        home.setChecked(place == null ? legacy != null : place.home);
+        home.setChecked(completing || (place != null && place.home));
+        home.setEnabled(!completing);
         form.addView(home);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
-            .setTitle(place == null ? "WLAN-Ort hinzufügen" : "WLAN-Ort bearbeiten")
+            .setTitle(completing ? "Heimnetz-Koordinaten ergänzen" : place == null ? "WLAN-Ort hinzufügen" : "WLAN-Ort bearbeiten")
             .setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
         if (place != null) builder.setNeutralButton("Entfernen", null);
         AlertDialog dialog = builder.create();
@@ -262,7 +272,7 @@ public final class DiaryActivity extends Activity {
     }
 
     private void wifiPlacesChanged() {
-        prefs.edit().remove("home").apply();
+        if (WifiPlaces.home(this) != null) prefs.edit().remove("home").apply();
         WifiStay.changed(this);
         refresh();
     }
@@ -428,7 +438,8 @@ public final class DiaryActivity extends Activity {
             long resting = RestMonitor.since(context);
             long nextFix = Tracking.nextFix(context);
             String place = WifiStay.label();
-            if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
+            if (Tracking.dozing()) text.append("\nAndroid Doze · GPS pausiert");
+            else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
             else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
             else if (nextFix > 0) text.append("\nNächste Messung · ")
                     .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
@@ -467,10 +478,11 @@ public final class DiaryActivity extends Activity {
         status.setText(info.toString());
         WifiPlaces.Place home = WifiPlaces.home(this);
         String homeLabel = home == null
-            ? (prefs.contains("home") ? "Koordinaten ergänzen" : "noch nicht eingerichtet")
+            ? (prefs.contains("home") ? WifiPlaces.displaySsid(prefs.getString("home", null)) + " · Koordinaten fehlen" : "noch nicht eingerichtet")
             : home.name + " · " + WifiPlaces.displaySsid(home.ssid);
         network.setText("Heimnetz · " + homeLabel + "\n" +
             (store.paired() ? store.status() : "Noch nicht gekoppelt"));
+        completeHome.setVisibility(home == null && prefs.contains("home") ? View.VISIBLE : View.GONE);
         verifyHome.setVisibility(home == null ? View.GONE : View.VISIBLE);
         start.setText(Tracking.manualUntil(this)>0?"Manuell verlängern":"Manuell starten");
         stop.setVisibility(end>0?View.VISIBLE:View.GONE);
@@ -482,9 +494,9 @@ public final class DiaryActivity extends Activity {
         if (RestMonitor.failed(this)) {
             sensorStatus += "\nRuheerkennung nicht aktiv · normales Intervall";
         } else if (!RestMonitor.supported(this)) {
-            sensorStatus += "\nSensor nicht verfügbar · normales Intervall";
+            sensorStatus += "\nNormales Messintervall. Die WLAN-Pause funktioniert unabhängig davon.";
         }
-        restAvailability.setText(sensorStatus);
+        restAvailability.setText(sensorStatus + "\n\n" + RestMonitor.alternatives(this));
         chart.load();
     }
 
