@@ -120,6 +120,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
     data.set("before", target.gap.before);
     data.set("after", target.gap.after);
     saving = true;
+    announce("");
     error.textContent = "";
     for (const control of [lat, lon, submit, remove, cancel]) control.disabled = true;
     marker.dragging.disable();
@@ -127,7 +128,18 @@ window.enableTimelineWaypoints = (map, gaps) => {
       const response = await fetch(deleting ? form.dataset.deleteUrl : form.action, {
         method: "POST", body: data, headers: {Accept: "application/json"},
       });
-      if (!response.ok) throw new Error("Unsuccessful waypoint request");
+      if (response.redirected || response.status === 401 || response.status === 403) {
+        error.textContent = "Die Sitzung oder die Formularfreigabe ist abgelaufen. Kopiere die Koordinaten und lade die Seite neu.";
+        return;
+      }
+      if (!response.ok) {
+        const messages = {
+          400: "Bitte prüfe die Koordinaten und das Datum.",
+          404: "Die Messlücke ist nicht mehr verfügbar. Kopiere die Koordinaten und lade den Tag neu.",
+        };
+        error.textContent = messages[response.status] || "Speichern fehlgeschlagen (HTTP " + response.status + "). Bitte erneut versuchen.";
+        return;
+      }
       const result = await response.json();
       target.gap.waypoint = deleting ? null : result;
       close();

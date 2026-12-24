@@ -50,7 +50,7 @@
     </ul>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
-    {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day only %}{% endif %}
+    {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}

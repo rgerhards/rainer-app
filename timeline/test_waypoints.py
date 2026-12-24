@@ -1,5 +1,6 @@
 from datetime import date, datetime, timezone
 from unittest import skipUnless
+import re
 import uuid
 
 from django.apps import apps
@@ -94,6 +95,27 @@ class DiaryWaypointTests(TestCase):
         self.after.save(update_fields=["session_id"])
         response = self.client.post(url, self.payload())
         self.assertEqual(response.status_code, 404)
+        self.assertFalse(DiaryWaypoint.objects.exists())
+
+    def test_rendered_editor_can_save_move_and_delete_with_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        session = client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        page = client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()}, secure=True)
+        editor = page.content.decode().split('id="timeline-waypoint-editor"', 1)[1].split("</form>", 1)[0]
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', editor)
+        self.assertIsNotNone(token)
+        data = self.payload(csrfmiddlewaretoken=token.group(1))
+        headers = {"secure": True, "HTTP_ORIGIN": "https://testserver"}
+        for latitude in ("49.0005", "49.0008"):
+            data["latitude"] = latitude
+            response = client.post(reverse("timeline:waypoint_save"), data, **headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(DiaryWaypoint.objects.get(owner=self.owner).latitude, float(latitude))
+        response = client.post(reverse("timeline:waypoint_delete"), data, **headers)
+        self.assertEqual(response.status_code, 200)
         self.assertFalse(DiaryWaypoint.objects.exists())
 
     def test_post_requires_login_and_csrf(self):
