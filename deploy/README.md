@@ -54,6 +54,14 @@ vorab erzeugen. Die Ausgabe enthält nur Anzahlen.
 docker compose run --rm -T app python manage.py refresh_vacation_world_map BENUTZER
 ```
 
+### Aufgaben und Erinnerungen aktivieren
+
+Bei explizitem `APP_MODULES` die bestehende Liste um `tasks` ergänzen.
+Die Android-Kopplung verwendet zusätzlich `lunch`. Die Migration
+`tasks.0001_initial` legt zwei Tabellen an. Für die Aktivierung den
+[Modulwechsel](../docs/aufgaben.md#einführung-und-nächste-iteration)
+und [Releaseablauf](RELEASE.md) beachten.
+
 ### Outdooractive-Tracks importieren
 
 Für den Produktivbetrieb `tracks` zur bestehenden Liste in `APP_MODULES` hinzufügen und darauf achten, dass auch `vacations` enthalten ist. Anschließend die Migrationen anwenden. Das Importkommando prüft ein Verzeichnis oder ein unkomprimiertes TAR mit `manifest.json` und allen `<id>.gpx` direkt auf der obersten Ebene. Das JSON enthält `count` und eine Liste `tracks` mit `id`, `sha256`, `bytes` und `trackpoints` pro Datei.

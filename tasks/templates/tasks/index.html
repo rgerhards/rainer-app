@@ -26,8 +26,8 @@
   </form>
 
   <nav class="segmented" aria-label="Aufgabenlisten">
-    {% for key, label, href in sections %}
-      <a href="{{ href }}"{% if key == section %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% for key, label, href, count in sections %}
+      <a href="{{ href }}"{% if key == section %} aria-current="page"{% endif %}>{{ label }}{% if count %} ({{ count }}){% endif %}</a>
     {% endfor %}
   </nav>
 

@@ -145,7 +145,9 @@ public final class RemindersActivity extends Activity {
         for (JSONObject item : rows) {
             String label = item.optString("title");
             LinearLayout card = style.card(items,label);
-            style.add(card,style.text(DATE.format(Instant.ofEpochSecond(item.optLong("at"))),
+            long at = item.optLong("at");
+            String date = DATE.format(Instant.ofEpochSecond(at));
+            style.add(card,style.text(at > Reminders.now() ? "Geplant für "+date : date,
                     15,AppStyle.MUTED,false),4);
             String pending = Reminders.pendingAction(state,item);
             if (!pending.isEmpty()) {

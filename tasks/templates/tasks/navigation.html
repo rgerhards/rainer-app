@@ -1,4 +1,4 @@
 <nav class="segmented" aria-label="Aufgaben und Benachrichtigungen">
   <a href="{% url 'tasks:index' %}"{% if request.resolver_match.url_name == "index" %} aria-current="page"{% endif %}>Aufgaben</a>
-  <a href="{% url 'tasks:inbox' %}"{% if request.resolver_match.url_name == "inbox" %} aria-current="page"{% endif %}>Posteingang</a>
+  <a href="{% url 'tasks:inbox' %}"{% if request.resolver_match.url_name == "inbox" %} aria-current="page"{% endif %}>Posteingang{% if unread %} ({{ unread }} ungelesen){% endif %}</a>
 </nav>

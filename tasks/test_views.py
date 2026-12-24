@@ -27,6 +27,17 @@ class TaskViewsTests(TestCase):
     def section_url(self, section):
         return f"{self.index_url}?liste={section}"
 
+    def test_today_surfaces_pending_work_without_counting_other_accounts_or_future_messages(self):
+        Task.objects.create(owner=self.owner, title="Eingang")
+        Task.objects.create(owner=self.owner, title="Frist", due=timezone.localdate() - timedelta(days=1))
+        Task.objects.create(owner=self.other, title="Privat")
+        services.notify(self.owner, "Heute")
+        services.notify(self.owner, "Später", at=timezone.now() + timedelta(days=1))
+        services.notify(self.other, "Fremd")
+        response = self.client.get(self.index_url, secure=True)
+        for label in ("Eingang (1)", "Überfällig (1)", "Posteingang (1 ungelesen)"):
+            self.assertContains(response, label)
+
     def test_quick_entry_and_edit(self):
         response = self.client.post(self.index_url, {"title": "Bücher holen"}, secure=True)
         self.assertRedirects(response, self.section_url("capture"))

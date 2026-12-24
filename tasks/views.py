@@ -89,10 +89,18 @@ def index(request):
     rows = _tasks_for_section(request.user, section, today)
     page = Paginator(rows, 30).get_page(request.GET.get("seite"))
     label, empty = LISTS[section]
+    counts = {
+        key: page.paginator.count if key == section else _tasks_for_section(request.user, key, today).count()
+        for key in ("capture", "overdue", "today")
+    }
+    now = timezone.now()
     return render(request, "tasks/index.html", {
         "form": form,
         "page": page,
-        "sections": [(key, title, _list_url(key)) for key, (title, _) in LISTS.items()],
+        "unread": services.active_notifications(request.user, now=now).filter(
+            at__lte=now, read_at__isnull=True
+        ).count(),
+        "sections": [(key, title, _list_url(key), counts.get(key)) for key, (title, _) in LISTS.items()],
         "section": section,
         "section_name": label,
         "empty": empty,
