@@ -5,7 +5,10 @@ from django.db import models
 from django.views.decorators.debug import sensitive_variables
 
 
-class Vaccination(models.Model):
+class PrivateHealthEntry(models.Model):
+    class Meta:
+        abstract = True
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     encrypted_payload = models.BinaryField()
 
@@ -26,6 +29,14 @@ class Vaccination(models.Model):
         if not isinstance(details, dict) or not all(isinstance(value, str) for value in details.values()):
             raise HealthError(GoogleHealthConnection.Error.CONFIG)
         return details
+
+
+class Vaccination(PrivateHealthEntry):
+    pass
+
+
+class JournalEntry(PrivateHealthEntry):
+    pass
 
 
 class GoogleHealthConnection(models.Model):

@@ -10,6 +10,7 @@
     <h1>Gesundheit</h1>
   </div>
   <div class="page-actions">
+    <a class="button secondary" href="{% url 'health:journal' %}">Gesundheitstagebuch</a>
     <a class="button secondary" href="{% url 'health:vaccinations' %}">Impfungen</a>
     {% if connection %}
       <form method="post" action="{% url 'health:sync' %}">
