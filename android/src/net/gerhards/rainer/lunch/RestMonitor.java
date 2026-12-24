@@ -4,6 +4,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.location.Location;
+import android.os.PowerManager;
 import android.hardware.SensorManager;
 import android.hardware.TriggerEvent;
 import android.hardware.TriggerEventListener;
@@ -25,6 +29,10 @@ final class RestMonitor {
     private final Runnable tick;
     private TriggerEventListener listener;
     private Sensor armed;
+    private final QuietEvidence evidence=new QuietEvidence();
+    private Location previous;
+    private Probe probe;
+    private final boolean fallback;
     private boolean unavailable, wake;
     private long qualifyAt, started;
     private JSONObject draft, dozeDraft;
@@ -51,6 +59,7 @@ final class RestMonitor {
         context=c.getApplicationContext();
         sensors=context.getSystemService(SensorManager.class);
         this.tick=tick;
+        fallback=usesAlternative(context);
         current=this;
         settingsChanged();
     }
@@ -82,14 +91,22 @@ final class RestMonitor {
     static String alternatives(Context c) {
         SensorManager manager=c.getSystemService(SensorManager.class);
         boolean accelerometer=manager!=null && !manager.getSensorList(Sensor.TYPE_ACCELEROMETER).isEmpty();
-        return "Weitere Sensoren (nur Anzeige)\nBeschleunigungsmesser · "
+        return "Weitere Sensoren\nBeschleunigungsmesser · "
             +(accelerometer?"vorhanden":"von Android nicht gemeldet")
             +"\nDeutliche Bewegung (Significant Motion) · "+describe(c,Sensor.TYPE_SIGNIFICANT_MOTION);
     }
 
-    static boolean supported(Context c) {
+    private static boolean dedicated(Context c) {
         return usable(find(c,Sensor.TYPE_STATIONARY_DETECT)) && usable(find(c,Sensor.TYPE_MOTION_DETECT));
     }
+    static boolean usesAlternative(Context c) {
+        SensorManager manager=c.getSystemService(SensorManager.class);
+        return !dedicated(c) && usable(find(c,Sensor.TYPE_SIGNIFICANT_MOTION))
+            && manager!=null && manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER,false)!=null;
+    }
+
+    static boolean supported(Context c) { return dedicated(c) || usesAlternative(c); }
+
     static boolean failed(Context c) { return current!=null && current.unavailable; }
     static long since(Context c) { return current==null?0:current.started; }
 
@@ -107,12 +124,92 @@ final class RestMonitor {
             disarm();
             finish("disabled");
             unavailable=false;
-        } else if (armed==null && supported(context)) {
+        } else if (armed==null && !fallback && dedicated(context)) {
             arm(Sensor.TYPE_STATIONARY_DETECT);
         }
     }
 
+    // Only persisted fixes count. Never start GPS just to qualify for a pause.
+    void observe(Location fix) {
+        if (!fallback || liveScreen || started!=0 || Tracking.dozing()
+                || !Diary.prefs(context).getBoolean("rest_enabled",true)) return;
+        if (probe!=null) disarm();
+        if (fix==null || !fix.hasAccuracy()) {
+            resetEvidence();
+            return;
+        }
+        float distance=previous==null?Float.NaN:previous.distanceTo(fix);
+        previous=new Location(fix);
+        if (!evidence.candidate(fix.getElapsedRealtimeNanos()/1_000_000L,distance,
+                fix.getAccuracy(),fix.hasSpeed()?fix.getSpeed():Float.NaN)) return;
+
+        // Arm before sampling so movement during the transition cancels the pause.
+        arm(Sensor.TYPE_SIGNIFICANT_MOTION);
+        if (unavailable) return;
+        probe=new Probe();
+        try {
+            probe.start();
+        } catch (RuntimeException failure) {
+            unavailable=true;
+            disarm();
+        }
+    }
+
+    private void resetEvidence() {
+        previous=null;
+        evidence.reset();
+        if (probe!=null) {
+            Probe old=probe;
+            probe=null;
+            old.stop();
+        }
+    }
+
+    private final class Probe implements SensorEventListener, Runnable {
+        private final QuietEvidence.Burst burst=new QuietEvidence.Burst();
+        private PowerManager.WakeLock cpu;
+        private long begin;
+
+        void start() {
+            // Bound the non-wakeup sensor registration even with the screen off.
+            cpu=context.getSystemService(PowerManager.class).newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,context.getPackageName()+":quiet-check");
+            cpu.acquire(4000L);
+            begin=SystemClock.elapsedRealtimeNanos();
+            Sensor sensor=sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER,false);
+            if (sensor==null || !sensors.registerListener(this,sensor,100_000,handler)) {
+                unavailable=true;
+                disarm();
+                return;
+            }
+            handler.postDelayed(this,3000L);
+        }
+
+        @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {}
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (probe==this && event.timestamp>=begin)
+                burst.add(event.timestamp,event.values[0],event.values[1],event.values[2]);
+        }
+
+        void stop() {
+            handler.removeCallbacks(this);
+            sensors.unregisterListener(this);
+            if (cpu!=null && cpu.isHeld()) cpu.release();
+        }
+
+        @Override public void run() {
+            if (probe!=this || current!=RestMonitor.this) return;
+            boolean ok=burst.quiet() && SystemClock.elapsedRealtimeNanos()-begin<4_000_000_000L
+                && !Tracking.dozing() && armed!=null;
+            resetEvidence();
+            if (ok) startRest(null);
+            else disarm();
+            tick.run();
+        }
+    }
+
     private void disarm() {
+        resetEvidence();
         handler.removeCallbacks(qualify);
         qualifyAt=0;
         TriggerEventListener old=listener;
@@ -141,9 +238,10 @@ final class RestMonitor {
                     } else {
                         handler.removeCallbacks(qualify);
                         qualifyAt=0;
+                        resetEvidence();
                         wake=started!=0;
                         finish("motion");
-                        arm(Sensor.TYPE_STATIONARY_DETECT);
+                        if (!fallback) arm(Sensor.TYPE_STATIONARY_DETECT);
                     }
                     tick.run();
                 });
@@ -198,6 +296,7 @@ final class RestMonitor {
 
     // Doze can start and end inside another pause. Never replace its draft.
     void doze(boolean idle, String endReason) {
+        if (idle && fallback && started==0) disarm();
         try {
             if (idle && dozeDraft==null) {
                 dozeDraft=newPhase("doze");

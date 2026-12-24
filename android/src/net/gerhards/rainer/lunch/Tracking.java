@@ -449,13 +449,13 @@ public final class Tracking extends Service {
             return;
         }
         boolean resumed = updateIdle();
-        boolean wake = rest.consumeWake();
+        boolean wake = !idle && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
         long lastFix = settings(this).getLong("fix", 0L);
         boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
         if (listener == null && !resting()
                 && (departing || elapsed >= nextSample() || (resumed && stale)
-                    || (wake && elapsed - sampleStarted > WAKE_MIN_AGE))) {
+                    || wake)) {
             beginSample();
         }
         if (running) {
@@ -563,7 +563,8 @@ public final class Tracking extends Service {
         if (fix!=null && point!=null && !point.equals(previous)) {
             WifiPlaces.Place place=WifiStay.check(fix);
             if (place!=null) rest.arrive(place);
-        }
+            else rest.observe(fix);
+        } else if (rest!=null) rest.observe(null);
     }
 
     private void releaseSample() {

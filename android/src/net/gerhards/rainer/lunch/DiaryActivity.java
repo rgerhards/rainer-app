@@ -493,6 +493,9 @@ public final class DiaryActivity extends Activity {
         String sensorStatus = RestMonitor.sensorStatus(this);
         if (RestMonitor.failed(this)) {
             sensorStatus += "\nRuheerkennung nicht aktiv · normales Intervall";
+        } else if (RestMonitor.usesAlternative(this)) {
+            sensorStatus += "\nRuheerkennung mit „Significant Motion“ verfügbar. Die App vergleicht Standorte und prüft bei möglicher Ruhe 3 Sekunden lang die Beschleunigung. "
+                +"Deutliche Bewegung startet GPS erneut. Kurze Wege können unbemerkt bleiben.";
         } else if (!RestMonitor.supported(this)) {
             sensorStatus += "\nNormales Messintervall. Die WLAN-Pause funktioniert unabhängig davon.";
         }
