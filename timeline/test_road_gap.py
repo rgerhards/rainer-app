@@ -34,3 +34,12 @@ class RoadGapTests(SimpleTestCase):
         self.assertEqual(preview(request).status_code, 200)
         line.assert_called_once_with([[49, 10], [49, 9], [49, 8], [49, 7]])
         self.assertIs(diary.call_args.args[0], request.user)
+
+    @patch("timeline.road_gap.request_osrm")
+    def test_manual_point_cannot_silently_snap_to_distant_road(self, router):
+        router.return_value = {
+            "waypoints": [{"distance": d} for d in (55, 60, 40)],
+            "routes": [{"geometry": {"coordinates": [[7, 49], [8, 49], [9, 49]]}}],
+        }
+        with self.assertRaises(ValueError):
+            road_line([[49, 7], [49, 8], [49, 9]])

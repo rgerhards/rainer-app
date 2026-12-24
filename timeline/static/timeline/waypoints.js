@@ -16,6 +16,9 @@ window.enableTimelineWaypoints = (map, gaps) => {
     Array.from(document.querySelectorAll("[data-waypoint-gap]"), (list) => [Number(list.dataset.waypointGap), list]),
   );
   const savedIcon = L.divIcon({className: "timeline-waypoint-marker", iconSize: [14, 14]});
+  const roads = document.getElementById("timeline-road-matching");
+  const roadStatus = document.getElementById("timeline-road-status");
+  let queue = Promise.resolve();
   let active;
   let marker;
   let press;
@@ -57,6 +60,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
     if (restoreFocus) focusGap(target, id);
     active = null;
     syncRoadControls(target);
+    if (!saving) refreshRoad(target);
   }
 
   function drawPreview(latitude, longitude) {
@@ -88,6 +92,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
       : L.latLng(vertices[index + 1]));
     active = {target, index, id};
     deactivateRoad(target);
+    roadSummary();
     if (id !== null) target.markers[index].remove();
     marker = L.marker(initial, {
       draggable: true, keyboard: false, alt: "Manueller Wegpunkt", zIndexOffset: 500,
@@ -130,25 +135,55 @@ window.enableTimelineWaypoints = (map, gaps) => {
   }
 
   function deactivateRoad(target) {
+    target.roadRequested?.abort();
     target.roadRequested = null;
+    target.line.setStyle({opacity: 0.8});
     target.roadLine?.remove();
+    target.roadLine = null;
+    target.roadFailed = false;
     syncRoadControls(target);
   }
 
-  async function toggleRoad(target) {
+  function roadSummary() {
+    if (!roadStatus) return;
+    const pending = gaps.filter(t => t.roadRequested && !t.roadLine).length;
+    const failed = gaps.filter(t => t.roadFailed).length;
+    roadStatus.hidden = !pending && !failed;
+    roadStatus.textContent = [
+      pending ? "Straßenverlauf wird berechnet …" : "",
+      failed ? "Keine passende Straße für " + failed + " Verbindung(en). Die orange Linie bleibt sichtbar." : "",
+    ].filter(Boolean).join(" ");
+  }
+
+  function toggleRoad(target) {
     if (saving || active?.target === target) return;
-    if (target.roadRequested) {
-      deactivateRoad(target);
-      announce("");
-      return;
+    target.manualRoad = !target.roadRequested;
+    if (target.manualRoad && roads && !roads.checked) {
+      roads.checked = true;
+      roads.dispatchEvent(new Event("change"));
+    } else refreshRoad(target);
+  }
+
+  function refreshRoad(target) {
+    deactivateRoad(target);
+    const auto = target.gap.waypoints.length || target.gap.doze_bridge ||
+      map.distance(target.before, target.after) > 150;
+    if (active?.target !== target && roads?.checked && (target.manualRoad ?? auto)) {
+      const request = new AbortController();
+      target.roadRequested = request;
+      syncRoadControls(target);
+      // Serialize local routing work, skipping obsolete edits before sending.
+      queue = queue.then(() => loadRoad(target, request));
     }
-    const request = {};
-    target.roadRequested = request;
-    syncRoadControls(target);
-    announce("Straßenverlauf wird berechnet …");
+    roadSummary();
+  }
+
+  async function loadRoad(target, request) {
+    if (target.roadRequested !== request) return;
     try {
       const response = await fetch(form.dataset.roadUrl, {
         method: "POST", body: requestData(target), headers: {Accept: "application/json"},
+        signal: request.signal,
       });
       if (!response.ok || response.redirected) throw new Error();
       const {route} = await response.json();
@@ -161,11 +196,13 @@ window.enableTimelineWaypoints = (map, gaps) => {
       target.roadLine = L.polyline(vertices, {
         color: "#3158ab", weight: 4, dashArray: "10 6", interactive: false,
       }).addTo(map);
-      announce("Geschätzter Straßenverlauf (Autoprofil) eingeblendet. Die manuelle Verbindung bleibt bearbeitbar.");
+      target.line.setStyle({opacity: 0.35});
     } catch {
       if (target.roadRequested !== request) return;
       deactivateRoad(target);
-      announce("Für diese Messlücke konnte kein Straßenverlauf berechnet werden.");
+      target.roadFailed = true;
+    } finally {
+      roadSummary();
     }
   }
 
@@ -193,7 +230,15 @@ window.enableTimelineWaypoints = (map, gaps) => {
     list.append(target.roadButton);
   }
 
+  function refreshAllRoads() {
+    for (const target of gaps) {
+      target.manualRoad = undefined;
+      refreshRoad(target);
+    }
+  }
   for (const target of gaps) renderSaved(target);
+  roads?.addEventListener("change", refreshAllRoads);
+  refreshAllRoads();
 
   form.addEventListener("input", () => {
     if (!active || saving || !lat.validity.valid || !lon.validity.valid) return;
@@ -240,6 +285,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
       close();
       target.gap.waypoints = result.waypoints;
       renderSaved(target);
+      refreshRoad(target);
       focusGap(target, deleting ? null : result.id);
       announce(deleting ? "Wegpunkt entfernt." : "Wegpunkt gespeichert.");
     } catch {

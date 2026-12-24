@@ -35,13 +35,14 @@
   function drawDiaryLines(group, movement, style) {
     const matched = movement.filter((section) => section.geometry);
     const toggle = document.getElementById("timeline-road-matching");
-    if (matched.length && toggle) document.getElementById("timeline-road-choice").hidden = false;
+    const info = document.getElementById("timeline-road-info");
 
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
+      if (info) info.hidden = !toggle?.checked;
       if (!matched.length || !toggle?.checked) {
         const continuous = group.filter((segment) => segment.length > 1);
         rawOutline.setLatLngs(continuous);

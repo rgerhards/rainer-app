@@ -15,9 +15,11 @@ from .mode_models import MovementDay
 from .movement_routing import STRONG_MATCH_CONFIDENCE, RoutingUnavailable, road_match
 
 
-ALGORITHM_VERSION = 2
+ALGORITHM_VERSION = 3
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
+MAX_TWO_FIX_MATCH_SECONDS = 300
+MAX_TWO_FIX_MATCH_DISTANCE_M = 10_000
 MAX_POINTS_PER_MATCH = 21
 MAX_DAILY_MATCHES = 36
 MAX_DAY_SECTIONS = 600
@@ -65,6 +67,13 @@ def _sections(segments):
                 run.append(edge)
             if run:
                 yield mode, confidence, segment[run[0][0]:run[-1][0] + 2], sum(row[3] for row in run)
+
+
+def _can_match_car_section(points, distance):
+    if len(points) > 2:
+        return True
+    seconds = (points[-1].recorded_at - points[0].recorded_at).total_seconds()
+    return seconds <= MAX_TWO_FIX_MATCH_SECONDS and distance <= MAX_TWO_FIX_MATCH_DISTANCE_M
 
 
 @sensitive_variables()
@@ -117,7 +126,10 @@ def analyze_day(owner, day):
         }
         if tuple(refs) in matched:
             section = matched[tuple(refs)]
-        elif osrm_url and not pending and mode == "car" and len(points) >= 3 and attempts < MAX_DAILY_MATCHES:
+        elif (
+            osrm_url and not pending and mode == "car" and attempts < MAX_DAILY_MATCHES
+            and _can_match_car_section(points, distance)
+        ):
             attempts += 1
             try:
                 match = road_match(osrm_url, points, distance)

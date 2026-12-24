@@ -25,7 +25,8 @@ def road_line(points):
             raise ValueError
         data = request_osrm("route", chunk, "overview=full&geometries=geojson&steps=false", min(5, remaining))
         if (len(data["waypoints"]) != len(chunk)
-                or any(not 0 <= w["distance"] <= 100 for w in data["waypoints"])):
+                or any(not 0 <= w["distance"] <= (100 if start + i in (0, len(points) - 1) else 30)
+                       for i, w in enumerate(data["waypoints"]))):
             raise ValueError
         coords = data["routes"][0]["geometry"]["coordinates"]
         if len(coords) < 2 or len(line) + len(coords) > MAX_ROUTE_POINTS:
