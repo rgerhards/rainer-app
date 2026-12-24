@@ -1,5 +1,6 @@
 from hashlib import sha256
 
+from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -13,7 +14,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from .bases import accommodation_bases
 from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
-from .models import Vacation, VacationPhoto
+from .models import Accommodation, Vacation, VacationPhoto
 from .places import linked_tracks, timeline_places, track_places
 
 
@@ -38,6 +39,49 @@ def _save_photo(vacation, form):
     return True
 
 
+class HotelLocationForm(forms.Form):
+    accommodation_id = forms.CharField(label="Unterkunft", required=False)
+    latitude = forms.DecimalField(label="Breitengrad", min_value=-90, max_value=90, decimal_places=6)
+    longitude = forms.DecimalField(label="Längengrad", min_value=-180, max_value=180, decimal_places=6)
+    name = forms.CharField(label="Name der Unterkunft", max_length=180, required=False)
+    location = forms.CharField(label="Ort", max_length=200, required=False)
+
+
+@transaction.atomic
+def _save_hotel(vacation, owner, data):
+    # Serialize creation from the map for the same trip.
+    Vacation.objects.select_for_update().only("id").get(pk=vacation.pk)
+    accommodations = Accommodation.objects.filter(owner=owner)
+    linked = accommodations.filter(stays__vacation=vacation)
+    accommodation_id = data["accommodation_id"]
+    coordinates = {field: data[field] for field in ("latitude", "longitude")}
+    if accommodation_id:
+        if not accommodation_id.isascii() or not accommodation_id.isdecimal() or len(accommodation_id) > 18:
+            return "Wähle eine Unterkunft dieser Reise aus."
+        accommodation = linked.filter(pk=accommodation_id).first()
+        if accommodation is None:
+            return "Wähle eine Unterkunft dieser Reise aus."
+        accommodation.latitude = coordinates["latitude"]
+        accommodation.longitude = coordinates["longitude"]
+        accommodation.save(update_fields=["latitude", "longitude"])
+        return ""
+    if linked.exists():
+        return "Wähle eine Unterkunft dieser Reise aus."
+    name, location = data["name"], data["location"]
+    if not name or not location:
+        return "Gib Name und Ort der neuen Unterkunft an."
+    duplicate_error = "Diese Unterkunft ist bereits gespeichert. Ordne sie der Reise über die Unterkunftsliste zu."
+    if accommodations.filter(name__iexact=name, location__iexact=location).exists():
+        return duplicate_error
+    accommodation, created = accommodations.get_or_create(
+        owner=owner, name=name, location=location, defaults=coordinates,
+    )
+    if not created:
+        return duplicate_error
+    vacation.stays.create(accommodation=accommodation)
+    return ""
+
+
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
@@ -51,6 +95,8 @@ def detail(request, pk):
         comment = get_object_or_404(vacation.comments, pk=comment_id)
         comment_form = VacationCommentForm(vacation, initial={"day": comment.day, "text": comment.text})
     photo_form = VacationPhotoForm()
+    hotel_error = ""
+    hotel_data = {}
     edit_stop = None
     if stop_id := request.GET.get("ort"):
         if not stop_id.isascii() or not stop_id.isdecimal() or len(stop_id) > 18:
@@ -117,6 +163,17 @@ def detail(request, pk):
             get_object_or_404(vacation.stops, pk=stop_id).delete()
             messages.success(request, "Ort entfernt.")
             return _detail_section(vacation, "reiseorte")
+        elif action == "save-hotel":
+            hotel_data = {field: request.POST.get(field, "") for field in HotelLocationForm.base_fields}
+            hotel_form = HotelLocationForm(hotel_data)
+            if hotel_form.is_valid():
+                hotel_error = _save_hotel(vacation, request.user, hotel_form.cleaned_data)
+                if not hotel_error:
+                    messages.success(request, "Lage der Unterkunft gespeichert.")
+                    return _detail_section(vacation, "reiseorte")
+            else:
+                field, errors = next(iter(hotel_form.errors.items()))
+                hotel_error = f"{hotel_form[field].label}: {errors[0]}"
         else:
             return HttpResponseBadRequest()
 
@@ -133,6 +190,10 @@ def detail(request, pk):
         vacation.stays.filter(accommodation__owner=request.user)
         .select_related("accommodation").annotate(invoice_count=Count("invoices"))
     )
+    hotel_options = sorted(
+        {stay.accommodation_id: stay.accommodation for stay in stays}.values(),
+        key=lambda item: (item.name.casefold(), item.location.casefold(), item.pk),
+    )
     base = accommodation_bases(stays).get(vacation.pk)
     if base:
         markers.append({
@@ -141,10 +202,20 @@ def detail(request, pk):
             "base": True,
             "inferred": False,
         })
+    else:
+        markers.extend({
+            "label": f"Unterkunft: {hotel.name}",
+            "point": [float(hotel.latitude), float(hotel.longitude)],
+            "hotel": True,
+            "inferred": False,
+        } for hotel in hotel_options if hotel.latitude is not None and hotel.longitude is not None)
     return render(request, "vacations/detail.html", {
         "vacation": vacation,
         "stays": stays,
         "base": base,
+        "hotel_options": hotel_options,
+        "hotel_error": hotel_error,
+        "hotel_data": hotel_data,
         "comment_form": comment_form,
         "edit_comment": comment,
         "comments": vacation.comments.order_by(F("day").asc(nulls_first=True), "pk"),
