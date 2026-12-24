@@ -12,11 +12,13 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-/** One Berlin calendar day, rendered offline without sending coordinates to a map provider. */
+/** One Berlin calendar day, offline by default. OSM is opt-in for this screen only. */
 public final class TodayActivity extends Activity {
     private static final ZoneId BERLIN=ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("HH:mm:ss", Locale.GERMANY);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService tiles=Executors.newSingleThreadExecutor();
+    private boolean showMap;
     private AppStyle ui;
     private LinearLayout content;
     private TextView status;
@@ -44,7 +46,7 @@ public final class TodayActivity extends Activity {
         state.putLong("selected",selected);
         super.onSaveInstanceState(state);
     }
-    @Override protected void onDestroy() { generation++; worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { generation++; worker.shutdownNow(); tiles.shutdownNow(); super.onDestroy(); }
 
     private static String time(long millis) {
         return Instant.ofEpochMilli(millis).atZone(BERLIN).format(CLOCK);
@@ -143,9 +145,35 @@ public final class TodayActivity extends Activity {
     private void showPoints(List<JSONObject> points) {
         int count=points.size();
         LinearLayout panel=ui.card(content,count==1?"Ein Messpunkt":count+" Messpunkte");
-        Trace trace=new Trace(points);
+        TextView source=ui.text("© OpenStreetMap-Mitwirkende",13,AppStyle.GREEN,true);
+        source.setPaintFlags(source.getPaintFlags()|Paint.UNDERLINE_TEXT_FLAG);
+        source.setMinHeight(ui.dp(48));
+        source.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.END);
+        source.setOnClickListener(v->{
+            try { startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.openstreetmap.org/copyright"))); }
+            catch (android.content.ActivityNotFoundException missing) {
+                Toast.makeText(this,"www.openstreetmap.org/copyright",Toast.LENGTH_LONG).show();
+            }
+        });
+        source.setVisibility(showMap?View.VISIBLE:View.GONE);
+        TextView hint=ui.text("GPS-Spur · Norden oben",13,AppStyle.MUTED,false);
+        Trace trace=new Trace(points,hint);
         panel.addView(trace,new LinearLayout.LayoutParams(-1,ui.dp(190)));
-        ui.add(panel,ui.text("GPS-Spur · Norden oben · Lücken unterbrochen",13,AppStyle.MUTED,false),0);
+        ui.add(panel,source,0);
+        ui.add(panel,hint,0);
+        CheckBox toggle=new CheckBox(this);
+        toggle.setText("OpenStreetMap einblenden");
+        toggle.setTextColor(AppStyle.INK);
+        toggle.setMinHeight(ui.dp(48));
+        toggle.setChecked(showMap);
+        toggle.setOnCheckedChangeListener((v,checked)->{
+            showMap=checked;
+            source.setVisibility(checked?View.VISIBLE:View.GONE);
+            trace.resetTiles();
+            trace.invalidate();
+        });
+        ui.add(panel,toggle,5);
+        ui.add(panel,ui.text("Beim Einschalten erhält OpenStreetMap deine IP-Adresse und den sichtbaren Kartenausschnitt. Bis zu 16 MiB bleiben im App-Cache.",13,AppStyle.MUTED,false),0);
         TextView detail=ui.text("",16,AppStyle.INK,false);
         ui.add(panel,detail,12);
         SeekBar slider=new SeekBar(this);
@@ -189,28 +217,93 @@ public final class TodayActivity extends Activity {
         private final float[] xs,ys;
         int focus;
 
-        Trace(List<JSONObject> points) {
+        private final TextView hint;
+        private final Map<RectF,Bitmap> images=new LinkedHashMap<>();
+        private double world,left,top;
+        private int zoom;
+        private boolean requested;
+        private volatile int revision;
+
+        Trace(List<JSONObject> points,TextView hint) {
             super(TodayActivity.this);
             this.points=points;
+            this.hint=hint;
             xs=new float[points.size()];
             ys=new float[points.size()];
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
+        // Normalised Web Mercator coordinates, shared by trace and map.
+        private double x(JSONObject p) { return .5+p.optDouble("lon")/360; }
+        private double y(JSONObject p) {
+            double lat=Math.toRadians(Math.min(85.05112878,Math.max(-85.05112878,p.optDouble("lat"))));
+            return .5-Math.log(Math.tan(Math.PI/4+lat/2))/(2*Math.PI);
+        }
+
+        void resetTiles() {
+            revision++;
+            requested=false;
+            images.clear();
+            hint.setText("GPS-Spur · Norden oben");
+        }
+        @Override protected void onDetachedFromWindow() {
+            resetTiles();
+            super.onDetachedFromWindow();
+        }
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility!=VISIBLE && hint!=null) resetTiles();
+            else invalidate();
+        }
+
+        private void loadTiles() {
+            if (requested || getWindowVisibility()!=VISIBLE || !isShown() || !getLocalVisibleRect(new Rect())) return;
+            requested=true;
+            int request=revision;
+            int n=1<<zoom;
+            double size=world/n;
+            int firstX=(int)Math.floor(left/size), firstY=(int)Math.floor(top/size);
+            int lastX=(int)Math.ceil((left+getWidth())/size);
+            int lastY=(int)Math.ceil((top+getHeight())/size);
+            for (int j=Math.max(firstY,0);j<Math.min(n,lastY);j++) {
+                for (int i=Math.max(firstX,0);i<Math.min(n,lastX);i++) {
+                    String tile=zoom+"/"+i+"/"+j;
+                    RectF bounds=new RectF((float)(i*size-left),(float)(j*size-top),
+                            (float)((i+1)*size-left),(float)((j+1)*size-top));
+                    tiles.execute(()->{
+                        if (revision!=request) return;
+                        Bitmap bitmap=null;
+                        try { bitmap=OsmTiles.get(getCacheDir(),tile); }
+                        catch (java.io.IOException | RuntimeException offline) { /* GPS remains visible */ }
+                        Bitmap result=bitmap;
+                        runOnUiThread(()->{
+                            if (request!=revision || !showMap || isDestroyed()) return;
+                            if (result==null) hint.setText("Karte unvollständig · GPS-Spur bleibt sichtbar");
+                            else { images.put(bounds,result); invalidate(); }
+                        });
+                    });
+                }
+            }
+        }
+
         @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight) {
             path.reset();
-            double minX=180,maxX=-180,minY=90,maxY=-90;
+            resetTiles();
+            double minX=1,maxX=0,minY=1,maxY=0;
             for (JSONObject p:points) {
-                minX=Math.min(minX,p.optDouble("lon")); maxX=Math.max(maxX,p.optDouble("lon"));
-                minY=Math.min(minY,p.optDouble("lat")); maxY=Math.max(maxY,p.optDouble("lat"));
+                minX=Math.min(minX,x(p)); maxX=Math.max(maxX,x(p));
+                minY=Math.min(minY,y(p)); maxY=Math.max(maxY,y(p));
             }
-            double cos=Math.cos(Math.toRadians((minY+maxY)/2));
-            double scale=Math.min((width-ui.dp(30))/Math.max(.0005,(maxX-minX)*cos),
-                    (height-ui.dp(30))/Math.max(.0005,maxY-minY));
+            world=Math.min((width-ui.dp(30))/Math.max(.000002,maxX-minX),
+                    (height-ui.dp(30))/Math.max(.000002,maxY-minY));
+            if (world<=0) return;
+            zoom=Math.min(19,Math.max(0,(int)Math.floor(Math.log(world/ui.dp(160))/Math.log(2))));
+            left=(minX+maxX)*world/2-width*.5;
+            top=(minY+maxY)*world/2-height*.5;
             JSONObject last=null;
             for (int i=0;i<points.size();i++) {
                 JSONObject p=points.get(i);
-                xs[i]=(float)(width*.5+(p.optDouble("lon")-(minX+maxX)/2)*cos*scale);
-                ys[i]=(float)(height*.5-(p.optDouble("lat")-(minY+maxY)/2)*scale);
+                xs[i]=(float)(x(p)*world-left);
+                ys[i]=(float)(y(p)*world-top);
                 if (last==null || p.optBoolean("missed") || p.optLong("time")-last.optLong("time")>1200000
                         || !last.optString("session").equals(p.optString("session"))) path.moveTo(xs[i],ys[i]);
                 else path.lineTo(xs[i],ys[i]);
@@ -220,6 +313,16 @@ public final class TodayActivity extends Activity {
         @Override protected void onDraw(Canvas c) {
             pen.setColor(AppStyle.PAPER);
             c.drawRoundRect(0,ui.dp(8),getWidth(),getHeight()-ui.dp(4),ui.dp(12),ui.dp(12),pen);
+            if (showMap && world>0 && !tiles.isShutdown()) {
+                loadTiles();
+                pen.setFilterBitmap(true);
+                for (Map.Entry<RectF,Bitmap> image:images.entrySet())
+                    c.drawBitmap(image.getValue(),null,image.getKey(),pen);
+                pen.setStyle(Paint.Style.STROKE);
+                pen.setStrokeWidth(ui.dp(4));
+                pen.setColor(AppStyle.CARD);
+                c.drawPath(path,pen);
+            }
             pen.setStyle(Paint.Style.STROKE);
             pen.setStrokeWidth(ui.dp(2));
             pen.setColor(AppStyle.GREEN);
