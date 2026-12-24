@@ -1,5 +1,28 @@
 <section class="card" id="messungen" aria-labelledby="measurements-heading">
   <h2 id="measurements-heading"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></h2>
+  {% if measurements.power_events %}
+    <details class="timeline-power-log">
+      <summary>Android-Diagnoseprotokoll ({{ measurements.power_events|length }})</summary>
+      <ol class="timeline-measurement-list" role="list">
+        {% for event in measurements.power_events %}
+          <li>
+            <strong><time datetime="{{ event.recorded_at|date:'c' }}">{{ event.recorded_at|date:"H:i:s T" }}</time></strong>
+            <span>· {{ event.label }}</span>
+            <div class="timeline-power-states">
+              <span>Doze leicht {{ event.light_idle|yesno:"an,aus,unbekannt" }}</span>
+              <span>Doze tief {{ event.deep_idle|yesno:"an,aus" }}</span>
+              <span>Gerät {{ event.interactive|yesno:"interaktiv,nicht interaktiv" }}</span>
+              <span>{{ event.locked|yesno:"Gesperrt,Entsperrt" }}</span>
+              <span>Energiesparmodus {{ event.power_save|yesno:"an,aus" }}</span>
+              {% if event.battery is not None %}<span>Akku {{ event.battery }} %</span>{% endif %}
+              <span>{{ event.plugged|yesno:"Am Strom,Ohne Stromanschluss,Stromanschluss unbekannt" }}</span>
+              <span>Doze-Test im Heimnetz {{ event.home_test|yesno:"aktiv,inaktiv" }}</span>
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    </details>
+  {% endif %}
   {% if measurements.summary.count %}
     {% with stats=measurements.summary page=measurements.page %}
       <h3>Periodische Standortmessungen</h3>
@@ -73,6 +96,8 @@
         </nav>
       {% endif %}
     {% endwith %}
+  {% elif measurements.power_events %}
+    <p>Für diesen Tag liegen keine Standortmessungen vor.</p>
   {% else %}
     <p>Für diesen Tag liegen keine Messdaten zu Dauer und Akku vor.</p>
   {% endif %}

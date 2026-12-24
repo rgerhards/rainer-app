@@ -26,7 +26,9 @@ from accounts.services import rate_limited
 
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
-from .models import LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite
+from .models import (
+    LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
+)
 
 
 CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -38,6 +40,7 @@ LOCATION_BATCH_SIZE = 100
 DIARY_JSON_BYTES = 64_000
 MEASUREMENT_JSON_BYTES = 64_000
 REST_JSON_BYTES = 160_000
+DIAGNOSTICS_JSON_BYTES = 64_000
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
@@ -437,6 +440,36 @@ def _rest_phases(request, account_id):
     return by_id
 
 
+def _power_events(request, account_id):
+    flags = {"deep_idle", "interactive", "locked", "power_save", "home_test"}
+    optional_flags = {"light_idle", "plugged"}
+    keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
+    by_id = {}
+    for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
+        if not isinstance(event, dict) or event.keys() != keys:
+            raise ValueError
+        if any(type(event[key]) is not bool for key in flags):
+            raise ValueError
+        if any(event[key] is not None and type(event[key]) is not bool for key in optional_flags):
+            raise ValueError
+        kind = event["kind"]
+        if kind not in PowerEvent.Kind.values:
+            raise ValueError
+        event_id = _uuid(event["id"])
+        battery = event["battery"]
+        by_id.setdefault(event_id, PowerEvent(
+            account_id=account_id,
+            event_id=event_id,
+            session_id=_uuid(event["session"]),
+            recorded_at=_recorded_at(event["time"]),
+            kind=kind,
+            elapsed_ms=_bounded_int(event["elapsed_ms"], 0, 2**63 - 1),
+            battery=_bounded_int(battery, 0, 100) if battery is not None else None,
+            **{key: event[key] for key in flags | optional_flags},
+        ))
+    return by_id
+
+
 def _store_location_batch(request, model, parse, response_key):
     device = _device(request)
     if device is None:
@@ -471,6 +504,13 @@ def measurements(request):
 @require_POST
 def rests(request):
     return _store_location_batch(request, LocationRest, _rest_phases, "rest_ids")
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def diagnostics(request):
+    return _store_location_batch(request, PowerEvent, _power_events, "event_ids")
 
 
 def _write_data(request, *, delete):

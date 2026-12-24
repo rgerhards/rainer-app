@@ -69,7 +69,7 @@ final class RestMonitor {
         return manager==null?null:manager.getDefaultSensor(type,true);
     }
 
-    private static boolean usable(Sensor sensor) {
+    static boolean usable(Sensor sensor) {
         return sensor!=null && sensor.isWakeUpSensor() &&
             sensor.getReportingMode()==Sensor.REPORTING_MODE_ONE_SHOT && sensor.getPower()<=1f;
     }

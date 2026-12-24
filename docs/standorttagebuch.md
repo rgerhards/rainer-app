@@ -2,6 +2,14 @@
 
 Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
+## Erweiterte Android-Diagnose ab 0.5.5
+
+Unter „Standort & Akku → Messungen“ folgt die Diagnose zunächst dem Schalter „Auch im Heimnetz messen“. Wer die Diagnose separat ein- oder ausschaltet, behält diese Wahl unabhängig vom Heimnetztest. Während einer laufenden Aufzeichnung gilt die Diagnose auch unterwegs. Abschalten beendet die Erfassung. Bereits gespeicherte Ereignisse bleiben für die Synchronisation vorgemerkt.
+
+Unter „Zeitachse → Messdauer & Akku → Android-Diagnoseprotokoll“ stehen Empfangszeiten von Bildschirm-, Entsperr-, Stromversorgungs-, Energiespar- und Doze-Meldungen sowie Beginn und Ende periodischer Messversuche. Die beiden Doze-Werte sind unabhängige Momentaufnahmen beim Empfang. Meldungen können verspätet eintreffen. Der Energiesparmodus ist weder ein Nachweis für Quick Doze noch eine Anzeige der Einstellung „Intelligenter Akku“.
+
+Bei ausgeschaltetem Bildschirm wird, soweit vorhanden, der stromsparende Einmalsensor für deutliche Bewegung aktiviert. Nach dem Auslösen kann er erst beim nächsten Doze-Wechsel oder Ausschalten des Bildschirms erneut aktiviert werden. Ein fehlender Eintrag beweist keinen Stillstand. Die Diagnose selbst fordert weder GPS noch zusätzliche Alarme an und ändert keine Energiespareinstellungen. Ereignisse liegen bis zur Bestätigung verschlüsselt in der lokalen Warteschlange. Sie enthalten keine Koordinaten oder Nachrichteninhalte.
+
 ## Android Doze
 
 Ab Version 0.5.3 unterscheidet die App die von Android gemeldeten Doze-Stufen. Bei Light Doze (ab Android 13 separat erkennbar) laufen die normalen Messversuche weiter. Der Wechsel dorthin beendet eine laufende Ortung nicht. Light Doze allein ist kein Stillstand und erzeugt keine Lücke in der Karte. Bestätigte WLAN- und Sensorpausen gelten weiter.

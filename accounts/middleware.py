@@ -19,7 +19,7 @@ class AccountAccessMiddleware:
         "login", "security", "emergency", "webauthn_begin", "webauthn_complete", "logout",
     }
     lunch_mobile_views = {
-        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests",
+        "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests", "mobile_diagnostics",
         "mobile_save", "mobile_delete", "mobile_today", "mobile_trips", "mobile_drive",
     }
 

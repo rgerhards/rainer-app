@@ -29,7 +29,7 @@ final class Diary {
 
     static void flush(Context c) {
         Store store = new Store(c);
-        if (store.paired() && (store.queued()>0 || store.measurements()>0 || store.rests()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
+        if (store.paired() && (store.queued()>0 || store.measurements()>0 || store.rests()>0 || store.events()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
     static boolean live(Context c, Location fix, long durationMs, boolean first) {
