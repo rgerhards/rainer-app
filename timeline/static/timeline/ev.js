@@ -2,10 +2,13 @@
   const get = id => document.getElementById("ev-" + id);
   const data = get("data");
   const plan = data && JSON.parse(data.textContent);
+  const preview = get("alternative-preview");
+  const alternatives = preview ? JSON.parse(preview.textContent) : [];
   const map = L.map(get("map"), {preferCanvas: true, minZoom: 4, maxZoom: 19});
   map.attributionControl.setPrefix(false);
   const overview = () => plan
-    ? map.fitBounds(plan.route, {padding: [24, 24], maxZoom: 16, animate: false})
+    ? map.fitBounds([plan.route, ...alternatives.map(item => item.route)].flat(),
+      {padding: [24, 24], maxZoom: 16, animate: false})
     : map.setView([51.1, 10.1], 6, {animate: false});
   overview();
   window.enableOptionalMapBackground(map, get("tiles"), get("map-status"));
@@ -45,6 +48,21 @@
     get("pick-status").textContent = "Route und Umwege werden berechnet …";
     get("form").querySelector("[type=submit]").disabled = true;
   });
+  document.querySelectorAll("[data-alternative-form]").forEach(form => {
+    form.addEventListener("submit", event => {
+      if (form.dataset.submitting) {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = "true";
+      if (event.submitter?.value.startsWith("alternative-")) {
+        const status = document.createElement("p");
+        status.setAttribute("role", "status");
+        status.textContent = "Alternative und Ladeorte werden berechnet …";
+        form.append(status);
+      }
+    });
+  });
   window.addEventListener("pageshow", event => {
     if (event.persisted) window.location.reload();
   });
@@ -54,6 +72,10 @@
   const minutes = Math.round(plan.duration_s / 60);
   get("summary").textContent = km(plan.distance_m) + " · ca. " +
     (minutes >= 60 ? Math.floor(minutes / 60) + " Std. " : "") + (minutes % 60) + " Min. ohne Ladestopp";
+  for (const {slot, route} of alternatives) {
+    L.polyline(route, {weight: 4, color: slot === 1 ? "#9d5328" : "#834292",
+      dashArray: "9 7", interactive: false}).addTo(map);
+  }
   L.polyline(plan.route, {weight: 8, color: "#fff", interactive: false}).addTo(map);
   L.polyline(plan.route, {weight: 4, color: "#235ba8", interactive: false}).addTo(map);
   putPin(picks[0], plan.route[0]);
@@ -156,6 +178,17 @@
   });
   let matches = [];
   let visible = 0;
+  function mapCount() {
+    const bounds = map.getBounds();
+    const inside = matches.filter(({marker}) => bounds.contains(marker.getLatLng())).length;
+    get("in-view").textContent = inside + " von " + matches.length + " Treffern im Kartenausschnitt";
+    get("fit-results").disabled = !matches.length;
+  }
+  map.on("moveend", mapCount);
+  get("fit-results").addEventListener("click", () => {
+    if (matches.length) map.fitBounds(matches.map(({marker}) => marker.getLatLng()),
+      {padding: [24, 24], maxZoom: 16, animate: false});
+  });
   function confirmation(stop, content) {
     const url = get("root").dataset.confirm;
     if (!url || !stop.name || !stop.cards) return;
@@ -197,41 +230,86 @@
     box.append(select, save, status);
     content.append(box);
   }
-  function occupancy(stop, content) {
-    const button = text("button", "Belegung prüfen", "button secondary");
-    button.type = "button";
-    const report = text("p", "");
-    report.setAttribute("role", "status");
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      report.textContent = "Belegung wird abgefragt …";
-      try {
-        const body = new URLSearchParams({
-          created: plan.created_at, index: plan.stops.indexOf(stop),
-          csrfmiddlewaretoken: get("form").querySelector("[name=csrfmiddlewaretoken]").value,
-        });
-        const response = await fetch(get("list").dataset.status, {method: "POST", body, mode: "same-origin"});
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (!data.counts) {
-          report.textContent = "Keine aktuelle, eindeutige Meldung für diesen Standort.";
-          return;
-        }
-        const time = new Date(data.timestamp).toLocaleString("de-DE");
-        const summary = Object.entries(data.counts).map(([label, n]) => n + " " + label).join(" · ");
-        report.textContent = summary + " · Datenquelle aktualisiert am " + time + " · " + data.provider + " · ";
-        const license = text("a", data.license);
-        license.href = data.license === "cc-by/4.0" ? "https://creativecommons.org/licenses/by/4.0/"
-          : data.license === "cc-zero" ? "https://creativecommons.org/publicdomain/zero/1.0/"
-          : "https://mobidata-bw.de/dataset/e-ladesaulen";
-        license.rel = "noreferrer";
-        report.append(license);
-      } catch {
-        report.textContent = "Abfrage fehlgeschlagen. Bitte später erneut prüfen.";
-      } finally { button.disabled = false; }
-    });
-    content.append(button, report);
+  // The list is rebuilt during motorway analysis. Share results and in-flight
+  // requests by stop, and only schedule work for rows still on screen.
+  const reports = new Map();
+  const recent = new Map();
+  const pending = new Set();
+  let wake;
+  function schedule(delay = 200) {
+    clearTimeout(wake);
+    if (!document.hidden) wake = setTimeout(updateReports, delay);
   }
+  function display(report, data) {
+    if (!data) {
+      report.textContent = "Belegung nicht erreichbar. Neuer Versuch in Kürze.";
+      return;
+    }
+    if (!data.counts) {
+      report.textContent = "Keine aktuelle, eindeutige Meldung für diesen Standort.";
+      return;
+    }
+    const time = new Date(data.timestamp).toLocaleString("de-DE");
+    const summary = Object.entries(data.counts).map(([label, n]) => n + " " + label).join(" · ");
+    report.textContent = summary + " · Datenquelle aktualisiert am " + time + " · " + data.provider + " · ";
+    const license = text("a", data.license);
+    license.href = data.license === "cc-by/4.0" ? "https://creativecommons.org/licenses/by/4.0/"
+      : data.license === "cc-zero" ? "https://creativecommons.org/publicdomain/zero/1.0/"
+      : "https://mobidata-bw.de/dataset/e-ladesaulen";
+    license.rel = "noreferrer";
+    report.append(license);
+  }
+  async function loadReport(stop) {
+    pending.add(stop);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const body = new URLSearchParams({
+        created: plan.created_at, index: plan.stops.indexOf(stop),
+        csrfmiddlewaretoken: get("form").querySelector("[name=csrfmiddlewaretoken]").value,
+      });
+      const response = await fetch(get("list").dataset.status, {method: "POST", body, mode: "same-origin", signal: controller.signal});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      recent.set(stop, {data, expires: Date.now() + 60000});
+    } catch {
+      recent.set(stop, {data: null, expires: Date.now() + 60000});
+    } finally {
+      clearTimeout(timeout);
+      pending.delete(stop);
+      schedule(0);
+    }
+  }
+  function updateReports() {
+    if (document.hidden) return;
+    let next = Infinity;
+    for (const [report, stop] of reports) {
+      if (!report.isConnected) continue;
+      const result = recent.get(stop);
+      if (result && result.expires > Date.now()) {
+        if (report.dataset.until !== String(result.expires)) {
+          display(report, result.data);
+          report.dataset.until = result.expires;
+        }
+        next = Math.min(next, result.expires);
+      } else {
+        report.textContent = "Belegung wird abgefragt …";
+        if (!pending.has(stop) && pending.size < 2) loadReport(stop);
+      }
+    }
+    if (Number.isFinite(next)) schedule(Math.max(0, next - Date.now()));
+  }
+  const rowStops = new WeakMap();
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const row = entry.target;
+      const report = row.querySelector(".ev-occupancy");
+      if (entry.isIntersecting && row.isConnected) reports.set(report, rowStops.get(row));
+      else reports.delete(report);
+    }
+    schedule();
+  });
+  document.addEventListener("visibilitychange", () => schedule(0));
   function showNext() {
     const end = Math.min(visible + 25, matches.length);
     for (; visible < end; visible++) {
@@ -245,7 +323,11 @@
       if (roadLabel(stop)) content.append(text("p", roadLabel(stop)));
       const card = cardDetails(stop);
       if (card) content.append(text("p", card, "ev-card-status"));
-      occupancy(stop, content);
+      const report = text("p", "Belegung wird abgefragt …", "ev-occupancy");
+      report.setAttribute("role", "status");
+      content.append(report);
+      rowStops.set(row, stop);
+      observer.observe(row);
       confirmation(stop, content);
       const locate = text("button", "Auf Karte zeigen", "button secondary");
       locate.type = "button";
@@ -262,6 +344,8 @@
   function filter() {
     roadStatus();
     checkRoads();
+    observer.disconnect();
+    reports.clear();
     layers.clearLayers();
     matches = [];
     visible = 0;
@@ -286,13 +370,24 @@
         text("p", "+" + km(stop.detour_m) + " Umweg"));
       if (roadLabel(stop)) popup.append(text("p", roadLabel(stop)));
       popup.append(text("p", cardDetails(stop)));
+      const live = text("p", "Belegung wird abgefragt …");
+      popup.insertBefore(live, popup.lastChild);
       marker.bindPopup(popup);
+      marker.on("popupopen", () => {
+        reports.set(live, stop);
+        schedule(0);
+      });
+      marker.on("popupclose", () => {
+        reports.delete(live);
+        schedule();
+      });
       matches.push({stop, marker, power, count: points.length});
     }
     get("count").textContent = matches.length
       ? matches.length + " von " + plan.stops.length + " Ladeorten"
       : active() && offset !== null ? "Bisher keine bestätigten Treffer."
       : "Keine passenden Ladeorte. Filter erweitern oder eine andere Route wählen.";
+    mapCount();
     showNext();
   }
   get("filters").addEventListener("change", filter);

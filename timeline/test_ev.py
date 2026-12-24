@@ -90,6 +90,56 @@ class PlannerTests(TestCase):
         self.assertFalse(DrivePlan.objects.exists())
 
     @patch("timeline.ev_routing.request_osrm")
+    def test_alternatives_route_via_waypoint_and_preserve_main_plan(self, osrm):
+        def service(method, locations, options, timeout):
+            if method == "table":
+                return {"distances": [[0, 2500, 1300], [], [0, 1400]],
+                        "durations": [[0, 240, 100], [], [0, 150]], "sources": [{"distance": 0}] * 3}
+            return {"routes": [{"distance": 2500, "duration": 240, "geometry": {
+                "coordinates": [[lon, lat] for lat, lon in locations],
+            }}], "waypoints": [{"distance": 0} for _ in locations]}
+
+        osrm.side_effect = service
+        self.assertRedirects(self.client.post(self.url, {"start": "49,7", "end": "49,7.02"}), self.url)
+        saved = DrivePlan.objects.get(owner=self.owner)
+        main = saved.payload
+        saved.motorway_access = {"test": [400, True]}
+        saved.save(update_fields=["motorway_access"])
+        for slot, via in ((2, "49.001,7.01"), (1, "49.002,7.01")):
+            request = {"action": f"alternative-{slot}", f"alternative-{slot}-via": via,
+                       "created": main["created_at"]}
+            osrm.reset_mock()
+            self.assertRedirects(self.client.post(self.url, request), self.url)
+            routes = [call.args[1] for call in osrm.call_args_list if call.args[0] == "route"]
+            self.assertEqual(routes, [[(49, 7), tuple(map(float, via.split(","))), (49, 7.02)]])
+        saved.refresh_from_db()
+        self.assertEqual(saved.motorway_access, {"test": [400, True]})
+        self.assertEqual({key: saved.payload[key] for key in main}, main)
+        self.assertEqual([item["slot"] for item in saved.payload["alternatives"]], [1, 2])
+        self.assertTrue(all(item["stops"] for item in saved.payload["alternatives"]))
+        page = self.client.get(self.url)
+        self.assertContains(page, "Alternativen bei Stau")
+        self.assertContains(page, "ev-alternative-preview")
+        self.assertNotIn("alternatives", page.context["plan"])
+        self.assertEqual(page.context["alternative_preview"][0].keys(), {"slot", "route"})
+
+        request = {"action": "remove-alternative-1", "created": "old"}
+        self.assertContains(self.client.post(self.url, request), "Die Hauptroute wurde geändert")
+        self.login(self.other)
+        request["created"] = main["created_at"]
+        self.assertContains(self.client.post(self.url, request), "zuerst eine Hauptroute speichern")
+        saved.refresh_from_db()
+        self.assertEqual(len(saved.payload["alternatives"]), 2)
+        self.login(self.owner)
+        self.assertRedirects(self.client.post(self.url, request), self.url)
+        saved.refresh_from_db()
+        self.assertEqual([item["slot"] for item in saved.payload["alternatives"]], [2])
+
+        self.assertRedirects(self.client.post(self.url, {"start": "49,7", "end": "49,7.03"}), self.url)
+        saved.refresh_from_db()
+        self.assertNotIn("alternatives", saved.payload)
+
+    @patch("timeline.ev_routing.request_osrm")
     def test_unreachable_and_opposite_carriageway_rejected(self, osrm):
         osrm.return_value = {
             "distances": [[0, 1000, 400, None, 10000], [], [0, 600], [0, 35], [0, 4000]],

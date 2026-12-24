@@ -23,6 +23,7 @@ CORRIDOR_M = 1500
 MAX_SITES = 8000
 MAX_STOPS = 4500
 MAX_ROUTE_POINTS = 100_000
+MAX_PLAN_BYTES = 6_000_000
 MAX_DETOUR_M = 8000
 MAX_DETOUR_S = 15 * 60
 
@@ -196,16 +197,21 @@ def reachable(route, along, stops, deadline):
 
 
 @sensitive_variables()
-def plan(start, end):
+def plan(start, end, *, via=None):
     stamp = ChargingSite.objects.values_list("data_date", flat=True).first()
     if stamp is None:
         raise PlanningError("Das Ladesäulenregister wurde noch nicht importiert.")
     deadline = monotonic() + 18
     try:
         locations = [resolve(start), resolve(end)]
+        if via is not None:
+            waypoint = resolve(via)
+            if any(meters(waypoint, endpoint) < 100 for endpoint in locations):
+                raise PlanningError("Bitte einen Zwischenort mit Abstand zu Start und Ziel wählen.")
+            locations.insert(1, waypoint)
         data = request_osrm("route", locations, "overview=full&geometries=geojson&steps=false", 5)
         if any(w["distance"] > 1500 for w in data["waypoints"]):
-            raise PlanningError("Start oder Ziel liegt außerhalb des verfügbaren Straßennetzes.")
+            raise PlanningError("Einer der gewählten Punkte liegt außerhalb des verfügbaren Straßennetzes.")
         best = data["routes"][0]
         route = [[lat, lon] for lon, lat in best["geometry"]["coordinates"]]
         if len(route) > MAX_ROUTE_POINTS or best["distance"] > 1_500_000:
@@ -220,7 +226,9 @@ def plan(start, end):
             "distance_m": round(best["distance"]), "duration_s": round(best["duration"]),
             "route": route, "stops": stops,
         }
-        if len(stops) > MAX_STOPS or len(json.dumps(result, allow_nan=False)) > 6_000_000:
+        if via is not None:
+            result.update(name=f"{start} → {via} → {end}", via=via)
+        if len(stops) > MAX_STOPS or len(json.dumps(result, allow_nan=False)) > MAX_PLAN_BYTES:
             raise PlanningError("Zu viele Ladeorte für den Fahrtmodus. Bitte eine kürzere Etappe wählen.")
         return result
     except HTTPError as exc:

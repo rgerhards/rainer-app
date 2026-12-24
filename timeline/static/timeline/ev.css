@@ -2,6 +2,9 @@
 .ev { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .ev-box { padding: clamp(.85rem, 2vw, 1.375rem); grid-template-columns: minmax(0, 1fr); }
 .ev-place { gap: .375rem; }
+.ev-alternatives { display: grid; gap: .5rem; border-top: 1px solid var(--separator); padding-top: .75rem; }
+.ev-route-summary { border-inline-start: .25rem dashed #9d5328; padding-inline-start: .5rem; }
+.ev-route-summary-2 { border-inline-start-color: #834292; }
 .ev label { font-weight: 600; }
 .ev input:not([type=checkbox]), .ev select { width: 100%; min-width: 0; max-width: 100%; }
 .ev button { white-space: normal; min-width: 44px; min-height: 44px; }

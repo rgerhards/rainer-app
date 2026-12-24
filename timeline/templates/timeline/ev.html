@@ -37,6 +37,7 @@
       </div>
       <p class="ev-note" id="ev-help">Ort oder PLZ schätzen wir aus den deutschen Registereinträgen. Für genaue Ziele die Karte oder Koordinaten verwenden. Die neue Route ersetzt deine bisherige Fahrt auf dem Server.</p>
     </form>
+    {% if alternative_error %}<p role="alert">{{ alternative_error }}</p>{% endif %}
     {% if plan %}
       <div class="ev-between">
         <div>
@@ -45,12 +46,39 @@
         </div>
         <form method="post">{% csrf_token %}<button class="button secondary" name="action" value="delete">Gespeicherte Route löschen</button></form>
       </div>
-      <p class="ev-note">Für Android gespeichert. Die Route vor der Abfahrt im Fahrtmodus über Heimnetz oder VPN laden. Die Filter hier ändern die Anzeige im Browser.</p>
+      <p class="ev-note">Für Android gespeichert. Die Fahrt vor der Abfahrt im Fahrtmodus über Heimnetz oder VPN laden. Die Ladeortfilter unten gelten für die Hauptroute.</p>
+      {% if alternatives %}
+        <section class="ev-alternatives" aria-labelledby="ev-alternatives-title">
+          <h3 id="ev-alternatives-title">Alternativen bei Stau</h3>
+          <p class="ev-note" id="ev-alternative-help">Wähle für jede Alternative einen Zwischenort abseits der Hauptroute. Gespeicherte Alternativen werden mit der Fahrt auf Android geladen. Bei einer neuen Hauptroute planst du die Alternativen neu.</p>
+          <div class="ev-inputs">
+            {% for item in alternatives %}
+              <form class="ev-place" method="post" data-alternative-form>
+                {% csrf_token %}
+                <input type="hidden" name="created" value="{{ plan.created_at }}">
+                <label for="{{ item.form.via.id_for_label }}">Zwischenort für Alternative {{ item.slot }}</label>
+                {{ item.form.non_field_errors }}{{ item.form.via.errors }}{{ item.form.via }}
+                {% if item.plan %}
+                  <p class="ev-route-summary ev-route-summary-{{ item.slot }}">Über {{ item.plan.via }} · {{ item.km|floatformat:1 }} km · ca. {{ item.minutes }} Min. · {{ item.plan.stops|length }} Ladeorte</p>
+                {% endif %}
+                <div class="ev-controls">
+                  <button class="button secondary" name="action" value="alternative-{{ item.slot }}" {% if not data_date or not routing_enabled %}disabled{% endif %}>{% if item.plan %}Neu berechnen{% else %}Alternative berechnen{% endif %}</button>
+                  {% if item.plan %}<button class="button secondary" name="action" value="remove-alternative-{{ item.slot }}" formnovalidate>Alternative entfernen</button>{% endif %}
+                </div>
+              </form>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
     {% endif %}
     <p id="ev-pick-status" role="status"></p>
     <div id="ev-map" role="region" aria-label="Route und Ladeorte"></div>
     <div class="ev-controls">
       <button class="button secondary" id="ev-fit" type="button">Übersicht</button>
+      {% if plan %}
+        <button class="button secondary" id="ev-fit-results" type="button">Alle Treffer zeigen</button>
+        <span id="ev-in-view" role="status"></span>
+      {% endif %}
       {% include "map_background.html" with control_id="ev-tiles" name="ev-tiles" describedby="ev-privacy" remember="ev-map-background" only %}
     </div>
     <p id="ev-map-status" role="status" hidden></p>
@@ -59,6 +87,7 @@
   </section>
   {% if plan %}
     {{ plan|json_script:"ev-data" }}
+    {% if alternative_preview %}{{ alternative_preview|json_script:"ev-alternative-preview" }}{% endif %}
     <section class="card ev-box" aria-labelledby="ev-heading">
       <div class="ev-between">
         <h2 id="ev-heading">Ladeorte in Fahrtrichtung</h2>
@@ -98,7 +127,7 @@
               <option value="3000">3 km</option><option value="5000">5 km</option>
             </select>
           </label>
-          <p class="ev-note">Die Anfahrt zählt ab Beginn der Ausfahrt bis zum Ladeort, einschließlich der Ausfahrtsrampe. Die Zusatzstrecke oben umfasst auch die Rückfahrt zur Route. Beide Autobahnfilter lassen sich kombinieren.</p>
+          <p class="ev-note">Die Anfahrt zählt ab Beginn der Ausfahrt bis zum Ladeort, einschließlich der Ausfahrtsrampe. Die Zusatzstrecke oben umfasst auch die Rückfahrt zur Route. Bei beiden Häkchen werden nur Raststätten innerhalb der gewählten Fahrstrecke angezeigt. Für Ladeorte an normalen Ausfahrten „Nur Autobahnraststätten“ ausschalten.</p>
           <p id="ev-road-status" role="status" class="ev-note"></p>
           <button type="button" class="button secondary" id="ev-road-retry" hidden>Erneut prüfen</button>
         </fieldset>
@@ -106,7 +135,7 @@
       </form>
       <p class="ev-note">Berücksichtigt werden Ladeorte bis 1,5 km seitlich der Route mit höchstens 15 Minuten zusätzlicher Fahrzeit. Geschätzte Umwege umfassen Hin- und Rückweg zur Route. Nennleistungen je Ladepunkt sind Höchstwerte. Belegung und Öffnungszeiten vor Ort prüfen.</p>
       {% if card_url %}<p class="ev-note">Kartenhinweise beruhen auf deinen Angaben und dem EWE-Go-Eigennetz. „Unbekannt“ bedeutet, dass keine Bestätigung vorliegt.</p>{% endif %}
-      <p class="ev-note">„Belegung prüfen“ fragt die öffentlichen Stationskoordinaten bei <a href="https://mobidata-bw.de/dataset/e-ladesaulen" rel="noreferrer">MobiData BW</a> ab. Angaben für den ganzen Standort, unabhängig vom Leistungsfilter. Zusammengefasst nach <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>. Die Belegung kann sich jederzeit ändern.</p>
+      <p class="ev-note">Für sichtbare Listeneinträge und geöffnete Kartenhinweise fragt der Server die Belegung automatisch etwa einmal pro Minute mit den öffentlichen Stationskoordinaten bei <a href="https://mobidata-bw.de/dataset/e-ladesaulen" rel="noreferrer">MobiData BW</a> ab. Angaben für den ganzen Standort, unabhängig vom Leistungsfilter. Zusammengefasst nach <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>. Die Belegung kann sich jederzeit ändern.</p>
       <ol class="ev-list" id="ev-list" data-status="{% url 'timeline:charging-status' %}"></ol>
       <button class="button secondary" id="ev-more" type="button" hidden>Weitere Ladeorte anzeigen</button>
     </section>

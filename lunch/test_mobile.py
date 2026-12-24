@@ -100,17 +100,24 @@ class MobileLunchTests(TestCase):
         DrivePlan.objects.create(owner=self.owner, payload={"stops": [
             {"operator": "EWE Go GmbH"}, {"operator": "IONITY GmbH"},
             {"operator": "IONITY GmbH", "name": "West, Ort"}, {"operator": "Test"},
-        ], "route": []})
+        ], "route": [], "alternatives": [{"name": "Via Testort", "slot": 2, "route": [[49, 7], [49, 8]],
+                                          "stops": [{"operator": "IONITY GmbH", "name": "West, Ort"}]}]})
         ChargingPreferences.objects.create(account=self.owner, networks=["IONITY"], cards=[
             {"name": "EWE Go", "yes": ["IONITY @ West, Ort"], "no": ["Test"], "preferred": False},
         ])
-        self.assertEqual(self._companion_get("drive", other).json()["stops"], [])
-        stops = self._companion_get("drive", token).json()["stops"]
+        self.assertEqual(self._companion_get("drive", other).json(), {"route": [], "stops": []})
+        drive = self._companion_get("drive", token)
+        self.assertIn("no-store", drive.headers["Cache-Control"])
+        stops = drive.json()["stops"]
         self.assertTrue(stops[0]["ewe_go"])
         self.assertTrue(stops[1]["preferred"])
         self.assertEqual(stops[1]["unknown_cards"], ["EWE Go"])
         self.assertTrue(stops[2]["ewe_go"])
         self.assertEqual(stops[3]["excluded_cards"], ["EWE Go"])
+        alternative = drive.json()["alternatives"][0]
+        self.assertEqual(alternative["route"], [[49, 7], [49, 8]])
+        self.assertEqual(alternative["slot"], 2)
+        self.assertTrue(alternative["stops"][0]["ewe_go"])
         now = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC)
         point = self._diary_point(time=int(now.timestamp()*1000))
         self.assertEqual(self._post("diary", {"diary": [point]}, token).status_code, 200)

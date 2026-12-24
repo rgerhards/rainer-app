@@ -50,6 +50,12 @@ public final class DriveActivity extends Activity implements LocationListener {
         });
         start.setEnabled(false);
         ui.add(page,start,10);
+        variants=ui.button("Strecke wechseln",false,v->chooseVariant());
+        ui.add(page,variants,6);
+        library=ui.button("Routenbibliothek",false,v->libraryDialog());
+        ui.add(page,library,6);
+        refresh=ui.button("Aktuelle Webroute herunterladen",false,v->load("download","",""));
+        ui.add(page,refresh,6);
         results=ui.column();
         ui.add(page,results,0);
         LinearLayout options=ui.card(page,"Auswahl");
@@ -57,11 +63,10 @@ public final class DriveActivity extends Activity implements LocationListener {
         ewe=option(options,"Nur EWE Go","ewe",false);
         favorites=option(options,"Nur Favoriten","favorites",false);
         nearby=option(options,"Höchstens 3 km Umweg","nearby",true);
-        refresh=ui.button("Fahrt vom Server laden",false,v->load(true));
-        ui.add(page,refresh,12);
-        ui.add(page,ui.text("Plane die Strecke im Web unter Zeitachse → Ladeplanung. Lade sie vor der Abfahrt im Heimnetz oder VPN. Die Fahrt läuft offline, solange dieser Bildschirm geöffnet ist.",14,AppStyle.MUTED,false),10);
-        ui.add(page,ui.text("Entfernungen sind Schätzungen. Angaben zur maximalen Leistung laut Bundesnetzagentur.de (CC BY 4.0), zusammengefasst. Keine Live-Belegung. Strecke © OpenStreetMap-Mitwirkende.",13,AppStyle.MUTED,false),10);
-        load(false);
+        live=option(options,"Live-Belegung · MobiData BW","live",true);
+        ui.add(page,ui.text("Plane die Strecke im Web unter Zeitachse → Ladeplanung. Lade sie vor der Abfahrt im Heimnetz oder VPN. Im Fahrtmodus werden bis zu drei Ladeorte auf den nächsten 100 km angezeigt. Bei aktiver Live-Abfrage gehen nur die öffentlichen Stationskoordinaten direkt an MobiData BW. Ohne Netz bleibt die Strecke verfügbar.",14,AppStyle.MUTED,false),10);
+        ui.add(page,ui.text("Entfernungen sind Schätzungen. Angaben zur maximalen Leistung laut Bundesnetzagentur.de (CC BY 4.0), zusammengefasst. Belegung für den gesamten Standort. Strecke © OpenStreetMap-Mitwirkende.",13,AppStyle.MUTED,false),10);
+        load("open","","");
     }
 
     private CheckBox option(LinearLayout parent,String text,String key,boolean initial) {
@@ -76,55 +81,174 @@ public final class DriveActivity extends Activity implements LocationListener {
         return box;
     }
 
-    private void load(boolean online) {
-        refresh.setEnabled(false);
-        start.setEnabled(false);
-        if(online) status.setText("Fahrt wird aktualisiert …");
-        new Thread(()->{
-            try {
-                Store store=new Store(this);
-                JSONObject data=online?store.fetch("fahrt"):store.cache("drive");
-                JSONArray line=data.optJSONArray("route");
-                if(line==null || line.length()<2) {
-                    if(online) store.cache("drive",null);
-                    runOnUiThread(()->{
-                        title.setText("Keine gespeicherte Fahrt");
-                        info.setText("Speichere zuerst eine Route im Web.");
-                        status.setText(""); route=null; results.removeAllViews();
-                    });
-                    return;
-                }
-                double[] lat=new double[line.length()], lon=new double[line.length()];
-                for(int i=0;i<lat.length;i++) {
-                    JSONArray p=line.getJSONArray(i);
-                    lat[i]=p.getDouble(0); lon[i]=p.getDouble(1);
-                }
-                double distance=data.getDouble("distance_m");
-                DriveRoute loaded=new DriveRoute(lat,lon,distance);
-                JSONArray sites=data.getJSONArray("stops");
-                if(online) store.cache("drive",data);
-                runOnUiThread(()->{
-                    route=loaded; stops=sites;
-                    title.setText(data.optString("name"));
-                    info.setText(km(distance)+" · Registerstand "+data.optString("data_date"));
-                    status.setText("Vorschau ab Start · offline verfügbar");
-                    render();
-                });
-            } catch(Exception e) {
-                boolean allowed=new Store(this).cacheAllowed();
-                runOnUiThread(()->{
-                    if(!allowed) {
-                        route=null; stops=null; results.removeAllViews();
-                        title.setText("Keine gespeicherte Fahrt"); info.setText("");
-                        status.setText("Bitte die Kopplung auf der Startseite prüfen.");
-                    } else status.setText("Aktualisierung fehlgeschlagen. Prüfe Heimnetz oder VPN. Eine vorhandene Fahrt bleibt gespeichert.");
-                });
-            } finally {
-                runOnUiThread(()->{ refresh.setEnabled(true); start.setEnabled(route!=null); });
-            }
-        }).start();
+    private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newFixedThreadPool(2);
+    private static final java.util.concurrent.ExecutorService storage=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final Map<String,String> reports=new HashMap<>();
+    private final Map<String,Long> fetched=new HashMap<>();
+    private final Set<String> pending=new HashSet<>();
+    private volatile Set<String> wanted=Collections.emptySet();
+    private final Runnable tick=this::render;
+    private Button library,variants;
+    private CheckBox live;
+    private JSONArray entries=new JSONArray(), alternatives;
+    private JSONObject main;
+    private String selected="";
+    private int variant;
+
+    private void libraryDialog() {
+        String[] names=new String[entries.length()];
+        for(int i=0;i<names.length;i++) {
+            JSONObject row=entries.optJSONObject(i);
+            names[i]=row.optString("alias",row.optString("name"))+" · "+km(row.optDouble("distance"))
+                +(row.optInt("count")>0?" · "+row.optInt("count")+(row.optInt("count")==1?" Alternative":" Alternativen"):"");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Routenbibliothek")
+            .setItems(names,(dialog,i)->{
+                JSONObject row=entries.optJSONObject(i);
+                String id=row.optString("id");
+                new android.app.AlertDialog.Builder(this).setTitle(names[i])
+                    .setItems(new String[]{"Öffnen","Umbenennen","Vom Gerät löschen"},(d,action)->{
+                        if(action==0) load("select",id,"");
+                        else if(action==1) {
+                            EditText edit=new EditText(this);
+                            edit.setSingleLine();
+                            edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
+                            edit.setText(row.optString("alias",row.optString("name")));
+                            new android.app.AlertDialog.Builder(this).setTitle("Name auf diesem Gerät").setView(edit)
+                                .setPositiveButton("Speichern",(a,b)->load("rename",id,edit.getText().toString()))
+                                .setNegativeButton("Abbrechen",null).show();
+                        } else new android.app.AlertDialog.Builder(this).setMessage(names[i]+" mit allen Varianten löschen?")
+                            .setPositiveButton("Löschen",(a,b)->load("remove",id,""))
+                            .setNegativeButton("Abbrechen",null).show();
+                    }).show();
+            }).setNegativeButton("Schließen",null).show();
     }
 
+    private void chooseVariant() {
+        String[] names=new String[alternatives.length()+1];
+        for(int i=0;i<names.length;i++) {
+            JSONObject p=i==0?main:alternatives.optJSONObject(i-1);
+            names[i]=(i==0?"Hauptroute":"Über "+p.optString("via"))+" · "+km(p.optDouble("distance_m"))
+                +" · ca. "+Math.round(p.optDouble("duration_s")/60)+" Min.";
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Strecke wählen")
+            .setSingleChoiceItems(names,variant,(d,i)->{
+                d.dismiss();
+                load("variant",selected,Integer.toString(i));
+            }).show();
+    }
+
+    private static DriveRoute parseRoute(JSONObject plan) throws JSONException {
+        JSONArray line=plan.getJSONArray("route");
+        if(line.length()<2) throw new JSONException("Strecke fehlt");
+        double[] lat=new double[line.length()],lon=new double[line.length()];
+        for(int i=0;i<line.length();i++) {
+            JSONArray p=line.getJSONArray(i);
+            lat[i]=p.getDouble(0); lon[i]=p.getDouble(1);
+        }
+        plan.getJSONArray("stops");
+        return new DriveRoute(lat,lon,plan.getDouble("distance_m"));
+    }
+
+    private void controls(boolean ready) {
+        library.setText("Routenbibliothek · "+entries.length());
+        library.setEnabled(ready && !driving && entries.length()>0);
+        variants.setVisibility(alternatives!=null && alternatives.length()>0?View.VISIBLE:View.GONE);
+        variants.setEnabled(ready);
+        start.setEnabled(ready && route!=null);
+        refresh.setEnabled(ready && !driving);
+    }
+
+    private void load(String action,String id,String value) {
+        controls(false);
+        boolean resume=driving;
+        if(resume) unlisten();
+        status.setText(action.equals("download")?"Fahrt wird heruntergeladen …":"Bibliothek wird geöffnet …");
+        storage.execute(()->{
+            try {
+                Store store=new Store(this);
+                DriveLibrary lib=new DriveLibrary(store);
+                boolean missing=false;
+                if(action.equals("download")) {
+                    JSONObject data=store.fetch("fahrt");
+                    if(data.getJSONArray("route").length()==0) missing=true;
+                    else {
+                        parseRoute(data);
+                        JSONArray more=data.optJSONArray("alternatives");
+                        if(more!=null) for(int j=0;j<more.length();j++) parseRoute(more.getJSONObject(j));
+                        lib.save(data);
+                    }
+                } else if(action.equals("select")) lib.select(id);
+                else if(action.equals("rename")) lib.rename(id,value);
+                else if(action.equals("remove")) lib.remove(id);
+                JSONObject data=action.equals("variant") && id.equals(lib.selected)?main:lib.current();
+                int index=action.equals("variant")?Integer.parseInt(value):0;
+                JSONObject plan=index==0?data:data.getJSONArray("alternatives").getJSONObject(index-1);
+                DriveRoute loaded=plan==null?null:parseRoute(plan);
+                String name=data==null?"":lib.label();
+                boolean emptyWeb=missing;
+                runOnUiThread(()->{
+                    if(isDestroyed()) return;
+                    entries=lib.rows; selected=lib.selected;
+                    main=data; variant=index;
+                    alternatives=data==null?null:data.optJSONArray("alternatives");
+                    route=loaded; stops=plan==null?null:plan.optJSONArray("stops");
+                    title.setText(plan==null?"Noch keine Fahrt":name+(index==0?"":" · über "+plan.optString("via")));
+                    info.setText(plan==null?"Plane eine Fahrt im Web und lade sie hier herunter.":
+                        km(plan.optDouble("distance_m"))+" · Registerstand "+plan.optString("data_date",main.optString("data_date")));
+                    status.setText(emptyWeb?"Keine neue Route im Web. Gespeicherte Fahrten bleiben erhalten.":
+                        plan==null?"":"Vorschau ab Start · offline verfügbar");
+                    progress=Double.NaN; last=0;
+                    controls(true);
+                    render();
+                    if(resume) listen();
+                });
+            } catch(Exception failure) {
+                runOnUiThread(()->{
+                    if(isDestroyed()) return;
+                    if(!new Store(this).cacheAllowed()) clearLibrary();
+                    else {
+                        status.setText("Fahrt konnte nicht geladen werden. Heimnetz oder VPN prüfen.");
+                        controls(true);
+                        if(resume) listen();
+                    }
+                });
+            }
+        });
+    }
+
+    private void clearLibrary() {
+        entries=new JSONArray(); main=null; alternatives=null; route=null; stops=null;
+        stop(); controls(true);
+        title.setText("Keine gespeicherte Fahrt"); info.setText("");
+        status.setText("Bitte die Kopplung auf der Startseite prüfen.");
+    }
+
+    private String availability(JSONObject site,String key) {
+        if(SystemClock.elapsedRealtime()-fetched.getOrDefault(key,-60000L)<60000) return reports.get(key);
+        if(pending.add(key)) network.execute(()->{
+            String answer=null;
+            if(wanted.contains(key)) {
+                try { answer=DriveAvailability.lookup(site); }
+                catch(Exception unavailable) { answer="Live-Daten nicht erreichbar · Route offline verfügbar"; }
+            }
+            String result=answer;
+            handler.post(()->{
+                pending.remove(key);
+                if(isDestroyed()) return;
+                if(result!=null) {
+                    reports.put(key,result);
+                    fetched.put(key,SystemClock.elapsedRealtime());
+                }
+                if(wanted.contains(key)) render();
+            });
+        });
+        return "Belegung wird abgefragt …";
+    }
+
+    @Override protected void onDestroy() {
+        network.shutdownNow(); handler.removeCallbacksAndMessages(null); super.onDestroy();
+    }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(code,permissions,grants);
         if(code!=51) return;
@@ -135,7 +259,8 @@ public final class DriveActivity extends Activity implements LocationListener {
     private void begin() {
         driving=true;
         start.setText("Fahrt beenden");
-        refresh.setEnabled(false);
+        controls(true);
+        library.setVisibility(View.GONE); refresh.setVisibility(View.GONE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         listen();
     }
@@ -155,6 +280,7 @@ public final class DriveActivity extends Activity implements LocationListener {
 
     private void unlisten() {
         handler.removeCallbacks(stale);
+        cancelLive();
         if(listening) gps.removeUpdates(this);
         listening=false;
     }
@@ -162,7 +288,8 @@ public final class DriveActivity extends Activity implements LocationListener {
     private void stop() {
         unlisten(); driving=false;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        refresh.setEnabled(true);
+        library.setVisibility(View.VISIBLE); refresh.setVisibility(View.VISIBLE);
+        controls(true);
         start.setText("Fahrt starten");
         status.setText("Vorschau ab Start · offline verfügbar");
         progress=Double.NaN; last=0;
@@ -173,9 +300,7 @@ public final class DriveActivity extends Activity implements LocationListener {
         super.onStart();
         visible=true;
         if(route!=null && !new Store(this).cacheAllowed()) {
-            route=null; stops=null;
-            stop(); title.setText("Keine gespeicherte Fahrt"); info.setText("");
-            start.setEnabled(false); status.setText("Bitte die Kopplung prüfen.");
+            clearLibrary();
         }
         listen();
     }
@@ -184,7 +309,13 @@ public final class DriveActivity extends Activity implements LocationListener {
     @Override public void onProviderEnabled(String provider) {}
     @Override public void onStatusChanged(String provider,int value,Bundle extras) {}
 
+    private void cancelLive() {
+        wanted=Collections.emptySet();
+        handler.removeCallbacks(tick);
+    }
+
     private void unavailable(String text) {
+        cancelLive();
         status.setText(text); results.removeAllViews();
         progress=Double.NaN; last=0;
     }
@@ -210,9 +341,12 @@ public final class DriveActivity extends Activity implements LocationListener {
     }
 
     private void render() {
+        cancelLive();
+        Set<String> requests=new HashSet<>();
         results.removeAllViews();
         if(route==null || (driving && !Double.isFinite(progress))) return;
         double here=driving?progress:0;
+        Set<String> seen=new HashSet<>();
         int shown=0;
         double previous=0;
         for(int i=0;i<stops.length() && shown<3;i++) {
@@ -235,6 +369,9 @@ public final class DriveActivity extends Activity implements LocationListener {
             if(count==0) continue;
             double at=site.optDouble("at_m");
             double distance=at-here+site.optDouble("access_m",0);
+            if(!Double.isFinite(distance) || distance>100000) continue;
+            String key=site.optString("operator")+"|"+site.optString("lat")+"|"+site.optString("lon");
+            if(!seen.add(key)) continue;
             LinearLayout panel=ui.card(results,km(distance)+"  ·  "+site.optString("operator"));
             ui.add(panel,ui.text(site.optString("name")+(site.optBoolean("preferred")?"  ★":""),16,AppStyle.INK,true),4);
             String details=count+" Ladepunkt"+(count==1?"":"e")+(power>0?" · bis "+String.format(Locale.GERMANY,
@@ -248,9 +385,17 @@ public final class DriveActivity extends Activity implements LocationListener {
             others.removeIf(c->c.equalsIgnoreCase("EWE Go"));
             if(!others.isEmpty()) label+=" · "+android.text.TextUtils.join(", ",others);
             ui.add(panel,ui.text(label+" · Umweg "+km(site.optDouble("detour_m",0)),14,AppStyle.GREEN,true),4);
+            if(driving && visible && live.isChecked()) {
+                requests.add(key);
+                wanted=new HashSet<>(requests);
+                String[] lines=availability(site,key).split("\n",2);
+                ui.add(panel,ui.text(lines[0],17,AppStyle.INK,true),5);
+                if(lines.length>1) ui.add(panel,ui.text(lines[1],13,AppStyle.MUTED,false),2);
+            }
             previous=at; shown++;
         }
-        if(shown==0) ui.add(results,ui.text("Keine passenden Ladeparks mehr auf der Route.",16,AppStyle.MUTED,false),14);
+        if(!requests.isEmpty()) handler.postDelayed(tick,60000);
+        if(shown==0) ui.add(results,ui.text("Keine passenden Ladeorte auf den nächsten 100 km.",16,AppStyle.MUTED,false),14);
     }
 
     private static List<String> strings(JSONArray rows) {

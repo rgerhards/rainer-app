@@ -130,7 +130,10 @@ final class Store {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
                 commit(copy(state).put("revoked",true));
             }
-            for (String name:new String[]{"drive","trips","today"}) cacheFile(name).delete();
+            for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
+            File[] files=context.getNoBackupFilesDir().listFiles();
+            if(files!=null) for(File f:files)
+                if(f.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(f).delete();
         }
     }
 

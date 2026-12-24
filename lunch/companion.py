@@ -2,6 +2,7 @@
 import json
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
+from itertools import chain
 
 from django.apps import apps
 from django.db import transaction
@@ -50,8 +51,13 @@ def drive(request):
     plan = DrivePlan.objects.filter(owner=device.account).values_list("payload", flat=True).first()
     if not plan:
         return JsonResponse({"route": [], "stops": []})
-    annotate_stops(device.account, plan["stops"])
-    return JsonResponse(plan, json_dumps_params={"separators": (",", ":")})
+    annotate_stops(device.account, chain.from_iterable(
+        item["stops"] for item in (plan, *plan.get("alternatives", []))
+    ))
+    response = JsonResponse(plan, json_dumps_params={"separators": (",", ":"), "ensure_ascii": False})
+    if len(response.content) > 16 * 1024 * 1024:
+        return _error("too_large", 413)
+    return response
 
 
 def _add_trip_item(account, data):
