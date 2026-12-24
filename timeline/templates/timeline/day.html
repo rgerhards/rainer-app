@@ -103,7 +103,14 @@
         <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
         <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if rest_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
         <ul>
-          {% for gap in diary.gaps %}<li>{{ gap.start }} – {{ gap.end }}{% if gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>{% elif gap.connected %} · überbrückt <button type="button" class="button secondary timeline-waypoint-edit" data-waypoint-gap="{{ forloop.counter0 }}" hidden>Verlauf korrigieren</button>{% endif %}</li>{% endfor %}
+          {% for gap in diary.gaps %}
+            <li>
+              {{ gap.start }} – {{ gap.end }}
+              {% if gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
+              {% elif gap.connected %} · überbrückt <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% endif %}
+            </li>
+          {% endfor %}
         </ul>
       </details>
     {% endif %}

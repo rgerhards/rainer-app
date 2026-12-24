@@ -175,8 +175,25 @@
   margin-block: 0.25rem;
 }
 
+.timeline-waypoint-marker {
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #b64c19;
+  box-shadow: 0 0 0 1px #87360f;
+}
+
+.timeline-waypoint-edit[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+[data-waypoint-gap] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
 #timeline-waypoint-editor[hidden],
-.timeline-waypoint-edit[hidden],
 [data-waypoint-delete][hidden] {
   display: none;
 }

@@ -5,28 +5,32 @@ window.enableTimelineWaypoints = (map, gaps) => {
   const container = map.getContainer();
   const status = document.getElementById("timeline-waypoint-status");
   const interval = document.getElementById("timeline-waypoint-interval");
+  const title = form.querySelector("[data-waypoint-title]");
   const error = document.getElementById("timeline-waypoint-error");
   const cancel = form.querySelector("[data-waypoint-cancel]");
   const remove = form.querySelector("[data-waypoint-delete]");
   const submit = form.querySelector('button[type="submit"]');
   const lat = form.elements.latitude;
   const lon = form.elements.longitude;
-  const visibleButtons = new Map(
-    Array.from(document.querySelectorAll("[data-waypoint-gap]"), (button) => [Number(button.dataset.waypointGap), button]),
+  const lists = new Map(
+    Array.from(document.querySelectorAll("[data-waypoint-gap]"), (list) => [Number(list.dataset.waypointGap), list]),
   );
+  const savedIcon = L.divIcon({className: "timeline-waypoint-marker", iconSize: [14, 14]});
   let active;
   let marker;
   let press;
   let saving = false;
 
-  function redraw(target, waypoint) {
-    const {before, after, line} = target;
-    if (!waypoint) {
-      line.setLatLngs([before, after]);
-      return;
+  function unwrap(previousLongitude, longitude) {
+    return longitude + 360 * Math.round((previousLongitude - longitude) / 360);
+  }
+
+  function geometry(target, points = target.gap.waypoints) {
+    const vertices = [target.before];
+    for (const {latitude, longitude} of points) {
+      vertices.push([latitude, unwrap(vertices.at(-1)[1], longitude)]);
     }
-    const lng = waypoint.longitude + 360 * Math.round((before[1] - waypoint.longitude) / 360);
-    line.setLatLngs([before, [waypoint.latitude, lng], after]);
+    return [...vertices, [target.after[0], unwrap(vertices.at(-1)[1], target.after[1])]];
   }
 
   function announce(message) {
@@ -34,91 +38,182 @@ window.enableTimelineWaypoints = (map, gaps) => {
     status.textContent = message;
   }
 
-  function focusGap(target) {
-    const button = visibleButtons.get(target.index);
-    if (button && (!button.closest("details") || button.closest("details").open)) button.focus();
-    else container.focus();
+  function focusGap(target, id) {
+    const list = lists.get(target.index);
+    if (list && (!list.closest("details") || list.closest("details").open)) {
+      (list.querySelector(`[data-waypoint-id="${id}"]`) ?? list.querySelector("button"))?.focus();
+    } else {
+      container.focus();
+    }
   }
 
   function close(restoreFocus = false) {
     if (!active) return;
-    redraw(active, active.gap.waypoint);
+    const {target, index, id} = active;
+    target.line.setLatLngs(geometry(target));
+    if (id !== null) target.markers[index].addTo(map);
     marker.remove();
     form.hidden = true;
-    if (restoreFocus) focusGap(active);
+    if (restoreFocus) focusGap(target, id);
     active = null;
+    syncRoadControls(target);
+  }
+
+  function drawPreview(latitude, longitude) {
+    const {target, index, id} = active;
+    const points = target.gap.waypoints.slice();
+    points.splice(index, id === null ? 0 : 1, {latitude, longitude});
+    const vertices = geometry(target, points);
+    target.line.setLatLngs(vertices);
+    marker.setLatLng(vertices[index + 1]);
   }
 
   function preview(point) {
     const {lat: latitude, lng: longitude} = point.wrap();
     lat.value = latitude.toFixed(6);
     lon.value = longitude.toFixed(6);
-    redraw(active, {latitude, longitude});
-    marker.setLatLng(active.line.getLatLngs()[1]);
+    drawPreview(latitude, longitude);
   }
 
-  function open(target, point, focus = false) {
+  function open(target, index, id, point, focus = false) {
+    if (saving) return;
     close();
     map.closePopup();
     announce("");
     error.textContent = "";
-    active = target;
-    const saved = target.gap.waypoint;
-    const start = map.latLngToLayerPoint(target.before);
-    const end = map.latLngToLayerPoint(target.after);
-    const initial = point ?? (saved
-      ? L.latLng(saved.latitude, saved.longitude)
-      : map.layerPointToLatLng(start.add(end).divideBy(2)));
+    const vertices = geometry(target);
+    const initial = point ?? (id === null
+      ? map.layerPointToLatLng(map.latLngToLayerPoint(vertices[index])
+        .add(map.latLngToLayerPoint(vertices[index + 1])).divideBy(2))
+      : L.latLng(vertices[index + 1]));
+    active = {target, index, id};
+    deactivateRoad(target);
+    if (id !== null) target.markers[index].remove();
     marker = L.marker(initial, {
       draggable: true, keyboard: false, alt: "Manueller Wegpunkt", zIndexOffset: 500,
     }).addTo(map);
     marker.on("drag", () => preview(marker.getLatLng()));
+    title.textContent = id === null ? "Wegpunkt hinzufügen" : "Wegpunkt " + (index + 1) + " bearbeiten";
     interval.textContent = target.gap.start + " – " + target.gap.end;
-    remove.hidden = !saved;
+    remove.hidden = id === null;
     form.hidden = false;
     preview(initial);
     if (focus) lat.focus();
   }
 
-  function renderSaved(target) {
-    redraw(target, target.gap.waypoint);
-    const label = target.gap.waypoint ? "Wegpunkt bearbeiten" : "Verlauf korrigieren";
-    const content = document.createElement("div");
-    const text = document.createElement("p");
-    text.textContent = "Messlücke · " + target.gap.start + " – " + target.gap.end;
+  function action(label, callback) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button secondary timeline-waypoint-edit";
     button.textContent = label;
-    button.addEventListener("click", () => { if (!saving) open(target, null, true); });
-    content.append(text, button);
-    target.line.setPopupContent(content);
-    const listButton = visibleButtons.get(target.index);
-    if (listButton) {
-      listButton.textContent = label;
-      listButton.hidden = false;
+    button.addEventListener("click", callback);
+    return button;
+  }
+
+  function requestData(target) {
+    const data = new FormData();
+    for (const name of ["day", "csrfmiddlewaretoken"]) data.set(name, form.elements[name].value);
+    data.set("before", target.gap.before);
+    data.set("after", target.gap.after);
+    return data;
+  }
+
+  function syncRoadControls(target) {
+    for (const button of [target.roadButton, target.popupRoadButton]) {
+      if (!button) continue;
+      button.textContent = target.roadRequested
+        ? "Straßenvorschau ausblenden"
+        : "Geschätzten Straßenverlauf zeigen (Autoprofil)";
+      button.setAttribute("aria-pressed", String(Boolean(target.roadRequested)));
+      button.disabled = active?.target === target;
     }
   }
 
-  for (const target of gaps) {
-    renderSaved(target);
-    visibleButtons.get(target.index)?.addEventListener("click", () => {
-      if (!saving) open(target, null, true);
-    });
+  function deactivateRoad(target) {
+    target.roadRequested = null;
+    target.roadLine?.remove();
+    syncRoadControls(target);
   }
+
+  async function toggleRoad(target) {
+    if (saving || active?.target === target) return;
+    if (target.roadRequested) {
+      deactivateRoad(target);
+      announce("");
+      return;
+    }
+    const request = {};
+    target.roadRequested = request;
+    syncRoadControls(target);
+    announce("Straßenverlauf wird berechnet …");
+    try {
+      const response = await fetch(form.dataset.roadUrl, {
+        method: "POST", body: requestData(target), headers: {Accept: "application/json"},
+      });
+      if (!response.ok || response.redirected) throw new Error();
+      const {route} = await response.json();
+      if (target.roadRequested !== request) return;
+      let longitude = target.before[1];
+      const vertices = route.map(([latitude, lng]) => {
+        longitude = unwrap(longitude, lng);
+        return [latitude, longitude];
+      });
+      target.roadLine = L.polyline(vertices, {
+        color: "#3158ab", weight: 4, dashArray: "10 6", interactive: false,
+      }).addTo(map);
+      announce("Geschätzter Straßenverlauf (Autoprofil) eingeblendet. Die manuelle Verbindung bleibt bearbeitbar.");
+    } catch {
+      if (target.roadRequested !== request) return;
+      deactivateRoad(target);
+      announce("Für diese Messlücke konnte kein Straßenverlauf berechnet werden.");
+    }
+  }
+
+  function renderSaved(target) {
+    const points = target.gap.waypoints;
+    const vertices = geometry(target);
+    target.line.setLatLngs(vertices);
+    target.markers?.forEach((pin) => pin.remove());
+    target.markers = points.map(({id}, index) => {
+      const label = "Wegpunkt " + (index + 1) + " bearbeiten";
+      return L.marker(vertices[index + 1], {icon: savedIcon, title: label, alt: label})
+        .on("click", () => open(target, index, id, null, true)).addTo(map);
+    });
+    const list = lists.get(target.index);
+    if (!list) return;
+    const add = action("Wegpunkt hinzufügen", () => open(target, points.length, null, null, true));
+    list.replaceChildren(add);
+    points.forEach(({id}, index) => {
+      const edit = action("Wegpunkt " + (index + 1) + " bearbeiten", () => open(target, index, id, null, true));
+      edit.dataset.waypointId = id;
+      list.append(edit);
+    });
+    target.roadButton = action("", () => toggleRoad(target));
+    syncRoadControls(target);
+    list.append(target.roadButton);
+  }
+
+  for (const target of gaps) renderSaved(target);
 
   form.addEventListener("input", () => {
     if (!active || saving || !lat.validity.valid || !lon.validity.valid) return;
-    redraw(active, {latitude: lat.valueAsNumber, longitude: lon.valueAsNumber});
-    marker.setLatLng(active.line.getLatLngs()[1]);
+    drawPreview(lat.valueAsNumber, lon.valueAsNumber);
   });
 
   async function persist(deleting) {
     if (saving || !active) return;
-    const target = active;
-    const data = new FormData(form);
-    data.set("before", target.gap.before);
-    data.set("after", target.gap.after);
+    const {target, index, id} = active;
+    const data = requestData(target);
+    if (id !== null) data.set("waypoint", id);
+    if (!deleting) {
+      data.set("latitude", lat.value);
+      data.set("longitude", lon.value);
+      if (id === null) {
+        const points = target.gap.waypoints;
+        data.set("left", points[index - 1]?.id ?? "");
+        data.set("right", points[index]?.id ?? "");
+      }
+    }
     saving = true;
     announce("");
     error.textContent = "";
@@ -135,16 +230,17 @@ window.enableTimelineWaypoints = (map, gaps) => {
       if (!response.ok) {
         const messages = {
           400: "Bitte prüfe die Koordinaten und das Datum.",
-          404: "Die Messlücke ist nicht mehr verfügbar. Kopiere die Koordinaten und lade den Tag neu.",
+          404: "Messlücke oder Wegpunkt nicht mehr verfügbar. Lade den Tag neu.",
+          409: "Die Wegpunkte wurden inzwischen geändert. Kopiere die Koordinaten und lade den Tag neu.",
         };
         error.textContent = messages[response.status] || "Speichern fehlgeschlagen (HTTP " + response.status + "). Bitte erneut versuchen.";
         return;
       }
       const result = await response.json();
-      target.gap.waypoint = deleting ? null : result;
       close();
+      target.gap.waypoints = result.waypoints;
       renderSaved(target);
-      focusGap(target);
+      focusGap(target, deleting ? null : result.id);
       announce(deleting ? "Wegpunkt entfernt." : "Wegpunkt gespeichert.");
     } catch {
       error.textContent = "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.";
@@ -165,15 +261,15 @@ window.enableTimelineWaypoints = (map, gaps) => {
   cancel.addEventListener("click", () => close(true));
   remove.addEventListener("click", () => persist(true));
 
-  function targetNear(point) {
+  function segmentNear(point) {
     let candidate = null;
     let closest = 12;
     for (const target of gaps) {
-      const vertices = target.line.getLatLngs().map((vertex) => map.latLngToLayerPoint(vertex));
+      const vertices = geometry(target).map((vertex) => map.latLngToLayerPoint(vertex));
       for (let i = 1; i < vertices.length; i++) {
         const distance = L.LineUtil.pointToSegmentDistance(point, vertices[i - 1], vertices[i]);
         if (distance < closest) {
-          candidate = target;
+          candidate = {target, index: i - 1};
           closest = distance;
         }
       }
@@ -185,11 +281,11 @@ window.enableTimelineWaypoints = (map, gaps) => {
     if (saving || press || !event.isPrimary || event.button !== 0 ||
         event.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon")) return;
     const point = map.mouseEventToLayerPoint(event);
-    const target = targetNear(point);
-    if (!target) return;
+    const segment = segmentNear(point);
+    if (!segment) return;
     event.preventDefault();
     event.stopPropagation();
-    press = {target, point, pointerId: event.pointerId, moved: false, pan: map.dragging.enabled()};
+    press = {...segment, point, pointerId: event.pointerId, moved: false, pan: map.dragging.enabled()};
     if (press.pan) map.dragging.disable();
     container.setPointerCapture(event.pointerId);
   }, {capture: true});
@@ -200,7 +296,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
     if (!press.moved && point.distanceTo(press.point) < 4) return;
     const position = map.layerPointToLatLng(point);
     if (!press.moved) {
-      open(press.target, position);
+      open(press.target, press.index, null, position);
       press.moved = true;
     } else {
       preview(position);
@@ -209,16 +305,24 @@ window.enableTimelineWaypoints = (map, gaps) => {
 
   function endPress(event) {
     if (!press || event.pointerId !== press.pointerId) return;
-    const {target, point, moved, pan} = press;
+    const {target, index, point, moved, pan} = press;
     press = null;
     if (pan) map.dragging.enable();
     if (event.type === "pointercancel") {
       if (moved) close();
     } else if (moved) {
       preview(map.mouseEventToLatLng(event));
-      announce("Wegpunkt verschoben. Speichere die Änderung im Formular unter der Karte.");
+      announce("Speichere den neuen Wegpunkt im Formular unter der Karte.");
     } else {
-      target.line.openPopup(map.layerPointToLatLng(point));
+      const position = map.layerPointToLatLng(point);
+      const content = document.createElement("div");
+      const heading = document.createElement("p");
+      heading.textContent = "Messlücke · " + target.gap.start + " – " + target.gap.end;
+      content.append(heading, action("Wegpunkt hinzufügen", () => open(target, index, null, position, true)));
+      target.popupRoadButton = action("", () => toggleRoad(target));
+      syncRoadControls(target);
+      content.append(target.popupRoadButton);
+      target.line.setPopupContent(content).openPopup(position);
     }
   }
 

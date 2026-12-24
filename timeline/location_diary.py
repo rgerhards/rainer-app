@@ -128,7 +128,7 @@ def _gaps(owner, day, segments, intersects_rest):
             if waypoints is None:
                 waypoints = manual_waypoints(owner, day)
             before_id, after_id = str(a.point_id), str(b.point_id)
-            gap.update(before=before_id, after=after_id, waypoint=waypoints.get((before_id, after_id)))
+            gap.update(before=before_id, after=after_id, waypoints=waypoints.get((before_id, after_id), []))
         gaps.append(gap)
     return gaps
 

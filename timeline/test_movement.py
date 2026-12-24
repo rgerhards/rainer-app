@@ -103,7 +103,7 @@ class MovementTests(TestCase):
             road.assert_not_called()
         raw, _, diary = diary_map(self.owner, DAY)
         self.assertEqual(len(raw), 2)
-        self.assertEqual(diary["gaps"][0]["waypoint"]["longitude"], 9.04)
+        self.assertEqual(diary["gaps"][0]["waypoints"][0]["longitude"], 9.04)
 
     def test_failed_map_service_retries_and_mode_remains(self):
         self.fix(0, 49)

@@ -72,6 +72,7 @@ class DiaryWaypoint(models.Model):
     day = models.DateField()
     before_point = models.UUIDField()
     after_point = models.UUIDField()
+    position = models.PositiveIntegerField(default=0, db_default=0)
     latitude = models.FloatField()
     longitude = models.FloatField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -80,8 +81,8 @@ class DiaryWaypoint(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["owner", "day", "before_point", "after_point"],
-                name="timeline_unique_diary_waypoint_gap",
+                fields=["owner", "day", "before_point", "after_point", "position"],
+                name="timeline_unique_waypoint_position",
             ),
         ]
         indexes = [models.Index(fields=["owner", "day"], name="timeline_waypoint_day")]

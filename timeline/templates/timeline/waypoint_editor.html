@@ -1,8 +1,9 @@
 <form id="timeline-waypoint-editor" class="timeline-waypoint-editor" hidden
-      action="{% url 'timeline:waypoint_save' %}" method="post" data-delete-url="{% url 'timeline:waypoint_delete' %}">
+      action="{% url 'timeline:waypoint_save' %}" method="post"
+      data-delete-url="{% url 'timeline:waypoint_delete' %}" data-road-url="{% url 'timeline:road_gap' %}">
   {% csrf_token %}
   <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
-  <h3>Manueller Wegpunkt</h3>
+  <h3 data-waypoint-title>Manueller Wegpunkt</h3>
   <p id="timeline-waypoint-interval"></p>
   <p>Ziehe den Wegpunkt auf der Karte oder gib seine Koordinaten ein.</p>
   <div class="timeline-waypoint-coordinates">

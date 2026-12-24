@@ -18,7 +18,12 @@
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
   const bounds = L.latLngBounds(segments.flat());
-  const fitPoints = () => map.fitBounds(bounds, {padding: [24, 24], maxZoom: 16});
+  const editableGaps = [];
+  const fitPoints = () => {
+    const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
+    editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
+    map.fitBounds(visible, {padding: [24, 24], maxZoom: 16});
+  };
   fitPoints();
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
@@ -78,7 +83,6 @@
   }
 
   let offset = 0;
-  const editableGaps = [];
   sources.forEach((source) => {
     const style = styles[source.key] ?? {color: "#235ba8"};
     const group = segments.slice(offset, offset + source.segments);
@@ -99,7 +103,7 @@
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
         const endpoint = [after[0], lng];
         const line = L.polyline([before, endpoint], {
-          color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8,
+          color: style.color, dashArray: "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup("Messlücke · " + gap.start + " – " + gap.end).addTo(map);
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
@@ -216,6 +220,7 @@
   });
 
   window.enableTimelineWaypoints?.(map, editableGaps);
+  if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const reset = document.getElementById("timeline-map-reset");
   reset.addEventListener("click", fitPoints);
