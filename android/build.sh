@@ -30,14 +30,56 @@ trap 'rm -rf -- "$work_dir"' EXIT
 mkdir -p "$work_dir/classes" "$work_dir/dex" "$work_dir/assets" "$cache_dir"
 cp "$LUNCH_ASSETS/ca.pem" "$work_dir/assets/ca.pem"
 
-javac -encoding UTF-8 --release 8 -classpath "$platform" \
-    -d "$work_dir/classes" "${sources[@]}"
-jar cf "$work_dir/classes.jar" -C "$work_dir/classes" .
-"$tools_dir/d8" --lib "$platform" --min-api 26 \
-    --output "$work_dir/dex" "$work_dir/classes.jar"
+# These AARs contain Java code and resources. Link resources before compiling so
+# Java and D8 see the R classes generated for the libraries' package names.
+dependency_jars=()
+compiled_resources=()
+while read -r digest maven_path; do
+    [[ -z "$digest" || "$digest" == \#* ]] && continue
+    maven_path=${maven_path%$'\r'}
+    artifact="$cache_dir/maven/$maven_path"
+    if [[ ! -s "$artifact" ]] || ! printf '%s  %s\n' "$digest" "$artifact" | sha256sum --check --status; then
+        (
+            mkdir -p "$(dirname "$artifact")"
+            download="$(mktemp "$artifact.XXXXXX")"
+            trap 'rm -f -- "$download"' EXIT
+            curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 \
+                --max-time 120 "https://dl.google.com/dl/android/maven2/$maven_path" -o "$download"
+            printf '%s  %s\n' "$digest" "$download" | sha256sum --check --status || {
+                echo "Checksum mismatch for $maven_path." >&2
+                exit 1
+            }
+            mv -f -- "$download" "$artifact"
+        )
+    fi
+    if [[ "$artifact" == *.jar ]]; then
+        dependency_jars+=("$artifact")
+        continue
+    fi
+
+    library="$work_dir/$(basename "$artifact" .aar)"
+    mkdir "$library"
+    unzip -q "$artifact" -d "$library"
+    dependency_jars+=("$library/classes.jar")
+    if [[ -d "$library/res" ]]; then
+        "$tools_dir/aapt2" compile --dir "$library/res" -o "$library/resources.zip"
+        compiled_resources+=("$library/resources.zip")
+    fi
+done < "$app_dir/dependencies.lock"
 
 "$tools_dir/aapt2" link -I "$platform" --manifest "$app_dir/AndroidManifest.xml" \
-    -A "$work_dir/assets" -o "$work_dir/unsigned.apk"
+    -A "$work_dir/assets" --java "$work_dir/generated" \
+    --extra-packages "androidx.coordinatorlayout:androidx.core:com.google.android.gms.base:com.google.android.gms.common" \
+    -o "$work_dir/unsigned.apk" "${compiled_resources[@]}"
+
+mapfile -d '' -t resource_sources < <(find "$work_dir/generated" -name 'R.java' -type f -print0)
+printf -v classpath ':%s' "${dependency_jars[@]}"
+javac -encoding UTF-8 --release 8 -classpath "$platform$classpath" \
+    -d "$work_dir/classes" "${sources[@]}" "${resource_sources[@]}"
+jar cf "$work_dir/classes.jar" -C "$work_dir/classes" .
+"$tools_dir/d8" --lib "$platform" --min-api 26 \
+    --output "$work_dir/dex" "$work_dir/classes.jar" "${dependency_jars[@]}"
+
 zip -q -j "$work_dir/unsigned.apk" "$work_dir/dex"/*.dex
 "$tools_dir/zipalign" -f 4 "$work_dir/unsigned.apk" "$work_dir/aligned.apk"
 

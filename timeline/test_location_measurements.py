@@ -152,6 +152,25 @@ class LocationMeasurementDayTests(TestCase):
                 self.assertEqual(self.client.get(self.url, params).status_code, 404)
                 self.assertFalse(any("lunch_locationmeasurement" in query["sql"] for query in queries))
 
+    def test_activity_transitions_show_estimated_time_and_receipt_delay(self):
+        self.power_event(START + timedelta(seconds=3), "vehicle_enter", activity_elapsed_ms=55_500)
+        self.power_event(START + timedelta(seconds=5), "walk_exit", activity_elapsed_ms=60_000)
+        self.power_event(START + timedelta(seconds=6), "screen_off")
+        self.measurement(
+            START + timedelta(seconds=7), planned_at=START, started_at=START,
+            idle_mode="active", trigger="activity", missed_intervals=0,
+        )
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Fahrt begonnen")
+        self.assertContains(response, "Gehen beendet")
+        self.assertContains(response, 'datetime="2026-03-29T00:00:03+01:00"')
+        self.assertContains(response, 'datetime="2026-03-28T23:59:58.500000+01:00"')
+        self.assertContains(response, "Empfangsverzögerung 4,500 s")
+        self.assertContains(response, "Empfangsverzögerung 0 s")
+        self.assertContains(response, "Übergang ca.", count=2)
+        self.assertContains(response, "Android-Aktivität erkannt")
+
     def test_pagination_keeps_the_date_and_summary_covers_the_entire_day(self):
         for index in range(51):
             self.measurement(START + timedelta(seconds=index))

@@ -28,6 +28,7 @@ TRIGGER_LABELS = {
     "wifi_exit": "WLAN verlassen",
     "motion": "Bewegung erkannt",
     "resume": "Aufzeichnung fortgesetzt",
+    "activity": "Android-Aktivität erkannt",
 }
 LIVE_DURATION_LABELS = {
     "first_fix": "Zeit bis zum ersten Fix",
@@ -50,6 +51,16 @@ POWER_EVENT_LABELS = {
     "test_off": "Doze-Test im Heimnetz ausgeschaltet",
     "sample_start": "Messung gestartet",
     "sample_end": "Messung beendet",
+    "vehicle_enter": "Fahrt begonnen",
+    "vehicle_exit": "Fahrt beendet",
+    "walk_enter": "Gehen begonnen",
+    "walk_exit": "Gehen beendet",
+    "run_enter": "Laufen begonnen",
+    "run_exit": "Laufen beendet",
+    "bike_enter": "Radfahren begonnen",
+    "bike_exit": "Radfahren beendet",
+    "still_enter": "Stillstand erkannt",
+    "still_exit": "Stillstand beendet",
 }
 
 
@@ -74,6 +85,10 @@ def day_measurements(owner, day, page_number):
     ).order_by("recorded_at", "pk"))
     for event in power_events:
         event.label = POWER_EVENT_LABELS.get(event.kind, "Unbekanntes Ereignis")
+        if event.activity_elapsed_ms is not None:
+            delay_ms = event.elapsed_ms - event.activity_elapsed_ms
+            event.activity_at = event.recorded_at - timedelta(milliseconds=delay_ms)
+            event.activity_delay_s = Decimal(delay_ms) / 1000
 
     periodic = Q(mode="periodic")
     live = Q(mode="live")

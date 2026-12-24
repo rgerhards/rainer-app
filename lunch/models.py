@@ -220,6 +220,7 @@ class LocationMeasurement(models.Model):
         WIFI_EXIT = "wifi_exit"
         MOTION = "motion"
         RESUME = "resume"
+        ACTIVITY = "activity"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     measurement_id = models.UUIDField()
@@ -314,6 +315,21 @@ class PowerEvent(models.Model):
         TEST_OFF = "test_off"
         SAMPLE_START = "sample_start"
         SAMPLE_END = "sample_end"
+        VEHICLE_ENTER = "vehicle_enter"
+        VEHICLE_EXIT = "vehicle_exit"
+        WALK_ENTER = "walk_enter"
+        WALK_EXIT = "walk_exit"
+        RUN_ENTER = "run_enter"
+        RUN_EXIT = "run_exit"
+        BIKE_ENTER = "bike_enter"
+        BIKE_EXIT = "bike_exit"
+        STILL_ENTER = "still_enter"
+        STILL_EXIT = "still_exit"
+
+    ACTIVITY_KINDS = frozenset({
+        Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,
+        Kind.RUN_ENTER, Kind.RUN_EXIT, Kind.BIKE_ENTER, Kind.BIKE_EXIT, Kind.STILL_ENTER, Kind.STILL_EXIT,
+    })
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     event_id = models.UUIDField()
@@ -321,6 +337,7 @@ class PowerEvent(models.Model):
     recorded_at = models.DateTimeField()
     kind = models.CharField(max_length=18, choices=Kind.choices)
     elapsed_ms = models.PositiveBigIntegerField()
+    activity_elapsed_ms = models.PositiveBigIntegerField(null=True, blank=True)
     light_idle = models.BooleanField(null=True, blank=True)
     deep_idle = models.BooleanField()
     interactive = models.BooleanField()

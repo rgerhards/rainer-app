@@ -262,12 +262,16 @@ class MobileLunchTests(TestCase):
         for key in ("kind", "elapsed_ms", "light_idle", "deep_idle", "interactive",
                     "locked", "power_save", "battery", "plugged", "home_test"):
             self.assertEqual(getattr(saved, key), event[key])
+        self.assertIsNone(saved.activity_elapsed_ms)
         self.assertEqual(PowerEvent.objects.get(account=self.other).battery, 50)
 
     def test_diagnostics_accept_full_batch_with_unavailable_telemetry(self):
         token = self._pair()
         events = [
-            self._power_event(kind=kind, light_idle=None, plugged=None, battery=None)
+            self._power_event(
+                kind=kind, light_idle=None, plugged=None, battery=None,
+                activity_elapsed_ms=120_000 if kind in PowerEvent.ACTIVITY_KINDS else None,
+            )
             for kind in PowerEvent.Kind.values
         ]
         events.extend(self._power_event() for _ in range(100 - len(events)))
@@ -279,6 +283,40 @@ class MobileLunchTests(TestCase):
         self.assertIsNone(saved.light_idle)
         self.assertIsNone(saved.plugged)
         self.assertIsNone(saved.battery)
+        self.assertTrue(PowerEvent.objects.filter(kind="vehicle_enter", activity_elapsed_ms=120_000).exists())
+
+    def test_activity_diagnostics_require_valid_transition_time(self):
+        token = self._pair()
+        for overrides in (
+            {}, {"activity_elapsed_ms": None}, {"activity_elapsed_ms": -1},
+            {"activity_elapsed_ms": True}, {"activity_elapsed_ms": 3.5},
+            {"activity_elapsed_ms": 125_001}, {"activity_elapsed_ms": 0, "elapsed_ms": 2**63 - 1},
+            {"kind": "screen_off", "activity_elapsed_ms": 100_000},
+        ):
+            with self.subTest(overrides=overrides):
+                event = self._power_event(**({"kind": "walk_enter"} | overrides))
+                self.assertEqual(self._post("diagnostics", {"events": [event]}, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
+        events = [
+            self._power_event(kind="walk_enter", activity_elapsed_ms=0),
+            self._power_event(kind="walk_exit", activity_elapsed_ms=125_000),
+        ]
+        self.assertEqual(
+            self._post("diagnostics", {"events": events}, token).json(),
+            {"event_ids": [event["id"] for event in events]},
+        )
+        self.assertEqual(
+            list(PowerEvent.objects.order_by("activity_elapsed_ms").values_list("activity_elapsed_ms", flat=True)),
+            [0, 125_000],
+        )
+
+    def test_measurement_accepts_activity_trigger(self):
+        token = self._pair()
+        measurement = self._timed_measurement(trigger="activity")
+        response = self._post("measurements", {"measurements": [measurement]}, token)
+        self.assertEqual(response.json(), {"measurement_ids": [measurement["id"]]})
+        self.assertEqual(LocationMeasurement.objects.get().trigger, "activity")
 
     def test_diagnostics_reject_invalid_batches_without_partial_writes(self):
         token = self._pair()

@@ -112,6 +112,11 @@ final class PowerDiagnostics extends BroadcastReceiver {
 
     void record(String kind) {
         if (!active) return;
+        record(kind,-1);
+    }
+
+    // Activity transitions have their own explicit diagnostic switch.
+    void record(String kind,long activityElapsed) {
         try {
             long now = System.currentTimeMillis();
             long elapsed = SystemClock.elapsedRealtime();
@@ -130,6 +135,7 @@ final class PowerDiagnostics extends BroadcastReceiver {
                 .put("battery",level < 0 ? JSONObject.NULL : level)
                 .put("plugged",battery == null || !battery.hasExtra(BatteryManager.EXTRA_PLUGGED)
                     ? JSONObject.NULL : battery.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) != 0);
+            if (activityElapsed >= 0) row.put("activity_elapsed_ms",activityElapsed);
             Store.addEvent(context,row);
         } catch (Exception failure) { failed(); }
     }

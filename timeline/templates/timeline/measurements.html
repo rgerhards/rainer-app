@@ -8,6 +8,12 @@
           <li>
             <strong><time datetime="{{ event.recorded_at|date:'c' }}">{{ event.recorded_at|date:"H:i:s T" }}</time></strong>
             <span>· {{ event.label }}</span>
+            {% if event.activity_elapsed_ms is not None %}
+              <div class="timeline-power-states">
+                <span>Übergang ca. <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>
+                <span>Empfangsverzögerung {{ event.activity_delay_s|floatformat:"-3" }} s</span>
+              </div>
+            {% endif %}
             <div class="timeline-power-states">
               <span>Doze leicht {{ event.light_idle|yesno:"an,aus,unbekannt" }}</span>
               <span>Doze tief {{ event.deep_idle|yesno:"an,aus" }}</span>

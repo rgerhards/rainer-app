@@ -10,6 +10,12 @@ Unter „Zeitachse → Messdauer & Akku → Android-Diagnoseprotokoll“ stehen 
 
 Bei ausgeschaltetem Bildschirm wird, soweit vorhanden, der stromsparende Einmalsensor für deutliche Bewegung aktiviert. Nach dem Auslösen kann er erst beim nächsten Doze-Wechsel oder Ausschalten des Bildschirms erneut aktiviert werden. Ein fehlender Eintrag beweist keinen Stillstand. Die Diagnose selbst fordert weder GPS noch zusätzliche Alarme an und ändert keine Energiespareinstellungen. Ereignisse liegen bis zur Bestätigung verschlüsselt in der lokalen Warteschlange. Sie enthalten keine Koordinaten oder Nachrichteninhalte.
 
+## Aktivitätserkennung ab 0.6.1
+
+Unter „Messungen“ sind beide Optionen zunächst ausgeschaltet. „Aktivitätswechsel protokollieren“ benötigt Google Play-Dienste und ab Android 10 die Berechtigung für körperliche Aktivität. Während einer Aufzeichnung werden Beginn und Ende von Gehen, Laufen, Radfahren, Fahrzeugfahrt und Stillstand erfasst. Unter „Messdauer & Akku“ im Android-Diagnoseprotokoll stehen die geschätzte Übergangszeit und die Verzögerung bis zum Empfang in der App. Die Gerätezustände gelten für den Empfang. Für separate Doze-Ereignisse zusätzlich die erweiterte Android-Diagnose einschalten.
+
+„Bei Bewegungsbeginn Standort messen“ kann eine Sensorpause beenden und eine Messung vorziehen. Der Bewegungsbeginn darf höchstens zwei Minuten zurückliegen. Seit dem letzten Messstart muss mindestens eine Minute vergangen sein. Laufende Messungen, WLAN-Pausen und Deep Doze haben Vorrang. Stillstand allein pausiert keine Messung. Ohne Aktivitätsmeldungen läuft der bisherige Zeitplan weiter. Vor der Nutzung den Server einschließlich Migration 0018 aktualisieren.
+
 ## Android Doze
 
 Ab Version 0.5.3 unterscheidet die App die von Android gemeldeten Doze-Stufen. Bei Light Doze (ab Android 13 separat erkennbar) laufen die normalen Messversuche weiter. Der Wechsel dorthin beendet eine laufende Ortung nicht. Light Doze allein ist kein Stillstand und erzeugt keine Lücke in der Karte. Bestätigte WLAN- und Sensorpausen gelten weiter.

@@ -25,6 +25,8 @@ public final class DiaryActivity extends Activity {
     private AppStyle ui;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
+    private CheckBox activityLog, activityFix;
+    private TextView activityStatus;
     private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
@@ -130,6 +132,28 @@ public final class DiaryActivity extends Activity {
         label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, Deep Doze pausiert GPS. Der Test kann mehr Akku verbrauchen.",14);
         body.addView(diagnostics);
         label("Während der Aufzeichnung werden Bildschirm, Entsperrung, Doze, Energiesparmodus, Akku und Bewegungsereignisse protokolliert und synchronisiert. Die Diagnose folgt dem Heimnetztest, bis du sie separat einstellst.",14);
+        activityLog = new CheckBox(this);
+        activityLog.setText("Aktivitätswechsel protokollieren");
+        activityLog.setTextColor(INK);
+        activityLog.setMinHeight(dp(48));
+        activityLog.setOnClickListener(v -> {
+            boolean on = activityLog.isChecked();
+            if (on && !ActivityTransitions.allowed(this)) {
+                requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 61);
+                return;
+            }
+            setActivityLog(on);
+        });
+        body.addView(activityLog);
+        activityFix = new CheckBox(this);
+        activityFix.setText("Bei Bewegungsbeginn Standort messen");
+        activityFix.setTextColor(INK);
+        activityFix.setMinHeight(dp(48));
+        activityFix.setOnClickListener(v ->
+            prefs.edit().putBoolean(ActivityTransitions.MEASURE,activityFix.isChecked()).apply());
+        body.addView(activityFix);
+        activityStatus = label("",14);
+        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die optionale Messung respektiert WLAN-Pausen und Deep Doze.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
         CheckBox rest = new CheckBox(this);
@@ -416,8 +440,17 @@ public final class DiaryActivity extends Activity {
         body.addView(group);
     }
 
+    private void setActivityLog(boolean enabled) {
+        SharedPreferences.Editor edit = prefs.edit().putBoolean(ActivityTransitions.ENABLED,enabled);
+        if (!enabled) edit.remove(ActivityTransitions.MEASURE);
+        edit.apply();
+        Tracking.activitySettingsChanged(this);
+        refresh();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
         if (prefs.getBoolean("window",false)) Tracking.schedule(this);
         update.run();
     }
@@ -429,6 +462,12 @@ public final class DiaryActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == 61) {
+            boolean allowed = ActivityTransitions.allowed(this);
+            setActivityLog(allowed);
+            if (!allowed) toast("Körperliche Aktivität nicht erlaubt. Die normale Aufzeichnung läuft unverändert.");
+            return;
+        }
         if (prefs.getBoolean("window",false)) Tracking.schedule(this);
         refresh();
     }
@@ -476,6 +515,10 @@ public final class DiaryActivity extends Activity {
     }
 
     private void refresh() {
+        activityLog.setChecked(ActivityTransitions.enabled(this));
+        activityFix.setEnabled(activityLog.isChecked());
+        activityFix.setChecked(activityLog.isChecked() && prefs.getBoolean(ActivityTransitions.MEASURE,false));
+        activityStatus.setText(ActivityTransitions.status(this));
         long end = Tracking.until(this);
         recording.setText(recordingStatus(this));
         Store store = new Store(this);

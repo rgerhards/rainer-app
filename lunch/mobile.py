@@ -446,7 +446,7 @@ def _power_events(request, account_id):
     keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
     by_id = {}
     for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
-        if not isinstance(event, dict) or event.keys() != keys:
+        if not isinstance(event, dict) or not keys <= event.keys() <= keys | {"activity_elapsed_ms"}:
             raise ValueError
         if any(type(event[key]) is not bool for key in flags):
             raise ValueError
@@ -455,15 +455,25 @@ def _power_events(request, account_id):
         kind = event["kind"]
         if kind not in PowerEvent.Kind.values:
             raise ValueError
+        recorded_at = _recorded_at(event["time"])
+        elapsed_ms = _bounded_int(event["elapsed_ms"], 0, 2**63 - 1)
+        activity_elapsed_ms = event.get("activity_elapsed_ms")
+        if kind in PowerEvent.ACTIVITY_KINDS:
+            activity_elapsed_ms = _bounded_int(activity_elapsed_ms, 0, elapsed_ms)
+            # Ensure the reconstructed wall-clock time is representable.
+            _recorded_at(event["time"] - (elapsed_ms - activity_elapsed_ms))
+        elif activity_elapsed_ms is not None:
+            raise ValueError
         event_id = _uuid(event["id"])
         battery = event["battery"]
         by_id.setdefault(event_id, PowerEvent(
             account_id=account_id,
             event_id=event_id,
             session_id=_uuid(event["session"]),
-            recorded_at=_recorded_at(event["time"]),
+            recorded_at=recorded_at,
             kind=kind,
-            elapsed_ms=_bounded_int(event["elapsed_ms"], 0, 2**63 - 1),
+            elapsed_ms=elapsed_ms,
+            activity_elapsed_ms=activity_elapsed_ms,
             battery=_bounded_int(battery, 0, 100) if battery is not None else None,
             **{key: event[key] for key in flags | optional_flags},
         ))

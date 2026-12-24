@@ -268,6 +268,13 @@ final class RestMonitor {
         return started!=0;
     }
 
+    void activityDetected() {
+        if (!wifi.isEmpty()) return;
+        disarm();
+        finish("motion");
+        settingsChanged();
+    }
+
     boolean consumeWake() {
         boolean result=wake;
         wake=false;

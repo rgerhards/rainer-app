@@ -78,6 +78,24 @@ public final class Tracking extends Service {
             ? "test_on" : "test_off");
         if (!enabled) t.diagnostics.stop();
     }
+    static void activitySettingsChanged(Context c) {
+        if (!ActivityTransitions.enabled(c)) ActivityTransitions.stop(c);
+        else if (instance != null && instance.running) ActivityTransitions.start(c);
+    }
+
+    static void activityEvent(String kind,long eventElapsed) {
+        Tracking t = instance;
+        if (t != null && t.running && deadline(t) > System.currentTimeMillis())
+            t.diagnostics.record(kind,eventElapsed);
+    }
+
+    static void activityMeasurement() {
+        Tracking t = instance;
+        if (t == null || !t.running || t.rest == null || !WifiStay.label().isEmpty()) return;
+        t.rest.activityDetected();
+        t.tick(true);
+    }
+
     private final BroadcastReceiver idleChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (diagnostics != null) diagnostics.idleChanged(intent);
@@ -360,6 +378,7 @@ public final class Tracking extends Service {
                 registerReceiver(idleChanges, filter);
             }
             WifiStay.watch(this);
+            activitySettingsChanged(this);
         }
         schedule(this, false);
         tick();
@@ -458,7 +477,9 @@ public final class Tracking extends Service {
         return configured >= 60 && configured <= 900 ? configured : DEFAULT_INTERVAL_SECONDS;
     }
 
-    private void tick() {
+    private void tick() { tick(false); }
+
+    private void tick(boolean activity) {
         if (!running) return;
         long remaining = deadline(this) - System.currentTimeMillis();
         if (remaining <= 0L || !ready(this)) {
@@ -477,7 +498,9 @@ public final class Tracking extends Service {
             int interval = intervalSeconds(this);
             long due = sampleStarted == 0 ? 0 : sampleStarted + interval * SECOND;
             boolean restart = (resumed && stale) || (wasPaused && elapsed >= due);
-            SampleSchedule schedule = SampleSchedule.due(idle,elapsed,due,interval,departing,wake,restart);
+            boolean extra = activity && ActivityPolicy.sample(elapsed,sampleStarted,
+                listener != null,!WifiStay.label().isEmpty(),idle.pausesGps());
+            SampleSchedule schedule = SampleSchedule.due(idle,elapsed,due,interval,departing,wake,restart,extra);
             wasPaused = false;
             if (schedule != null) beginSample(schedule,interval);
         } else if (paused) {
@@ -631,6 +654,7 @@ public final class Tracking extends Service {
             rest.close();
             rest = null;
         }
+        ActivityTransitions.stop(this);
         diagnostics.stop();
         diagnostics = null;
         idle = SampleSchedule.Idle.ACTIVE;

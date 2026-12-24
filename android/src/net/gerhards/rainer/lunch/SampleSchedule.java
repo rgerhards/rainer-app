@@ -29,8 +29,13 @@ final class SampleSchedule {
     // delayed alarms or manufacture measurements for elapsed slots.
     static SampleSchedule due(Idle idle,long now,long due,int intervalSeconds,
                               boolean departure,boolean motion,boolean resumed) {
+        return due(idle,now,due,intervalSeconds,departure,motion,resumed,false);
+    }
+
+    static SampleSchedule due(Idle idle,long now,long due,int intervalSeconds,
+                              boolean departure,boolean motion,boolean resumed,boolean activity) {
         if(idle.pausesGps()) return null;
-        String reason=departure?"wifi_exit":motion?"motion":resumed?"resume":due==0?"initial":"interval";
+        String reason=departure?"wifi_exit":activity?"activity":motion?"motion":resumed?"resume":due==0?"initial":"interval";
         if(reason.equals("interval") && now<due) return null;
         long delay=reason.equals("interval") ? now-due : 0;
         return new SampleSchedule(idle,reason,delay,intervalSeconds);
