@@ -1,6 +1,9 @@
 from django.conf import settings
 from django.db import models
 
+from .ev_models import ChargingSite, DrivePlan
+from .mode_models import MovementDay
+
 
 class TimelineSource(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

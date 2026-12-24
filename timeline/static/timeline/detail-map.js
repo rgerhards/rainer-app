@@ -27,6 +27,56 @@
     health: {color: "#7145a0", dashArray: "7 7"},
     diary: {color: "#b64c19"},
   };
+  function drawDiaryLines(group, movement, style) {
+    const matched = movement.filter((section) => section.geometry);
+    const toggle = document.getElementById("timeline-road-matching");
+    if (matched.length && toggle) document.getElementById("timeline-road-choice").hidden = false;
+
+    const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
+    const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
+    const estimated = L.featureGroup().addTo(map);
+    function draw() {
+      estimated.clearLayers();
+      if (!matched.length || !toggle?.checked) {
+        const continuous = group.filter((segment) => segment.length > 1);
+        rawOutline.setLatLngs(continuous);
+        rawLines.setLatLngs(continuous);
+        return;
+      }
+
+      const bySegment = new Map();
+      for (const section of matched) {
+        if (!bySegment.has(section.segment)) bySegment.set(section.segment, []);
+        bySegment.get(section.segment).push(section);
+      }
+      const raw = group.flatMap((segment, segmentIndex) => {
+        let start = 0;
+        const lines = [];
+        for (const section of bySegment.get(segmentIndex) ?? []) {
+          if (start < section.from_index) lines.push(segment.slice(start, section.from_index + 1));
+          let previousLongitude = segment[section.from_index][1];
+          const shape = section.geometry.map(([latitude, longitude]) => {
+            const wrapped = longitude + 360 * Math.round((previousLongitude - longitude) / 360);
+            previousLongitude = wrapped;
+            return [latitude, wrapped];
+          });
+          L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
+          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6"}).bindPopup(
+            "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label +
+            (section.map_uncertain ? " · geringe Sicherheit" : ""),
+          ).addTo(estimated);
+          start = section.to_index;
+        }
+        if (start < segment.length - 1) lines.push(segment.slice(start));
+        return lines;
+      });
+      rawOutline.setLatLngs(raw);
+      rawLines.setLatLngs(raw);
+    }
+    toggle?.addEventListener("change", draw);
+    draw();
+  }
+
   let offset = 0;
   const editableGaps = [];
   sources.forEach((source) => {
@@ -34,7 +84,9 @@
     const group = segments.slice(offset, offset + source.segments);
     offset += source.segments;
     const lines = group.filter((segment) => segment.length > 1);
-    if (lines.length) {
+    if (source.key === "diary") {
+      drawDiaryLines(group, source.movement ?? [], style);
+    } else if (lines.length) {
       L.polyline(lines, {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
       L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
     }

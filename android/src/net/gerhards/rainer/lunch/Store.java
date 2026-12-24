@@ -105,8 +105,174 @@ final class Store {
         }
     }
 
+    // Each cache is separate so location updates and lunch edits never rewrite a route.
+    // Bind ciphertext to its purpose and the current device pairing.
+    private static final Object CACHE=new Object();
+
+    private AtomicFile cacheFile(String name) {
+        if (!name.matches("[a-z]{1,24}")) throw new IllegalArgumentException("Unbekannter Speicher");
+        return new AtomicFile(new File(context.getNoBackupFilesDir(), "mobile-"+name+".enc"));
+    }
+
+    private byte[] binding(String name) throws JSONException {
+        synchronized (LOCK) {
+            return (name+"\n"+state.getString("token")).getBytes(StandardCharsets.UTF_8);
+        }
+    }
+
+    boolean cacheAllowed() {
+        synchronized (LOCK) { return paired() && !state.optBoolean("revoked"); }
+    }
+
+    private void revokeCaches(String token) throws Exception {
+        synchronized (CACHE) {
+            synchronized (LOCK) {
+                if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
+                commit(copy(state).put("revoked",true));
+            }
+            for (String name:new String[]{"drive","trips","today"}) cacheFile(name).delete();
+        }
+    }
+
+    JSONObject cache(String name) {
+        synchronized (CACHE) {
+            if (!cacheAllowed()) return new JSONObject();
+            try {
+                byte[] raw=cacheFile(name).readFully();
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,raw,0,12));
+                cipher.updateAAD(binding(name));
+                return new JSONObject(new String(cipher.doFinal(raw,12,raw.length-12),StandardCharsets.UTF_8));
+            } catch (Exception stale) {
+                // A cache is replaceable. Never show content from another pairing.
+                return new JSONObject();
+            }
+        }
+    }
+
+    void cache(String name, JSONObject value) throws Exception {
+        synchronized (CACHE) {
+            AtomicFile dest=cacheFile(name);
+            if (value==null) { dest.delete(); return; }
+            if (!cacheAllowed()) throw new IOException("Kopplung ungültig oder widerrufen.");
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE,key());
+            cipher.updateAAD(binding(name));
+            byte[] data=cipher.doFinal(value.toString().getBytes(StandardCharsets.UTF_8));
+            FileOutputStream out=dest.startWrite();
+            try {
+                out.write(cipher.getIV());
+                out.write(data);
+                dest.finishWrite(out);
+            } catch (IOException failure) {
+                dest.failWrite(out);
+                throw failure;
+            }
+        }
+    }
+
+    JSONObject fetch(String endpoint) throws Exception {
+        if (!paired()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
+        if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
+        String token;
+        synchronized (LOCK) { token=state.getString("token"); }
+        return request(endpoint,null,token);
+    }
+
+    JSONArray localPoints(long from,long to) throws Exception {
+        JSONArray points=DiaryQueue.get(context).points(key(),from,to);
+        synchronized (LOCK) {
+            JSONObject old=object(state,"diary");
+            for (Iterator<String> ids=old.keys();ids.hasNext();) {
+                JSONObject row=old.optJSONObject(ids.next());
+                if (row!=null && row.optLong("time")>=from && row.optLong("time")<to)
+                    points.put(copy(row));
+            }
+        }
+        return points;
+    }
+
+    JSONArray travelPending() {
+        synchronized (LOCK) {
+            JSONArray rows=state.optJSONArray("travel");
+            try { return rows==null?new JSONArray():new JSONArray(rows.toString()); }
+            catch (JSONException failure) { throw localFailure(failure); }
+        }
+    }
+
+    void saveTravel(JSONObject entry) throws Exception {
+        synchronized (LOCK) {
+            if (!cacheAllowed()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
+            JSONObject request=copy(entry).put("request_id",UUID.randomUUID().toString());
+            commit(copy(state).put("travel",travelPending().put(request)));
+        }
+        SyncJob.requestNow(context);
+    }
+
+    void removeRejectedTrip(String id) throws Exception {
+        synchronized (LOCK) {
+            JSONArray pending=travelPending();
+            for (int i=0;i<pending.length();i++) {
+                JSONObject row=pending.getJSONObject(i);
+                if (row.optBoolean("rejected") && id.equals(row.optString("request_id"))) {
+                    pending.remove(i);
+                    commit(copy(state).put("travel",pending));
+                    return;
+                }
+            }
+        }
+    }
+
+    // The local trip UUID also identifies any notes entered before the first upload.
+    // Store the server ID and remove the parent in one commit so a retry never
+    // creates a duplicate trip or loses the association with an open editor.
+    private void sendTrips(String token) throws Exception {
+        JSONArray queued=travelPending();
+        for (int i=0;i<queued.length();i++) {
+            JSONObject row=queued.getJSONObject(i);
+            if (row.optBoolean("rejected")) continue;
+            String requestId=row.getString("request_id");
+            String parent=row.optString("local_trip");
+            boolean rejected=false;
+            long created=0;
+            if (!parent.isEmpty()) {
+                long id;
+                synchronized (LOCK) { id=object(state,"trip_ids").optLong(parent); }
+                if (id==0) rejected=true;
+                else {
+                    row.remove("local_trip");
+                    row.remove("caption");
+                    row.put("id",id);
+                }
+            }
+            if (!rejected) try {
+                JSONObject ack=request("reisen",row,token);
+                if (!ack.getBoolean("ok")) throw new IOException("Reise nicht bestätigt.");
+                if (row.has("title")) created=ack.getLong("id");
+            } catch (ApiError e) {
+                if (e.code!=400 && e.code!=404 && e.code!=409 && e.code!=413) throw e;
+                rejected=true;
+            }
+            synchronized (LOCK) {
+                JSONArray pending=travelPending();
+                for (int j=0;j<pending.length();j++) {
+                    if (!pending.getJSONObject(j).getString("request_id").equals(requestId))
+                        continue;
+                    if (rejected) pending.getJSONObject(j).put("rejected",true);
+                    else pending.remove(j);
+                    JSONObject next=copy(state).put("travel",pending);
+                    if (created>0) {
+                        next.put("trip_ids",copy(object(state,"trip_ids")).put(requestId,created));
+                    }
+                    commit(next);
+                    break;
+                }
+            }
+        }
+    }
+
     boolean paired() { synchronized (LOCK) { return !state.optString("token").isEmpty(); } }
-    boolean pending() { synchronized (LOCK) { return object(state,"pending").length() > 0; } }
+    boolean pending() { synchronized (LOCK) { return object(state,"pending").length()>0 || state.optJSONArray("travel")!=null && state.optJSONArray("travel").length()>0; } }
     boolean conflict(String date) {
         synchronized (LOCK) { return object(object(state,"pending"),date).optBoolean("conflict"); }
     }
@@ -114,6 +280,7 @@ final class Store {
     String status() {
         synchronized (LOCK) {
             int n = object(state,"pending").length();
+            if (state.optJSONArray("travel")!=null) n+=state.optJSONArray("travel").length();
             String last = state.optString("last");
             String info = message.isEmpty() ? (last.isEmpty() ? "Noch kein Abgleich" : "Stand " + last) : message;
             return n == 0 ? info : info + " · " + n + " ausstehend";
@@ -312,6 +479,13 @@ final class Store {
                     new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
                 queue.drain(key(),"measurements", rows -> request("messungen",
                     new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
+                boolean changed=travelPending().length()>0;
+                sendTrips(token);
+                // Refresh the offline trip list once per day or after an edit.
+                if (changed || System.currentTimeMillis()-cacheFile("trips").getBaseFile().lastModified()>=86_400_000L) {
+                    try { cache("trips",request("reisen",null,token)); }
+                    catch (Exception offline) { /* retain the most recent usable list */ }
+                }
             } catch (Exception e) {
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";
@@ -382,7 +556,7 @@ final class Store {
                 http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","application/json");
                 try (OutputStream out=http.getOutputStream()) {
-                    if (body.has("request_id")) {
+                    if (body.has("request_id") && (endpoint.equals("speichern") || endpoint.equals("loeschen"))) {
                         synchronized (LOCK) {
                             String date = body.getString("date");
                             JSONObject rows = copy(object(state,"pending"));
@@ -400,6 +574,7 @@ final class Store {
                 }
             }
             int code=http.getResponseCode();
+            if (code==401 && !token.isEmpty()) revokeCaches(token);
             if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
                 code==401 || code==403 ? "Kopplung ungültig oder widerrufen" : "Abgleich fehlgeschlagen ("+code+")");
             try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {

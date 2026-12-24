@@ -8,6 +8,7 @@
   {% if apk_available %}
     <p><a class="button secondary" href="{% url 'lunch:mobile_download' %}">Android-App herunterladen</a></p>
   {% endif %}
+  <p>Gekoppelte Geräte können das Mittagessen und Reisen bearbeiten, Messdaten übertragen und die heutige Zeitachse sowie die gespeicherte Fahrt abrufen.</p>
   {% if pairing_code %}
     <p>Kopiere diesen Code in die Android-App. Er gilt einmalig für zehn Minuten.</p>
     <p><strong><code>{{ pairing_code }}</code></strong></p>

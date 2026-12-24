@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
+OSRM_URL = os.environ.get("OSRM_URL", "").rstrip("/")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("APP_DEV") == "1"
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]

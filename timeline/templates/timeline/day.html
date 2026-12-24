@@ -18,6 +18,8 @@
   {% url 'lunch:mobile_manage' as android_app_url %}
   <nav class="page-actions" aria-label="Zeitachse">
     {% if android_app_url %}<a class="button secondary" href="{{ android_app_url }}">Android-App</a>{% endif %}
+    {% url 'timeline:ev' as ev_url %}
+    {% if ev_url %}<a class="button secondary" href="{{ ev_url }}">Ladeplanung</a>{% endif %}
     <a class="button secondary" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
   </nav>
 </header>
@@ -57,6 +59,12 @@
     {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
+      {% if diary.movement %}
+        <label id="timeline-road-choice" hidden>
+          <input type="checkbox" id="timeline-road-matching" checked>
+          Geschätzten Straßenverlauf zeigen
+        </label>
+      {% endif %}
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
@@ -79,6 +87,9 @@
       <div id="diary-visits" class="diary-visits"></div>
       <p>Die Uhrzeiten zeigen Messungen im Umkreis von 60 Metern. Erst ein Punkt außerhalb zählt beim Zurückkommen als neuer Besuch. In Messlücken bleibt der Verlauf offen.</p>
     </div>
+    {% if diary.movement %}
+      {% include "timeline/movement.html" with sections=diary.movement only %}
+    {% endif %}
     {% if diary.stays %}
       <details>
         <summary>Vermutete Aufenthalte ({{ diary.stays|length }})</summary>

@@ -86,6 +86,74 @@ class MobileLunchTests(TestCase):
             **overrides,
         }
 
+    def _companion_get(self, endpoint, token):
+        return self.api.get(reverse("lunch:mobile_" + endpoint),
+                            headers={"Authorization": f"Bearer {token}"}, secure=True)
+
+    def test_mobile_companion_scoped_data_and_cards(self):
+        from timeline.ev_models import DrivePlan
+        from .models import ChargingPreferences
+        token = self._pair()
+        other = self._pair(self._sign_in(self.other))
+        for key in ("trips", "drive", "today"):
+            self.assertEqual(self._companion_get(key, "invalid").status_code, 401)
+        DrivePlan.objects.create(owner=self.owner, payload={"stops": [
+            {"operator": "EWE Go GmbH"}, {"operator": "IONITY GmbH"},
+            {"operator": "IONITY GmbH", "name": "West, Ort"}, {"operator": "Test"},
+        ], "route": []})
+        ChargingPreferences.objects.create(account=self.owner, networks=["IONITY"], cards=[
+            {"name": "EWE Go", "yes": ["IONITY @ West, Ort"], "no": ["Test"], "preferred": False},
+        ])
+        self.assertEqual(self._companion_get("drive", other).json()["stops"], [])
+        stops = self._companion_get("drive", token).json()["stops"]
+        self.assertTrue(stops[0]["ewe_go"])
+        self.assertTrue(stops[1]["preferred"])
+        self.assertEqual(stops[1]["unknown_cards"], ["EWE Go"])
+        self.assertTrue(stops[2]["ewe_go"])
+        self.assertEqual(stops[3]["excluded_cards"], ["EWE Go"])
+        now = datetime.combine(TODAY, datetime.min.time(), tzinfo=UTC)
+        point = self._diary_point(time=int(now.timestamp()*1000))
+        self.assertEqual(self._post("diary", {"diary": [point]}, token).status_code, 200)
+        self.assertEqual(self._companion_get("today", token).json()["points"][0]["id"], point["id"])
+        self.assertEqual(self._companion_get("today", other).json()["points"], [])
+
+    def test_ewe_confirmation_belongs_to_current_plan_and_account(self):
+        from timeline.ev_models import DrivePlan
+        url = reverse("lunch:card_confirm")
+        plan = {"created_at": "test-version", "stops": [{"operator": "Test", "name": "West, Ort"}]}
+        DrivePlan.objects.create(owner=self.owner, payload=plan)
+        payload = {"choice": "yes", "index": "0", "created": "test-version"}
+        self.assertEqual(self._sign_in(self.other).post(url, payload, secure=True).status_code, 409)
+        self.assertEqual(self.browser.post(url, {**payload, "created": "old"}, secure=True).status_code, 409)
+        self.assertEqual(self.browser.post(url, {**payload, "index": "-1"}, secure=True).status_code, 409)
+        token = self._pair()
+        for choice, key in [("yes", "cards"), ("no", "excluded_cards"), ("", "unknown_cards")]:
+            result = self.browser.post(url, {**payload, "choice": choice}, secure=True)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()[key], ["EWE Go"])
+            stop = self._companion_get("drive", token).json()["stops"][0]
+            self.assertEqual(stop["ewe_go"], choice == "yes")
+
+    def test_mobile_travel_notes_idempotency_and_scope(self):
+        token = self._pair()
+        other = self._pair(self._sign_in(self.other))
+        trip = {"title": "Küstenfahrt", "start": "2026-03-10", "end": "2026-03-12",
+                "request_id": str(uuid4()), "comment": "Frühling"}
+        created = self._post("trips", trip, token)
+        self.assertEqual(created.status_code, 200)
+        self.assertEqual(created.json(), self._post("trips", trip, token).json())
+        note = {"id": created.json()["id"], "date": "2026-03-11", "comment": "Sonne",
+                "request_id": str(uuid4())}
+        self.assertEqual(self._post("trips", note, other).status_code, 400)
+        self.assertEqual(self._post("trips", {**note, "date": "2026-03-22"}, token).status_code, 400)
+        for _ in range(2):
+            self.assertEqual(self._post("trips", note, token).status_code, 200)
+        self.assertEqual(self._post("trips", {**note, "comment": "Geändert"}, token).status_code, 409)
+        self.assertEqual(self._companion_get("trips", other).json()["trips"], [])
+        result = self._companion_get("trips", token).json()["trips"]
+        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result[0]["comments"]), 2)
+
     def _diary_point(self, **overrides):
         return {
             "id": str(uuid4()),

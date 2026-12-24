@@ -1,0 +1,20 @@
+<details class="timeline-movement">
+  <summary>Geschätzte Fortbewegung ({{ sections|length }})</summary>
+  <p>Die Schätzung beruht auf Abstand, Zeit und Genauigkeit der Messungen. Blaue gestrichelte Linien zeigen plausible Straßenverläufe. Die Messpunkte bleiben auf der Karte sichtbar.</p>
+  <ul>
+    {% for section in sections %}
+      <li>
+        {{ section.start_label }} – {{ section.end_label }} ·
+        {% if section.mode == "car" %}
+          wahrscheinlich Auto · {% if section.confidence == "high" %}hohe{% else %}mittlere{% endif %} Sicherheit
+        {% elif section.mode == "foot" %}
+          wahrscheinlich zu Fuß · mittlere Sicherheit
+        {% else %}
+          unklar
+        {% endif %}
+        {% if section.distance_m %} · ca. {{ section.distance_m|floatformat:"0g" }} m Luftlinie{% endif %}
+        {% if section.geometry %} · Straßenverlauf geschätzt{% if section.map_uncertain %}, geringe Sicherheit{% endif %}{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</details>

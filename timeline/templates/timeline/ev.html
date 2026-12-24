@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Ladeplanung · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'timeline/ev.css' %}">
+<script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+<script src="{% static 'js/map-background.js' %}" defer></script>
+<script src="{% static 'timeline/ev.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Ladeplanung</h1>
+  <nav class="page-actions" aria-label="Ladeplanung">
+    {% url 'lunch:mobile_cards' as card_url %}
+    {% if card_url %}<a class="button secondary" href="{{ card_url }}">Ladekarten &amp; Vorlieben</a>{% endif %}
+    <a class="button secondary" href="{% url 'timeline:overview' %}">Zeitachse</a>
+  </nav>
+</header>
+{% url 'lunch:card_confirm' as confirm_url %}
+<div class="ev" id="ev-root" data-confirm="{{ confirm_url }}">
+  <section class="card ev-box" aria-label="Route planen">
+    {% if not data_date %}<p role="status">Die Ladeplanung benötigt das öffentliche Ladesäulenregister. Der erste Import steht noch aus.</p>{% endif %}
+    {% if not routing_enabled %}<p role="status">Der lokale Routenplaner ist noch nicht eingerichtet.</p>{% endif %}
+    <form method="post" id="ev-form">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      <div class="ev-inputs">
+        {% for field in form %}
+          <div class="ev-place">
+            {{ field.label_tag }}{{ field.errors }}
+            {{ field }}
+            <button type="button" class="button secondary" data-pick="{{ field.id_for_label }}" aria-pressed="false">{{ field.label }} auf Karte setzen</button>
+          </div>
+        {% endfor %}
+        <button class="button primary" type="submit" {% if not data_date or not routing_enabled %}disabled{% endif %}>Route berechnen und speichern</button>
+      </div>
+      <p class="ev-note" id="ev-help">Ort oder PLZ schätzen wir aus den deutschen Registereinträgen. Für genaue Ziele die Karte oder Koordinaten verwenden. Die neue Route ersetzt deine bisherige Fahrt auf dem Server.</p>
+    </form>
+    {% if plan %}
+      <div class="ev-between">
+        <div>
+          <h2>{{ plan.name }}</h2>
+          <p id="ev-summary"></p>
+        </div>
+        <form method="post">{% csrf_token %}<button class="button secondary" name="action" value="delete">Gespeicherte Route löschen</button></form>
+      </div>
+      <p class="ev-note">Für Android gespeichert. Die Route vor der Abfahrt im Fahrtmodus über Heimnetz oder VPN laden. Die Filter hier ändern die Anzeige im Browser.</p>
+    {% endif %}
+    <p id="ev-pick-status" role="status"></p>
+    <div id="ev-map" role="region" aria-label="Route und Ladeorte"></div>
+    <div class="ev-controls">
+      <button class="button secondary" id="ev-fit" type="button">Übersicht</button>
+      {% include "map_background.html" with control_id="ev-tiles" name="ev-tiles" describedby="ev-privacy" remember="ev-map-background" only %}
+    </div>
+    <p id="ev-map-status" role="status" hidden></p>
+    <p id="ev-privacy" class="ev-note">Beim Laden der Karte erhält OpenStreetMap deine IP-Adresse und den Kartenausschnitt, beim Luftbild Esri oder EOX. Die Route berechnet der lokale Server mit OpenStreetMap-Daten.</p>
+    <noscript>Für die interaktive Karte und die Ladeortliste ist JavaScript erforderlich.</noscript>
+  </section>
+  {% if plan %}
+    {{ plan|json_script:"ev-data" }}
+    <section class="card ev-box" aria-labelledby="ev-heading">
+      <div class="ev-between">
+        <h2 id="ev-heading">Ladeorte in Fahrtrichtung</h2>
+        <span id="ev-count" role="status"></span>
+      </div>
+      <form class="ev-filters" id="ev-filters">
+        <label>Leistung
+          <select id="ev-kw">
+            <option value="50" selected>DC ab 50 kW</option>
+            <option value="100">DC ab 100 kW</option>
+            <option value="150">DC ab 150 kW</option>
+            <option value="250">DC ab 250 kW</option>
+            <option value="300">DC ab 300 kW</option>
+            <option value="0">Alle · auch AC</option>
+          </select>
+        </label>
+        <label>Betreiber<select id="ev-operator"><option value="">Alle Betreiber</option></select></label>
+        <label>Passende Ladepunkte
+          <select id="ev-min"><option value="1">Ab 1</option><option value="2">Ab 2</option><option value="4">Ab 4</option><option value="8">Ab 8</option></select>
+        </label>
+        <label>Zusatzstrecke
+          <select id="ev-detour"><option value="1000">Bis 1 km</option><option value="3000" selected>Bis 3 km</option><option value="5000">Bis 5 km</option><option value="8000">Bis 8 km</option></select>
+        </label>
+        {% if card_url %}
+          <label class="checkbox"><input type="checkbox" id="ev-ewe">Nur EWE Go</label>
+          <label class="checkbox"><input type="checkbox" id="ev-preferred">Nur Favoriten</label>
+        {% endif %}
+        <button class="button secondary" type="reset">Filter zurücksetzen</button>
+      </form>
+      <p class="ev-note">Berücksichtigt werden Ladeorte bis 1,5 km seitlich der Route mit höchstens 15 Minuten zusätzlicher Fahrzeit. Geschätzte Umwege umfassen Hin- und Rückweg zur Route. Nennleistungen je Ladepunkt sind Höchstwerte. Belegung und Öffnungszeiten vor Ort prüfen.</p>
+      {% if card_url %}<p class="ev-note">Kartenhinweise beruhen auf deinen Angaben und dem EWE-Go-Eigennetz. „Unbekannt“ bedeutet, dass keine Bestätigung vorliegt.</p>{% endif %}
+      <ol class="ev-list" id="ev-list"></ol>
+      <button class="button secondary" id="ev-more" type="button" hidden>Weitere Ladeorte anzeigen</button>
+    </section>
+  {% endif %}
+  <p class="ev-note">
+    Ladepunkte in Deutschland · <a href="https://www.bundesnetzagentur.de/Ladesaeulenkarte" rel="noreferrer">Bundesnetzagentur.de</a>
+    (<a href="https://creativecommons.org/licenses/by/4.0/deed.de" rel="noreferrer">CC BY 4.0</a>), gefiltert und nach Standort gruppiert.
+    {% if plan %}Datenstand der Route {{ plan.data_date }}.{% endif %} {% if data_date %}Letzter Registerstand {{ data_date|date:"d.m.Y" }}.{% endif %}
+    Straßennetz © <a href="https://www.openstreetmap.org/copyright" rel="noreferrer">OpenStreetMap-Mitwirkende</a>.
+  </p>
+</div>
+{% endblock %}

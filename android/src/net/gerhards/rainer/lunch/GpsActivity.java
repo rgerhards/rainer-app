@@ -35,11 +35,11 @@ public final class GpsActivity extends Activity {
     private static final int REQUEST_LOCATION = 52;
     private static final long UPDATE_MS = 1_000L;
     private static final long STALE_MS = 5_000L;
-    private static final int PAPER = Color.rgb(249, 246, 238);
-    private static final int WHITE = Color.rgb(255, 253, 247);
-    private static final int INK = Color.rgb(30, 47, 42);
-    private static final int MUTED = Color.rgb(82, 98, 91);
-    private static final int GREEN = Color.rgb(29, 82, 66);
+
+
+    private static final int INK = AppStyle.INK;
+    private static final int MUTED = AppStyle.MUTED;
+    private static final int GREEN = AppStyle.GREEN;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -294,38 +294,12 @@ public final class GpsActivity extends Activity {
     }
 
     private void buildScreen() {
-        getWindow().setStatusBarColor(PAPER);
-        getWindow().setNavigationBarColor(PAPER);
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        ScrollView root = new ScrollView(this);
-        root.setBackgroundColor(PAPER);
-        root.setFillViewport(true);
-        if (Build.VERSION.SDK_INT >= 35) {
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
-        }
-        LinearLayout page = column();
-        page.setPadding(dp(20), dp(12), dp(20), dp(28));
-        root.addView(page);
-        setContentView(root);
-
-        Button back = new Button(this);
-        back.setText("Zurück");
-        back.setAllCaps(false);
-        back.setMinHeight(dp(48));
-        back.setOnClickListener(view -> finish());
-        page.addView(back, new LinearLayout.LayoutParams(-2, -2));
-        heading(page, "GPS live", 34, 12);
+        AppStyle ui=new AppStyle(this);
+        LinearLayout page=ui.page("GPS live");
         status = text("", 17, GREEN);
         add(page, status, 5);
         add(page, text(record ? "Tagebuch aktiv · ab 5 m, bei ungenauem GPS mehr. Am selben Ort alle 5 Minuten. Zurück beendet die Live-Aufzeichnung." : "Nur Anzeige · keine zusätzlichen Tagebuchpunkte.", 15, MUTED), 6);
-        action = new Button(this);
-        action.setAllCaps(false);
-        action.setMinHeight(dp(48));
+        action=ui.button("",true,null);
         action.setVisibility(View.GONE);
         add(page, action, 10);
 
@@ -341,30 +315,16 @@ public final class GpsActivity extends Activity {
         satellites = metric(reception, "Satelliten");
     }
 
-    private LinearLayout panel(LinearLayout page, String title) {
-        LinearLayout panel = column();
-        panel.setPadding(dp(16), dp(12), dp(16), dp(16));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(WHITE);
-        background.setCornerRadius(dp(18));
-        panel.setBackground(background);
-        heading(panel, title, 21, 0);
-        add(page, panel, 16);
-        return panel;
+    private LinearLayout panel(LinearLayout page,String title) {
+        return new AppStyle(this).card(page,title);
     }
 
     private TextView metric(LinearLayout panel, String label) {
         add(panel, text(label, 15, MUTED), 10);
-        TextView value = text(UNAVAILABLE, 18, INK);
+        TextView value = text(UNAVAILABLE, 21, INK);
+        value.setTypeface(Typeface.DEFAULT_BOLD);
         add(panel, value, 0);
         return value;
-    }
-
-    private void heading(LinearLayout parent, String label, int size, int margin) {
-        TextView heading = text(label, size, INK);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        add(parent, heading, margin);
     }
 
     private TextView text(String label, int size, int color) {
@@ -373,12 +333,6 @@ public final class GpsActivity extends Activity {
         view.setTextColor(color);
         view.setTextSize(size);
         return view;
-    }
-
-    private LinearLayout column() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        return layout;
     }
 
     private void add(LinearLayout parent, View view, int margin) {

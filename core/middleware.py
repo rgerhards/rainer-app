@@ -6,7 +6,7 @@ class BrowserPolicy:
         response = self.get_response(request)
         view_name = request.resolver_match.view_name if request.resolver_match else None
         map_page = response.status_code == 200 and (
-            view_name in {"vacations:create", "vacations:detail", "vacations:accommodation_map"}
+            view_name in {"timeline:ev", "vacations:create", "vacations:detail", "vacations:accommodation_map"}
             or (request.method in {"GET", "HEAD"} and view_name in {
                 "tracks:detail", "tracks:hike", "timeline:detail", "timeline:overview", "health:training",
             })

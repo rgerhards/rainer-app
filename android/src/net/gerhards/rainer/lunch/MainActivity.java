@@ -47,13 +47,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int PAPER = Color.rgb(249, 246, 238);
-    private static final int WHITE = Color.rgb(255, 253, 247);
-    private static final int INK = Color.rgb(30, 47, 42);
-    private static final int MUTED = Color.rgb(82, 98, 91);
-    private static final int GREEN = Color.rgb(29, 82, 66);
-    private static final int MINT = Color.rgb(228, 239, 230);
-    private static final int LINE = Color.rgb(222, 225, 214);
+    private static final int PAPER = AppStyle.PAPER;
+    private static final int WHITE = AppStyle.CARD;
+    private static final int INK = AppStyle.INK;
+    private static final int MUTED = AppStyle.MUTED;
+    private static final int GREEN = AppStyle.GREEN;
+    private static final int MINT = AppStyle.MINT;
+    private static final int LINE = AppStyle.LINE;
     private static final int AMBER = Color.rgb(121, 71, 19);
     private static final int AMBER_BG = Color.rgb(253, 238, 215);
     private static final int DANGER = Color.rgb(145, 44, 37);
@@ -70,8 +70,10 @@ public class MainActivity extends Activity {
     private final Handler diaryStatusTimer = new Handler(Looper.getMainLooper());
     private final Runnable updateDiaryStatus = new Runnable() {
         @Override public void run() {
-            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this)
-                    + "\n" + LastAltitude.label(MainActivity.this));
+            if (meals) return;
+            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this));
+            altitude.setText(LastAltitude.label(MainActivity.this));
+            todayLabel.setText(LONG.format(LocalDate.now(BERLIN)));
             diaryStatusTimer.postDelayed(this, 5_000L);
         }
     };
@@ -93,7 +95,9 @@ public class MainActivity extends Activity {
     private ConnectivityManager connections;
     private LinearLayout home;
     private LinearLayout status;
-    private TextView diaryStatus;
+    private TextView diaryStatus, altitude, todayLabel;
+    private AppStyle ui;
+    private boolean meals;
     private LinearLayout dateChips;
     private LinearLayout featured;
     private LinearLayout history;
@@ -216,60 +220,98 @@ public class MainActivity extends Activity {
     }
 
     private void buildHome() {
-        Window window = getWindow();
-        window.setStatusBarColor(PAPER);
-        window.setNavigationBarColor(PAPER);
-        int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        window.getDecorView().setSystemUiVisibility(flags);
+        ui = new AppStyle(this);
+        meals=getIntent().getBooleanExtra("meals",false);
+        home=ui.page(meals?"Mittagessen":null);
+        status=vertical();
+        if (!meals) {
+            todayLabel=text("",15,MUTED,false);
+            add(home,todayLabel,2);
+            add(home,text("Mein Tag",34,INK,true),0);
 
-        ScrollView root = new ScrollView(this);
-        root.setBackgroundColor(PAPER);
-        root.setFillViewport(true);
-        root.setClipToPadding(false);
-        FrameLayoutWithInsets content = new FrameLayoutWithInsets();
-        home = vertical();
-        home.setPadding(dp(20), dp(12), dp(20), dp(28));
-        content.addView(home);
-        root.addView(content);
-        if (Build.VERSION.SDK_INT >= 35) {
-            root.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(
-                        android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
-            });
+            LinearLayout panel=vertical();
+            panel.setBackground(ui.ripple(GREEN,21,0));
+            panel.setClipToOutline(true);
+            panel.setFocusable(true);
+            panel.setOnClickListener(v -> open(DiaryActivity.class));
+            LinearLayout info=vertical();
+            info.setPadding(dp(18),dp(15),dp(18),0);
+            add(info,text("Standort & Akku   ›",18,WHITE,true),0);
+            diaryStatus=text("",15,0xffd9f6ec,false);
+            add(info,diaryStatus,6);
+            altitude=text("",15,WHITE,true);
+            add(info,altitude,8);
+            add(panel,info,0);
+            panel.addView(new DayArt(this),new LinearLayout.LayoutParams(-1,dp(54)));
+            add(home,panel,14);
+            shortcuts("Zeitachse","Heute ansehen",TodayActivity.class,
+                      "Fahrtmodus","Ladeparks",DriveActivity.class,0);
+            shortcuts("Mittagessen","Letzte 14 Tage",MainActivity.class,
+                      "Reisen","Reisejournal",VacationActivity.class,2);
+            add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
+            add(home,status,14);
+            renderHome();
+            return;
         }
-        setContentView(root);
-
-        add(home, text("Mittagessen", 38, INK, true), 0);
-        status = vertical();
-        add(home, status, 15);
-        add(home, button("Standort & Akku", false, v -> startActivity(new Intent(this, DiaryActivity.class))), 12);
-        diaryStatus = text("", 15, MUTED, false);
-        add(home, diaryStatus, 5);
-        add(home, text("Tag auswählen", 18, INK, true), 23);
-        dateScroll = new HorizontalScrollView(this);
+        add(home,status,12);
+        add(home,text("Tag auswählen",18,INK,true),20);
+        dateScroll=new HorizontalScrollView(this);
         dateScroll.setHorizontalScrollBarEnabled(false);
-        dateChips = horizontal();
+        dateChips=horizontal();
         dateScroll.addView(dateChips);
-        add(home, dateScroll, 8);
-
-        featured = vertical();
-        add(home, featured, 18);
-        add(home, text("Letzte 14 Tage", 21, INK, true), 26);
-        history = vertical();
-        add(home, history, 9);
+        add(home,dateScroll,8);
+        featured=vertical();
+        add(home,featured,14);
+        add(home,text("Letzte 14 Tage",21,INK,true),24);
+        history=vertical();
+        add(home,history,8);
         renderHome();
         dateScroll.post(() -> {
-            int index = (int) java.time.temporal.ChronoUnit.DAYS.between(selected, today);
-            View chip = dateChips.getChildAt(index);
-            if (chip != null) dateScroll.scrollTo(Math.max(0, chip.getLeft() - dp(16)), 0);
+            int index=(int)java.time.temporal.ChronoUnit.DAYS.between(selected,today);
+            View chip=dateChips.getChildAt(index);
+            if (chip!=null) dateScroll.scrollTo(Math.max(0,chip.getLeft()-dp(16)),0);
         });
+    }
+
+    private void open(Class<?> destination) {
+        Intent intent=new Intent(this,destination);
+        if (destination==MainActivity.class) intent.putExtra("meals",true);
+        startActivity(intent);
+    }
+
+    private void shortcuts(String first,String detailA,Class<?> a,String second,String detailB,Class<?> b,int icon) {
+        LinearLayout row=horizontal();
+        android.content.res.Configuration config=getResources().getConfiguration();
+        boolean stack=config.screenWidthDp<350 || config.fontScale>1.18f;
+        if (stack) row.setOrientation(LinearLayout.VERTICAL);
+        for (int i=0;i<2;i++) {
+            String title=i==0?first:second;
+            String detail=i==0?detailA:detailB;
+            Class<?> destination=i==0?a:b;
+            LinearLayout tile=vertical();
+            tile.setBackground(ui.ripple(WHITE,17,LINE));
+            tile.setPadding(dp(14),dp(13),dp(12),dp(13));
+            tile.setFocusable(true);
+            tile.setContentDescription(title+", "+detail);
+            tile.setOnClickListener(v -> open(destination));
+            tile.addView(new DayArt(this,icon+i),new LinearLayout.LayoutParams(dp(26),dp(26)));
+            add(tile,text(title,17,INK,true),7);
+            add(tile,text(detail,14,MUTED,false),1);
+            LinearLayout.LayoutParams lp=stack ? new LinearLayout.LayoutParams(-1,-2)
+                    : new LinearLayout.LayoutParams(0,-1,1);
+            if (i==1) {
+                if (stack) lp.topMargin=dp(10);
+                else lp.setMarginStart(dp(10));
+            }
+            row.addView(tile,lp);
+        }
+        add(home,row,10);
     }
 
     private void renderHome() {
         if (status == null) return;
         renderSync();
+        if (!meals) return;
         renderDays();
         List<JSONObject> latestEntries = store.entries();
         renderFeatured(findEntry(latestEntries, selected));
@@ -316,12 +358,16 @@ public class MainActivity extends Activity {
         if (detail != null && !detail.isEmpty() && !detail.equals(heading)) {
             add(copy, text(detail, 13, MUTED, false), 3);
         }
-        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        boolean stacked=getResources().getConfiguration().screenWidthDp<350
+                || getResources().getConfiguration().fontScale>1.18f;
+        if (stacked) row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(copy,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         Button action = button(paired ? "Abgleichen" : "Koppeln", false,
                 paired ? view -> requestSync(true) : view -> showPairing());
         action.setEnabled(!syncing && !pairing);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
-        actionParams.setMarginStart(dp(6));
+        if (stacked) actionParams.topMargin=dp(6);
+        else actionParams.setMarginStart(dp(6));
         row.addView(action, actionParams);
         add(status, row, 0);
     }
@@ -570,7 +616,7 @@ public class MainActivity extends Activity {
         if (pairing || pairingDialog != null) return;
         LinearLayout form = vertical();
         form.setPadding(dp(20), dp(6), dp(20), dp(4));
-        add(form, text("Erzeuge in der Web-App unter Mittagessen einen einmaligen Kopplungscode.", 15, MUTED, false), 0);
+        add(form, text("Erzeuge in der Web-App unter „Konto → Android-App“ einen einmaligen Kopplungscode.", 15, MUTED, false), 0);
         add(form, button("Kopplung in der Web-App öffnen", false,
                 v -> {
                     try {
@@ -794,19 +840,7 @@ public class MainActivity extends Activity {
     }
 
     private Button button(String label, boolean primary, View.OnClickListener action) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(14);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setTextColor(primary ? WHITE : GREEN);
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
-        button.setMinWidth(dp(48));
-        button.setPadding(dp(12), dp(3), dp(12), dp(3));
-        button.setBackground(clickable(primary ? GREEN : MINT, 11, Color.TRANSPARENT));
-        button.setOnClickListener(action);
-        return button;
+        return ui.button(label,primary,action);
     }
 
     private GradientDrawable shape(int color, int radius, int stroke) {
@@ -848,23 +882,4 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private final class FrameLayoutWithInsets extends android.widget.FrameLayout {
-        FrameLayoutWithInsets() {
-            super(MainActivity.this);
-        }
-
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int width = View.MeasureSpec.getSize(widthSpec);
-            int contentWidth = Math.min(width, dp(600));
-            View content = getChildAt(0);
-            content.measure(View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY), heightSpec);
-            setMeasuredDimension(width, content.getMeasuredHeight());
-        }
-
-        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            View content = getChildAt(0);
-            int start = (right - left - content.getMeasuredWidth()) / 2;
-            content.layout(start, 0, start + content.getMeasuredWidth(), content.getMeasuredHeight());
-        }
-    }
 }

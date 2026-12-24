@@ -20,7 +20,7 @@ class AccountAccessMiddleware:
     }
     lunch_mobile_views = {
         "mobile_pair", "mobile_data", "mobile_diary", "mobile_measurements", "mobile_rests",
-        "mobile_save", "mobile_delete",
+        "mobile_save", "mobile_delete", "mobile_today", "mobile_trips", "mobile_drive",
     }
 
     def __init__(self, get_response):

@@ -67,6 +67,26 @@ final class DiaryQueue extends SQLiteOpenHelper {
         getWritableDatabase().insertOrThrow("pending",null,seal(key,"rests",rest));
     }
 
+    private static JSONObject open(SecretKey key,String kind,byte[] data) throws Exception {
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
+        cipher.updateAAD(kind.getBytes(StandardCharsets.UTF_8));
+        return new JSONObject(new String(cipher.doFinal(data,12,data.length-12),StandardCharsets.UTF_8));
+    }
+
+    // Only read the outbox when opening the timeline. Do not retain any extra GPS history.
+    JSONArray points(SecretKey key,long from,long to) throws Exception {
+        JSONArray points=new JSONArray();
+        try (Cursor cursor=getReadableDatabase().rawQuery(
+                "SELECT payload FROM pending WHERE kind='diary' ORDER BY seq DESC",null)) {
+            while (cursor.moveToNext()) {
+                JSONObject row=open(key,"diary",cursor.getBlob(0));
+                if (row.optLong("time")>=from && row.optLong("time")<to) points.put(row);
+            }
+        }
+        return points;
+    }
+
     interface Sender { JSONArray send(JSONArray rows) throws Exception; }
 
     void drain(SecretKey key,String kind,Sender sender) throws Exception {
@@ -80,11 +100,7 @@ final class DiaryQueue extends SQLiteOpenHelper {
                     new String[]{kind,Long.toString(limit)})) {
                 while (cursor.moveToNext()) {
                     last=cursor.getLong(0);
-                    byte[] data=cursor.getBlob(1);
-                    Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-                    cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
-                    cipher.updateAAD(kind.getBytes(StandardCharsets.UTF_8));
-                    JSONObject row=new JSONObject(new String(cipher.doFinal(data,12,data.length-12),StandardCharsets.UTF_8));
+                    JSONObject row=open(key,kind,cursor.getBlob(1));
                     rows.put(row);
                     ids.add(row.getString("id"));
                 }

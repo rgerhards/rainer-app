@@ -1,0 +1,167 @@
+from datetime import datetime, timedelta, timezone
+from io import BytesIO, StringIO
+import json
+from unittest import skipUnless
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from accounts.models import Account
+
+from .location_diary import diary_map
+from .mode_models import MovementDay
+from .models import DiaryWaypoint
+from .modes import analyze_day, day_segments
+from .movement_routing import RoutingUnavailable, road_match
+
+
+BEGIN = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+DAY = BEGIN.date()
+OSRM = "http://127.0.0.1:5000"
+
+
+@skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+@override_settings(OSRM_URL=OSRM)
+class MovementTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner = get_user_model().objects.create_user(username="movement")
+        cls.account = Account.objects.create(user=cls.owner)
+        cls.other = Account.objects.create(user=get_user_model().objects.create_user(username="other-movement"))
+
+    def setUp(self):
+        self.session = uuid4()
+
+    def fix(self, seconds, latitude, **options):
+        arguments = {
+            "account": self.account,
+            "session_id": self.session,
+            "point_id": uuid4(),
+            "recorded_at": BEGIN + timedelta(seconds=seconds),
+            "latitude": latitude,
+            "longitude": 9,
+            "accuracy": 8,
+        }
+        arguments.update(options)
+        return apps.get_model("lunch", "LocationDiaryPoint").objects.create(**arguments)
+
+    def test_speeds_are_classified_with_uncertainty(self):
+        self.fix(0, 49)
+        self.fix(150, 49.0015)
+        self.fix(300, 49.0315)
+        self.fix(450, 49.03155)
+        self.fix(600, 49.032, accuracy=90)
+        self.fix(301, 50, account=self.other)
+        analyze_day(self.owner, DAY)
+        self.assertEqual(
+            [(section["mode"], section["confidence"]) for section in day_segments(self.account, DAY)],
+            [("foot", "medium"), ("car", "high"), ("unknown", "low")],
+        )
+        self.assertEqual(day_segments(self.other, DAY), [])
+
+    def test_matched_shape_is_cached_and_original_points_remain(self):
+        self.fix(0, 49)
+        self.fix(150, 49.02)
+        self.fix(300, 49.04)
+        shape = [[49, 9], [49.01, 9.02], [49.04, 9]]
+        with patch("timeline.modes.road_match", return_value=(shape, 5300, 0.87)) as cpu:
+            self.assertEqual(analyze_day(self.owner, DAY), "updated")
+            self.assertEqual(analyze_day(self.owner, DAY), "cached")
+            cpu.assert_called_once()
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(raw, [[[49, 9], [49.02, 9], [49.04, 9]]])
+        self.assertEqual(diary["movement"][0]["geometry"], shape)
+        self.assertEqual(diary["movement"][0]["map_score"], 0.87)
+        self.assertNotIn("geometry", day_segments(self.account, DAY)[0])
+
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "Geschätzten Straßenverlauf zeigen")
+        self.assertContains(response, "wahrscheinlich Auto")
+        self.fix(225, 49.03)
+        self.assertEqual(diary_map(self.owner, DAY)[2]["movement"], [])
+
+    def test_explicit_waypoint_gap_has_priority(self):
+        self.fix(0, 49)
+        before = self.fix(150, 49.02)
+        after = self.fix(300, 49.04, missed=True)
+        self.fix(450, 49.06)
+        DiaryWaypoint.objects.create(
+            owner=self.owner, day=DAY, before_point=before.point_id, after_point=after.point_id,
+            latitude=49.031, longitude=9.04,
+        )
+        with patch("timeline.modes.road_match") as road:
+            analyze_day(self.owner, DAY)
+            road.assert_not_called()
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(len(raw), 2)
+        self.assertEqual(diary["gaps"][0]["waypoint"]["longitude"], 9.04)
+
+    def test_failed_map_service_retries_and_mode_remains(self):
+        self.fix(0, 49)
+        self.fix(150, 49.02)
+        self.fix(300, 49.04)
+        with patch("timeline.modes.road_match", side_effect=RoutingUnavailable):
+            self.assertEqual(analyze_day(self.owner, DAY), "pending")
+        self.assertTrue(MovementDay.objects.get(owner=self.owner).match_pending)
+        self.assertEqual(day_segments(self.account, DAY)[0]["mode"], "car")
+        with patch("timeline.modes.road_match", return_value=None) as road:
+            stdout = StringIO()
+            call_command("analyze_diary_movement", since=DAY, until=DAY, stdout=stdout)
+            road.assert_called_once()
+        self.assertFalse(MovementDay.objects.get(owner=self.owner).match_pending)
+
+    def test_routing_requires_coherent_trace_and_disables_proxy(self):
+        points = [self.fix(150 * index, 49 + 0.02 * index) for index in range(3)]
+        coords = [[9, point.latitude] for point in points]
+        payload = {
+            "code": "Ok",
+            "matchings": [{
+                "confidence": 0.92, "duration": 200, "distance": 5200,
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }],
+            "tracepoints": [
+                {"matchings_index": 0, "alternatives_count": 0, "location": coord}
+                for coord in coords
+            ],
+        }
+        with patch("timeline.movement_routing.build_opener") as opener:
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            geometry, _, _ = road_match(OSRM, points, 4450)
+            args, kwargs = opener.return_value.open.call_args
+            self.assertTrue(args[0].startswith(OSRM + "/match/v1/driving/"))
+            self.assertEqual(kwargs["timeout"], 3)
+            self.assertEqual(opener.call_args.args[0].proxies, {})
+            self.assertEqual(geometry[0], [49, 9])
+            payload["tracepoints"][1] = None
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            self.assertIsNone(road_match(OSRM, points, 4450))
+
+    def test_sparse_road_shape_requires_unique_intermediate_projections(self):
+        points = [self.fix(150 * index, 49 + 0.02 * index) for index in range(5)]
+        coords = [[9, point.latitude] for point in points]
+        payload = {
+            "code": "Ok",
+            "matchings": [{
+                "confidence": 0.14, "duration": 400, "distance": 9000,
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }],
+            "tracepoints": [
+                {"matchings_index": 0, "alternatives_count": 0, "location": coord}
+                for coord in coords
+            ],
+        }
+        with patch("timeline.movement_routing.build_opener") as opener:
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            self.assertEqual(road_match(OSRM, points, 8900)[2], 0.14)
+            payload["tracepoints"][1]["alternatives_count"] = 1
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            self.assertIsNone(road_match(OSRM, points, 8900))

@@ -22,12 +22,13 @@ public final class DiaryActivity extends Activity {
     private static final int[] INTERVAL_SECONDS = {60, 120, 150, 300, 600};
     private SharedPreferences prefs;
     private LinearLayout body;
+    private AppStyle ui;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
     private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
-    private static final int GREEN = 0xff195742, INK = 0xff20372f, AMBER = 0xffa3550b;
+    private static final int GREEN = AppStyle.GREEN, INK = AppStyle.INK, AMBER = 0xffa3550b;
     private final Runnable update = new Runnable() {
         public void run() {
             refresh();
@@ -52,48 +53,36 @@ public final class DiaryActivity extends Activity {
     }
 
     private Button button(String title, View.OnClickListener run) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText(title);
-        b.setTextColor(GREEN);
-        b.setOnClickListener(run);
-        body.addView(b);
+        Button b = ui.button(title,false,run);
+        ui.add(body,b,9);
         return b;
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = Diary.prefs(this);
-        ScrollView root = new ScrollView(this);
-        root.setBackgroundColor(0xfff9f6ee);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(20),dp(10),dp(20),dp(28));
-        root.addView(body);
-        if (Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{
-            Insets bars=i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-            return i;
-        });
-        setContentView(root);
-        label("Standort & Akku",29);
+        ui = new AppStyle(this);
+        LinearLayout page=ui.page("Standort & Akku");
+        body=ui.card(page,"Aufzeichnung");
         recording = label("",16);
-        start = action("",this::duration);
+        start = ui.button("",true,v -> duration());
+        ui.add(body,start,10);
         stop = action("Aufzeichnung beenden",()->{
             Tracking.stop(this);
             refresh();
         });
+        body=ui.card(page,"GPS live");
         action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
         action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
+        body=ui.card(page,"Messprotokoll");
         status = label("",16);
         label("Die App speichert Standorte, Messdauer, Akkustand und Stromanschluss verschlüsselt in der Warteschlange und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
-        label("Telefonakku",22);
+        body=ui.card(page,"Telefonakku");
         charge = label("",16);
         chart = new BatteryChart();
         body.addView(chart,new LinearLayout.LayoutParams(-1,dp(105)));
         label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
-        label("Synchronisation",22);
+        body=ui.card(page,"Synchronisation");
         network = label("",15);
         completeHome = action("Heimnetz-Koordinaten ergänzen", () -> editWifiPlace(null, true));
         action("Jetzt synchronisieren",()->{
@@ -114,7 +103,7 @@ public final class DiaryActivity extends Activity {
         });
         body.addView(hourly);
         label("Das konfigurierte Heimnetz und ein VPN lösen einen Abgleich aus. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
-        label("Messungen",22);
+        body=ui.card(page,"Messungen");
         label("An einem bestätigten WLAN-Ort pausiert die automatische Standortmessung bis zum Verlassen des WLANs.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
@@ -131,9 +120,11 @@ public final class DiaryActivity extends Activity {
         });
         body.addView(rest);
         restAvailability = label("",14);
+        restAvailability.setBackground(ui.surface(AppStyle.PAPER,12,0));
+        restAvailability.setPadding(dp(12),dp(10),dp(12),dp(10));
         label("Kurze Besuche zwischen zwei Messungen können fehlen. Android kann Messungen verzögern.",14);
         choice("Zielgenauigkeit", "accuracy", new int[]{10,20,30}," m",20);
-        label("Automatik",22);
+        body=ui.card(page,"Automatik");
         window = action("",this::configure);
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
     }

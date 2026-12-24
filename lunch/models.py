@@ -154,6 +154,24 @@ class MobileWrite(models.Model):
         ]
 
 
+class ChargingPreferences(models.Model):
+    account = models.OneToOneField("accounts.Account", on_delete=models.CASCADE)
+    networks = models.JSONField(default=list)
+    cards = models.JSONField(default=list)
+
+
+class MobileTripReceipt(models.Model):
+    trip_id = models.PositiveBigIntegerField()
+    account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    digest = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "request_id"], name="lunch_unique_mobile_trip_request"),
+        ]
+
+
 class LocationDiaryPoint(models.Model):
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     point_id = models.UUIDField()

@@ -156,6 +156,8 @@ def diary_map(owner, day):
 
     intersects_rest, departures = rest_intersections(owner, day)
     segments, excluded = _segments(points[:POINT_LIMIT], intersects_rest)
+    from .modes import map_movement
+
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     summary = {
         "key": "diary",
@@ -168,5 +170,6 @@ def diary_map(owner, day):
         ],
         "stays": [stay for segment in segments for stay in _stays(segment)],
         "gaps": _gaps(owner, day, segments, intersects_rest),
+        "movement": map_movement(owner, day, segments),
     }
     return geometry, len(points) > POINT_LIMIT, summary
