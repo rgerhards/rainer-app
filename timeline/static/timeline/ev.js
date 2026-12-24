@@ -197,6 +197,41 @@
     box.append(select, save, status);
     content.append(box);
   }
+  function occupancy(stop, content) {
+    const button = text("button", "Belegung prüfen", "button secondary");
+    button.type = "button";
+    const report = text("p", "");
+    report.setAttribute("role", "status");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      report.textContent = "Belegung wird abgefragt …";
+      try {
+        const body = new URLSearchParams({
+          created: plan.created_at, index: plan.stops.indexOf(stop),
+          csrfmiddlewaretoken: get("form").querySelector("[name=csrfmiddlewaretoken]").value,
+        });
+        const response = await fetch(get("list").dataset.status, {method: "POST", body, mode: "same-origin"});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!data.counts) {
+          report.textContent = "Keine aktuelle, eindeutige Meldung für diesen Standort.";
+          return;
+        }
+        const time = new Date(data.timestamp).toLocaleString("de-DE");
+        const summary = Object.entries(data.counts).map(([label, n]) => n + " " + label).join(" · ");
+        report.textContent = summary + " · Datenquelle aktualisiert am " + time + " · " + data.provider + " · ";
+        const license = text("a", data.license);
+        license.href = data.license === "cc-by/4.0" ? "https://creativecommons.org/licenses/by/4.0/"
+          : data.license === "cc-zero" ? "https://creativecommons.org/publicdomain/zero/1.0/"
+          : "https://mobidata-bw.de/dataset/e-ladesaulen";
+        license.rel = "noreferrer";
+        report.append(license);
+      } catch {
+        report.textContent = "Abfrage fehlgeschlagen. Bitte später erneut prüfen.";
+      } finally { button.disabled = false; }
+    });
+    content.append(button, report);
+  }
   function showNext() {
     const end = Math.min(visible + 25, matches.length);
     for (; visible < end; visible++) {
@@ -210,6 +245,7 @@
       if (roadLabel(stop)) content.append(text("p", roadLabel(stop)));
       const card = cardDetails(stop);
       if (card) content.append(text("p", card, "ev-card-status"));
+      occupancy(stop, content);
       confirmation(stop, content);
       const locate = text("button", "Auf Karte zeigen", "button secondary");
       locate.type = "button";

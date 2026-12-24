@@ -106,7 +106,8 @@
       </form>
       <p class="ev-note">Berücksichtigt werden Ladeorte bis 1,5 km seitlich der Route mit höchstens 15 Minuten zusätzlicher Fahrzeit. Geschätzte Umwege umfassen Hin- und Rückweg zur Route. Nennleistungen je Ladepunkt sind Höchstwerte. Belegung und Öffnungszeiten vor Ort prüfen.</p>
       {% if card_url %}<p class="ev-note">Kartenhinweise beruhen auf deinen Angaben und dem EWE-Go-Eigennetz. „Unbekannt“ bedeutet, dass keine Bestätigung vorliegt.</p>{% endif %}
-      <ol class="ev-list" id="ev-list"></ol>
+      <p class="ev-note">„Belegung prüfen“ fragt die öffentlichen Stationskoordinaten bei <a href="https://mobidata-bw.de/dataset/e-ladesaulen" rel="noreferrer">MobiData BW</a> ab. Angaben für den ganzen Standort, unabhängig vom Leistungsfilter. Zusammengefasst nach <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a>. Die Belegung kann sich jederzeit ändern.</p>
+      <ol class="ev-list" id="ev-list" data-status="{% url 'timeline:charging-status' %}"></ol>
       <button class="button secondary" id="ev-more" type="button" hidden>Weitere Ladeorte anzeigen</button>
     </section>
   {% endif %}
