@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, F
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,7 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .bases import accommodation_bases
-from .forms import VacationPhotoForm, VacationStopForm
+from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
 from .models import Vacation, VacationPhoto
 from .places import linked_tracks, timeline_places, track_places
 
@@ -43,6 +43,13 @@ def _save_photo(vacation, form):
 @never_cache
 def detail(request, pk):
     vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
+    comment = None
+    comment_form = VacationCommentForm(vacation)
+    if request.method != "POST" and (comment_id := request.GET.get("kommentar")):
+        if not comment_id.isascii() or not comment_id.isdecimal() or len(comment_id) > 18:
+            return HttpResponseBadRequest()
+        comment = get_object_or_404(vacation.comments, pk=comment_id)
+        comment_form = VacationCommentForm(vacation, initial={"day": comment.day, "text": comment.text})
     photo_form = VacationPhotoForm()
     edit_stop = None
     if stop_id := request.GET.get("ort"):
@@ -52,7 +59,27 @@ def detail(request, pk):
     stop_form = VacationStopForm(instance=edit_stop)
     if request.method == "POST":
         action = request.POST.get("action")
-        if action == "upload-photo":
+        if action in {"save-comment", "remove-comment"}:
+            comment_id = request.POST.get("comment_id", "")
+            if comment_id or action == "remove-comment":
+                if not comment_id.isascii() or not comment_id.isdecimal() or len(comment_id) > 18:
+                    return HttpResponseBadRequest()
+                comment = get_object_or_404(vacation.comments, pk=comment_id)
+            if action == "remove-comment":
+                comment.delete()
+                messages.success(request, "Kommentar gelöscht.")
+                return _detail_section(vacation, "reisetagebuch")
+            comment_form = VacationCommentForm(vacation, request.POST)
+            if comment_form.is_valid():
+                if comment is None:
+                    vacation.comments.create(**comment_form.cleaned_data)
+                else:
+                    comment.day = comment_form.cleaned_data["day"]
+                    comment.text = comment_form.cleaned_data["text"]
+                    comment.save(update_fields=["day", "text"])
+                messages.success(request, "Kommentar gespeichert.")
+                return _detail_section(vacation, "reisetagebuch")
+        elif action == "upload-photo":
             photo_form = VacationPhotoForm(request.POST, request.FILES)
             if photo_form.is_valid() and _save_photo(vacation, photo_form):
                 messages.success(request, "Bild gespeichert.")
@@ -118,6 +145,9 @@ def detail(request, pk):
         "vacation": vacation,
         "stays": stays,
         "base": base,
+        "comment_form": comment_form,
+        "edit_comment": comment,
+        "comments": vacation.comments.order_by(F("day").asc(nulls_first=True), "pk"),
         "photo_form": photo_form,
         "photos": photos,
         "cover_photo_id": cover_photo_id,

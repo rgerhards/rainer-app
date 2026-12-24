@@ -5,6 +5,32 @@ from core.images import ACCEPT, normalize_photo
 from .models import Vacation, VacationStop
 
 
+class VacationCommentForm(forms.Form):
+    day = forms.DateField(
+        label="Reisetag (optional)", required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    text = forms.CharField(label="Kommentar", max_length=5000, widget=forms.Textarea(attrs={"rows": 3}))
+
+    def __init__(self, vacation, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.vacation = vacation
+        attrs = self.fields["day"].widget.attrs
+        if vacation.start_date:
+            attrs["min"] = vacation.start_date.isoformat()
+        if vacation.end_date:
+            attrs["max"] = vacation.end_date.isoformat()
+
+    def clean_day(self):
+        day = self.cleaned_data["day"]
+        if day and (
+            (self.vacation.start_date and day < self.vacation.start_date)
+            or (self.vacation.end_date and day > self.vacation.end_date)
+        ):
+            raise forms.ValidationError("Bitte wähle einen Tag innerhalb der Reise.")
+        return day
+
+
 class VacationReviewForm(forms.ModelForm):
     year = forms.IntegerField(label="Jahr", min_value=1, max_value=9999, required=False)
     notes = forms.CharField(label="Eigene Notizen", required=False, max_length=50_000, widget=forms.Textarea)
