@@ -29,14 +29,6 @@ def _owned_measurements(owner):
     return apps.get_model("lunch", "LocationMeasurement").objects.filter(account__user=owner)
 
 
-def latest_measurement_day(owner):
-    owned = _owned_measurements(owner)
-    if owned is None:
-        return None
-    recorded_at = owned.order_by("-recorded_at").values_list("recorded_at", flat=True).first()
-    return timezone.localdate(recorded_at) if recorded_at else None
-
-
 @sensitive_variables()
 def day_measurements(owner, day, page_number):
     owned = _owned_measurements(owner)

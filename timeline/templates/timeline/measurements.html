@@ -1,5 +1,5 @@
 <section class="card" id="messungen" aria-labelledby="measurements-heading">
-  <h2 id="measurements-heading">Messdauer &amp; Akku</h2>
+  <h2 id="measurements-heading"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></h2>
   {% if measurements.summary.count %}
     {% with stats=measurements.summary page=measurements.page %}
       <h3>Periodische Standortmessungen</h3>

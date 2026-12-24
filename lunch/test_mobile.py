@@ -533,6 +533,19 @@ class MobileLunchTests(TestCase):
         stale_mobile = self._save_payload(version=version, photo=encode)
         self.assertEqual(self._post("save", stale_mobile, token).status_code, 409)
 
+    def test_android_app_is_a_personal_account_navigation_item(self):
+        manage = reverse("lunch:mobile_manage")
+        home = self.browser.get(reverse("home"), secure=True)
+        sidebar = home.content.decode().split('id="navigation"', 1)[1].split("</nav>", 1)[0]
+        self.assertIn(f'href="{manage}"', sidebar.split(">Konto</p>", 1)[1])
+        page = self.browser.get(manage, secure=True)
+        self.assertContains(page, "<h1>Android-App</h1>", html=True)
+        self.assertContains(page, f'href="{manage}" aria-current="page"')
+        self.assertNotContains(page, f'href="{reverse("lunch:overview")}" aria-current="true"')
+        self.assertContains(page, "Kopplungscode erstellen")
+        emergency = self._sign_in(self.emergency).get(reverse("accounts:emergency"), secure=True)
+        self.assertNotContains(emergency, f'href="{manage}"')
+
     def test_apk_download_is_only_advertised_when_available_and_protected(self):
         url = reverse("lunch:mobile_download")
         manage = reverse("lunch:mobile_manage")

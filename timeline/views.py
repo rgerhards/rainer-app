@@ -5,7 +5,7 @@ from django.apps import apps
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -16,7 +16,7 @@ from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, Time
 from .health_fallback import latest_health_day
 from .inspect_google import SEGMENT_KINDS
 from .location_diary import latest_diary_day
-from .location_measurements import day_measurements, latest_measurement_day
+from .location_measurements import day_measurements
 from .location_rests import day_rests, latest_rest_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
 from .models import TimelinePoint, TimelineRecord, TimelineSource
@@ -30,9 +30,7 @@ MAP_POINT_LIMIT = 2000
 @sensitive_variables()
 def _default_day(owner, today):
     google_day = latest_map_day(owner)
-    fallback_days = [
-        latest_track_day(owner), latest_diary_day(owner), latest_measurement_day(owner), latest_rest_day(owner),
-    ]
+    fallback_days = [latest_track_day(owner), latest_diary_day(owner), latest_rest_day(owner)]
     if apps.is_installed("health"):
         fallback_days.append(latest_health_day(owner))
     fallback_day = max((day for day in fallback_days if day and FIRST_MAP_DAY <= day <= LAST_MAP_DAY), default=None)
@@ -83,8 +81,25 @@ def overview(request):
         "map_sources": source_legend,
         "rest_phases": rest_phases,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
-        "measurements": day_measurements(request.user, day, request.GET.get("messseite")),
+        "has_measurements_page": apps.is_installed("lunch"),
         "diary": next((source for source in source_legend if source["key"] == "diary"), None),
+    })
+
+
+@login_required
+@require_safe
+@never_cache
+@sensitive_variables()
+def measurements(request):
+    if not apps.is_installed("lunch"):
+        raise Http404
+    day_form = TimelineDay(request.GET)
+    if not day_form.is_valid():
+        raise Http404
+    day = day_form.cleaned_data["tag"]
+    return render(request, "timeline/measurement_day.html", {
+        "day": day,
+        "measurements": day_measurements(request.user, day, request.GET.get("messseite")),
     })
 
 
