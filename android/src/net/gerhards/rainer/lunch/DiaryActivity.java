@@ -104,6 +104,15 @@ public final class DiaryActivity extends Activity {
             if (new Store(this).paired()) SyncJob.watch(this);
         });
         body.addView(hourly);
+        CheckBox quick = new CheckBox(this);
+        quick.setText("Standortdaten alle 5 Minuten synchronisieren");
+        quick.setTextColor(INK);
+        quick.setMinHeight(dp(48));
+        quick.setChecked(prefs.getBoolean(DiaryUpload.ENABLED,false));
+        quick.setOnCheckedChangeListener((v,on) ->
+            prefs.edit().putBoolean(DiaryUpload.ENABLED,on).apply());
+        body.addView(quick);
+        label("Nur bei neuen Standortpunkten, Messungen, Ruhephasen oder Diagnosedaten im Heimnetz oder VPN. Frühestens nach 5 Minuten, ohne das Handy zu wecken. Im Ruhezustand kann es länger dauern.",14);
         label("Das konfigurierte Heimnetz und ein VPN lösen einen Abgleich aus. Ohne Verbindung bleiben Punkte auf dem Telefon.",14);
         body=ui.card(page,"Messungen");
         CheckBox homeTest = new CheckBox(this);

@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private static final int DANGER = Color.rgb(145, 44, 37);
     private static final int PICK_PHOTO = 41;
     private static final int TAKE_PHOTO = 42;
+    private static final long OPEN_SYNC_AGE_MS = 10 * 60_000L;
     private static final String PAIR_PAGE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE", Locale.GERMANY);
@@ -174,6 +175,11 @@ public class MainActivity extends Activity {
         renderHome();
         updateDiaryStatus.run();
         Reminders.refresh(this);
+        long now = System.currentTimeMillis();
+        long lastSync = store.lastFullSync();
+        if (SyncTiming.due(now,lastSync,OPEN_SYNC_AGE_MS)) {
+            requestSync(false, true);
+        }
     }
 
     @Override protected void onPause() {
@@ -692,6 +698,10 @@ public class MainActivity extends Activity {
     }
 
     private void requestSync(boolean userAction) {
+        requestSync(userAction, false);
+    }
+
+    private void requestSync(boolean userAction, boolean staleOnly) {
         if (!store.paired() || pairing) return;
         if (!online()) {
             if (userAction) SyncJob.schedule(this);
@@ -705,7 +715,8 @@ public class MainActivity extends Activity {
         renderSync();
         networkWorker.execute(() -> {
             try {
-                store.sync();
+                if (staleOnly) store.syncIfStale(OPEN_SYNC_AGE_MS);
+                else store.sync();
             } catch (Exception failure) {
                 // Store exposes the user-facing result via status().
             }

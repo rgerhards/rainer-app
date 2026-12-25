@@ -23,7 +23,10 @@ public final class SyncJob extends JobService {
     static boolean reachable(Context c) {
         ConnectivityManager manager=c.getSystemService(ConnectivityManager.class);
         Network active=manager.getActiveNetwork();
-        NetworkCapabilities caps=manager.getNetworkCapabilities(active);
+        return reachable(c,active,manager.getNetworkCapabilities(active));
+    }
+
+    private static boolean reachable(Context c,Network active,NetworkCapabilities caps) {
         if (caps==null) return false;
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false;
@@ -49,34 +52,53 @@ public final class SyncJob extends JobService {
         else if (scheduler.getPendingJob(HOURLY)==null)
             scheduler.schedule(job(c,HOURLY).setPeriodic(3600000L).build());
         if (observer!=null) return;
+        ConnectivityManager manager=c.getSystemService(ConnectivityManager.class);
+        Network active=manager.getActiveNetwork();
+        NetworkCapabilities capabilities=manager.getNetworkCapabilities(active);
         observer=new ConnectivityManager.NetworkCallback() {
-            private boolean away;
-            @Override public void onLost(Network n) { away=true; }
+            private boolean away=!reachable(c,active,capabilities);
+            private Network vpn=capabilities!=null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                ? active : null;
+
+            @Override public void onLost(Network n) {
+                away=true;
+                if (n.equals(vpn)) vpn=null;
+            }
+
             @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps) {
-                if (!reachable(c)) away=true;
-                else if (away) {
-                    away=false;
-                    if (new Store(c).paired()) requestNow(c);
-                }
+                boolean connected=reachable(c,n,caps);
+                boolean usesVpn=caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                boolean openedVpn=usesVpn && !n.equals(vpn);
+                boolean returned=connected && away;
+                away=!connected;
+                vpn=usesVpn?n:null;
+                if ((openedVpn || returned) && new Store(c).paired()) requestNow(c,true);
             }
         };
-        c.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(observer);
+        manager.registerDefaultNetworkCallback(observer);
     }
 
     static void requestNow(Context c) {
-        if (reachable(c)) {
+        requestNow(c,reachable(c));
+    }
+
+    private static void requestNow(Context c,boolean reachable) {
+        if (reachable) {
             // A manual request or a return home supersedes an old retry delay.
             JobScheduler scheduler=c.getSystemService(JobScheduler.class);
             scheduler.cancel(RETURN);
             scheduler.cancel(ONCE);
         }
-        schedule(c);
+        schedule(c,reachable?ONCE:RETURN);
     }
 
     static void schedule(Context c) {
+        schedule(c,reachable(c)?ONCE:RETURN);
+    }
+
+    private static void schedule(Context c,int id) {
         watch(c);
         JobScheduler scheduler=c.getSystemService(JobScheduler.class);
-        int id=reachable(c)?ONCE:RETURN;
         if (scheduler.getPendingJob(id)==null)
             scheduler.schedule(job(c,id).setBackoffCriteria(300000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
     }

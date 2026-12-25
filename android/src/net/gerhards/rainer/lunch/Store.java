@@ -403,10 +403,13 @@ final class Store {
             else next.put(field,draft);
             commit(next);
         }
+        if (complete) DiaryUpload.offer(context);
     }
 
     static void addEvent(Context c, JSONObject event) throws Exception {
         DiaryQueue.get(c).addEvent(key(),event);
+        // Wait for the measurement and its point to be committed together.
+        if (!event.optString("kind").startsWith("sample_")) DiaryUpload.offer(c);
     }
 
     int events() { return DiaryQueue.get(context).count("events"); }
@@ -425,6 +428,7 @@ final class Store {
             PointAltitude.capture(point,fix);
         }
         DiaryQueue.get(context).add(key(),point,measurement);
+        DiaryUpload.offer(context);
     }
 
     // Drain points written by version 0.2 before sending newer rows.
@@ -453,6 +457,53 @@ final class Store {
                 commit(copy(state).put("diary",remaining));
             }
         }
+    }
+
+    long lastFullSync() {
+        return Diary.prefs(context).getLong(DiaryUpload.FULL,0);
+    }
+
+    void syncIfStale(long maxAgeMs) throws Exception {
+        synchronized (NETWORK) {
+            if (SyncTiming.due(System.currentTimeMillis(),lastFullSync(),maxAgeMs)
+                    && paired() && SyncJob.reachable(context)) sync();
+        }
+    }
+
+    void syncDiaryIfDue() throws Exception {
+        synchronized (NETWORK) {
+            if (!paired() || (queued()==0 && rests()==0 && measurements()==0 && events()==0)
+                    || !DiaryUpload.begin(context)) return;
+            String token;
+            synchronized (LOCK) { token=state.getString("token"); }
+            uploadTracking(token,true);
+        }
+    }
+
+    private void uploadTracking(String token, boolean quick) throws Exception {
+        if (!quick) uploadDiary(token);
+        DiaryQueue queue=DiaryQueue.get(context);
+        queue.drain(key(),"diary", rows -> {
+            PointAltitude.prepareUpload(context,rows);
+            return trackingRequest(quick,"tagebuch",new JSONObject().put("diary",rows),token).getJSONArray("diary_ids");
+        });
+        queue.drain(key(),"rests", rows -> trackingRequest(quick,"ruhephasen",
+            new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
+        queue.drain(key(),"measurements", rows -> trackingRequest(quick,"messungen",
+            new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
+        try {
+            queue.drain(key(),"events", rows -> trackingRequest(quick,"diagnose",
+                new JSONObject().put("events",rows),token).getJSONArray("event_ids"));
+        } catch (ApiError error) {
+            // A previous server may not yet have the diagnostic endpoint.
+            if (error.code != 404) throw error;
+        }
+    }
+
+    private JSONObject trackingRequest(boolean quick,String endpoint,JSONObject body,String token) throws Exception {
+        if (quick && (!Diary.prefs(context).getBoolean(DiaryUpload.ENABLED,false)
+                || !DiaryUpload.allowed(context))) throw new IOException("Upload pausiert");
+        return request(endpoint,body,token);
     }
 
     void sync() throws Exception {
@@ -490,16 +541,7 @@ final class Store {
                     commit(copy(state).put("entries",snapshot).put("last",now));
                     message = "";
                 }
-                uploadDiary(token);
-                DiaryQueue queue=DiaryQueue.get(context);
-                queue.drain(key(),"diary", rows -> {
-                    PointAltitude.prepareUpload(context,rows);
-                    return request("tagebuch",new JSONObject().put("diary",rows),token).getJSONArray("diary_ids");
-                });
-                queue.drain(key(),"rests", rows -> request("ruhephasen",
-                    new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
-                queue.drain(key(),"measurements", rows -> request("messungen",
-                    new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
+                uploadTracking(token,false);
                 boolean changed=travelPending().length()>0;
                 sendTrips(token);
                 // Refresh the offline trip list once per day or after an edit.
@@ -507,14 +549,8 @@ final class Store {
                     try { cache("trips",request("reisen",null,token)); }
                     catch (Exception offline) { /* retain the most recent usable list */ }
                 }
-                try {
-                    queue.drain(key(),"events", rows -> request("diagnose",
-                        new JSONObject().put("events",rows),token).getJSONArray("event_ids"));
-                } catch (ApiError error) {
-                    // A previous server may not yet have the diagnostic endpoint.
-                    if (error.code != 404) throw error;
-                }
                 if (remindersFailure != null) throw remindersFailure;
+                Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";
