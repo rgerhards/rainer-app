@@ -17,6 +17,9 @@ STRONG_MATCH_CONFIDENCE = 0.65
 MIN_MATCH_CONFIDENCE = 0.10
 MIN_LOW_CONFIDENCE_FIXES = 6
 MAX_LOW_CONFIDENCE_SNAP_M = 8
+MAX_CONTEXT_SECONDS = 300
+MAX_CONTEXT_DISTANCE_M = 5_000
+CONTEXT_ROUTE_SCORE = 0.30
 
 
 class RoutingUnavailable(Exception):
@@ -43,6 +46,13 @@ def _two_fix_shape_fits(shape, projections, distance):
         and distance_between(*projections) <= distance + 5
         and sum(distance_between(a, b) for a, b in pairwise(shape)) <= distance + 25
     )
+
+
+def _route_shape(geometry):
+    coords = geometry["coordinates"]
+    if geometry["type"] != "LineString" or not 2 <= len(coords) <= MAX_GEOMETRY_POINTS:
+        return None
+    return [_coordinate(coord) for coord in coords]
 
 
 def _accepted_match(payload, points, direct_distance):
@@ -96,56 +106,146 @@ def _accepted_match(payload, points, direct_distance):
         or not 0 < match["duration"] <= seconds * 1.15 + 30
     ):
         return None
-    geometry = match["geometry"]
-    coords = geometry["coordinates"]
-    if geometry["type"] != "LineString" or not 2 <= len(coords) <= MAX_GEOMETRY_POINTS:
-        return None
-    shape = [_coordinate(coord) for coord in coords]
-    if two_fixes and not _two_fix_shape_fits(shape, projections, distance):
+    shape = _route_shape(match["geometry"])
+    if shape is None or (two_fixes and not _two_fix_shape_fits(shape, projections, distance)):
         return None
     return shape, round(distance), confidence
 
 
 @sensitive_variables()
-def road_match(base, points, direct_distance):
-    server = urlsplit(base)
+def _routing_payload(base, service, points, options):
+    try:
+        server = urlsplit(base)
+    except ValueError:
+        raise RoutingUnavailable from None
     if server.scheme not in {"http", "https"} or not server.hostname or (
         server.query or server.fragment or server.username is not None
     ):
         raise RoutingUnavailable
     positions = ";".join(f"{p.longitude:.6f},{p.latitude:.6f}" for p in points)
-    options = urlencode({
-        "geometries": "geojson",
-        "overview": "simplified",
-        "gaps": "ignore",
-        "tidy": "false",
-        "timestamps": ";".join(str(math.floor(p.recorded_at.timestamp())) for p in points),
-        "radiuses": ";".join(f"{max(3, p.accuracy):.1f}" for p in points),
-    })
     opener = build_opener(ProxyHandler({}), _NoRedirect)
     try:
         # Keep coordinates between Django and the configured server. Do not follow redirects
         # or use the system proxy. No raw request URL is written to app logs.
-        with opener.open(f"{base.rstrip('/')}/match/v1/driving/{positions}?{options}", timeout=3) as response:
-            payload = json.loads(response.read(MAX_REPLY_BYTES + 1))
+        url = f"{base.rstrip('/')}/{service}/v1/driving/{positions}?{urlencode(options)}"
+        with opener.open(url, timeout=3) as response:
+            data = response.read(MAX_REPLY_BYTES + 1)
     except HTTPError as exc:
-        # OSRM returns HTTP 400 for an input it cannot match. A failed
-        # deployment or a bad service endpoint should be retried.
-        if exc.code != 400:
-            raise RoutingUnavailable from None
         try:
-            payload = json.loads(exc.read(MAX_REPLY_BYTES))
-        except (ValueError, OSError):
+            # OSRM returns HTTP 400 when the coordinates have no usable route.
+            if exc.code != 400:
+                raise RoutingUnavailable from None
+            data = exc.read(MAX_REPLY_BYTES + 1)
+        except OSError:
             raise RoutingUnavailable from None
         finally:
             exc.close()
     except (ValueError, OSError, URLError):
         raise RoutingUnavailable from None
+    if len(data) > MAX_REPLY_BYTES:
+        raise RoutingUnavailable
+    try:
+        return json.loads(data)
+    except ValueError:
+        raise RoutingUnavailable from None
+
+
+@sensitive_variables()
+def road_match(base, points, direct_distance):
+    payload = _routing_payload(base, "match", points, {
+        "geometries": "geojson",
+        "overview": "full",
+        "gaps": "ignore",
+        "tidy": "false",
+        "timestamps": ";".join(str(math.floor(p.recorded_at.timestamp())) for p in points),
+        "radiuses": ";".join(f"{max(3, p.accuracy):.1f}" for p in points),
+    })
     try:
         if payload["code"] in {"NoMatch", "NoSegment"}:
             return None
         if payload["code"] != "Ok":
             raise RoutingUnavailable
         return _accepted_match(payload, points, direct_distance)
+    except (ValueError, TypeError, KeyError, IndexError):
+        raise RoutingUnavailable from None
+
+
+def _accepted_context_shape(route, projections, intervals, direct_distance):
+    seconds = sum(intervals)
+    distance = route["distance"]
+    duration = route["duration"]
+    if not 0 < distance <= min(MAX_CONTEXT_DISTANCE_M, direct_distance * 2.15 + 150, seconds * 36):
+        return None
+    if not seconds * 0.30 <= duration <= seconds * 1.35 + 30:
+        return None
+    legs = route["legs"]
+    if len(legs) != len(intervals) or any(
+        not 0 < leg["duration"] <= interval * 2 + 45
+        for leg, interval in zip(legs, intervals)
+    ):
+        return None
+    shape = _route_shape(route["geometry"])
+    if shape is None or (
+        distance_between(shape[0], projections[0]) > 5
+        or distance_between(shape[-1], projections[-1]) > 5
+    ):
+        return None
+    if len(projections) == 3 and not any(
+        distance_between(coord, projections[1]) <= 5 for coord in shape[1:-1]
+    ):
+        return None
+    shape_distance = sum(distance_between(a, b) for a, b in pairwise(shape))
+    if abs(shape_distance - distance) > max(25, distance * 0.05):
+        return None
+    return shape
+
+
+@sensitive_variables()
+def context_route(base, points):
+    """Estimate a short drive supported by independently confirmed activity."""
+    if len(points) not in {2, 3} or any(not 0 <= p.accuracy <= 65 for p in points):
+        return None
+    intervals = [(b.recorded_at - a.recorded_at).total_seconds() for a, b in pairwise(points)]
+    if min(intervals) < 1 or sum(intervals) > MAX_CONTEXT_SECONDS:
+        return None
+    fixes = [(p.latitude, p.longitude) for p in points]
+    direct_distance = sum(distance_between(a, b) for a, b in pairwise(fixes))
+    if not 0 < direct_distance <= MAX_CONTEXT_DISTANCE_M:
+        return None
+    radiuses = [
+        min(65 if 0 < index < len(points) - 1 else 35, max(12, p.accuracy))
+        for index, p in enumerate(points)
+    ]
+    payload = _routing_payload(base, "route", points, {
+        "geometries": "geojson",
+        "overview": "full",
+        "radiuses": ";".join(f"{radius:.1f}" for radius in radiuses),
+        # OSRM computes alternatives for two waypoints. The intermediate
+        # fix constrains a three-waypoint route and must be visited in order.
+        "alternatives": "true" if len(points) == 2 else "false",
+        "continue_straight": "true",
+    })
+    try:
+        if payload["code"] in {"NoRoute", "NoSegment"}:
+            return None
+        if payload["code"] != "Ok":
+            raise RoutingUnavailable
+        waypoints = payload["waypoints"]
+        if len(waypoints) != len(points):
+            return None
+        projections = [_coordinate(waypoint["location"]) for waypoint in waypoints]
+        if any(distance_between(fix, snap) > radius for fix, snap, radius in zip(fixes, projections, radiuses)):
+            return None
+        routes = payload["routes"]
+        if not routes:
+            return None
+        shape = _accepted_context_shape(routes[0], projections, intervals, direct_distance)
+        if shape is None:
+            return None
+        for route in routes[1:]:
+            alternative = _accepted_context_shape(route, projections, intervals, direct_distance)
+            if alternative is not None and alternative != shape:
+                return None
+        return shape, round(routes[0]["distance"]), CONTEXT_ROUTE_SCORE
     except (ValueError, TypeError, KeyError, IndexError):
         raise RoutingUnavailable from None

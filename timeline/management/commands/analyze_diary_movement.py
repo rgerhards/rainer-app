@@ -1,18 +1,45 @@
 from collections import Counter
 from datetime import date, timedelta
+from time import monotonic
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Exists, OuterRef
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from timeline.location_rests import _bounds
-from timeline.modes import analyze_day
+from timeline.mode_models import MovementDay
+from timeline.modes import ALGORITHM_VERSION, analyze_day
+
+
+HISTORICAL_BATCH_SIZE = 3
+# Keep time for the final day analysis before the service's 14-minute timeout.
+HISTORICAL_START_BUDGET_SECONDS = 10 * 60
+
+
+def _historical_days(points, start, since):
+    current = MovementDay.objects.filter(algorithm_version=ALGORITHM_VERSION)
+    analyzed = current.filter(owner_id=OuterRef("account__user_id"), day=OuterRef("day"))
+    backlog = list(
+        points.filter(recorded_at__lt=start).annotate(day=TruncDate("recorded_at"))
+        .filter(~Exists(analyzed)).order_by("day", "account__user_id")
+        .values_list("account__user_id", "day").distinct()[:HISTORICAL_BATCH_SIZE]
+    )
+    # First attempts take priority. Failed map matches rotate oldest attempt first.
+    remaining = HISTORICAL_BATCH_SIZE - len(backlog)
+    if remaining:
+        backlog.extend(current.filter(day__lt=since, match_pending=True)
+                       .order_by("analyzed_at", "pk").values_list("owner_id", "day")[:remaining])
+    return backlog
 
 
 class Command(BaseCommand):
-    help = "Compute approximate travel modes and optional road geometry for Android location diary points."
+    help = (
+        "Compute travel modes and optional road geometry for the Android location diary. "
+        "Runs without --since or --until also backfill older days in small batches."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--days", type=int, default=7)
@@ -20,6 +47,7 @@ class Command(BaseCommand):
         parser.add_argument("--until", type=date.fromisoformat)
 
     def handle(self, *args, **options):
+        started = monotonic()
         if not apps.is_installed("lunch"):
             return
         until = options["until"] or timezone.localdate()
@@ -41,3 +69,15 @@ class Command(BaseCommand):
             f"Aktualisiert {status['updated']} · unverändert {status['cached']} · "
             f"erneute Kartenanpassung nötig {status['pending']}"
         )
+        if options["since"] is None and options["until"] is None:
+            history = Counter()
+            if monotonic() - started < HISTORICAL_START_BUDGET_SECONDS:
+                for owner_id, day in _historical_days(point.objects, start, since):
+                    if monotonic() - started >= HISTORICAL_START_BUDGET_SECONDS:
+                        break
+                    history[analyze_day(owners.get(pk=owner_id), day)] += 1
+            if history:
+                self.stdout.write(
+                    f"Ältere Tage aktualisiert {history['updated']} · unverändert {history['cached']} · "
+                    f"erneute Kartenanpassung nötig {history['pending']}"
+                )
