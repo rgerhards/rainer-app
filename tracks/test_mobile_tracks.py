@@ -137,6 +137,14 @@ class MobileTrackTests(TestCase):
         self.assertEqual(self._post(payload).status_code, 401)
         self.assertFalse(Track.objects.exists())
 
+    def test_inferred_drive_never_claims_an_own_vehicle(self):
+        response = self._post(self._payload(end_reason="suspected_car"))
+        self.assertEqual(response.status_code, 200)
+        self._sign_in(self.owner)
+        response = self.client.get(reverse("tracks:detail", args=[response.json()["track_id"]]))
+        self.assertContains(response, "Vermutete Autofahrt ohne Bluetooth")
+        self.assertNotContains(response, "Fahrt im eigenen Fahrzeug erkannt")
+
     def test_track_detail_and_download_are_owner_scoped(self):
         response = self._post(self._payload())
         self.assertEqual(response.status_code, 200)
