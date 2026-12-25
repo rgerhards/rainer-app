@@ -57,6 +57,7 @@
   --tile-tracks-bg: #e7f2d9; --tile-tracks-ink: #517527;
   --tile-timeline-bg: #eee8ff; --tile-timeline-ink: #6a52af;
   --tile-investments-bg: #e3ecf7; --tile-investments-ink: #2f5d8a;
+  --tile-water-bg: #dcf1fa; --tile-water-ink: #1b6583;
   /* Diagramme (Canvas-Skripte lesen diese Werte beim Zeichnen) */
   --chart-series: #216449;
   --chart-grid: #dce3db;
@@ -125,6 +126,7 @@
     --tile-tracks-bg: #26341a; --tile-tracks-ink: #b3d68a;
     --tile-timeline-bg: #2b2442; --tile-timeline-ink: #c4b4f5;
     --tile-investments-bg: #1d2c3d; --tile-investments-ink: #9fc3ea;
+    --tile-water-bg: #173441; --tile-water-ink: #8dd0ec;
     --chart-series: #74d3bd;
     --chart-grid: #343b3c;
     --chart-label: #a6b0b3;
@@ -513,6 +515,7 @@ ul, ol { margin: 0; }
 .tile-tracks { background: var(--tile-tracks-bg); color: var(--tile-tracks-ink); }
 .tile-timeline { background: var(--tile-timeline-bg); color: var(--tile-timeline-ink); }
 .tile-investments { background: var(--tile-investments-bg); color: var(--tile-investments-ink); }
+.tile-water { background: var(--tile-water-bg); color: var(--tile-water-ink); }
 .forward { margin-left: auto; color: var(--green); font-size: 1.18rem; }
 
 .month-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }

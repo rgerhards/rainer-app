@@ -25,12 +25,13 @@ COPY tracks/ tracks/
 COPY timeline/ timeline/
 COPY investments/ investments/
 COPY tasks/ tasks/
+COPY water/ water/
 COPY static/ static/
 COPY templates/ templates/
 
 RUN DJANGO_SECRET_KEY=collectstatic-build-placeholder \
     APP_ORIGIN=https://collectstatic.invalid \
-    APP_MODULES="purchases health lunch vacations tracks timeline investments tasks" \
+    APP_MODULES="purchases health lunch vacations tracks timeline investments tasks water" \
     python manage.py collectstatic --noinput
 
 USER 10001:10001

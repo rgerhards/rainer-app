@@ -22,7 +22,7 @@ AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
 ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
 # Where journeys start and end. Vacation maps hide the trip there and back.
 VACATION_HOME = {"name": "Großrinderfeld", "point": (49.6667, 9.7333), "radius_m": 25_000}
-APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks timeline investments tasks").split()
+APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks timeline investments tasks water").split()
 if "tracks" in APP_MODULES and "vacations" not in APP_MODULES:
     raise ImproperlyConfigured("APP_MODULES must include vacations when tracks is enabled.")
 INSTALLED_APPS = [

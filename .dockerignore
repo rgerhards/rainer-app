@@ -24,6 +24,8 @@
 !investments/**
 !tasks/
 !tasks/**
+!water/
+!water/**
 !static/
 !static/**
 !templates/
