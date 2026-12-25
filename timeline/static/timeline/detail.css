@@ -233,3 +233,46 @@
 [data-waypoint-delete][hidden] {
   display: none;
 }
+
+.timeline-map-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+html:has(#timeline-map-dialog[open]) { overflow: hidden; }
+#timeline-map-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  background: Canvas;
+  overscroll-behavior: contain;
+}
+#timeline-map-dialog #timeline-map-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+#timeline-map-dialog .timeline-map-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  background: Canvas;
+  padding: 4px 8px;
+}
+#timeline-map-dialog .timeline-map {
+  order: 1;
+  flex: 1 0 calc(100dvh - 4rem);
+  min-height: 200px;
+  border-radius: 0;
+}
+#timeline-map-dialog #timeline-map-panel > :not(.timeline-map, .timeline-map-toolbar) {
+  order: 2;
+  margin-inline: 8px;
+}

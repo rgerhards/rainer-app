@@ -87,6 +87,6 @@ Die App übernimmt die GPS-Höhe über dem WGS84-Ellipsoid und die vertikale Gen
 
 ### Legende der Tageskarte
 
-Ein blauer Pin steht für einen bekannten WLAN-Ort. Orange verbindet die Messpunkte, orange gestrichelt überbrückt eine Messlücke. Blau gestrichelt zeigt eine geschätzte Autofahrt. Die Farbe bezeichnet keine Fahrtrichtung. Bei automatisch angepassten Abschnitten zeigt ein Klick den Zeitraum und gegebenenfalls den Hinweis auf geringe Sicherheit. Der Schalter „An Straßennetz anpassen“ blendet die Schätzung aus oder ein.
+Mit „Karte vergrößern“ öffnet sich die Tageskarte im ganzen Fenster. „Verkleinern“ oder Escape führt zurück. Ein blauer Pin steht für einen bekannten WLAN-Ort. Orange verbindet die Messpunkte, orange gestrichelt überbrückt eine Messlücke. Blau gestrichelt zeigt eine geschätzte Autofahrt. Die Farbe bezeichnet keine Fahrtrichtung. Bei automatisch angepassten Abschnitten zeigt ein Klick den Zeitraum und gegebenenfalls den Hinweis auf geringe Sicherheit. Der Schalter „An Straßennetz anpassen“ blendet die Schätzung aus oder ein.
 
 Die automatische Zuordnung nutzt Geschwindigkeit, Entfernung und Messgenauigkeit. Bei sehr niedrigem positivem Router-Score sind mindestens sechs Punkte nötig. Jeder muss höchstens acht Meter von der Straße entfernt liegen. Zwischenpunkte müssen eindeutig sein. Auch Länge und Fahrzeit müssen plausibel sein. Die Originaldaten bleiben erhalten.

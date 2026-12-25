@@ -51,6 +51,11 @@
     <p><a class="button secondary" href="#ruhephasen">{% if has_light_doze_phases %}{% if has_pause_phases %}Ruhephasen und Android Doze{% else %}Android Doze ansehen{% endif %}{% elif has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
   {% endif %}
   {% if map_segments or wifi_visits %}
+    <dialog id="timeline-map-dialog" aria-label="Vergrößerte Tageskarte"></dialog>
+    <div id="timeline-map-panel">
+    <div class="timeline-map-toolbar">
+      <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
+    </div>
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
       {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
       {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
@@ -78,6 +83,7 @@
     {% endif %}
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="timeline-map-status" role="status" hidden></p>
+    </div>
     {{ map_segments|json_script:"timeline-map-points" }}
     {% if wifi_visits %}{{ wifi_visits|json_script:"timeline-wifi-visits" }}{% endif %}
     <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>
