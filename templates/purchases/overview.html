@@ -13,6 +13,7 @@
     <a class="button primary" href="#import">{% include "icon.html" with name="receipt" only %} Bon importieren</a>
     <a class="button secondary" href="#belege">Kassenbons</a>
     <a class="button secondary" href="{{ prices_url }}">Produktpreise</a>
+    <a class="button secondary" href="{% url 'purchases:restaurants' %}">Restaurants</a>
   </div>
 </header>
 
@@ -179,6 +180,28 @@
           </form>
         </details>
       </div>
+      <div class="receipt-notes receipt-rating" id="belegbewertung">
+        {% if linked_restaurant or selected.rating or selected.rating_comment %}
+          <h3>Bewertung</h3>
+          {% if linked_restaurant %}<p><a class="text-link" href="{% url 'purchases:restaurant_edit' linked_restaurant.pk %}">{{ linked_restaurant }}</a>{% if selected.receipt_time %} · Rechnung um {{ selected.receipt_time|time:"H:i" }} Uhr{% endif %}</p>{% endif %}
+          {% if selected.rating %}<p><span aria-hidden="true">★</span> {{ selected.rating }} von 5 Sternen</p>{% endif %}
+          {% if selected.rating_comment %}<p class="receipt-comment">{{ selected.rating_comment }}</p>{% endif %}
+        {% endif %}
+        <details{% if receipt_rating_form.is_bound %} open{% endif %}>
+          <summary>{% if linked_restaurant or selected.rating or selected.rating_comment %}Bewertung bearbeiten{% else %}Bewertung hinzufügen{% endif %}</summary>
+          <form method="post" class="receipt-notes-form" action="{% url 'purchases:detail' selected.pk %}#belegbewertung">
+            {% csrf_token %}
+            {% include "purchases/period_fields.html" %}
+            <input type="hidden" name="action" value="receipt_rating">
+            {{ receipt_rating_form.non_field_errors }}
+            <div>{{ receipt_rating_form.restaurant.as_field_group }}</div>
+            <a class="text-link" href="{% url 'purchases:restaurants' %}">Restaurants verwalten</a>
+            <div>{{ receipt_rating_form.rating.as_field_group }}</div>
+            <div>{{ receipt_rating_form.rating_comment.as_field_group }}</div>
+            <button class="button primary" type="submit">Bewertung speichern</button>
+          </form>
+        </details>
+      </div>
       <div class="items-heading" aria-hidden="true"><span>Position</span><span>Betrag</span></div>
       <ol class="receipt-items">
         {% for row in selected_rows %}
@@ -203,6 +226,35 @@
             {% endfor %}
             {% if row.paid %}
               <div class="item-row"><strong>Zahlpreis</strong><span class="row-price">{{ row.paid }}</span></div>
+            {% endif %}
+            {% if row.dish_url %}
+              <div class="dish-rating">
+                {% if row.line.is_main_dish %}
+                  <p><strong>Hauptgericht</strong>{% if row.line.rating %} · {{ row.line.rating }} von 5 Sternen{% endif %}</p>
+                  {% if row.line.rating_comment %}<p class="receipt-comment">{{ row.line.rating_comment }}</p>{% endif %}
+                {% endif %}
+                {% if row.dish_form %}
+                  <form method="post" class="receipt-notes-form" action="{% url 'purchases:detail' selected.pk %}#position-{{ row.line.pk|unlocalize }}">
+                    {% csrf_token %}
+                    {% include "purchases/period_fields.html" %}
+                    <input type="hidden" name="action" value="dish_rating">
+                    <input type="hidden" name="line_id" value="{{ row.line.pk|unlocalize }}">
+                    {{ row.dish_form.non_field_errors }}
+                    <div>
+                      {{ row.dish_form.is_main_dish.errors }}
+                      <label class="checkbox">{{ row.dish_form.is_main_dish }} {{ row.dish_form.is_main_dish.label }}</label>
+                      <p class="helptext" id="{{ row.dish_form.is_main_dish.auto_id }}_helptext">{{ row.dish_form.is_main_dish.help_text }}</p>
+                    </div>
+                    <div>{{ row.dish_form.rating.as_field_group }}</div>
+                    <div>{{ row.dish_form.rating_comment.as_field_group }}</div>
+                    <button class="button primary" type="submit">Gericht speichern</button>
+                  </form>
+                {% elif row.line.is_main_dish %}
+                  <a class="text-link" href="{{ row.dish_url }}" aria-label="Gericht bewerten ({{ row.line.description }})">Gericht bewerten</a>
+                {% else %}
+                  <a class="text-link" href="{{ row.dish_url }}" aria-label="{{ row.line.description }} als Hauptgericht markieren">Hauptgericht markieren</a>
+                {% endif %}
+              </div>
             {% endif %}
             {% if row.can_assign %}
               <details class="map-product"{% if assignment_id == row.line.pk %} open{% elif not assignment_id %} data-lazy-mapping data-current-product="{{ row.selected_product_id|default_if_none:''|unlocalize }}"{% endif %}>

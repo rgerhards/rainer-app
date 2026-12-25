@@ -37,3 +37,9 @@ Im Google-Konto lässt sich der Zugriff widerrufen. `python manage.py import_net
 Beim Erstimport wird ein bestätigter Beleg genau dann automatisch einem Urlaub zugeordnet, wenn das Kaufdatum einschließlich An- und Abreise in genau einen bestätigten Urlaub des Kontos fällt. Die Zuordnung und ein optionaler Kommentar zum ganzen Bon lassen sich am Beleg ändern oder entfernen. Neu auswerten behält beides bei.
 
 Das optionale Häkchen „Garantiebeleg“ gilt für den gesamten Bon. Es ist unabhängig vom Kommentar und vom Urlaub und bleibt bei einer erneuten Auswertung erhalten. Neue Belege sind zunächst unmarkiert.
+
+## Restaurantbesuche
+
+Unter „Einkäufe“ lassen sich Restaurants verwalten und in der Belegbewertung auswählen. Die Besuche eines Restaurants zeigen verknüpfte Belege mit Rechnungsdatum und, sofern erfasst, der lokalen Rechnungszeit. Daraus lassen sich Ankunft und Aufenthaltsdauer nicht zuverlässig ableiten. Sterne (1 bis 5) und Bewertungskommentar können unabhängig voneinander leer bleiben. Hauptgerichte lassen sich pro Bonposition markieren und bewerten. Eine Zeile mit mehreren Portionen erhält eine gemeinsame Bewertung.
+
+Für Scans von Landgasthof Hotel Fischerwirt und Gasthof Dorfwirt die geprüfte Transkription mit dem Restaurantnamen und der Anschrift auf getrennten Zeilen beginnen. Dann folgen „Rechnung NUMMER TT.MM.JJJJ HH:MM“, je Position „2x Gericht 8,00 16,00“ und abschließend „Summe 16,00“. Bei einer Einzelportion den Betrag als Einzel- und Zeilenpreis angeben. Das vollständige PDF einschließlich Steuer- und Zahlungsangaben mitgeben. Bestätigte Erstimporte verknüpfen das Restaurant anhand von Name und Adresse.

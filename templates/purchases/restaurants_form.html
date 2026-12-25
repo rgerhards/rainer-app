@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{% if restaurant.pk %}{{ restaurant.name }}{% else %}Restaurant anlegen{% endif %} · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'purchases:restaurants' %}">Zu den Restaurants</a>
+<header class="page-heading">
+  <h1>{% if restaurant.pk %}Restaurant bearbeiten{% else %}Restaurant anlegen{% endif %}</h1>
+</header>
+<form method="post" class="card import-card">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <div class="page-actions">
+    <button class="button primary" type="submit">Restaurant speichern</button>
+    {% if restaurant.pk %}
+      <a class="button secondary" href="{% url 'purchases:restaurant_delete' restaurant.pk %}">Restaurant löschen …</a>
+    {% endif %}
+  </div>
+</form>
+{% if restaurant.pk %}
+  <section class="card import-card" aria-labelledby="restaurant-visits">
+    <h2 id="restaurant-visits">Besuche</h2>
+    {% if visits %}
+      <ul class="receipt-items" role="list">
+        {% for visit in visits %}
+          <li>
+            <div class="item-row">
+              <a class="text-link" href="{% url 'purchases:detail' visit.pk %}#beleg">
+                {% if visit.purchase_date %}{{ visit.purchase_date|date:"d.m.Y" }}{% else %}Kassenbon ohne Datum{% endif %}{% if visit.receipt_time %} · Rechnung um {{ visit.receipt_time|time:"H:i" }} Uhr{% endif %}{% if visit.receipt_number %} · Bon {{ visit.receipt_number }}{% endif %}
+              </a>
+              <strong>{% if visit.rating %}{{ visit.rating }} von 5 Sternen{% else %}Ohne Bewertung{% endif %}</strong>
+            </div>
+            {% if visit.rating_comment %}<p class="receipt-comment">{{ visit.rating_comment }}</p>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Diesem Restaurant sind noch keine Kassenbons zugeordnet.</p>
+    {% endif %}
+  </section>
+{% endif %}
+{% endblock %}
