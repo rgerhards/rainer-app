@@ -21,19 +21,36 @@
   margin: 0.5rem 0;
 }
 
-.timeline-map-legend li::before {
-  content: "";
+.timeline-map-legend li::before,
+.timeline-source-wifi img {
   display: inline-block;
   width: 1.5rem;
   margin-inline-end: 0.4rem;
   vertical-align: middle;
 }
 
+.timeline-map-legend li:not(.timeline-source-wifi)::before { content: ""; }
 .timeline-source-google::before { border-block-start: 4px solid #235ba8; }
 .timeline-source-tracks::before { border-block-start: 4px solid var(--route-tracks, #12735b); }
 .timeline-source-health::before { border-block-start: 4px dashed var(--route-health, #7145a0); }
-.timeline-source-diary::before { border-block-start: 4px dotted #b64c19; }
-.timeline-source-wifi::before { border-block-start: 4px solid #337dc5; }
+.timeline-source-gap::before { border-block-start: 3px dashed #b64c19; }
+
+.timeline-source-road::before {
+  border-block-start: 4px dashed #3158ab;
+  border-block-start-color: light-dark(#3158ab, #527bd3);
+}
+
+.timeline-source-diary::before {
+  height: 0.625rem;
+  background:
+    radial-gradient(circle, #b64c19 3px, #fff 3px, #fff 4px, transparent 4px) center / 0.75rem 100% repeat-x,
+    linear-gradient(#b64c19, #b64c19) center / 100% 4px no-repeat;
+}
+
+.timeline-source-wifi img {
+  height: 1.25rem;
+  object-fit: contain;
+}
 
 .timeline-day-navigation,
 .timeline-day-forms,

@@ -70,6 +70,11 @@ POWER_EVENT_LABELS = {
     "activity_blocked": "Android konnte den Aufzeichnungsdienst nicht starten",
     "service_recovered": "Aufzeichnungsdienst wieder gestartet",
     "activity_sample": "Aktivitätseinschätzung",
+    "wifi_grace": "WLAN-Verbindung unterbrochen, 15 Sekunden Wartezeit gestartet",
+    "wifi_rejoined": "Mit demselben WLAN wieder verbunden",
+    "wifi_expired": "WLAN nach 15 Sekunden weiterhin getrennt",
+    "wifi_switch": "Mit einem anderen WLAN verbunden",
+    "wifi_vehicle": "WLAN-Wartezeit wegen erkannter Fahrt übersprungen",
 }
 ACTIVITY_SCORE_LABELS = {
     "vehicle": "Im Fahrzeug",

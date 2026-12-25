@@ -53,7 +53,11 @@
   {% if map_segments or wifi_visits %}
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
       {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
-      {% if wifi_visits %}<li class="timeline-source-wifi">Bekannte WLAN-Orte</li>{% endif %}
+      {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
+      {% if diary %}<li id="timeline-source-road" class="timeline-source-road" hidden>Geschätzte Autofahrt</li>{% endif %}
+      {% if wifi_visits %}
+        <li class="timeline-source-wifi"><img src="{% static 'vendor/leaflet/images/marker-icon.png' %}" width="25" height="41" alt="">Bekannte WLAN-Orte</li>
+      {% endif %}
     </ul>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
@@ -69,7 +73,7 @@
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
     {% if diary %}
-      <p id="timeline-road-info">Blau gestrichelt ist die geschätzte Autofahrt. Ziehe die orange Verbindung auf die gewünschte Straße und speichere den Wegpunkt.</p>
+      {% if diary.gaps %}<p id="timeline-road-info" hidden>Ziehe die orange gestrichelte Verbindung auf die gewünschte Straße und speichere den Wegpunkt.</p>{% endif %}
       <p id="timeline-road-status" role="status" hidden></p>
     {% endif %}
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>

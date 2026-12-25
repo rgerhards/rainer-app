@@ -342,6 +342,11 @@ class PowerEvent(models.Model):
         ACTIVITY_BLOCKED = "activity_blocked"
         SERVICE_RECOVERED = "service_recovered"
         ACTIVITY_SAMPLE = "activity_sample"
+        WIFI_GRACE = "wifi_grace"
+        WIFI_REJOINED = "wifi_rejoined"
+        WIFI_EXPIRED = "wifi_expired"
+        WIFI_SWITCH = "wifi_switch"
+        WIFI_VEHICLE = "wifi_vehicle"
 
     ACTIVITY_KINDS = frozenset({
         Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,

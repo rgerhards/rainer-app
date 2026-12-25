@@ -5,6 +5,9 @@ final class ActivityPolicy {
     private final long since;
     private long latest = -1;
     private String previous;
+    private long vehicleSince = -1;
+
+    boolean driving(long now) { return fresh(now, vehicleSince); }
 
     ActivityPolicy(long since) { this.since = since; }
 
@@ -12,6 +15,8 @@ final class ActivityPolicy {
         if (when < since || when < latest || when > now ||
                 (when == latest && kind.equals(previous))) return false;
         latest = when;
+        if ("vehicle_enter".equals(kind)) vehicleSince = when;
+        else if ("vehicle_exit".equals(kind) || kind.endsWith("_enter")) vehicleSince = -1;
         previous = kind;
         return true;
     }

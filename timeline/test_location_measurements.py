@@ -197,6 +197,23 @@ class LocationMeasurementDayTests(TestCase):
         self.assertNotContains(response, "Empfangsverzögerung")
         self.assertNotContains(response, "Unbekanntes Ereignis")
 
+    def test_wifi_diagnostics_show_reasons_in_chronological_order(self):
+        events = [
+            ("wifi_grace", "WLAN-Verbindung unterbrochen, 15 Sekunden Wartezeit gestartet"),
+            ("wifi_rejoined", "Mit demselben WLAN wieder verbunden"),
+            ("wifi_expired", "WLAN nach 15 Sekunden weiterhin getrennt"),
+            ("wifi_switch", "Mit einem anderen WLAN verbunden"),
+            ("wifi_vehicle", "WLAN-Wartezeit wegen erkannter Fahrt übersprungen"),
+        ]
+        for seconds, (kind, _) in enumerate(events):
+            self.power_event(START + timedelta(seconds=seconds), kind)
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Android-Diagnoseprotokoll (5)")
+        rendered = response.content.decode()
+        label_positions = [rendered.index(label) for _, label in events]
+        self.assertEqual(label_positions, sorted(label_positions))
+
     def test_measurements_and_power_events_show_version_when_known(self):
         self.measurement(START)
         self.measurement(START + timedelta(seconds=1), app_version="0.6.3")

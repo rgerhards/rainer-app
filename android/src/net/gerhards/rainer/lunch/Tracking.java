@@ -143,7 +143,16 @@ public final class Tracking extends Service {
         return wasDeep;
     }
 
+    static void wifiDiagnostic(String kind) {
+        Tracking t=instance;
+        if (t!=null && t.running && t.diagnostics!=null) t.diagnostics.record(kind);
+    }
+
     static void wifiChanged(boolean edited, boolean known) {
+        wifiChanged(edited,known,false);
+    }
+
+    static void wifiChanged(boolean edited, boolean known, boolean vehicle) {
         Tracking t=instance;
         if (t==null || !t.running || t.rest==null) return;
         boolean staying=!RestMonitor.wifiLabel().isEmpty();
@@ -151,7 +160,7 @@ public final class Tracking extends Service {
         boolean left=t.rest.leave(edited);
         if (left && !edited) t.departing=true;
         if (t.listener==null) t.sampleStarted=0;
-        t.tick();
+        t.tick(vehicle && left);
     }
     private int attemptIntervalSeconds;
     private long sampleStarted;
@@ -708,6 +717,7 @@ public final class Tracking extends Service {
     private void cleanUp() {
         if (!running) return;
         running = false;
+        WifiStay.cancelGrace();
         unregisterReceiver(idleChanges);
         instance = null;
         handler.removeCallbacks(tick);

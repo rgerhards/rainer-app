@@ -15,6 +15,8 @@ MAX_REPLY_BYTES = 1_000_000
 MAX_GEOMETRY_POINTS = 2_000
 STRONG_MATCH_CONFIDENCE = 0.65
 MIN_MATCH_CONFIDENCE = 0.10
+MIN_LOW_CONFIDENCE_FIXES = 6
+MAX_LOW_CONFIDENCE_SNAP_M = 8
 
 
 class RoutingUnavailable(Exception):
@@ -50,9 +52,15 @@ def _accepted_match(payload, points, direct_distance):
         return None
     match = matchings[0]
     confidence = match["confidence"]
-    if not MIN_MATCH_CONFIDENCE <= confidence <= 1:
+    if not 0 < confidence <= 1:
         return None
     if any(trace is None or trace["matchings_index"] != 0 for trace in traces):
+        return None
+    low_confidence = confidence < MIN_MATCH_CONFIDENCE
+    if low_confidence and (
+        len(points) < MIN_LOW_CONFIDENCE_FIXES
+        or any(trace.get("alternatives_count") != 0 for trace in traces[1:-1])
+    ):
         return None
     two_fixes = len(points) == 2
     if sum(trace.get("alternatives_count", 0) > 0 for trace in traces) > (0 if two_fixes else 1):
@@ -70,7 +78,9 @@ def _accepted_match(payload, points, direct_distance):
         return None
     projections = [_coordinate(trace["location"]) for trace in traces]
     for point, snapped in zip(points, projections):
-        if two_fixes:
+        if low_confidence:
+            snap_limit = MAX_LOW_CONFIDENCE_SNAP_M
+        elif two_fixes:
             snap_limit = max(12, point.accuracy)
         else:
             snap_limit = max(8, point.accuracy) if uncertain else max(18, point.accuracy * 2)

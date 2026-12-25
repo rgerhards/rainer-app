@@ -194,7 +194,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
         return [latitude, longitude];
       });
       target.roadLine = L.polyline(vertices, {
-        color: "#3158ab", weight: 4, dashArray: "10 6", interactive: false,
+        color: "#3158ab", weight: 4, dashArray: "10 6", interactive: false, timelineEstimatedRoad: true,
       }).addTo(map);
       target.line.setStyle({opacity: 0.35});
     } catch {

@@ -36,6 +36,10 @@ public final class ActivityTransitions extends BroadcastReceiver {
         return enabled(c) && Diary.prefs(c).getBoolean(MEASURE,false);
     }
 
+    static boolean driving(Context c, long now) {
+        return session != null && measure(c) && session.driving(now);
+    }
+
     static boolean allowDeep(Context c) {
         return Build.VERSION.SDK_INT >= 31 && measure(c) && Diary.prefs(c).getBoolean(DEEP,false);
     }
@@ -129,7 +133,8 @@ public final class ActivityTransitions extends BroadcastReceiver {
                 }
                 else if (KEYS[i].equals(movement)) movement = null;
             }
-            if (movement != null) Tracking.activityMeasurement(onset);
+            // Evaluate the final state of the batch, never an already-ended trip.
+            if (movement != null && !WifiStay.vehicleDeparture()) Tracking.activityMeasurement(onset);
         } catch (RuntimeException | LinkageError failure) {
             status = "Aktivitätsmeldung konnte nicht verarbeitet werden.";
         }

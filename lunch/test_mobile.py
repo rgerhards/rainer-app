@@ -330,6 +330,20 @@ class MobileLunchTests(TestCase):
         self.assertIsNone(saved.battery)
         self.assertTrue(PowerEvent.objects.filter(kind="vehicle_enter", activity_elapsed_ms=120_000).exists())
 
+    def test_wifi_diagnostics_accept_event_kinds_without_network_identifier(self):
+        token = self._pair()
+        kinds = ["wifi_grace", "wifi_rejoined", "wifi_expired", "wifi_switch", "wifi_vehicle"]
+        events = [self._power_event(kind=kind, app_version="0.6.4") for kind in kinds]
+
+        payload = {"events": [*events, self._power_event(kind="wifi_switch", ssid="Example")]}
+        self.assertEqual(self._post("diagnostics", payload, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertCountEqual(PowerEvent.objects.values_list("kind", flat=True), kinds)
+
     def test_activity_diagnostics_require_valid_transition_time(self):
         token = self._pair()
         for overrides in (

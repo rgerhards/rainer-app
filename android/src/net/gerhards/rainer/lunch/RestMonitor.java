@@ -349,6 +349,7 @@ final class RestMonitor {
             power(context,draft,"end");
             new Store(context).saveRest(draft,!"motion".equals(reason) && !"disconnected".equals(reason));
         } catch (Exception failure) { failedWrite(context); }
+        if (!wifi.isEmpty()) WifiStay.cancelGrace();
         started=0;
         wifi="";
         draft=null;
