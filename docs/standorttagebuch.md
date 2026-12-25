@@ -40,6 +40,22 @@ Unter „Messdauer & Akku“ stehen für periodische Versuche der geplante und t
 
 Beim Ende der Einschränkung prüft die App, ob eine Messung fällig ist oder der letzte Standort mindestens eine Minute alt ist. Eine aktive WLAN- oder Sensorpause hat weiterhin Vorrang. Ein im Schlaf erkannter WLAN-Austritt wird beim Aufwachen nachgemessen. Android kann während eines Wartungsfensters kurz den aktiven Zustand melden. Das Tagebuch zeigt die beobachteten Phasen mit Akkustand separat, auch innerhalb eines WLAN-Aufenthalts. Eine unterbrochene Aufzeichnung belegt keine weitere Schlafdauer.
 
+## WLAN-Orte im Web und auf Android
+
+Ab 0.7.2 zuerst den Server mit den Migrationen bis einschließlich 0025 aktualisieren. Unter „Zeitachse“ → „WLAN-Orte“ lassen sich Orte und ihre Bereiche anlegen, bearbeiten und löschen. Der nächste vollständige Abgleich über das bestätigte Heimnetz oder VPN übernimmt vorhandene Android-Orte und verteilt Änderungen. Der kleine Diagnoseabgleich überträgt keine Stammdaten. Beim Ändern oder Entfernen des Heimnetzes kann für den nächsten Abgleich ein VPN nötig sein.
+
+Nur ausdrücklich eingerichtete Orte werden einschließlich WLAN-Name, Koordinaten, Radius, Messpause und Heimnetzkennzeichnung im Webkonto gespeichert. Keine WLAN-Passwörter eingeben. Die Liste enthält keine automatisch beobachteten Netze. Vergangene Besuche behalten ihre damaligen Angaben.
+
+Unabhängige Änderungen verschiedener Orte werden zusammengeführt. Bei konkurrierenden Änderungen eines Orts oder zwei verschiedenen Heimnetzen zeigt Android unter „WLAN-Orte einrichten“ beide Listen zur Auswahl an. Erst die bestätigte Entscheidung ersetzt eine Liste. Bei gleichzeitigen Webänderungen schützt die angezeigte Version vor versehentlichem Überschreiben.
+
+## Optionale WLAN-Diagnose
+
+Ab 0.7.2 unter „Standort & Akku“ → „Messungen“ den eigenen Schalter „WLAN-Verbindungen protokollieren“ aktivieren. Er ist zunächst aus, bleibt nach Neustart wie eingestellt und funktioniert unabhängig von „Erweiterte Android-Diagnose“. Nur während einer Aufzeichnung werden bereits verbundene Netze, neue Verbindungen, nachträglich lesbare Namen und Trennungen protokolliert. Ausschalten beendet die Beobachtung. Bereits erfasste Ereignisse bleiben für die Synchronisation erhalten. Vor Verwendung den Server einschließlich Migration 0024 aktualisieren.
+
+In „Zeitachse“ → „Messdauer & Akku“ → Android-Diagnoseprotokoll die Kennung mit Fahrzeugbeginn und -ende über mehrere Fahrten vergleichen. Sie wird mit einem installationsgebundenen Schlüssel aus dem WLAN-Namen gebildet. Gleiche Namen teilen sich eine Kennung, auch bei verschiedenen Standorten. „Bekannt“ bezieht sich nur auf die gespeicherten WLAN-Namen. Eine Übereinstimmung bestätigt weder einen Ort noch ein Fahrzeug. Diagnoseereignisse enthalten weder WLAN-Name noch Geräteadressen. Nach Neuinstallation kann die Kennung wechseln.
+
+Die Diagnose beobachtet passiv von Android gemeldete WLAN-Verbindungen, auch ohne Internet. Sie sucht keine Netze und startet keine Standortmessungen. Android kann die Kennung verbergen oder eine Fahrzeugverbindung ganz ausblenden. Bei fehlendem Namen erscheint das Verbindungsereignis ohne Kennung.
+
 ## WLAN-Aufenthalte
 
 Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Position. Sie muss im Radius liegen und die gemeldete Unsicherheit darf höchstens 100 m und höchstens den Radius betragen. Bei mehreren möglichen Orten einschließlich der Positionsunsicherheit läuft die Messung weiter. Ein WLAN-Name allein genügt nie.
@@ -50,7 +66,7 @@ Bei bestätigter Ankunft wird der letzte Punkt mit dem Beginn des Aufenthalts ve
 
 Die erweiterte Diagnose meldet Beginn, Wiederverbindung, Ablauf, Netzwechsel oder Abfahrt ohne WLAN-Namen. Vor der APK den Server mit Migration 0023 aktualisieren. Bei bestätigtem Verlassen beginnt eine Messung mit 5 m Zielgenauigkeit und bis zu 80 Sekunden Laufzeit. Auch bei Zeitablauf bleibt die beste frische Position erhalten. Bei einem WLAN-Abbruch im Haus kann eine zusätzliche Messung entstehen. GPS live hebt die Pause auf.
 
-Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkudaten und Verweisen auf vorhandene Messpunkte übertragen. Die SSID bleibt lokal. Ab Servermigration 0022 und APK 0.7.0 enthält der Besuch die Orts-ID und bei eindeutigem Bereich dessen hinterlegten Mittelpunkt, Radius und optionalen Namen. Die Zeitachse zeigt diese Referenzposition als POI. Bei mehreren möglichen Räumen desselben Orts erscheint nur der Ort in der Liste. Während der Pause verfolgt die App keine Raumwechsel. Nach einem Prozessabbruch wird ein offener Aufenthalt als unterbrochen markiert. Jeder Aufzeichnungsstart prüft den Standort erneut.
+Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkudaten und Verweisen auf vorhandene Messpunkte übertragen. Der Besuch selbst enthält keine SSID. Ab Servermigration 0022 und APK 0.7.0 enthält der Besuch die Orts-ID und bei eindeutigem Bereich dessen hinterlegten Mittelpunkt, Radius und optionalen Namen. Die Zeitachse zeigt diese Referenzposition als POI. Bei mehreren möglichen Räumen desselben Orts erscheint nur der Ort in der Liste. Während der Pause verfolgt die App keine Raumwechsel. Nach einem Prozessabbruch wird ein offener Aufenthalt als unterbrochen markiert. Jeder Aufzeichnungsstart prüft den Standort erneut.
 
 ## Aufzeichnen
 
@@ -62,7 +78,7 @@ Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkuda
 
 ## Übertragung und Tageskarte
 
-Die Punkte bleiben verschlüsselt auf dem Gerät, bis der Server die jeweiligen IDs bestätigt. Vor der ersten Kopplung aufgezeichnete Punkte gehen an das anschließend gekoppelte Konto. Der WLAN-Name und die lokale 24-Stunden-Grafik bleiben auf dem Gerät. Ab APK 0.3.0 werden Messprotokolle mit dem Konto synchronisiert. Die App zählt ausstehende Standortpunkte und Messprotokolle getrennt.
+Die Punkte bleiben verschlüsselt auf dem Gerät, bis der Server die jeweiligen IDs bestätigt. Vor der ersten Kopplung aufgezeichnete Punkte gehen an das anschließend gekoppelte Konto. Die lokale 24-Stunden-Grafik bleibt auf dem Gerät. Ab APK 0.3.0 werden Messprotokolle mit dem Konto synchronisiert. Die App zählt ausstehende Standortpunkte und Messprotokolle getrennt.
 
 Der Abgleich läuft manuell, optional ungefähr stündlich und bei Rückkehr ins Heim-WLAN oder wenn ein VPN die aktive Verbindung der App wird. Beim Öffnen der Startseite versucht die App ab Version 0.6.2 zusätzlich einen Vollabgleich, wenn der letzte erfolgreiche Vollabgleich mindestens zehn Minuten zurückliegt oder noch keiner stattgefunden hat. Für die WLAN-Erkennung muss Android den Netzwerknamen freigeben. Dazu Standort einschalten und für die Erkennung im Hintergrund ggf. „Immer zulassen“ wählen. Android kann Hintergrundjobs verzögern. Ohne Serververbindung bleibt der Abgleich vorgemerkt. Ein VPN garantiert keine erreichbare Route.
 

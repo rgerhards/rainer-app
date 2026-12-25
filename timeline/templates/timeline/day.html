@@ -45,7 +45,10 @@
     </form>
   </div>
   {% if has_measurements_page %}
-    <p><a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a></p>
+    <div class="page-actions">
+      <a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a>
+      <a class="button secondary" href="{% url 'timeline:wifi_places' %}">WLAN-Orte</a>
+    </div>
   {% endif %}
   {% if rest_phases %}
     <p><a class="button secondary" href="#ruhephasen">{% if has_light_doze_phases %}{% if has_pause_phases %}Ruhephasen und Android Doze{% else %}Android Doze ansehen{% endif %}{% elif has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>

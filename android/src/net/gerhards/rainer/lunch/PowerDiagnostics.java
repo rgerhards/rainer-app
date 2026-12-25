@@ -121,6 +121,14 @@ final class PowerDiagnostics extends BroadcastReceiver {
     }
 
     void record(String kind,long activityElapsed,JSONObject scores) {
+        record(kind,activityElapsed,scores,null,false);
+    }
+
+    void recordWifi(String kind,String tag,boolean known) {
+        record(kind,-1,null,tag,known);
+    }
+
+    private void record(String kind,long activityElapsed,JSONObject scores,String tag,boolean known) {
         try {
             long now = System.currentTimeMillis();
             long elapsed = SystemClock.elapsedRealtime();
@@ -141,6 +149,7 @@ final class PowerDiagnostics extends BroadcastReceiver {
                     ? JSONObject.NULL : battery.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) != 0);
             if (activityElapsed >= 0) row.put("activity_elapsed_ms",activityElapsed);
             if (scores!=null) row.put("confidences",scores);
+            if (tag!=null) row.put("wifi_tag",tag).put("wifi_known",known);
             Store.addEvent(context,row);
         } catch (Exception failure) { failed(); }
     }

@@ -1,0 +1,8 @@
+{% extends "timeline/wifi_base.html" %}
+{% block wifi_content %}
+<header class="page-heading"><h1>WLAN-Orte wurden geändert</h1></header>
+<section class="card wifi-place">
+  <p>{{ message }}</p>
+  <a class="button primary" href="{% url 'timeline:wifi_places' %}">Aktuelle WLAN-Orte öffnen</a>
+</section>
+{% endblock %}

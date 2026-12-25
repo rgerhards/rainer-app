@@ -2,8 +2,8 @@ package net.gerhards.rainer.lunch;
 
 import android.content.Context;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -71,7 +71,10 @@ final class WifiPlaces {
     }
 
     static List<Place> list(Context context) {
-        JSONArray rows = new Store(context).wifiPlaces();
+        return parse(new Store(context).wifiPlaces());
+    }
+
+    static List<Place> parse(JSONArray rows) {
         List<Place> places = new ArrayList<>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
@@ -84,6 +87,40 @@ final class WifiPlaces {
         return places;
     }
 
+    // Canonical form ignores JSON field order, normalizes legacy entries from 0.6.x
+    // and preserves a whole POI when combining independent offline edits.
+    static Map<String,Map<String,String>> groups(JSONArray rows) throws JSONException {
+        Map<String,Map<String,String>> groups=new LinkedHashMap<>();
+        List<Place> all=parse(rows);
+        if (all.size()!=rows.length()) throw new JSONException("Ungültige WLAN-Orte");
+        Set<String> ids=new HashSet<>();
+        for (Place p:all) {
+            if (!ids.add(p.id)) throw new JSONException("Doppelter Bereich");
+            groups.computeIfAbsent(p.poi,k->new LinkedHashMap<>()).put(p.id,p.json(p.home).toString());
+        }
+        return groups;
+    }
+
+    static JSONArray flatten(Map<String,Map<String,String>> groups) throws JSONException {
+        JSONArray result=new JSONArray();
+        String home=null;
+        for (Map<String,String> group:groups.values()) for (String value:group.values()) {
+            JSONObject row=new JSONObject(value);
+            if (row.getBoolean("home")) {
+                if (home!=null && !home.equals(row.getString("poi"))) return null;
+                home=row.getString("poi");
+            }
+            result.put(row);
+        }
+        return result.length()>256?null:result;
+    }
+
+    static Map<String,String> forNetwork(JSONArray rows,String ssid) throws JSONException {
+        Map<String,String> matches=new HashMap<>();
+        for (Place p:parse(rows)) if (p.ssid.equals(ssid)) matches.put(p.id,p.json(p.home).toString());
+        return matches;
+    }
+
     static Place home(Context context) {
         for (Place place : list(context)) {
             if (place.home) return place;
@@ -91,7 +128,7 @@ final class WifiPlaces {
         return null;
     }
 
-    static synchronized void save(Context context, Place entry) throws Exception {
+    static synchronized void save(Context context, Place entry, long generation) throws Exception {
         if (!entry.valid()) throw new IllegalArgumentException("Invalid Wi-Fi place");
         JSONArray rows = new JSONArray();
         boolean replaced = false;
@@ -108,14 +145,14 @@ final class WifiPlaces {
             }
         }
         if (!replaced) rows.put(entry.json(entry.home));
-        new Store(context).saveWifiPlaces(rows);
+        new Store(context).saveWifiPlaces(rows,generation);
     }
 
-    static synchronized void remove(Context context, String id) throws Exception {
+    static synchronized void remove(Context context, String id, long generation) throws Exception {
         JSONArray rows = new JSONArray();
         for (Place place : list(context)) {
             if (!place.id.equals(id)) rows.put(place.json(place.home));
         }
-        new Store(context).saveWifiPlaces(rows);
+        new Store(context).saveWifiPlaces(rows,generation);
     }
 }

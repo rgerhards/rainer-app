@@ -71,6 +71,20 @@ public final class Tracking extends Service {
     private SampleSchedule attempt;
     private boolean wasPaused;
     private PowerDiagnostics diagnostics;
+    private WifiDiagnostics wifiLog;
+
+    static void wifiLogChanged() {
+        Tracking t=instance;
+        if (t==null || !t.running || t.diagnostics==null) return;
+        boolean on=settings(t).getBoolean(WifiDiagnostics.ENABLED,false);
+        if (on && t.wifiLog==null) {
+            t.wifiLog=new WifiDiagnostics(t,t.diagnostics);
+            t.wifiLog.start();
+        } else if (!on && t.wifiLog!=null) {
+            t.wifiLog.stop();
+            t.wifiLog=null;
+        }
+    }
 
     static void diagnosticsChanged(boolean homeChanged) {
         Tracking t = instance;
@@ -426,6 +440,7 @@ public final class Tracking extends Service {
                 registerReceiver(idleChanges, filter);
             }
             WifiStay.watch(this);
+            wifiLogChanged();
             activitySettingsChanged(this);
             ActivitySamples.refresh(this);
         }
@@ -718,6 +733,7 @@ public final class Tracking extends Service {
         if (!running) return;
         running = false;
         WifiStay.cancelGrace();
+        if (wifiLog!=null) { wifiLog.stop(); wifiLog=null; }
         unregisterReceiver(idleChanges);
         instance = null;
         handler.removeCallbacks(tick);

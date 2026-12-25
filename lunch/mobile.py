@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.models import Account
 from accounts.services import rate_limited
 
+from . import wifi_places
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
 from .models import (
@@ -41,6 +42,7 @@ DIARY_JSON_BYTES = 64_000
 MEASUREMENT_JSON_BYTES = 64_000
 REST_JSON_BYTES = 160_000
 DIAGNOSTICS_JSON_BYTES = 64_000
+WIFI_PLACES_JSON_BYTES = 512_000
 ACTIVITY_SAMPLE_SCORES = frozenset({"vehicle", "bike", "foot", "still", "unknown", "tilt", "walk", "run"})
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
@@ -492,7 +494,8 @@ def _power_events(request, account_id):
     flags = {"deep_idle", "interactive", "locked", "power_save", "home_test"}
     optional_flags = {"light_idle", "plugged"}
     keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
-    allowed = keys | {"activity_elapsed_ms", "app_version", "confidences"}
+    wifi_fields = {"wifi_tag", "wifi_known"}
+    allowed = keys | {"activity_elapsed_ms", "app_version", "confidences"} | wifi_fields
     by_id = {}
     for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
         if not isinstance(event, dict) or not keys <= event.keys() <= allowed:
@@ -504,6 +507,13 @@ def _power_events(request, account_id):
         kind = event["kind"]
         if kind not in PowerEvent.Kind.values:
             raise ValueError
+        wifi_tag = event.get("wifi_tag")
+        wifi_known = event.get("wifi_known")
+        if wifi_fields & event.keys():
+            if kind not in PowerEvent.WIFI_IDENTITY_KINDS or type(wifi_known) is not bool:
+                raise ValueError
+            if not isinstance(wifi_tag, str) or re.fullmatch(r"[0-9a-f]{16}", wifi_tag) is None:
+                raise ValueError
         recorded_at = _recorded_at(event["time"])
         elapsed_ms = _bounded_int(event["elapsed_ms"], 0, 2**63 - 1)
         activity_elapsed_ms = event.get("activity_elapsed_ms")
@@ -533,6 +543,8 @@ def _power_events(request, account_id):
             elapsed_ms=elapsed_ms,
             activity_elapsed_ms=activity_elapsed_ms,
             confidences=confidences,
+            wifi_tag=wifi_tag,
+            wifi_known=wifi_known,
             battery=_bounded_int(battery, 0, 100) if battery is not None else None,
             **{key: event[key] for key in flags | optional_flags},
         ))
@@ -580,6 +592,33 @@ def rests(request):
 @require_POST
 def diagnostics(request):
     return _store_location_batch(request, PowerEvent, _power_events, "event_ids")
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def sync_wifi_places(request):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    try:
+        payload = _json(request, max_bytes=WIFI_PLACES_JSON_BYTES)
+        if payload and payload.keys() != {"revision", "places"}:
+            raise ValueError
+        with transaction.atomic():
+            account = _lock_device_account(device)
+            if account is None:
+                return _error("unauthorized", 401)
+            if payload:
+                revision, places, conflict = wifi_places.replace_places(
+                    account, payload["revision"], payload["places"],
+                )
+            else:
+                revision, places = wifi_places.read_places(account)
+                conflict = False
+    except (ValueError, UnreadablePostError, RecursionError):
+        return _error("invalid_request", 400)
+    return JsonResponse({"revision": revision, "places": places, "conflict": conflict})
 
 
 def _write_data(request, *, delete):

@@ -214,6 +214,33 @@ class LocationMeasurementDayTests(TestCase):
         label_positions = [rendered.index(label) for _, label in events]
         self.assertEqual(label_positions, sorted(label_positions))
 
+    def test_wifi_identity_diagnostics_show_kind_tag_and_configuration_status(self):
+        self.power_event(START, "wifi_snapshot")
+        self.power_event(
+            START + timedelta(seconds=1), "wifi_identified", wifi_tag="0123456789abcdef", wifi_known=True,
+        )
+        self.power_event(
+            START + timedelta(seconds=2), "wifi_lost", wifi_tag="0123456789abcdef", wifi_known=True,
+        )
+        self.power_event(
+            START + timedelta(seconds=3), "wifi_connected", wifi_tag="fedcba9876543210", wifi_known=False,
+        )
+        self.power_event(START + timedelta(seconds=4), "wifi_switch")
+        self.power_event(START + timedelta(seconds=5), "screen_off")
+        self.power_event(START, "wifi_connected", account=self.other, wifi_tag="1111111111111111", wifi_known=True)
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "WLAN beim Start bereits verbunden")
+        self.assertContains(response, "WLAN-Name nachträglich lesbar")
+        self.assertContains(response, "WLAN-Verbindung verloren")
+        self.assertContains(response, "WLAN verbunden")
+        self.assertContains(response, "WLAN-Name nicht lesbar", count=1)
+        self.assertContains(response, "WLAN-Name konfiguriert", count=2)
+        self.assertContains(response, "WLAN-Name nicht konfiguriert", count=1)
+        self.assertContains(response, "WLAN-Kennung <code>0123456789abcdef</code>", count=2)
+        self.assertContains(response, "WLAN-Kennung <code>fedcba9876543210</code>", count=1)
+        self.assertNotContains(response, "1111111111111111")
+
     def test_measurements_and_power_events_show_version_when_known(self):
         self.measurement(START)
         self.measurement(START + timedelta(seconds=1), app_version="0.6.3")

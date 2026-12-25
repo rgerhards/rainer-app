@@ -1,0 +1,122 @@
+.wifi-settings {
+  max-width: 52rem;
+  overflow-wrap: anywhere;
+}
+
+.wifi-settings .page-heading {
+  align-items: flex-start;
+}
+
+.wifi-sync {
+  margin-bottom: 1.25rem;
+}
+
+.wifi-place {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.wifi-place-header,
+.wifi-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.wifi-place-header > div,
+.wifi-area > div {
+  min-width: 0;
+}
+
+.wifi-ssid {
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.wifi-areas {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+
+.wifi-area {
+  padding-block: .75rem;
+}
+
+.wifi-area + .wifi-area {
+  border-top: 1px solid var(--line);
+}
+
+.wifi-area p,
+.wifi-help {
+  font-size: .9375rem;
+}
+
+.wifi-settings .button.wifi-danger {
+  color: var(--error-ink);
+}
+
+.wifi-settings .button.wifi-danger:hover {
+  background: var(--error-bg);
+}
+
+.wifi-form {
+  max-width: 42rem;
+}
+
+.wifi-form fieldset,
+.wifi-field {
+  display: grid;
+  gap: .375rem;
+  min-width: 0;
+}
+
+.wifi-form fieldset {
+  gap: .875rem;
+  padding: 0;
+  border: 0;
+}
+
+.wifi-form legend {
+  margin-bottom: .625rem;
+  padding: 0;
+  font-weight: 700;
+}
+
+.wifi-form input:not([type="checkbox"]):not([type="hidden"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.wifi-check {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.wifi-check input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+
+.wifi-coordinate-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}

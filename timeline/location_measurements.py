@@ -75,6 +75,10 @@ POWER_EVENT_LABELS = {
     "wifi_expired": "WLAN nach 15 Sekunden weiterhin getrennt",
     "wifi_switch": "Mit einem anderen WLAN verbunden",
     "wifi_vehicle": "WLAN-Wartezeit wegen erkannter Fahrt übersprungen",
+    "wifi_connected": "WLAN verbunden",
+    "wifi_lost": "WLAN-Verbindung verloren",
+    "wifi_snapshot": "WLAN beim Start bereits verbunden",
+    "wifi_identified": "WLAN-Name nachträglich lesbar",
 }
 ACTIVITY_SCORE_LABELS = {
     "vehicle": "Im Fahrzeug",
@@ -109,6 +113,13 @@ def day_measurements(owner, day, page_number):
     ).order_by("recorded_at", "pk"))
     for event in power_events:
         event.label = POWER_EVENT_LABELS.get(event.kind, "Unbekanntes Ereignis")
+        if event.kind in event.WIFI_IDENTITY_KINDS:
+            if event.wifi_known is None:
+                event.wifi_status = "WLAN-Name nicht lesbar"
+            else:
+                event.wifi_status = (
+                    "WLAN-Name konfiguriert" if event.wifi_known else "WLAN-Name nicht konfiguriert"
+                )
         if event.activity_elapsed_ms is not None:
             delay_ms = event.elapsed_ms - event.activity_elapsed_ms
             event.activity_at = event.recorded_at - timedelta(milliseconds=delay_ms)
