@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.models import Account
 from accounts.services import rate_limited
 
-from . import wifi_places
+from . import vehicles, wifi_places
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
 from .models import (
@@ -495,7 +495,8 @@ def _power_events(request, account_id):
     optional_flags = {"light_idle", "plugged"}
     keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
     wifi_fields = {"wifi_tag", "wifi_known"}
-    allowed = keys | {"activity_elapsed_ms", "app_version", "confidences"} | wifi_fields
+    bt_fields = {"bt_tag", "bt_type"}
+    allowed = keys | {"activity_elapsed_ms", "app_version", "confidences"} | wifi_fields | bt_fields
     by_id = {}
     for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
         if not isinstance(event, dict) or not keys <= event.keys() <= allowed:
@@ -514,6 +515,15 @@ def _power_events(request, account_id):
                 raise ValueError
             if not isinstance(wifi_tag, str) or re.fullmatch(r"[0-9a-f]{16}", wifi_tag) is None:
                 raise ValueError
+        bt_tag = event.get("bt_tag")
+        bt_type = event.get("bt_type")
+        if kind in PowerEvent.BLUETOOTH_KINDS:
+            if not isinstance(bt_tag, str) or re.fullmatch(r"[0-9a-f]{16}", bt_tag) is None:
+                raise ValueError
+            if "bt_type" in event and bt_type not in PowerEvent.BluetoothType.values:
+                raise ValueError
+        elif bt_fields & event.keys():
+            raise ValueError
         recorded_at = _recorded_at(event["time"])
         elapsed_ms = _bounded_int(event["elapsed_ms"], 0, 2**63 - 1)
         activity_elapsed_ms = event.get("activity_elapsed_ms")
@@ -545,6 +555,8 @@ def _power_events(request, account_id):
             confidences=confidences,
             wifi_tag=wifi_tag,
             wifi_known=wifi_known,
+            bt_tag=bt_tag,
+            bt_type=bt_type,
             battery=_bounded_int(battery, 0, 100) if battery is not None else None,
             **{key: event[key] for key in flags | optional_flags},
         ))
@@ -619,6 +631,33 @@ def sync_wifi_places(request):
     except (ValueError, UnreadablePostError, RecursionError):
         return _error("invalid_request", 400)
     return JsonResponse({"revision": revision, "places": places, "conflict": conflict})
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def sync_vehicles(request):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    try:
+        payload = _json(request, max_bytes=40_000)
+        if payload and payload.keys() != {"revision", "vehicles"}:
+            raise ValueError
+        with transaction.atomic():
+            account = _lock_device_account(device)
+            if account is None:
+                return _error("unauthorized", 401)
+            if payload:
+                revision, rows, conflict = vehicles.replace_vehicles(
+                    account, payload["revision"], payload["vehicles"],
+                )
+            else:
+                revision, rows = vehicles.read_vehicles(account)
+                conflict = False
+    except (ValueError, UnreadablePostError, RecursionError):
+        return _error("invalid_request", 400)
+    return JsonResponse({"revision": revision, "vehicles": rows, "conflict": conflict})
 
 
 def _write_data(request, *, delete):

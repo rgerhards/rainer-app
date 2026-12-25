@@ -31,12 +31,16 @@ final class WifiDiagnostics {
 
     private SecretKey key() throws Exception {
         if (key!=null) return key;
+        return key=loadKey(ALIAS);
+    }
+
+    static SecretKey loadKey(String alias) throws Exception {
         KeyStore keys=KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
-        if (keys.containsAlias(ALIAS)) return key=(SecretKey)keys.getKey(ALIAS,null);
+        if (keys.containsAlias(alias)) return (SecretKey)keys.getKey(alias,null);
         KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,"AndroidKeyStore");
-        gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN).build());
-        return key=gen.generateKey();
+        gen.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN).build());
+        return gen.generateKey();
     }
 
     private void failed() {

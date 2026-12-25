@@ -15,6 +15,12 @@
                 <span>{{ event.wifi_status }}</span>
               </div>
             {% endif %}
+            {% if event.bt_tag %}
+              <div class="timeline-power-states">
+                <span>Bluetooth-Kennung <code>{{ event.bt_tag }}</code></span>
+                {% if event.bt_type %}<span>Gerätetyp {{ event.get_bt_type_display }}</span>{% endif %}
+              </div>
+            {% endif %}
             {% if event.activity_elapsed_ms is not None %}
               <div class="timeline-power-states">
                 <span>{% if event.kind == "activity_sample" %}Erkennung ca.{% else %}Übergang ca.{% endif %} <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>

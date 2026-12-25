@@ -103,6 +103,9 @@ public final class ActivitySamples extends BroadcastReceiver {
             }
             long when=result.getElapsedRealtimeMillis();
             if (scores.length()==0 || !session.accept(when,SystemClock.elapsedRealtime())) return;
+            DetectedActivity top=result.getMostProbableActivity();
+            String category=key(top.getType());
+            if (category!=null) Tracking.trackSample(category,top.getConfidence(),when);
             new PowerDiagnostics(c.getApplicationContext()).record("activity_sample",when,scores);
             state="Passive Diagnose aktiv · letzte Meldung um "+
                 android.text.format.DateFormat.getTimeFormat(c).format(new java.util.Date());

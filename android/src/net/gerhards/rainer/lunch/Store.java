@@ -90,6 +90,26 @@ final class Store {
         }
     }
 
+    JSONObject vehicleState() throws JSONException {
+        synchronized (LOCK) { return new JSONObject(object(state,"vehicles").toString()); }
+    }
+
+    void saveVehicleState(JSONObject value,long expectedGeneration) throws Exception {
+        synchronized (LOCK) {
+            if (object(state,"vehicles").optLong("generation")!=expectedGeneration)
+                throw new IOException("Fahrzeuge inzwischen geändert. Bitte erneut öffnen.");
+            commit(copy(state).put("vehicles",new JSONObject(value.toString())));
+        }
+    }
+
+    JSONObject vehicleRequest(JSONObject body) throws Exception {
+        String token;
+        synchronized (LOCK) { token=state.getString("token"); }
+        return request("fahrzeuge",body,token);
+    }
+
+    static SecretKey trackKey() throws Exception { return key(); }
+
     JSONArray wifiPlaces() {
         synchronized (LOCK) {
             JSONArray rows = state.optJSONArray("wifi_places");
@@ -680,6 +700,8 @@ final class Store {
                     catch (Exception offline) { /* retain the most recent usable list */ }
                 }
                 syncPlaces(token);
+                TrackStore.upload(context,body -> request("tracks",body,token));
+                VehicleStore.sync(this,context);
                 if (remindersFailure != null) throw remindersFailure;
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {

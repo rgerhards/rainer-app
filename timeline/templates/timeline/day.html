@@ -48,6 +48,7 @@
     <div class="page-actions">
       <a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a>
       <a class="button secondary" href="{% url 'timeline:wifi_places' %}">WLAN-Orte</a>
+      <a class="button secondary" href="{% url 'timeline:vehicles' %}">Eigene Fahrzeuge</a>
     </div>
   {% endif %}
   {% if rest_phases %}

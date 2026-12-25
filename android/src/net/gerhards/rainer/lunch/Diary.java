@@ -57,6 +57,10 @@ final class Diary {
         return true;
     }
 
+    static void drivingPoint(Context c,Location fix) {
+        save(c,fix,true,0,"live","fix",2,prefs(c).getInt("accuracy",20),null,null);
+    }
+
     static void liveEnd(Context c, long durationMs) {
         save(c,null,false,durationMs,"live","cancelled",1,prefs(c).getInt("accuracy",20),null,null);
     }

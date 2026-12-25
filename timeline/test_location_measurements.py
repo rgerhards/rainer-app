@@ -241,6 +241,22 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "WLAN-Kennung <code>fedcba9876543210</code>", count=1)
         self.assertNotContains(response, "1111111111111111")
 
+    def test_bluetooth_diagnostics_show_tag_and_type_in_chronological_order(self):
+        tag = "0123456789abcdef"
+        self.power_event(START, "bt_connected", bt_tag=tag, bt_type="car_audio")
+        self.power_event(START + timedelta(seconds=1), "bt_disconnected", bt_tag=tag)
+        self.power_event(START, "bt_connected", account=self.other, bt_tag="1111111111111111", bt_type="headset")
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Android-Diagnoseprotokoll (2)")
+        self.assertContains(response, "Bluetooth-Kennung <code>0123456789abcdef</code>", count=2)
+        self.assertContains(response, "Gerätetyp Auto-Audio", count=1)
+        self.assertNotContains(response, "1111111111111111")
+        rendered = response.content.decode()
+        self.assertLess(
+            rendered.index("Bluetooth-Gerät verbunden"), rendered.index("Bluetooth-Verbindung getrennt"),
+        )
+
     def test_measurements_and_power_events_show_version_when_known(self):
         self.measurement(START)
         self.measurement(START + timedelta(seconds=1), app_version="0.6.3")

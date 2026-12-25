@@ -51,6 +51,61 @@ class MovementTests(TestCase):
         arguments.update(options)
         return apps.get_model("lunch", "LocationDiaryPoint").objects.create(**arguments)
 
+    def activity(self, seconds, kind, vehicle=None, lag=0, **kwargs):
+        return apps.get_model("lunch", "PowerEvent").objects.create(
+            account=self.account, session_id=kwargs.get("session", self.session), event_id=uuid4(),
+            recorded_at=BEGIN + timedelta(seconds=seconds + lag), kind=kind,
+            elapsed_ms=(seconds + lag) * 1000, activity_elapsed_ms=seconds * 1000,
+            confidences={"vehicle": vehicle} if vehicle else None, deep_idle=False,
+            interactive=False, locked=True, power_save=False, home_test=False,
+        )
+
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.context_route", return_value=([[49, 9], [49.01, 9]], 821, 0.3))
+    def test_parking_context_after_walk_and_late_activity_sync(self, route, road):
+        self.fix(0, 49)
+        self.fix(150, 49.02)
+        parking = self.fix(309, 49.02425)
+        self.fix(365, 49.02435)
+        walk = self.fix(4900, 49.02449)
+        first = self.fix(5030, 49.0265, accuracy=61)
+        last = self.fix(5149, 49.03275)
+        self.fix(5299, 49.063)
+        analyze_day(self.owner, DAY)
+        route.assert_not_called()
+        self.activity(293, "activity_sample", 99)
+        self.activity(362, "vehicle_exit", lag=3)
+        self.activity(4996, "vehicle_enter", lag=3)
+        self.activity(5088, "activity_sample", 96)
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        self.assertEqual(route.call_count, 2)
+        self.assertEqual(route.call_args_list[0].args[1][-1], parking)
+        anchor, middle, end = route.call_args.args[1]
+        self.assertEqual((anchor.latitude, middle, end), (parking.latitude, first, last))
+        self.assertEqual(anchor.recorded_at, BEGIN + timedelta(seconds=4996))
+        self.assertEqual(analyze_day(self.owner, DAY), "cached")
+        walk.refresh_from_db()
+        self.assertEqual(walk.latitude, 49.02449)
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(len(raw), 2)
+        self.assertEqual([(v["segment"], v["from_index"], v["to_index"])
+                          for v in diary["movement"] if v.get("geometry")], [(0, 1, 2), (1, 0, 2)])
+
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.context_route")
+    def test_wrong_session_and_walking_veto_parking_route(self, route, road):
+        self.fix(0, 49)
+        self.fix(150, 49.02)
+        self.fix(309, 49.02425)
+        self.fix(365, 49.02435)
+        self.activity(293, "activity_sample", 99, session=uuid4())
+        self.activity(362, "vehicle_exit")
+        analyze_day(self.owner, DAY)
+        self.activity(293, "activity_sample", 99)
+        self.activity(300, "walk_enter")
+        analyze_day(self.owner, DAY)
+        route.assert_not_called()
+
     def test_speeds_are_classified_with_uncertainty(self):
         self.fix(0, 49)
         self.fix(150, 49.0015)

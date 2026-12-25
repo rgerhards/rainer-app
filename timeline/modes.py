@@ -12,10 +12,11 @@ from django.views.decorators.debug import sensitive_variables
 from .location_diary import POINT_LIMIT, _distance, _segments
 from .location_rests import _bounds, rest_intersections
 from .mode_models import MovementDay
-from .movement_routing import STRONG_MATCH_CONFIDENCE, RoutingUnavailable, road_match
+from .movement_routing import STRONG_MATCH_CONFIDENCE, RoutingUnavailable, context_route, road_match
+from .parking import activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 4
+ALGORITHM_VERSION = 5
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -69,6 +70,22 @@ def _sections(segments):
                 yield mode, confidence, segment[run[0][0]:run[-1][0] + 2], sum(row[3] for row in run)
 
 
+def _trips(segments, index):
+    parked = {}
+    for segment in segments:
+        first = segment[0]
+        events = index.get((first.account_id, first.session_id))
+        cursor = 0
+        if events and first.session_id and all(p.account_id == first.account_id for p in segment):
+            for left, right, anchors in parking_legs(segment, events, _classify, parked):
+                for part in _sections([segment[cursor:left + 1]]):
+                    yield *part, False
+                yield "car", "medium", anchors, sum(_distance(a, b) for a, b in pairwise(anchors)), True
+                cursor = right
+        for part in _sections([segment[cursor:]]):
+            yield *part, False
+
+
 def _can_match_car_section(points, distance):
     if len(points) > 2:
         return True
@@ -77,7 +94,7 @@ def _can_match_car_section(points, distance):
 
 
 @sensitive_variables()
-def _snapshot(owner, day, use_osrm):
+def _snapshot(owner, day, use_osrm, *, with_activity=False):
     start, end = _bounds(day)
     points = list(apps.get_model("lunch", "LocationDiaryPoint").objects.filter(
         account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
@@ -92,8 +109,11 @@ def _snapshot(owner, day, use_osrm):
         fingerprint.update(b"|")
         for p in segment:
             fingerprint.update(json.dumps([
-                _point_ref(p), _epoch_ms(p), p.latitude, p.longitude, p.accuracy,
+                _point_ref(p), _epoch_ms(p), p.latitude, p.longitude, p.accuracy, str(p.session_id),
             ]).encode())
+    events = activity_index(owner, start, end, fingerprint)
+    if with_activity:
+        return segments, fingerprint.hexdigest(), events, bool(points)
     return segments, fingerprint.hexdigest()
 
 
@@ -102,19 +122,20 @@ def analyze_day(owner, day):
     if not apps.is_installed("lunch"):
         return "idle"
     osrm_url = getattr(settings, "OSRM_URL", "")
-    segments, fingerprint = _snapshot(owner, day, bool(osrm_url))
+    segments, fingerprint, events, has_points = _snapshot(owner, day, bool(osrm_url), with_activity=True)
     old = MovementDay.objects.filter(owner=owner, day=day).first()
-    if old and old.source_fingerprint == fingerprint and not old.match_pending:
+    current = old and old.algorithm_version == ALGORITHM_VERSION and old.source_fingerprint == fingerprint
+    if current and not old.match_pending:
         return "cached"
     # Preserve successful road shapes if a transient outage interrupts a retry.
     matched = {
         tuple(section["point_ids"]): section
         for section in old.segments if section.get("geometry")
-    } if osrm_url and old and old.source_fingerprint == fingerprint else {}
+    } if osrm_url and current else {}
     stored = []
     pending = False
     attempts = 0
-    for mode, confidence, points, distance in _sections(segments):
+    for mode, confidence, points, distance, parking in _trips(segments, events):
         refs = [_point_ref(point) for point in points]
         section = {
             "start": _epoch_ms(points[0]),
@@ -132,7 +153,7 @@ def analyze_day(owner, day):
         ):
             attempts += 1
             try:
-                match = road_match(osrm_url, points, distance)
+                match = context_route(osrm_url, points) if parking else road_match(osrm_url, points, distance)
             except RoutingUnavailable:
                 pending = True
             else:
@@ -145,9 +166,9 @@ def analyze_day(owner, day):
         stored.append(section)
         if len(stored) == MAX_DAY_SECTIONS:
             break
-    if stored:
+    if has_points:
         MovementDay.objects.update_or_create(owner=owner, day=day, defaults={
-            "source_fingerprint": fingerprint, "segments": stored, "match_pending": pending,
+            "algorithm_version": ALGORITHM_VERSION, "source_fingerprint": fingerprint, "segments": stored, "match_pending": pending,
         })
     elif old:
         old.delete()

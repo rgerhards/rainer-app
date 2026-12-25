@@ -72,6 +72,162 @@ public final class Tracking extends Service {
     private boolean wasPaused;
     private PowerDiagnostics diagnostics;
     private WifiDiagnostics wifiLog;
+    private BluetoothDiagnostics bluetoothLog;
+
+    private AdaptiveTrack adaptive;
+    private TrackStore trackStore;
+    private int trackInterval=2;
+    private static final String STOP_TRACK="net.gerhards.rainer.lunch.STOP_TRACK";
+    static boolean trackActive(Context c) { return settings(c).contains(TrackStore.ID); }
+
+    static void resumeTrack(Context c) {
+        if (!trackActive(c) || active()) return;
+        long now=System.currentTimeMillis();
+        long end=settings(c).getLong(TrackStore.END,0);
+        if (end<=now) new TrackStore(c).finish("timeout",end);
+        else if (ready(c)) requestStart(c);
+    }
+
+    static boolean startTrack(Context c,int minutes) {
+        long now=System.currentTimeMillis();
+        if (!ready(c) || minutes<=0 || minutes>240) return false;
+        SharedPreferences p=settings(c);
+        if (trackActive(c)) {
+            long end=p.getLong(TrackStore.END,0);
+            long limit=p.getLong(TrackStore.START,0)+5*3600000L;
+            if (end<=now || end>=limit) return false;
+            p.edit().putLong(TrackStore.END,Math.min(limit,end+minutes*60000L)).apply();
+        } else if (!TrackStore.begin(c,now+minutes*60000L)) return false;
+        if (requestStart(c)) return true;
+        new TrackStore(c).finish("manual",now);
+        return false;
+    }
+
+    static void stopTrack(Context c) {
+        if (!trackActive(c)) return;
+        if (instance==null) {
+            long end=settings(c).getLong(TrackStore.END,0);
+            long now=System.currentTimeMillis();
+            new TrackStore(c).finish(now>=end ? "timeout":"manual",Math.min(end,now));
+        }
+        else {
+            instance.finishTrack("manual",System.currentTimeMillis());
+            instance.tick();
+        }
+    }
+
+    static String trackInfo(Context c) {
+        Tracking t=instance;
+        if (!trackActive(c)) return settings(c).getString(TrackStore.STATUS,"Bereit");
+        long seconds=Math.max(0,(System.currentTimeMillis()-settings(c).getLong(TrackStore.START,0))/1000L);
+        return "Track · "+android.text.format.DateUtils.formatElapsedTime(seconds)+" · bis "+
+            clock(settings(c).getLong(TrackStore.END,0))+
+            (t==null || t.trackStore==null ? " · Start …" :
+             " · "+t.trackStore.progress()+" · GPS "+t.trackInterval+" s");
+    }
+
+    static void trackActivity(String kind,long when) {
+        if (instance!=null && instance.adaptive!=null) instance.adaptive.activity(kind,when);
+    }
+
+    static void trackSample(String kind,int confidence,long when) {
+        if (instance!=null && instance.adaptive!=null) instance.adaptive.activitySample(kind,confidence,when);
+    }
+
+    private java.util.List<Location> driveTail;
+    private String pendingReason;
+    private long pendingEnd;
+
+    private void finishTrack(String reason,long end) {
+        if (!trackActive(this)) return;
+        if (pendingReason==null) {
+            pendingReason=reason;
+            pendingEnd=end;
+        }
+        if (adaptive!=null) adaptive.stop();
+        adaptive=null;
+        if (trackStore==null) trackStore=new TrackStore(this);
+        if (!trackStore.finish(pendingReason,Math.min(pendingEnd,settings(this).getLong(TrackStore.END,pendingEnd)))) {
+            handler.removeCallbacks(tick);
+            handler.postDelayed(tick,30000);
+            return;
+        }
+        pendingReason=null;
+        trackStore=null;
+        if (driveTail!=null) {
+            for (Location point:driveTail) Diary.drivingPoint(this,point);
+            driveTail=null;
+            Notification notice=new Notification.Builder(this,CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentTitle("Track automatisch beendet")
+                .setContentText("Fahrt im eigenen Fahrzeug erkannt").setAutoCancel(true).build();
+            if (ready(this)) getSystemService(NotificationManager.class).notify(32,notice);
+        }
+        RestMonitor.live(false);
+        sampleStarted=0;
+        activitySettingsChanged(this);
+        bluetoothLogChanged();
+    }
+
+    private boolean runTrack() {
+        if (!trackActive(this)) return false;
+        updateIdle();
+        long remaining=settings(this).getLong(TrackStore.END,0)-System.currentTimeMillis();
+        if (pendingReason!=null || remaining<=0 || !ready(this)) {
+            finishTrack(remaining<=0?"timeout":"manual",System.currentTimeMillis());
+            return trackActive(this);
+        }
+        if (adaptive==null) {
+            if (listener!=null) completeSample("cancelled",null);
+            getSystemService(AlarmManager.class).cancel(broadcast(this,WAKE_SERVICE));
+            RestMonitor.live(true);
+            bluetoothLogChanged();
+            activitySettingsChanged(this);
+            trackStore=new TrackStore(this);
+            trackInterval=2;
+            adaptive=new AdaptiveTrack(this,new AdaptiveTrack.Callback() {
+                public void point(Location fix) {
+                    if (trackStore!=null) trackStore.point(fix);
+                }
+                public void intervalChanged(int seconds) { trackInterval=seconds; }
+                public void driving(long wallMillis,java.util.List<Location> points) {
+                    if (!trackActive(Tracking.this)) return;
+                    if (System.currentTimeMillis()>=settings(Tracking.this).getLong(TrackStore.END,0)) {
+                        tick();
+                        return;
+                    }
+                    driveTail=points;
+                    finishTrack("car",wallMillis-1);
+                    tick();
+                }
+            });
+            if (!adaptive.start()) {
+                finishTrack("manual",System.currentTimeMillis());
+                settings(this).edit().putString(TrackStore.STATUS,"GPS nicht verfügbar · Track gestoppt").apply();
+                return trackActive(this);
+            }
+        }
+        updateNotification();
+        handler.removeCallbacks(tick);
+        // Handler deadlines do not wake the device from Doze.
+        handler.postDelayed(tick,Math.min(remaining,15000));
+        return true;
+    }
+
+    static void bluetoothLogChanged() {
+        Tracking t=instance;
+        if (t==null || !t.running || t.diagnostics==null) return;
+        boolean on=BluetoothDiagnostics.allowed(t) &&
+            (settings(t).getBoolean(BluetoothDiagnostics.ENABLED,false)
+             || (settings(t).getBoolean(AdaptiveTrack.AUTO_END,true) && Vehicles.hasAny(t)));
+        if (on && t.bluetoothLog==null) {
+            t.bluetoothLog=new BluetoothDiagnostics(t,t.diagnostics);
+            t.bluetoothLog.start();
+        } else if (!on && t.bluetoothLog!=null) {
+            t.bluetoothLog.stop();
+            t.bluetoothLog=null;
+        }
+    }
 
     static void wifiLogChanged() {
         Tracking t=instance;
@@ -96,7 +252,7 @@ public final class Tracking extends Service {
         if (!enabled) t.diagnostics.stop();
     }
     static void activitySettingsChanged(Context c) {
-        if (!ActivityTransitions.enabled(c)) ActivityTransitions.stop(c);
+        if (!ActivityTransitions.needed(c)) ActivityTransitions.stop(c);
         else if (instance != null && instance.running) ActivityTransitions.start(c);
     }
 
@@ -233,7 +389,8 @@ public final class Tracking extends Service {
     }
 
     private static long deadline(Context context) {
-        return Math.max(manualEnd(context), automaticEnd(context));
+        return Math.max(settings(context).getLong(TrackStore.END,0),
+            Math.max(manualEnd(context), automaticEnd(context)));
     }
 
     static boolean start(Context context, long end) {
@@ -282,6 +439,7 @@ public final class Tracking extends Service {
     }
 
     static void stop(Context context) {
+        if (trackActive(context)) { stopTrack(context); return; }
         SharedPreferences preferences = settings(context);
         ZonedDateTime now = ZonedDateTime.now();
         Window current = currentWindow(preferences, now);
@@ -399,6 +557,8 @@ public final class Tracking extends Service {
         starting = false;
         boolean recovered = recovering || intent==null;
         recovering=false;
+        if (trackActive(this) && (settings(this).getLong(TrackStore.END,0)<=System.currentTimeMillis() || !ready(this)))
+            new TrackStore(this).finish("timeout",System.currentTimeMillis());
         long end = deadline(this);
         if (!ready(this)) {
             clearSession(this);
@@ -413,6 +573,7 @@ public final class Tracking extends Service {
             startForeground(NOTIFICATION_ID, notification(notificationText));
         } catch (IllegalStateException | SecurityException error) {
             Log.w("LocationDiary", "Location foreground service unavailable", error);
+            if (trackActive(this)) new TrackStore(this).finish("manual",System.currentTimeMillis());
             if (recovered) reportBlocked(this);
             clearSession(this);
             stopSelf(startId);
@@ -441,6 +602,7 @@ public final class Tracking extends Service {
             }
             WifiStay.watch(this);
             wifiLogChanged();
+            bluetoothLogChanged();
             activitySettingsChanged(this);
             ActivitySamples.refresh(this);
         }
@@ -453,8 +615,9 @@ public final class Tracking extends Service {
         Intent open = new Intent(this, DiaryActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent activity = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
+        boolean track=trackActive(this);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
-                .setContentTitle("Standorttagebuch")
+                .setContentTitle(track?"Trackaufzeichnung":"Standorttagebuch")
                 .setContentText(text.replace("\n", " · "))
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
@@ -462,9 +625,9 @@ public final class Tracking extends Service {
                 .setOngoing(true)
                 .setShowWhen(false)
                 .setOnlyAlertOnce(true)
-                .setDeleteIntent(broadcast(this, STOP))
+                .setDeleteIntent(broadcast(this, track?STOP_TRACK:STOP))
                 .addAction(new Notification.Action.Builder(
-                        null, "Stoppen", broadcast(this, STOP)).build());
+                        null, track?"Track beenden":"Stoppen", broadcast(this, track?STOP_TRACK:STOP)).build());
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
@@ -472,6 +635,7 @@ public final class Tracking extends Service {
     }
 
     private String statusText() {
+        if (trackActive(this)) return trackInfo(this);
         long manual = manualEnd(this);
         long auto = automaticEnd(this);
         StringBuilder text = new StringBuilder();
@@ -521,7 +685,7 @@ public final class Tracking extends Service {
     }
 
     static long nextFix(Context context) {
-        if (instance == null || instance.resting()) return 0L;
+        if (instance == null || trackActive(context) || instance.resting()) return 0L;
         long end = deadline(context);
         long now = System.currentTimeMillis();
         if (end <= now) return 0L;
@@ -544,7 +708,7 @@ public final class Tracking extends Service {
     private void tick() { tick(false); }
 
     private void tick(boolean activity) {
-        if (!running) return;
+        if (!running || runTrack()) return;
         long remaining = deadline(this) - System.currentTimeMillis();
         if (remaining <= 0L || !ready(this)) {
             clearSession(this);
@@ -732,7 +896,13 @@ public final class Tracking extends Service {
     private void cleanUp() {
         if (!running) return;
         running = false;
+        if (adaptive!=null) {
+            adaptive.stop();
+            adaptive=null;
+            RestMonitor.live(false);
+        }
         WifiStay.cancelGrace();
+        if (bluetoothLog!=null) { bluetoothLog.stop(); bluetoothLog=null; }
         if (wifiLog!=null) { wifiLog.stop(); wifiLog=null; }
         unregisterReceiver(idleChanges);
         instance = null;
@@ -767,7 +937,9 @@ public final class Tracking extends Service {
     public static final class Receiver extends BroadcastReceiver {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (STOP.equals(action)) {
+            if (STOP_TRACK.equals(action)) {
+                stopTrack(context);
+            } else if (STOP.equals(action)) {
                 stop(context);
             } else if (WAKE_SERVICE.equals(action)) {
                 if (instance != null) instance.tick();
