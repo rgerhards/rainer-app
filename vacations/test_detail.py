@@ -82,7 +82,7 @@ class VacationDetailTests(TestCase):
         self.assertContains(self.client.get(self.detail_url), "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
         receipt = Receipt.objects.create(
             owner=self.owner.user, vacation=self.vacation, purchase_date=date(2025, 6, 12),
-            merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"",
+            merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"", is_warranty=True,
         )
         Receipt.objects.create(
             owner=self.other.user, vacation=self.vacation, receipt_number="FREMD", content_hash="c" * 64, pdf=b"",
@@ -94,6 +94,7 @@ class VacationDetailTests(TestCase):
         receipt_url = reverse("purchases:detail", args=[receipt.pk])
         self.assertContains(response, f'href="{receipt_url}#beleg"')
         self.assertContains(response, "12.06.2025 · Bon 1234")
+        self.assertContains(response, "<small>Garantiebeleg</small>", count=1, html=True)
         self.assertNotContains(response, "FREMD")
         self.assertNotContains(response, "OHNEURLAUB")
         detail = self.client.get(receipt_url)

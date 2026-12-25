@@ -80,6 +80,31 @@ class PurchasesViewTests(TestCase):
         self.newer.refresh_from_db()
         self.assertEqual(self.newer.comment, "")
 
+    def test_receipt_can_be_marked_as_warranty_receipt_and_unmarked(self):
+        detail = reverse("purchases:detail", args=[self.newer.pk])
+        initial = self.client.get(detail)
+        self.assertFalse(initial.context["notes_form"]["is_warranty"].value())
+        self.assertNotContains(initial, "<strong>Garantiebeleg</strong>", html=True)
+
+        marked = self.client.post(
+            detail, {"monat": "2026-12", "is_warranty": "on", "comment": "Kaufdatum belegt"}, follow=True,
+        )
+        self.newer.refresh_from_db()
+        self.assertTrue(self.newer.is_warranty)
+        self.assertEqual(self.newer.comment, "Kaufdatum belegt")
+        self.assertTrue(marked.context["notes_form"]["is_warranty"].value())
+        self.assertContains(marked, "Netto Marken-Discount · Bestätigt · Garantiebeleg", count=1)
+        self.assertContains(marked, "<strong>Garantiebeleg</strong>", html=True)
+
+        unmarked = self.client.post(
+            detail, {"monat": "2026-12", "comment": "Kaufdatum belegt"}, follow=True,
+        )
+        self.newer.refresh_from_db()
+        self.assertFalse(self.newer.is_warranty)
+        self.assertEqual(self.newer.comment, "Kaufdatum belegt")
+        self.assertNotContains(unmarked, "Bestätigt · Garantiebeleg")
+        self.assertNotContains(unmarked, "<strong>Garantiebeleg</strong>", html=True)
+
     @skipUnless("vacations" in settings.APP_MODULES, "Urlaubshistorie ist deaktiviert.")
     def test_receipt_vacation_assignment_requires_both_records_to_belong_to_owner(self):
         own_source = VacationSource.objects.create(owner=self.owner, title="Quelle", checksum="a" * 64)

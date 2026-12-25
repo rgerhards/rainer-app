@@ -32,10 +32,12 @@ class VacationMatchTests(TestCase):
         self.assertEqual(receipt.vacation, trip)
         receipt.vacation = None
         receipt.comment = "Garantie"
+        receipt.is_warranty = True
         receipt.save()
         updated = reparse_receipt(receipt)
         self.assertIsNone(updated.vacation)
         self.assertEqual(updated.comment, "Garantie")
+        self.assertTrue(updated.is_warranty)
 
     def test_overlapping_trips(self):
         self.trip(self.source)

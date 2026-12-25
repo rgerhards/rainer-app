@@ -35,3 +35,5 @@ Der Abruf hat den Scope `gmail.readonly` und könnte damit technisch das ganze P
 Im Google-Konto lässt sich der Zugriff widerrufen. `python manage.py import_netto_gmail --owner <User-ID> --disconnect` entfernt die lokale Autorisierung und die Gmail-Quellverweise. Die bisher importierten Belege bleiben verfügbar. Zum erneuten Verbinden und Reparieren eines widerrufenen oder abgelaufenen Tokens dient `--connect`. Der Gmail-Abruf läuft außerhalb des Webprozesses. Nach Ausfall des Postfachzugangs bleiben vorhandene Einkaufsdaten verfügbar.
 
 Beim Erstimport wird ein bestätigter Beleg genau dann automatisch einem Urlaub zugeordnet, wenn das Kaufdatum einschließlich An- und Abreise in genau einen bestätigten Urlaub des Kontos fällt. Die Zuordnung und ein optionaler Kommentar zum ganzen Bon lassen sich am Beleg ändern oder entfernen. Neu auswerten behält beides bei.
+
+Das optionale Häkchen „Garantiebeleg“ gilt für den gesamten Bon. Es ist unabhängig vom Kommentar und vom Urlaub und bleibt bei einer erneuten Auswertung erhalten. Neue Belege sind zunächst unmarkiert.
