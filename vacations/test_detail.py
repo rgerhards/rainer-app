@@ -75,6 +75,19 @@ class VacationDetailTests(TestCase):
         self.assertNotContains(response, 'class="vacation-stay-thumbnail"')
 
     @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_lists_own_visits_without_receipts(self):
+        from purchases.models import Restaurant, RestaurantVisit
+
+        self.login(self.owner)
+        for account, name in [(self.owner, "Testlokal"), (self.other, "Fremdes Lokal")]:
+            restaurant = Restaurant.objects.create(owner=account.user, name=name)
+            RestaurantVisit.objects.create(restaurant=restaurant, vacation=self.vacation, day=date(2025, 6, 12))
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Testlokal")
+        self.assertNotContains(response, "Fremdes Lokal")
+        self.assertContains(response, "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
     def test_trip_shows_only_owned_linked_receipts_and_opens_receipt_outside_merchant_filter(self):
         from purchases.models import Receipt
 

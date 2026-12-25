@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{% if visit.pk %}Besuch bearbeiten{% else %}Besuch erfassen{% endif %} · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'purchases:restaurant_edit' restaurant.pk %}#restaurant-visits-without-receipt">Zu den Besuchen</a>
+<header class="page-heading">
+  <div>
+    <h1>{% if visit.pk %}Besuch bearbeiten{% else %}Besuch ohne Kassenbon erfassen{% endif %}</h1>
+    <p>{{ restaurant.name }}</p>
+  </div>
+</header>
+<form method="post" class="card import-card" id="restaurant-visit-form">
+  {% csrf_token %}
+  {{ form.as_div }}
+  <div class="page-actions">
+    <button class="button primary" type="submit">Besuch speichern</button>
+    {% if visit.pk %}
+      <a class="button secondary" href="{% url 'purchases:restaurant_visit_delete' restaurant.pk visit.pk %}">Besuch löschen …</a>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}
