@@ -290,7 +290,7 @@ class LocationRest(models.Model):
     poi_lat = models.FloatField(null=True, blank=True)
     poi_lon = models.FloatField(null=True, blank=True)
     poi_radius = models.PositiveSmallIntegerField(null=True, blank=True)
-    poi_area = models.CharField(max_length=60, blank=True, default="")
+    poi_area = models.CharField(max_length=60, blank=True, default="", db_default="")
     interval_s = models.PositiveIntegerField()
 
     class Meta:

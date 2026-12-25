@@ -82,7 +82,7 @@ class WaterMobileTests(TestCase):
     @patch("water.ocr.read_meter", return_value=Decimal("31.234"))
     def test_lower_values_stale_ticket_and_other_device_are_rejected(self, read_meter):
         prior = Reading.objects.create(owner=self.user, meter=self.meter,
-                                       measured_at=timezone.now() - timedelta(minutes=1), value="8.900")
+                                       measured_at=timezone.now() - timedelta(minutes=1), value="32.900")
         response = self.post_photo()
         self.assertEqual(self.confirm(response.json()["ticket"]).status_code, 409)
         prior.delete()

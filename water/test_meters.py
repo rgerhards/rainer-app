@@ -53,7 +53,8 @@ class WaterMeterTests(TestCase):
         self.assertIsNone(boundary.meter_id)
 
         self.run_import(apply_changes=True)
-        old, new = WaterMeter.objects.order_by("installed_at", "number")
+        old = WaterMeter.objects.get(number="old-1")
+        new = WaterMeter.objects.get(number="new-2")
         before.refresh_from_db()
         boundary.refresh_from_db()
         after.refresh_from_db()
@@ -85,8 +86,14 @@ class WaterMeterTests(TestCase):
         other = WaterMeter.objects.create(owner=self.user, number="other", installed_at=None, initial_value=None)
         reading.meter = other
         reading.save(update_fields=["meter"])
-        with self.assertRaisesMessage(CommandError, "bereits einem anderen Zähler"):
+        with self.assertRaisesMessage(CommandError, "überschneidet"):
             self.run_import(apply_changes=True)
+        other.removed_at = self.at("2023-12-01T10:00:00+01:00")
+        other.save()
+        payload = self.payload()
+        payload["meters"][0]["installed_at"] = "2024-01-01T00:00:00+01:00"
+        with self.assertRaisesMessage(CommandError, "bereits einem anderen Zähler"):
+            self.run_import(apply_changes=True, payload=payload)
         self.assertEqual(WaterMeter.objects.count(), 1)
 
 
