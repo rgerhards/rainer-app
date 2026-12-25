@@ -22,8 +22,13 @@ class Receipt(models.Model):
         ALDI_SUED = "aldi_sued", "ALDI SÜD"
         MPREIS = "mpreis", "MPREIS"
         COLOSSEO = "colosseo", "Ristorante Colosseo"
+        SPORT_WOELL = "sport_woell", "Sport Wöll"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    comment = models.TextField(blank=True, db_default="")
+    vacation = models.ForeignKey(
+        "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="receipts",
+    )
     purchase_date = models.DateField(null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=9, choices=Status, default=Status.REVIEW)

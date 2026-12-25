@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from django.apps import apps
+from django.conf import settings
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ def enabled_modules():
     """Only deployment-installed apps can contribute a module."""
     return tuple(
         config.assistant_module for config in apps.get_app_configs()
-        if hasattr(config, "assistant_module")
+        if hasattr(config, "assistant_module") and config.name in settings.APP_MODULES
     )
 
 

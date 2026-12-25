@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 8
+PARSER_VERSION = 9
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -92,6 +92,14 @@ MPREIS_FOOTER = re.compile(
     r"\s+(?P<date>[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?:[0-9]{2})?)"
     r"\s+(?:[01][0-9]|2[0-3]):[0-5][0-9]\s+[0-9]+/[0-9]+",
 )
+SPORT_WOELL_HEADER = re.compile(r"Sport\s+Wöll", re.I)
+SPORT_WOELL_STREET = re.compile(r"Tristenaustraße\s+3", re.I)
+SPORT_WOELL_CITY = re.compile(r"A-6213\s+Pertisau", re.I)
+SPORT_WOELL_DATE = re.compile(r"[0-9]{2}/[0-9]{2}/[0-9]{4}")
+SPORT_WOELL_NUMBER = re.compile(r"Bon\s+(?P<number>[0-9]{1,16})", re.I)
+SPORT_WOELL_TIME = re.compile(r"Zeit:\s*(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.I)
+SPORT_WOELL_ITEM = re.compile(rf"1\s*[x×]\s+(?P<label>\S.*?)\s+(?P<amount>{MONEY})", re.I)
+SPORT_WOELL_TOTAL = re.compile(rf"Summe\s+(?P<amount>{MONEY})", re.I)
 POSTAL_ADDRESS = re.compile(r"[0-9]{5}\s+\S.*")
 STREET_ADDRESS = re.compile(r".+\s+[0-9]+[a-z]?", re.I)
 COUNT_LINE = re.compile(rf"^(?P<quantity>{QUANTITY})\s*x\s*(?P<price>{MONEY})$", re.I)
@@ -758,10 +766,61 @@ def parse_mpreis(text):
     return result
 
 
+def parse_sport_woell(text):
+    result = ParsedReceipt(original_text=text)
+    lines = _lines(text)
+    if not lines or not SPORT_WOELL_HEADER.fullmatch(lines[0][1]):
+        return result
+    result.merchant = "sport_woell"
+
+    if (
+        len(lines) < 3 or not SPORT_WOELL_STREET.fullmatch(lines[1][1])
+        or not SPORT_WOELL_CITY.fullmatch(lines[2][1])
+    ):
+        result.review_reasons.append("Sport-Wöll-Adresse im Belegkopf nicht eindeutig erkannt.")
+        return result
+    result.branch = "Tristenaustraße 3, A-6213 Pertisau"
+
+    if (
+        len(lines) < 5 or not SPORT_WOELL_DATE.fullmatch(lines[3][1])
+        or not (number := SPORT_WOELL_NUMBER.fullmatch(lines[4][1]))
+    ):
+        result.review_reasons.append("Sport-Wöll-Einkaufsdatum oder Bonnummer nicht eindeutig erkannt.")
+        return result
+    _set_purchase_date(result, lines[3][1].replace("/", "."))
+    result.receipt_number = number["number"]
+
+    start = 5
+    if len(lines) > start and SPORT_WOELL_TIME.fullmatch(lines[start][1]):
+        start += 1
+    totals = [
+        (i, SPORT_WOELL_TOTAL.fullmatch(label)) for i, (_, label, _) in enumerate(lines)
+        if re.match(r"Summe\b", label, re.I)
+    ]
+    if len(totals) != 1 or not totals[0][1] or totals[0][0] <= start:
+        result.review_reasons.append("Sport-Wöll-Positionsbereich oder Bonendbetrag nicht eindeutig erkannt.")
+        return result
+    end, total = totals[0]
+    result.total = decimal_german(total["amount"])
+    for index, label, raw in lines[start:end]:
+        item = SPORT_WOELL_ITEM.fullmatch(label)
+        if not item or len(item["label"]) > 255 or (amount := decimal_german(item["amount"])) < 0:
+            result.review_reasons.append(f"Unbekanntes Sport-Wöll-Positionsformat in Zeile {index}.")
+            continue
+        result.lines.append(
+            ParsedLine(
+                "product", item["label"], amount, raw, index, index,
+                quantity=Decimal("1"), quantity_unit="St", unit_price=amount,
+            )
+        )
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
-    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo, parse_mpreis):
+    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo, parse_mpreis, parse_sport_woell):
         parsed = parse(text)
         if parsed.merchant:
             return parsed

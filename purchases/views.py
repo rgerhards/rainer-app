@@ -15,8 +15,9 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_POST, require_http_methods, require_safe
 
+from .forms import ReceiptNotesForm
 from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
 from .models import GmailConnection, Product, Receipt, ReceiptLine
 from .parser import MAX_PDF_BYTES, PACK_UNITS, article_discounts, is_netto_free_discount
@@ -269,9 +270,38 @@ def _receipt_rows(receipt, period, page):
 @login_required
 @require_safe
 def overview(request):
+    return _overview(request)
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+def detail(request, pk):
+    receipt = get_object_or_404(
+        Receipt.objects.defer("pdf", "original_text"), owner=request.user, pk=pk,
+    )
+    form = ReceiptNotesForm(receipt, request.POST) if request.method == "POST" else None
+    if form is not None and form.is_valid():
+        receipt.comment = form.cleaned_data["comment"]
+        fields = ["comment"]
+        if "vacation" in form.cleaned_data:
+            receipt.vacation = form.cleaned_data["vacation"]
+            fields.append("vacation")
+        receipt.save(update_fields=fields)
+        messages.success(request, "Belegnotizen gespeichert.")
+        period, _ = read_period(request.POST, timezone.localdate())
+        page = numeric_id(request.POST.get("seite"))
+        return redirect(period_url("purchases:detail", period, args=[receipt.pk], page=page) + "#beleg")
+    return _overview(request, selected_receipt=receipt, notes_form=form)
+
+
+def _overview(request, *, selected_receipt=None, notes_form=None):
     merchant_filter = current_merchant_filter(request)
     today = timezone.localdate()
-    period, period_error = read_period(request.GET, today)
+    params = request.POST if request.method == "POST" else request.GET
+    period, period_error = read_period(params, today)
+    page_number = numeric_id(params.get("seite"))
+    if selected_receipt and selected_receipt.purchase_date and not period.includes(selected_receipt.purchase_date):
+        period, page_number = PurchasePeriod.month(selected_receipt.purchase_date), None
     owned_receipts = Receipt.objects.filter(owner=request.user).defer("pdf", "original_text")
     scoped_receipts = for_merchant(owned_receipts, merchant_filter)
     date_range = Q(purchase_date__range=(period.start, period.end))
@@ -279,10 +309,12 @@ def overview(request):
     receipts = scoped_receipts.filter(date_range)
     visible = scoped_receipts.filter(date_range | undated_review)
     paginator = Paginator(visible.order_by(F("purchase_date").desc(nulls_last=True), "-pk"), 50)
-    page = paginator.get_page(numeric_id(request.GET.get("seite")) or 1)
+    page = paginator.get_page(page_number or 1)
     receipt_list = list(page)
     requested_id = numeric_id(request.GET.get("beleg"))
-    selected = visible.filter(pk=requested_id).first() if requested_id else None
+    selected = selected_receipt
+    if selected is None and requested_id:
+        selected = visible.filter(pk=requested_id).first()
     if requested_id and selected is None and not owned_receipts.filter(pk=requested_id).exists():
         raise Http404
     if selected is None:
@@ -290,6 +322,12 @@ def overview(request):
             (receipt for receipt in receipt_list if receipt.status == Receipt.Status.CONFIRMED),
             receipt_list[0] if receipt_list else None,
         )
+    linked_vacation = None
+    if selected is not None:
+        if notes_form is None:
+            notes_form = ReceiptNotesForm(selected)
+        if selected.vacation_id and "vacation" in notes_form.fields:
+            linked_vacation = notes_form.fields["vacation"].queryset.filter(pk=selected.vacation_id).first()
     selected_rows = list(_receipt_rows(selected, period, page.number)) if selected else []
     assignable_rows = [row for row in selected_rows if row["can_assign"]]
     requested_assignment = numeric_id(request.GET.get("zuordnen"))
@@ -333,6 +371,8 @@ def overview(request):
         ],
         "selected": selected,
         "selected_amount": _money(selected.total) if selected else "",
+        "notes_form": notes_form,
+        "linked_vacation": linked_vacation,
         "selected_rows": selected_rows,
         "assignment_id": assignment_id,
         "has_assignable_rows": bool(assignable_rows),

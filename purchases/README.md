@@ -6,11 +6,13 @@ Auf der Linux-VM benötigt der Import `poppler-utils`, `util-linux` und `bubblew
 
 ## Papierbon erfassen
 
-Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE, ALDI SÜD, MPREIS und Ristorante Colosseo den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
+Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE, ALDI SÜD, MPREIS, Ristorante Colosseo und Sport Wöll den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.
 
 Bei MPREIS den Firmenkopf, die Zeile „Filiale MPREIS“ mit Filialnummer, die Anschrift, den Verkaufsbon mit Steuerkennzeichen, ENDSUMME, Zahlung, Steuerblock und FIL/KAS/BON mit Datum und Uhrzeit übernehmen. Bereits erfasste Scans mit vollständigem Text lassen sich über „Neu auswerten“ zuordnen.
 
 Beim Ristorante Colosseo die beiden Namenszeilen, Adresse, Tischzeile mit Datum, Rechnungs- und Steuernummernzeile, Menge, Einzel- und Zeilenpreis jeder Position, Netto-/Mehrwertsteuerzeilen und `Summe Eur` übernehmen. Einzel- und Zeilenpreise stehen in dieser Reihenfolge nebeneinander. Preisangaben mit Dezimalpunkt oder Dezimalkomma werden erkannt.
+
+Für Sport Wöll in Pertisau Händlername, Straße, Postleitzahl mit Ort, Datum im Format `TT/MM/JJJJ` und `Bon` mit Bonnummer auf jeweils eigenen Zeilen erfassen. Auf die Bonnummer kann eine Zeitzeile im Format `Zeit: HH:MM` folgen. Das unterstützte Layout hat danach je Stück eine Zeile im Format `1x Artikel 12,34`. Danach folgen `Summe` mit dem Bonendbetrag und der gegebenenfalls vorhandene Bonfuß. Jeden Bon in einer eigenen Textdatei mit eigener Scan-Kennung importieren.
 
 ```sh
 python manage.py import_scanned BENUTZER /privater/pfad/bon.txt \
@@ -31,3 +33,5 @@ Die Einkaufsübersicht startet mit „Nur Netto“. Die Händlerauswahl gilt wä
 Der Abruf hat den Scope `gmail.readonly` und könnte damit technisch das ganze Postfach lesen. Er sucht nach PDF-Anhängen des exakten Netto-Absenders und verarbeitet die passenden `Netto_Kassenbon_*.pdf`-Anhänge. Der erste Lauf sucht rückwirkend. Folgeläufe verwenden einen zweitägigen Überlappungszeitraum. Für nachträglich eingespielte ältere E-Mails dient `--full`. Ein unterbrochener Lauf behält bereits importierte Belege. Nachrichten- und MIME-Teilkennung sowie der SHA-256-Hash des Originals verhindern weitere Kopien. Ein Format- oder Summenproblem landet in der Prüfliste. Die Google-Unterlagen erläutern den Lese-Scope und die Desktop-Autorisierung. [Gmail-Scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [OAuth für Desktopanwendungen](https://developers.google.com/identity/protocols/oauth2/native-app)
 
 Im Google-Konto lässt sich der Zugriff widerrufen. `python manage.py import_netto_gmail --owner <User-ID> --disconnect` entfernt die lokale Autorisierung und die Gmail-Quellverweise. Die bisher importierten Belege bleiben verfügbar. Zum erneuten Verbinden und Reparieren eines widerrufenen oder abgelaufenen Tokens dient `--connect`. Der Gmail-Abruf läuft außerhalb des Webprozesses. Nach Ausfall des Postfachzugangs bleiben vorhandene Einkaufsdaten verfügbar.
+
+Beim Erstimport wird ein bestätigter Beleg genau dann automatisch einem Urlaub zugeordnet, wenn das Kaufdatum einschließlich An- und Abreise in genau einen bestätigten Urlaub des Kontos fällt. Die Zuordnung und ein optionaler Kommentar zum ganzen Bon lassen sich am Beleg ändern oder entfernen. Neu auswerten behält beides bei.

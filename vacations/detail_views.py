@@ -209,9 +209,15 @@ def detail(request, pk):
             "hotel": True,
             "inferred": False,
         } for hotel in hotel_options if hotel.latitude is not None and hotel.longitude is not None)
+    purchases_enabled = "purchases" in settings.APP_MODULES
+    receipts = vacation.receipts.filter(owner=request.user).only(
+        "merchant", "receipt_number", "purchase_date", "total",
+    ).order_by(F("purchase_date").desc(nulls_last=True), "-pk") if purchases_enabled else []
     return render(request, "vacations/detail.html", {
         "vacation": vacation,
         "stays": stays,
+        "purchases_enabled": purchases_enabled,
+        "receipts": receipts,
         "base": base,
         "hotel_options": hotel_options,
         "hotel_error": hotel_error,
