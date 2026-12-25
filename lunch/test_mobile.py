@@ -317,7 +317,7 @@ class MobileLunchTests(TestCase):
                 kind=kind, light_idle=None, plugged=None, battery=None,
                 activity_elapsed_ms=120_000 if kind in PowerEvent.ACTIVITY_KINDS else None,
             )
-            for kind in PowerEvent.Kind.values
+            for kind in PowerEvent.Kind.values if kind != PowerEvent.Kind.ACTIVITY_SAMPLE
         ]
         events.extend(self._power_event() for _ in range(100 - len(events)))
         response = self._post("diagnostics", {"events": events}, token)
@@ -355,6 +355,50 @@ class MobileLunchTests(TestCase):
             list(PowerEvent.objects.order_by("activity_elapsed_ms").values_list("activity_elapsed_ms", flat=True)),
             [0, 125_000],
         )
+
+    def test_activity_samples_accept_full_batch_with_all_scores_and_deduplicate_replay(self):
+        token = self._pair()
+        scores = dict.fromkeys(("vehicle", "bike", "foot", "still", "unknown", "tilt", "walk", "run"), 100)
+        events = [
+            self._power_event(
+                kind="activity_sample", activity_elapsed_ms=2**63 - 2, elapsed_ms=2**63 - 1,
+                confidences=scores, app_version="255.255.255",
+            )
+            for _ in range(100)
+        ]
+        for _ in range(2):
+            response = self._post("diagnostics", {"events": events}, token)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertEqual(PowerEvent.objects.count(), 100)
+        row = PowerEvent.objects.get(event_id=events[0]["id"])
+        self.assertEqual(row.activity_elapsed_ms, 2**63 - 2)
+        self.assertEqual(row.confidences, scores)
+
+    def test_activity_samples_validate_scores_and_timestamp_atomically(self):
+        token = self._pair()
+        base = {"kind": "activity_sample", "activity_elapsed_ms": 120_000}
+        invalid_scores = (None, {}, [], "walk", {"unknown_type": 1}, {"walk": -1},
+                          {"walk": 101}, {"walk": True}, {"walk": 5.2}, {"walk": "8"})
+        valid = self._power_event(**base, confidences={"walk": 82, "still": 0})
+        invalid_events = [self._power_event(**base)]
+        invalid_events.extend(self._power_event(**base, confidences=scores) for scores in invalid_scores)
+        invalid_events.extend(
+            self._power_event(kind="activity_sample", confidences={"walk": 82}, **timing)
+            for timing in ({}, {"activity_elapsed_ms": None}, {"activity_elapsed_ms": 125_001},
+                           {"activity_elapsed_ms": 0, "elapsed_ms": 2**63 - 1})
+        )
+        invalid_events.append(self._power_event(kind="walk_enter", activity_elapsed_ms=120_000,
+                                                confidences={"walk": 82}))
+        invalid_events.append(self._power_event(kind="screen_off", confidences=None))
+        for event in invalid_events:
+            with self.subTest(event=event):
+                self.assertEqual(self._post("diagnostics", {"events": [valid, event]}, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+        response = self._post("diagnostics", {"events": [valid, self._power_event()]}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(PowerEvent.objects.get(kind="activity_sample").confidences, {"walk": 82, "still": 0})
+        self.assertIsNone(PowerEvent.objects.get(kind="screen_off").confidences)
 
     def test_measurement_accepts_activity_trigger_during_deep_doze(self):
         token = self._pair()

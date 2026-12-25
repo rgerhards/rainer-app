@@ -41,6 +41,7 @@ DIARY_JSON_BYTES = 64_000
 MEASUREMENT_JSON_BYTES = 64_000
 REST_JSON_BYTES = 160_000
 DIAGNOSTICS_JSON_BYTES = 64_000
+ACTIVITY_SAMPLE_SCORES = frozenset({"vehicle", "bike", "foot", "still", "unknown", "tilt", "walk", "run"})
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
 
@@ -459,9 +460,10 @@ def _power_events(request, account_id):
     flags = {"deep_idle", "interactive", "locked", "power_save", "home_test"}
     optional_flags = {"light_idle", "plugged"}
     keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
+    allowed = keys | {"activity_elapsed_ms", "app_version", "confidences"}
     by_id = {}
     for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
-        if not isinstance(event, dict) or not keys <= event.keys() <= keys | {"activity_elapsed_ms", "app_version"}:
+        if not isinstance(event, dict) or not keys <= event.keys() <= allowed:
             raise ValueError
         if any(type(event[key]) is not bool for key in flags):
             raise ValueError
@@ -473,11 +475,19 @@ def _power_events(request, account_id):
         recorded_at = _recorded_at(event["time"])
         elapsed_ms = _bounded_int(event["elapsed_ms"], 0, 2**63 - 1)
         activity_elapsed_ms = event.get("activity_elapsed_ms")
-        if kind in PowerEvent.ACTIVITY_KINDS:
+        if kind == PowerEvent.Kind.ACTIVITY_SAMPLE or kind in PowerEvent.ACTIVITY_KINDS:
             activity_elapsed_ms = _bounded_int(activity_elapsed_ms, 0, elapsed_ms)
             # Ensure the reconstructed wall-clock time is representable.
             _recorded_at(event["time"] - (elapsed_ms - activity_elapsed_ms))
         elif activity_elapsed_ms is not None:
+            raise ValueError
+        confidences = None
+        if kind == PowerEvent.Kind.ACTIVITY_SAMPLE:
+            scores = event.get("confidences")
+            if not isinstance(scores, dict) or not scores or not scores.keys() <= ACTIVITY_SAMPLE_SCORES:
+                raise ValueError
+            confidences = {key: _bounded_int(score, 0, 100) for key, score in scores.items()}
+        elif "confidences" in event:
             raise ValueError
         event_id = _uuid(event["id"])
         battery = event["battery"]
@@ -490,6 +500,7 @@ def _power_events(request, account_id):
             kind=kind,
             elapsed_ms=elapsed_ms,
             activity_elapsed_ms=activity_elapsed_ms,
+            confidences=confidences,
             battery=_bounded_int(battery, 0, 100) if battery is not None else None,
             **{key: event[key] for key in flags | optional_flags},
         ))

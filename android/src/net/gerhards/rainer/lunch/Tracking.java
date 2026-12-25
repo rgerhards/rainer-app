@@ -418,6 +418,7 @@ public final class Tracking extends Service {
             }
             WifiStay.watch(this);
             activitySettingsChanged(this);
+            ActivitySamples.refresh(this);
         }
         schedule(this, false);
         tick();
@@ -716,6 +717,7 @@ public final class Tracking extends Service {
             rest.close();
             rest = null;
         }
+        ActivitySamples.stop(this);
         ActivityTransitions.stop(this);
         diagnostics.stop();
         diagnostics = null;

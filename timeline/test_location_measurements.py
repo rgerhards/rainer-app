@@ -171,6 +171,22 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "Übergang ca.", count=2)
         self.assertContains(response, "Android-Aktivität erkannt")
 
+    def test_activity_samples_show_estimated_time_delay_and_sorted_confidences(self):
+        self.power_event(
+            START + timedelta(seconds=3), "activity_sample", activity_elapsed_ms=55_500,
+            confidences={"still": 0, "walk": 82, "vehicle": 10}, deep_idle=True, app_version="0.6.4",
+        )
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Aktivitätseinschätzung")
+        self.assertContains(response, "Erkennung ca.")
+        self.assertContains(response, 'datetime="2026-03-28T23:59:58.500000+01:00"')
+        self.assertContains(response, "Empfangsverzögerung 4,500 s")
+        self.assertContains(response, "Doze tief an")
+        self.assertContains(response, "APK 0.6.4")
+        rendered = response.content.decode()
+        self.assertLess(rendered.index("Gehen 82 von 100"), rendered.index("Im Fahrzeug 10 von 100"))
+        self.assertLess(rendered.index("Im Fahrzeug 10 von 100"), rendered.index("Stillstand 0 von 100"))
+
     def test_movement_diagnostics_show_reason_and_service_restart(self):
         self.power_event(START, "activity_deep", deep_idle=True)
         self.power_event(START + timedelta(seconds=1), "service_recovered")

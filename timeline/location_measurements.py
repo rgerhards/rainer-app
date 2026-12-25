@@ -69,6 +69,17 @@ POWER_EVENT_LABELS = {
     "activity_off": "Bewegungsmessung in den Einstellungen ausgeschaltet",
     "activity_blocked": "Android konnte den Aufzeichnungsdienst nicht starten",
     "service_recovered": "Aufzeichnungsdienst wieder gestartet",
+    "activity_sample": "Aktivitätseinschätzung",
+}
+ACTIVITY_SCORE_LABELS = {
+    "vehicle": "Im Fahrzeug",
+    "bike": "Radfahren",
+    "foot": "Zu Fuß",
+    "still": "Stillstand",
+    "unknown": "Unbekannt",
+    "tilt": "Gerät gekippt",
+    "walk": "Gehen",
+    "run": "Laufen",
 }
 
 
@@ -97,6 +108,9 @@ def day_measurements(owner, day, page_number):
             delay_ms = event.elapsed_ms - event.activity_elapsed_ms
             event.activity_at = event.recorded_at - timedelta(milliseconds=delay_ms)
             event.activity_delay_s = Decimal(delay_ms) / 1000
+        if event.kind == "activity_sample" and event.confidences:
+            scores = [(ACTIVITY_SCORE_LABELS[key], value) for key, value in event.confidences.items()]
+            event.activity_scores = sorted(scores, key=lambda score: (-score[1], score[0]))
 
     periodic = Q(mode="periodic")
     live = Q(mode="live")

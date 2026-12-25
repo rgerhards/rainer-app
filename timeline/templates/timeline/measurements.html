@@ -11,8 +11,15 @@
             {% if event.app_version %}<span>· APK {{ event.app_version }}</span>{% endif %}
             {% if event.activity_elapsed_ms is not None %}
               <div class="timeline-power-states">
-                <span>Übergang ca. <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>
+                <span>{% if event.kind == "activity_sample" %}Erkennung ca.{% else %}Übergang ca.{% endif %} <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>
                 <span>Empfangsverzögerung {{ event.activity_delay_s|floatformat:"-3" }} s</span>
+              </div>
+            {% endif %}
+            {% if event.activity_scores %}
+              <div class="timeline-power-states">
+                {% for label, score in event.activity_scores %}
+                  <span>{{ label }} {{ score }} von 100</span>
+                {% endfor %}
               </div>
             {% endif %}
             <div class="timeline-power-states">

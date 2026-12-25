@@ -16,6 +16,14 @@ Unter „Messungen“ sind beide Optionen zunächst ausgeschaltet. „Aktivität
 
 „Bei Bewegungsbeginn Standort messen“ kann eine Sensorpause beenden und eine Messung vorziehen. Der Bewegungsbeginn darf höchstens zwei Minuten zurückliegen. Seit dem letzten Messstart muss mindestens eine Minute vergangen sein. Laufende Messungen und WLAN-Pausen haben Vorrang. Stillstand allein pausiert keine Messung. Ohne Aktivitätsmeldungen läuft der bisherige Zeitplan weiter. Vor der Nutzung den Server einschließlich Migration 0018 aktualisieren.
 
+## Passive Aktivitätsdiagnose ab 0.6.4
+
+Unter „Standort & Akku → Messungen“ lässt sich „Aktivität passiv protokollieren“ unabhängig von den Aktivitätswechseln einschalten. Die Option ist zunächst aus. Sie benötigt die Berechtigung für körperliche Aktivität und gilt nur während einer laufenden Aufzeichnung. Der Status zeigt, ob die Anmeldung gelungen ist und wann die letzte Stichprobe eingetroffen ist.
+
+Die App nutzt den [passiven Modus der Google Play-Dienste](https://developers.google.com/android/reference/com/google/android/gms/location/ActivityRecognitionClient) mit `Long.MAX_VALUE`. Eine aktive Anforderung im 150-Sekunden-Takt könnte das Gerät wecken. Deshalb gelten 150 Sekunden nur als Mindestabstand zwischen den Erkennungszeiten gespeicherter Stichproben. Ohne weitere Anfragen auf dem Gerät können Stichproben ganz ausbleiben. Dadurch lässt sich kein verlässlicher Takt einer aktiven Abfrage ableiten.
+
+Die Stichprobe löst keine Ortung aus und beeinflusst den Messtakt und die Doze-Regeln der Version 0.6.3 nicht. Sie wird über das vorhandene Diagnoseprotokoll synchronisiert. „Messdauer & Akku → Android-Diagnoseprotokoll“ zeigt gemeldete Aktivitäten mit Konfidenzwerten von 0 bis 100, geschätzter Erkennungszeit und Empfangsverzögerung. Die Werte müssen sich nicht zu 100 addieren. Die Gerätezustände beziehen sich auf den Empfang. Vor dem Einsatz den Server einschließlich Migration 0021 aktualisieren.
+
 ## Android Doze
 
 Ab Version 0.5.3 unterscheidet die App die von Android gemeldeten Doze-Stufen. Bei Light Doze (ab Android 13 separat erkennbar) laufen die normalen Messversuche weiter. Der Wechsel dorthin beendet eine laufende Ortung nicht. Light Doze allein ist kein Stillstand und erzeugt keine Lücke in der Karte. Bestätigte WLAN- und Sensorpausen gelten weiter.

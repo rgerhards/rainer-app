@@ -26,7 +26,8 @@ public final class DiaryActivity extends Activity {
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
     private CheckBox activityLog, activityFix, deepFix;
-    private TextView activityStatus;
+    private CheckBox samples;
+    private TextView activityStatus, sampleStatus;
     private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
@@ -174,6 +175,18 @@ public final class DiaryActivity extends Activity {
             "Ein Versuch bei neu erkanntem Bewegungsbeginn. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
         activityStatus = label("",14);
         label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. WLAN-Pausen haben Vorrang.",14);
+        samples=new CheckBox(this);
+        samples.setText("Aktivität passiv protokollieren");
+        samples.setTextColor(INK);
+        samples.setMinHeight(dp(48));
+        samples.setOnClickListener(v -> {
+            if (samples.isChecked() && !ActivityTransitions.allowed(this)) {
+                requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION},64);
+            } else setSamples(samples.isChecked());
+        });
+        body.addView(samples);
+        sampleStatus=label("",14);
+        label("Nur zur Diagnose während der Aufzeichnung. Speichert vorhandene Einschätzungen der Google Play-Dienste mit Konfidenzwerten höchstens alle 2,5 Minuten. Meldungen können ausbleiben. Keine zusätzlichen Standortmessungen oder Wecker.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
         CheckBox rest = new CheckBox(this);
@@ -460,6 +473,12 @@ public final class DiaryActivity extends Activity {
         body.addView(group);
     }
 
+    private void setSamples(boolean enabled) {
+        prefs.edit().putBoolean(ActivitySamples.ENABLED,enabled).apply();
+        ActivitySamples.refresh(this);
+        refresh();
+    }
+
     private void setActivityLog(boolean enabled) {
         SharedPreferences.Editor edit = prefs.edit().putBoolean(ActivityTransitions.ENABLED,enabled);
         if (!enabled) edit.remove(ActivityTransitions.MEASURE).remove(ActivityTransitions.DEEP);
@@ -471,6 +490,7 @@ public final class DiaryActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
+        ActivitySamples.refresh(this);
         if (prefs.getBoolean("window",false)) Tracking.schedule(this);
         update.run();
     }
@@ -482,6 +502,12 @@ public final class DiaryActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == 64) {
+            boolean allowed=ActivityTransitions.allowed(this);
+            setSamples(allowed);
+            if (!allowed) toast("Die passive Diagnose benötigt die Berechtigung für körperliche Aktivität.");
+            return;
+        }
         if (code == 61) {
             boolean allowed = ActivityTransitions.allowed(this);
             setActivityLog(allowed);
@@ -541,6 +567,8 @@ public final class DiaryActivity extends Activity {
         deepFix.setEnabled(Build.VERSION.SDK_INT >= 31 && activityFix.isChecked());
         deepFix.setChecked(deepFix.isEnabled() && prefs.getBoolean(ActivityTransitions.DEEP,false));
         activityStatus.setText(ActivityTransitions.status(this));
+        samples.setChecked(prefs.getBoolean(ActivitySamples.ENABLED,false) && ActivityTransitions.allowed(this));
+        sampleStatus.setText(ActivitySamples.status(this));
         long end = Tracking.until(this);
         recording.setText(recordingStatus(this));
         Store store = new Store(this);

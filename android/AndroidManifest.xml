@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.gerhards.rainer.lunch"
-    android:versionCode="16"
-    android:versionName="0.6.3">
+    android:versionCode="17"
+    android:versionName="0.6.4">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -40,6 +40,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".ActivityTransitions" android:exported="false" />
+        <receiver android:name=".ActivitySamples" android:exported="false" />
         <meta-data android:name="com.google.android.gms.version" android:value="@integer/google_play_services_version" />
         <activity android:name="com.google.android.gms.common.api.GoogleApiActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" />

@@ -336,6 +336,7 @@ class PowerEvent(models.Model):
         ACTIVITY_OFF = "activity_off"
         ACTIVITY_BLOCKED = "activity_blocked"
         SERVICE_RECOVERED = "service_recovered"
+        ACTIVITY_SAMPLE = "activity_sample"
 
     ACTIVITY_KINDS = frozenset({
         Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,
@@ -350,6 +351,7 @@ class PowerEvent(models.Model):
     kind = models.CharField(max_length=18, choices=Kind.choices)
     elapsed_ms = models.PositiveBigIntegerField()
     activity_elapsed_ms = models.PositiveBigIntegerField(null=True, blank=True)
+    confidences = models.JSONField(null=True, blank=True)
     light_idle = models.BooleanField(null=True, blank=True)
     deep_idle = models.BooleanField()
     interactive = models.BooleanField()
