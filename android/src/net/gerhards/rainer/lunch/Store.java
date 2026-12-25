@@ -767,7 +767,10 @@ final class Store {
                 try (OutputStream out=http.getOutputStream()) {
                     out.write(jpeg);
                 }
-            } else if (body!=null) {
+            } else if (body!=null || "wlan-orte".equals(endpoint)) {
+                // WLAN reads are POST {} even when no local changes need uploading.
+                if (body==null) body=new JSONObject();
+                http.setRequestMethod("POST");
                 http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","application/json");
                 try (OutputStream out=http.getOutputStream()) {
