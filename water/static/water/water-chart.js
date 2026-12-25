@@ -124,7 +124,9 @@
 
       const measured = days.filter(day => day.temperature !== null);
       const meterAxis = readings.length ? scale(readings.map(reading => reading.value), false, 0.01) : null;
-      const labels = meterAxis ? [meterAxis.low, meterAxis.high, meterAxis.low + meterAxis.step] : [];
+      // Einzelne Tage erreichen die höchsten Werte, auch wenn das Diagramm Mittel zeigt.
+      const useAxis = scale([...days.map(day => day.litres ?? 0), 1], true, 1);
+      const labels = [useAxis, meterAxis].filter(Boolean).flatMap(axis => [axis.low, axis.high, axis.low + axis.step]);
       const left = Math.max(38, ...labels.map(value => context.measureText(meter.format(value)).width + 10));
       const right = width - 6;
       const grouped = group(right - left);
