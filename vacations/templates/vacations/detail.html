@@ -75,6 +75,24 @@
     </a>
   </section>
   {% if purchases_enabled %}
+    {% if restaurant_visits %}
+      <section class="card import-card vacation-detail-section" id="restaurantbesuche" aria-labelledby="visits-heading">
+        <h2 id="visits-heading">Restaurantbesuche ohne Rechnung</h2>
+        <ul class="vacation-entries">
+          {% for visit in restaurant_visits %}
+            <li>
+              <a class="vacation-entry" href="{% url 'purchases:restaurant_edit' visit.restaurant_id %}#visit-{{ visit.pk }}">
+                <span>
+                  <strong>{{ visit.restaurant.name }}</strong>
+                  <small>{{ visit.day|date:"d.m.Y" }}{% if visit.start_time %} · ab {{ visit.start_time|time:"H:i" }}{% endif %}{% if visit.end_time %} bis {{ visit.end_time|time:"H:i" }}{% endif %}</small>
+                  {% if visit.note %}<small>{{ visit.note|truncatechars:120 }}</small>{% endif %}
+                </span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
     <section class="card import-card vacation-detail-section" id="einkaeufe" aria-labelledby="vacation-purchases-heading">
       <h2 id="vacation-purchases-heading">Einkäufe</h2>
       {% if receipts %}

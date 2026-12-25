@@ -15,6 +15,12 @@ urlpatterns = [
     path("restaurants/neu/", restaurant_views.restaurant_create, name="restaurant_create"),
     path("restaurants/<int:pk>/", restaurant_views.restaurant_edit, name="restaurant_edit"),
     path("restaurants/<int:pk>/loeschen/", restaurant_views.restaurant_delete, name="restaurant_delete"),
+    path("restaurants/<int:pk>/besuche/neu/", restaurant_views.restaurant_visit, name="restaurant_visit_create"),
+    path("restaurants/<int:pk>/besuche/<int:visit_pk>/", restaurant_views.restaurant_visit, name="restaurant_visit_edit"),
+    path(
+        "restaurants/<int:pk>/besuche/<int:visit_pk>/loeschen/",
+        restaurant_views.restaurant_visit_delete, name="restaurant_visit_delete",
+    ),
     path("positionen/<int:pk>/produkt/", views.map_product, name="map_product"),
     path("produktpreise/", price_index.index, name="prices"),
     path("produkte/<int:pk>/", views.product, name="product"),

@@ -20,6 +20,30 @@ class Restaurant(models.Model):
         return f"{self.name} · {self.address}" if self.address else self.name
 
 
+class RestaurantVisit(models.Model):
+    """Confirmed visits without a receipt. No impact on spending totals."""
+
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name="visits")
+    vacation = models.ForeignKey(
+        "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="restaurant_visits",
+    )
+    day = models.DateField()
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    note = models.TextField(blank=True)
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rating_comment = models.TextField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-day", "-start_time", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(rating__range=(1, 5)), name="visit_rating_stars"),
+            models.CheckConstraint(
+                condition=models.Q(end_time__gt=models.F("start_time")), name="visit_end_after_start",
+            ),
+        ]
+
+
 class Receipt(models.Model):
     class Status(models.TextChoices):
         CONFIRMED = "confirmed", "Bestätigt"
