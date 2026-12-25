@@ -13,7 +13,10 @@ Erst `--apply` speichert Stammdaten und ordnet passende Bestandsablesungen zu.
 Bei weiteren Geräten die Zeiträume vorab abstimmen. Abweichende bestehende
 Stammdaten werden nicht überschrieben.
 
-„Verbrauchsspitzen kappen“ begrenzt nur die Grafik auf das Doppelte des
+„Verbrauchsspitzen kappen“ ist standardmäßig eingeschaltet. Der Browser
+merkt sich die Auswahl je Konto über Zeitraumwechsel und Neustarts hinweg.
+Bei gesperrtem Browserspeicher gilt die Auswahl nur für die aktuelle Seite.
+Die Kappung begrenzt nur die Grafik auf das Doppelte des
 unteren Medians positiver Balken, auf volle Liter aufgerundet. Ein Dreieck
 kennzeichnet gekappte Balken. Die Detailanzeige behält den vollen Wert.
 

@@ -260,7 +260,29 @@
         select(target);
       }
     });
-    cap.addEventListener("change", redraw);
+    const capKey = `water.cap.${cap.dataset.account}`;
+    function restoreCap() {
+      try {
+        cap.checked = localStorage.getItem(capKey) !== "off";
+      } catch {
+        // Without browser storage the checkbox still works on this page.
+      }
+    }
+    restoreCap();
+    cap.addEventListener("change", () => {
+      try {
+        localStorage.setItem(capKey, cap.checked ? "on" : "off");
+      } catch {
+        // Storage can be disabled or full.
+      }
+      redraw();
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        restoreCap();
+        redraw();
+      }
+    });
     chart.hidden = false;
     new ResizeObserver(redraw).observe(canvas);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);

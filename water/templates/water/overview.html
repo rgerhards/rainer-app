@@ -47,7 +47,7 @@
 
 <figure id="water-chart" class="card water-chart" hidden>
   <figcaption class="card-heading"><h2>Verlauf {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }}</h2></figcaption>
-  <label class="checkbox"><input type="checkbox" id="water-cap" autocomplete="off" aria-describedby="water-limit"> Verbrauchsspitzen kappen</label>
+  <label class="checkbox"><input type="checkbox" id="water-cap" checked autocomplete="off" data-account="{{ request.user.pk|unlocalize }}" aria-describedby="water-limit"> Verbrauchsspitzen kappen</label>
   <p id="water-limit" role="status"></p>
   <canvas tabindex="0" role="img" aria-label="Tagesverbrauch als Balken, darunter der Zählerstand als Linie. Mit den Pfeiltasten von Tag zu Tag."></canvas>
   <p class="water-reading" id="water-reading" role="status"></p>
