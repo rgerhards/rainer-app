@@ -1,6 +1,6 @@
 # Wasserverbrauch
 
-Ablesungen des Wasserzählers je Konto, Tagesverbrauch und Tagesmitteltemperatur.
+Ablesungen des Wasserzählers je Konto und Tagesverbrauch.
 Ersetzt die Tabelle `rainerdb.wasser` und die Auswertung `tools/wasser.php`.
 
 ## Rechenweg
@@ -34,25 +34,6 @@ docker compose run --rm -T app python manage.py import_water BENUTZER - --apply 
 
 Vor der Umstellung einen frischen Dump ziehen und die Zeilenzahl mit
 `SELECT COUNT(*) FROM wasser` vergleichen.
-
-## Temperaturen
-
-`sync_daily_temperatures` holt Tagesmittel aus der öffentlichen Wetter-API, zuerst
-ab der ersten Ablesung (oder `--from JJJJ-MM-TT`), danach ab dem letzten gespeicherten
-Tag mit sieben Tagen Überlappung. Nach dem Import älterer Ablesungen lädt der
-nächste Lauf auch die Temperaturen davor. Der laufende Tag fehlt, bis er abgeschlossen ist.
-
-Für den täglichen Abruf die beiden `deploy/rainerapp-temperatures.*` nach
-`/etc/systemd/system/` installieren, dann `systemctl daemon-reload` und
-`systemctl enable --now rainerapp-temperatures.timer`. Vor einem Rollback auf
-Versionen ohne dieses Modul den Timer mit
-`systemctl disable --now rainerapp-temperatures.timer` anhalten.
-
-Ersatzweise liest `import_daily_temperatures` einen Dump von `wetter.std_daily`:
-
-```sh
-docker compose run --rm -T app python manage.py import_daily_temperatures - --apply < /privater/pfad/std_daily.sql
-```
 
 ## Aktivierung
 

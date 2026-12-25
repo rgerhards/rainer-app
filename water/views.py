@@ -11,13 +11,13 @@ from django.utils.formats import date_format
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import PeriodForm, ReadingForm, format_value
-from .models import DailyTemperature, Reading
+from .models import Reading
 from .stats import daily_use, default_period
 
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
 
 
-def _chart_data(days, use, temperatures, points, start, end):
+def _chart_data(days, use, points, start, end):
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
@@ -26,7 +26,6 @@ def _chart_data(days, use, temperatures, points, start, end):
                 "date": day.isoformat(),
                 "litres": round(float(use[day].litres), 1) if day in use else None,
                 "averaged": day in use and use[day].averaged,
-                "temperature": float(temperatures[day]) if day in temperatures else None,
             }
             for day in days
         ],
@@ -62,7 +61,6 @@ def overview(request):
 
     use = daily_use(points)
     days = [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
-    temperatures = dict(DailyTemperature.objects.filter(date__range=(start, end)).values_list("date", "mean"))
     shown = [(timezone.localtime(at), value) for at, value in points if start <= timezone.localdate(at) <= end]
     known = [(day, use[day].litres) for day in days if day in use]
     total = sum(litres for _, litres in known)
@@ -87,8 +85,7 @@ def overview(request):
         "average": total / len(known) if known else None,
         "total": total / 1000,
         "peak": max(known, key=lambda item: item[1]) if known else None,
-        "has_temperatures": bool(temperatures),
-        "chart": _chart_data(days, use, temperatures, shown, start, end),
+        "chart": _chart_data(days, use, shown, start, end),
         "page": page,
         "selection": urlencode(selection),
     })

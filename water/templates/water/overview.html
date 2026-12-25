@@ -44,9 +44,8 @@
 
 <figure id="water-chart" class="card water-chart" hidden>
   <figcaption class="card-heading"><h2>Verlauf {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }}</h2></figcaption>
-  <canvas tabindex="0" role="img" aria-label="Tagesverbrauch als Balken, darunter Tagesmitteltemperatur und Zählerstand als Linien. Mit den Pfeiltasten von Tag zu Tag."></canvas>
+  <canvas tabindex="0" role="img" aria-label="Tagesverbrauch als Balken, darunter der Zählerstand als Linie. Mit den Pfeiltasten von Tag zu Tag."></canvas>
   <p class="water-reading" id="water-reading" role="status"></p>
-  {% if not has_temperatures %}<p class="water-hint">Für diesen Zeitraum sind keine Temperaturen gespeichert.</p>{% endif %}
 </figure>
 <noscript><p>Für das Diagramm ist JavaScript erforderlich. Die Ablesungen stehen in der Tabelle.</p></noscript>
 {{ chart|json_script:"water-chart-data" }}

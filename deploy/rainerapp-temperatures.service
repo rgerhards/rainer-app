@@ -1,9 +1,0 @@
-[Unit]
-Description=Rainer-App Tagesmitteltemperaturen
-After=docker.service network-online.target
-Requires=docker.service
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/flock --shared -w 900 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker exec rainerapp-app-1 python manage.py sync_daily_temperatures
-TimeoutStartSec=20min

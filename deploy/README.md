@@ -64,7 +64,7 @@ und [Releaseablauf](RELEASE.md) beachten.
 
 ### Wasserverbrauch aktivieren
 
-Import der bisherigen Ablesungen, Temperaturabruf und Aktivierung stehen in der
+Import der bisherigen Ablesungen und Aktivierung stehen in der
 [Modulbeschreibung](../water/README.md).
 
 ### Outdooractive-Tracks importieren

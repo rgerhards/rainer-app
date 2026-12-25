@@ -1,9 +1,0 @@
-[Unit]
-Description=Rainer-App täglicher Temperaturabruf
-
-[Timer]
-OnCalendar=*-*-* 04:15:00 Europe/Berlin
-Persistent=true
-
-[Install]
-WantedBy=timers.target

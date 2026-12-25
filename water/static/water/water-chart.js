@@ -17,7 +17,6 @@
     const output = document.getElementById("water-reading");
     const format = digits => new Intl.NumberFormat("de-DE", {maximumFractionDigits: digits});
     const whole = format(0);
-    const tenth = format(1);
     const meter = format(3);
     const dateFormat = options => new Intl.DateTimeFormat("de-DE", {...options, timeZone: "UTC"});
     const shortDate = dateFormat({day: "2-digit", month: "2-digit"});
@@ -30,8 +29,8 @@
 
     const tone = name => getComputedStyle(chart).getPropertyValue(name).trim();
 
-    function mean(entries, key) {
-      const values = entries.map(entry => entry[key]).filter(value => value !== null);
+    function mean(entries) {
+      const values = entries.map(entry => entry.litres).filter(value => value !== null);
       return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     }
 
@@ -44,8 +43,7 @@
         result.push({
           at: part[0].at,
           end: part[part.length - 1].at + DAY,
-          litres: mean(part, "litres"),
-          temperature: mean(part, "temperature"),
+          litres: mean(part),
           averaged: size === 1 && part[0].averaged,
         });
       }
@@ -87,29 +85,25 @@
       return y;
     }
 
-    function line(points, color, y, breaks) {
+    function line(points, color, y) {
       context.strokeStyle = color;
       context.lineWidth = 2;
       context.lineJoin = "round";
       context.beginPath();
       let previous = null;
       for (const point of points) {
-        if (point.value === null) {
-          previous = null;
-          continue;
-        }
-        if (previous === null || breaks(previous, point)) context.moveTo(plot.x(point.at), y(point.value));
+        if (previous === null || point.value < previous.value) context.moveTo(plot.x(point.at), y(point.value));
         else context.lineTo(plot.x(point.at), y(point.value));
         previous = point;
       }
       context.stroke();
-      if (points.length <= 60) points.filter(point => point.value !== null).forEach(point => dot(point, color, y, 2.5));
+      if (points.length <= 60) points.forEach(point => dot(point, color, y));
     }
 
-    function dot(point, color, y, radius) {
+    function dot(point, color, y) {
       context.fillStyle = color;
       context.beginPath();
-      context.arc(plot.x(point.at), y(point.value), radius, 0, Math.PI * 2);
+      context.arc(plot.x(point.at), y(point.value), 2.5, 0, Math.PI * 2);
       context.fill();
     }
 
@@ -122,7 +116,6 @@
       context.scale(ratio, ratio);
       context.font = "12px system-ui, sans-serif";
 
-      const measured = days.filter(day => day.temperature !== null);
       const meterAxis = readings.length ? scale(readings.map(reading => reading.value), false, 0.01) : null;
       // Einzelne Tage erreichen die höchsten Werte, auch wenn das Diagramm Mittel zeigt.
       const useAxis = scale([...days.map(day => day.litres ?? 0), 1], true, 1);
@@ -142,11 +135,7 @@
       const useColor = tone("--water-use");
       const title = grouped.size === 1 ? "Tagesverbrauch" : `Tagesverbrauch, Mittel je ${grouped.size} Tage`;
       const bottomEdge = height - 24;
-      // Ohne Temperaturen teilen sich Verbrauch und Zählerstand den Platz.
-      const sections = measured.length ? [0.46, 0.27, 0.27] : [0.6, 0, 0.4];
-      const heights = sections.map(share => share * bottomEdge);
-
-      const useBottom = heights[0] - 8;
+      const useBottom = bottomEdge * 0.6 - 8;
       const useY = panel(title, "Litern", useColor, 34, useBottom, scale(known.length ? known : [1], true, 1), left, right);
       context.fillStyle = useColor;
       for (const bin of bins) {
@@ -165,18 +154,10 @@
       }
       context.globalAlpha = 1;
 
-      const temperatures = bins.map(bin => ({at: (bin.at + bin.end) / 2, value: bin.temperature}));
-      let temperatureY = null;
-      if (measured.length) {
-        const color = tone("--water-temperature");
-        temperatureY = panel("Tagesmitteltemperatur", "°C", color, heights[0] + 34, heights[0] + heights[1] - 8,
-          scale(temperatures.map(point => point.value).filter(value => value !== null), false, 3), left, right);
-        line(temperatures, color, temperatureY, () => false);
-      }
       if (meterAxis) {
         const color = tone("--water-meter");
-        const meterY = panel("Zählerstand", "m³", color, heights[0] + heights[1] + 34, bottomEdge - 4, meterAxis, left, right);
-        line(readings, color, meterY, (before, after) => after.value < before.value);
+        const meterY = panel("Zählerstand", "m³", color, useBottom + 42, bottomEdge - 4, meterAxis, left, right);
+        line(readings, color, meterY);
       }
 
       const ticks = Math.min(days.length, Math.max(2, Math.floor((right - left) / 80)));
@@ -197,7 +178,6 @@
         context.moveTo(x, 34);
         context.lineTo(x, bottomEdge - 4);
         context.stroke();
-        if (temperatureY && temperatures[focus].value !== null) dot(temperatures[focus], tone("--water-temperature"), temperatureY, 4);
       }
     }
 
@@ -216,7 +196,6 @@
         const parts = [single ? fullDate.format(bin.at) : `${fullDate.format(bin.at)} – ${fullDate.format(bin.end - DAY)}`];
         parts.push(bin.litres === null ? "Verbrauch nicht berechenbar"
           : `${whole.format(bin.litres)} l${single ? "" : " pro Tag"}${bin.averaged ? " (Mittel über Tage ohne Ablesung)" : ""}`);
-        if (bin.temperature !== null) parts.push(`${tenth.format(bin.temperature)} °C`);
         const reading = readings.findLast(entry => entry.at < bin.end);
         if (reading) parts.push(`Zähler ${meter.format(reading.value)} m³`);
         const text = parts.join(" · ");
