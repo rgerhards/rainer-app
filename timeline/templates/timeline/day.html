@@ -4,7 +4,7 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'timeline/detail.css' %}">
 {% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
-{% if map_segments %}
+{% if map_segments or wifi_visits %}
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
@@ -50,9 +50,10 @@
   {% if rest_phases %}
     <p><a class="button secondary" href="#ruhephasen">{% if has_light_doze_phases %}{% if has_pause_phases %}Ruhephasen und Android Doze{% else %}Android Doze ansehen{% endif %}{% elif has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>
   {% endif %}
-  {% if map_segments %}
+  {% if map_segments or wifi_visits %}
     <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
       {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
+      {% if wifi_visits %}<li class="timeline-source-wifi">Bekannte WLAN-Orte</li>{% endif %}
     </ul>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
@@ -74,6 +75,7 @@
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
     <p id="timeline-map-status" role="status" hidden></p>
     {{ map_segments|json_script:"timeline-map-points" }}
+    {% if wifi_visits %}{{ wifi_visits|json_script:"timeline-wifi-visits" }}{% endif %}
     <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>
   {% else %}
     <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>

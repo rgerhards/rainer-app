@@ -1,6 +1,6 @@
 # Standorttagebuch auf Android
 
-Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Heimnetz prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „WLAN-Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Erweiterte Android-Diagnose ab 0.5.5
 
@@ -42,11 +42,13 @@ Beim Ende der Einschränkung prüft die App, ob eine Messung fällig ist oder de
 
 ## WLAN-Aufenthalte
 
-Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Position. Sie muss im Radius liegen und die gemeldete Unsicherheit darf höchstens 100 m und höchstens den Radius betragen. Bei mehreren passenden Orten zählt der nächstgelegene. Nur ein bestätigtes Heimnetz oder eine VPN-Verbindung ermöglicht die Synchronisation. Weitere Orte wie eine Ferienwohnung pausieren lediglich die Messungen.
+Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Position. Sie muss im Radius liegen und die gemeldete Unsicherheit darf höchstens 100 m und höchstens den Radius betragen. Bei mehreren möglichen Orten einschließlich der Positionsunsicherheit läuft die Messung weiter. Ein WLAN-Name allein genügt nie.
+
+Für mehrere Räume im Rathaus denselben Ort öffnen und „Bereich hinzufügen“ wählen. Für verschiedene Filialen mit gleichem WLAN jeweils einen eigenen Ort anlegen. „Standortmessung an diesem Ort pausieren“ ist auch für bisherige Orte standardmäßig aktiv. Den Schalter über einen bestehenden Bereich ändern. Er gilt für den gesamten Ort. Ausgeschaltet bleibt der normale Messbetrieb einschließlich der Stillstandserkennung aktiv und es entsteht keine WLAN-Ruhephase. Die Heimnetzfreigabe für den Abgleich bleibt unabhängig davon. Nur ein bestätigtes Heimnetz oder eine VPN-Verbindung ermöglicht die Synchronisation. Weitere Orte wie eine Ferienwohnung pausieren lediglich die Messungen.
 
 Bei bestätigter Ankunft wird der letzte Punkt mit dem Beginn des Aufenthalts verknüpft. Der Vordergrunddienst wartet ohne GPS-Abfragen auf Androids WLAN-Ereignisse. Beim Verbindungsverlust beginnt eine Messung mit 5 m Zielgenauigkeit und bis zu 80 Sekunden Laufzeit. Auch bei Zeitablauf bleibt die beste frische Position erhalten. Bei einem WLAN-Abbruch im Haus kann eine zusätzliche Messung entstehen. GPS live hebt die Pause auf.
 
-Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkudaten und Verweisen auf vorhandene Messpunkte übertragen. Die SSID und die eingerichteten Referenzkoordinaten bleiben lokal. Nach einem Prozessabbruch wird ein offener Aufenthalt als unterbrochen markiert. Jeder Aufzeichnungsstart prüft den Standort erneut.
+Abgeschlossene Aufenthalte werden mit Bezeichnung, Zeitgrenzen, Endgrund, Akkudaten und Verweisen auf vorhandene Messpunkte übertragen. Die SSID bleibt lokal. Ab Servermigration 0022 und APK 0.7.0 enthält der Besuch die Orts-ID und bei eindeutigem Bereich dessen hinterlegten Mittelpunkt, Radius und optionalen Namen. Die Zeitachse zeigt diese Referenzposition als POI. Bei mehreren möglichen Räumen desselben Orts erscheint nur der Ort in der Liste. Während der Pause verfolgt die App keine Raumwechsel. Nach einem Prozessabbruch wird ein offener Aufenthalt als unterbrochen markiert. Jeder Aufzeichnungsstart prüft den Standort erneut.
 
 ## Aufzeichnen
 

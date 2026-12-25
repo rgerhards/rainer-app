@@ -286,6 +286,11 @@ class LocationRest(models.Model):
     sensor = models.CharField(max_length=17, choices=Sensor.choices)
     reason = models.CharField(max_length=12, choices=Reason.choices)
     place = models.CharField(max_length=80, blank=True, default="")
+    poi_id = models.UUIDField(null=True, blank=True)
+    poi_lat = models.FloatField(null=True, blank=True)
+    poi_lon = models.FloatField(null=True, blank=True)
+    poi_radius = models.PositiveSmallIntegerField(null=True, blank=True)
+    poi_area = models.CharField(max_length=60, blank=True, default="")
     interval_s = models.PositiveIntegerField()
 
     class Meta:

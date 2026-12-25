@@ -527,6 +527,56 @@ class MobileLunchTests(TestCase):
         self.assertEqual((saved.sensor, saved.reason, saved.place), ("wifi", "disconnected", "Ferienwohnung"))
         self.assertEqual((saved.before_id, saved.after_id), (UUID(phase["before"]), UUID(phase["after"])))
 
+    def test_wifi_rest_preserves_poi_and_optional_area_per_account(self):
+        token = self._pair()
+        other_token = self._pair(self._sign_in(self.other))
+        poi_id = str(uuid4())
+        area = self._rest(
+            sensor="wifi", reason="disconnected", place="Rathaus", poi_id=poi_id,
+            poi_lat=49.75, poi_lon=9.75, poi_radius=25, poi_area=" Sitzungssaal ",
+        )
+        same_poi = self._rest(sensor="wifi", reason="disconnected", place="Rathaus", poi_id=poi_id)
+        legacy = self._rest(sensor="wifi", reason="disconnected", place="Ferienwohnung")
+        payload = {"rests": [area, same_poi, legacy]}
+        response = self._post("rests", payload, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"rest_ids": [phase["id"] for phase in payload["rests"]]})
+
+        replay = {"rests": [{**area, "poi_area": "Anderer Raum"}]}
+        self.assertEqual(self._post("rests", replay, token).status_code, 200)
+        self.assertEqual(self._post("rests", replay, other_token).status_code, 200)
+        saved = LocationRest.objects.get(account=self.owner, rest_id=area["id"])
+        self.assertEqual(saved.poi_id, UUID(poi_id))
+        self.assertEqual((saved.poi_lat, saved.poi_lon, saved.poi_radius, saved.poi_area),
+                         (49.75, 9.75, 25, "Sitzungssaal"))
+        self.assertEqual(LocationRest.objects.get(account=self.other, rest_id=area["id"]).poi_area,
+                         "Anderer Raum")
+        saved = LocationRest.objects.get(account=self.owner, rest_id=same_poi["id"])
+        self.assertEqual(saved.poi_id, UUID(poi_id))
+        self.assertEqual((saved.poi_lat, saved.poi_lon, saved.poi_radius, saved.poi_area),
+                         (None, None, None, ""))
+        self.assertIsNone(LocationRest.objects.get(account=self.owner, rest_id=legacy["id"]).poi_id)
+
+    def test_rest_rejects_invalid_poi_metadata_without_partial_writes(self):
+        token = self._pair()
+        wifi = self._rest(sensor="wifi", reason="disconnected", place="Rathaus", poi_id=str(uuid4()))
+        located = {**wifi, "poi_lat": 49.75, "poi_lon": 9.75, "poi_radius": 25}
+        invalid = [
+            self._rest(poi_id=wifi["poi_id"]),
+            {**wifi, "place": " "}, {**wifi, "poi_id": None}, {**wifi, "poi_id": False},
+            {**wifi, "poi_lat": 49.75}, {**wifi, "poi_area": "Saal"},
+            {**located, "poi_id": "invalid"}, {**located, "poi_lat": True},
+            {**located, "poi_lat": 91}, {**located, "poi_lon": -181}, {**located, "poi_lon": None},
+            {**located, "poi_radius": 24}, {**located, "poi_radius": 1001}, {**located, "poi_radius": 25.0},
+            {**located, "poi_area": "x" * 61}, {**located, "poi_area": "\x00"},
+            {**located, "poi_area": " "}, {**located, "ssid": "private"},
+            {key: value for key, value in located.items() if key != "poi_id"},
+        ]
+        for phase in invalid:
+            with self.subTest(phase=phase):
+                self.assertEqual(self._post("rests", {"rests": [wifi, phase]}, token).status_code, 400)
+        self.assertFalse(LocationRest.objects.exists())
+
     def test_rest_rejects_wifi_fields_for_motion_and_invalid_wifi_labels(self):
         token = self._pair()
         invalid = [

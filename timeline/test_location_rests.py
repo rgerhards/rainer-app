@@ -135,6 +135,40 @@ class LocationRestDayTests(TestCase):
         self.assertContains(response, 'id="ruhephasen"')
         self.assertContains(response, "Aufzeichnung beendet")
 
+    def test_wifi_pois_show_each_visit_without_needing_track_points(self):
+        poi_id = uuid4()
+        self.rest(
+            "2026-03-29T08:00:00+00:00", "2026-03-29T08:20:00+00:00", sensor="wifi",
+            place="Rathaus <West>", poi_id=poi_id, poi_lat=49, poi_lon=9, poi_radius=25,
+            poi_area="Saal <Nord>",
+        )
+        self.rest(
+            "2026-03-29T09:00:00+00:00", "2026-03-29T09:20:00+00:00", sensor="wifi",
+            place="Rathaus <West>", poi_id=poi_id,
+        )
+        self.rest(
+            "2026-03-29T10:00:00+00:00", "2026-03-29T10:20:00+00:00", sensor="wifi",
+            account=self.other, place="Anderes Rathaus", poi_id=poi_id, poi_lat=50, poi_lon=10,
+            poi_radius=25,
+        )
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual(response.context["map_segments"], [])
+        self.assertEqual(len(response.context["rest_phases"]), 2)
+        visit, = response.context["wifi_visits"]
+        self.assertEqual(visit["point"], [49, 9])
+        self.assertEqual(visit["area"], "Saal <Nord>")
+        self.assertContains(response, 'id="timeline-map"')
+        self.assertContains(response, 'id="timeline-wifi-visits"')
+        self.assertContains(response, "Rathaus &lt;West&gt;", count=2)
+        self.assertContains(response, "Saal &lt;Nord&gt;")
+        self.assertNotContains(response, "Anderes Rathaus")
+        self.assertNotContains(response, "<West>")
+
     def test_wifi_stay_has_a_map_link_to_the_departure_fix_and_no_interpolated_route(self):
         session = uuid4()
         point_model = apps.get_model("lunch", "LocationDiaryPoint")

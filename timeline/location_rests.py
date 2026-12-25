@@ -176,6 +176,11 @@ def day_rests(owner, day):
             "doze_label": DOZE_LABELS.get(rest.sensor),
             "light_doze": rest.sensor == LIGHT_DOZE_SENSOR,
             "place": rest.place,
+            "poi_area": rest.poi_area if wifi and rest.poi_id else "",
+            "poi_coordinates": (
+                [rest.poi_lat, rest.poi_lon]
+                if wifi and rest.poi_id and rest.poi_lat is not None and rest.poi_lon is not None else None
+            ),
             "starts_here": start == rest.started_at,
             "ends_here": end == rest.ended_at,
             "departure_time": timezone.localtime(departure[0]) if departure else None,

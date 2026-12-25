@@ -73,6 +73,11 @@ def overview(request):
     if not month_form.is_bound:
         month_form = TimelineMonth(initial={"jahr": day.year, "monat": day.month})
     rest_phases = day_rests(request.user, day)
+    wifi_visits = [
+        {"point": phase["poi_coordinates"], "name": phase["place"], "area": phase["poi_area"],
+         "start": phase["start"].strftime("%H:%M:%S %Z"), "end": phase["end"].strftime("%H:%M:%S %Z")}
+        for phase in rest_phases if phase["poi_coordinates"] is not None
+    ]
     return render(request, "timeline/day.html", {
         "day": day, "today": today, "day_form": day_form, "month_form": month_form,
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
@@ -80,6 +85,7 @@ def overview(request):
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
         "rest_phases": rest_phases,
+        "wifi_visits": wifi_visits,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
         "has_doze_phases": any(phase["doze"] for phase in rest_phases),
         "has_light_doze_phases": any(phase["light_doze"] for phase in rest_phases),

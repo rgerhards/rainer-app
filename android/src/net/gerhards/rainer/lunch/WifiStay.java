@@ -17,6 +17,8 @@ final class WifiStay {
     private static long connectedAt;
     private static volatile WifiPlaces.Place proof;
     private static boolean watching;
+    private static boolean exactArea;
+    static boolean exactArea() { return exactArea; }
 
     static boolean home(Context c,Network active) {
         WifiPlaces.Place place=proof;
@@ -56,14 +58,7 @@ final class WifiStay {
 
     static void changed(Context c) {
         watch(c);
-        WifiPlaces.Place active=proof;
-        if (active!=null) {
-            for (WifiPlaces.Place p:WifiPlaces.list(c)) {
-                if (p.id.equals(active.id) && p.name.equals(active.name) && p.ssid.equals(active.ssid)
-                        && p.lat==active.lat && p.lon==active.lon && p.radius==active.radius
-                        && p.home==active.home) return;
-            }
-        }
+        // A newly added circle can turn an earlier unique match into an overlap.
         refresh(true);
     }
 
@@ -73,6 +68,7 @@ final class WifiStay {
         if (!edited && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
         boolean leavingTest=testingHome();
         proof=null;
+        exactArea=false;
         network=next;
         ssid=name;
         connectedAt=SystemClock.elapsedRealtimeNanos();
@@ -86,17 +82,17 @@ final class WifiStay {
         if (network==null || ssid==null || fix==null || !fix.hasAccuracy()
                 || !(fix.getAccuracy()>0) || fix.getElapsedRealtimeNanos()<connectedAt
                 || !ssid.equals(SyncJob.wifi(app))) return null;
-        WifiPlaces.Place best=null;
+        List<WifiPlaces.Place> places=WifiPlaces.list(app);
+        WifiMatch match=new WifiMatch(ssid,fix.getAccuracy());
         float[] distance=new float[1];
-        float nearest=Float.POSITIVE_INFINITY;
-        for (WifiPlaces.Place p:WifiPlaces.list(app)) {
-            if (!ssid.equals(p.ssid) || !(fix.getAccuracy()<=Math.min(100,p.radius))) continue;
+        for (int i=0;i<places.size();i++) {
+            WifiPlaces.Place p=places.get(i);
+            if (!ssid.equals(p.ssid)) continue;
             Location.distanceBetween(fix.getLatitude(),fix.getLongitude(),p.lat,p.lon,distance);
-            if (distance[0]<=p.radius && distance[0]<nearest) {
-                best=p;
-                nearest=distance[0];
-            }
+            match.consider(i,p.ssid,p.poi,distance[0],p.radius);
         }
+        WifiPlaces.Place best=match.index()<0 ? null : places.get(match.index());
+        exactArea=match.exactArea();
         boolean arrived=best!=null && best.home && proof==null;
         proof=best;
         if (arrived && new Store(app).paired()) SyncJob.requestNow(app);
@@ -111,7 +107,7 @@ final class WifiStay {
             return;
         }
         if (Tracking.until(activity)>0) {
-            if (proof!=null) message(proof.name);
+            if (proof!=null) message(exactArea?proof.label():proof.name);
             else { Tracking.wifiChanged(false,true); message("Standortprüfung angefordert"); }
             return;
         }
@@ -127,7 +123,7 @@ final class WifiStay {
                 done=true;
                 main.removeCallbacks(this);
                 manager.removeUpdates(this);
-                message(proof!=null && proof.home?"Heimnetz bestätigt":"Heimnetz nicht bestätigt");
+                message(proof!=null?(exactArea?proof.label():proof.name):"WLAN-Ort nicht bestätigt");
             }
             @Override public void onProviderEnabled(String provider) {}
             @Override public void onProviderDisabled(String provider) {}
@@ -144,7 +140,7 @@ final class WifiStay {
         }
         if (registered) {
             main.postDelayed(listener,40000);
-            message("Heimnetz wird geprüft …");
+            message("WLAN-Ort wird geprüft …");
         } else message("Bitte genauen Standort erlauben und aktivieren.");
     }
 

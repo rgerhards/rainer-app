@@ -383,6 +383,42 @@ def _location_measurements(request, account_id):
     return by_id
 
 
+REST_POI_POSITION = {"poi_lat", "poi_lon", "poi_radius"}
+REST_POI_FIELDS = {"poi_id", "poi_area"} | REST_POI_POSITION
+
+
+def _rest_label(value, max_length):
+    if not isinstance(value, str) or len(value) > max_length:
+        raise ValueError
+    if any(ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF for char in value):
+        raise ValueError
+    return value.strip()
+
+
+def _rest_poi(phase, sensor, place):
+    fields = phase.keys() & REST_POI_FIELDS
+    if not fields:
+        return {}
+    if sensor != LocationRest.Sensor.WIFI or not place or "poi_id" not in fields:
+        raise ValueError
+    poi = {"poi_id": _uuid(phase["poi_id"])}
+    position = fields & REST_POI_POSITION
+    if position:
+        if position != REST_POI_POSITION:
+            raise ValueError
+        poi.update(
+            poi_lat=_bounded_number(phase["poi_lat"], -90, 90),
+            poi_lon=_bounded_number(phase["poi_lon"], -180, 180),
+            poi_radius=_bounded_int(phase["poi_radius"], 25, 1000),
+        )
+    if "poi_area" in fields:
+        area = _rest_label(phase["poi_area"], 60)
+        if not position or not area:
+            raise ValueError
+        poi["poi_area"] = area
+    return poi
+
+
 def _rest_phases(request, account_id):
     keys = {
         "id", "session", "start", "end", "before", "after", "battery_start", "battery_end",
@@ -406,7 +442,7 @@ def _rest_phases(request, account_id):
     }
     by_id = {}
     for phase in _location_batch(request, "rests", REST_JSON_BYTES):
-        if not isinstance(phase, dict) or phase.keys() - {"place", "app_version"} != keys:
+        if not isinstance(phase, dict) or phase.keys() - ({"place", "app_version"} | REST_POI_FIELDS) != keys:
             raise ValueError
         started_at = _recorded_at(phase["start"])
         ended_at = _recorded_at(phase["end"])
@@ -428,12 +464,7 @@ def _rest_phases(request, account_id):
             raise ValueError
         if sensor != sensor_type.WIFI and "place" in phase:
             raise ValueError
-        place = phase.get("place", "")
-        if not isinstance(place, str) or len(place) > 80:
-            raise ValueError
-        if any(ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF for char in place):
-            raise ValueError
-        place = place.strip()
+        place = _rest_label(phase.get("place", ""), 80)
         rest_id = _uuid(phase["id"])
         by_id.setdefault(rest_id, LocationRest(
             account_id=account_id,
@@ -452,6 +483,7 @@ def _rest_phases(request, account_id):
             reason=reason,
             place=place,
             interval_s=_bounded_int(phase["interval_s"], 1, 2**31 - 1),
+            **_rest_poi(phase, sensor, place),
         ))
     return by_id
 

@@ -4,13 +4,18 @@
   if (!container || !data || !window.L) return;
 
   const rawSegments = JSON.parse(data.textContent);
-  if (!rawSegments.length) return;
+  const wifiData = document.getElementById("timeline-wifi-visits");
+  const wifiVisits = wifiData ? JSON.parse(wifiData.textContent) : [];
+  if (!rawSegments.length && !wifiVisits.length) return;
 
-  const referenceLongitude = rawSegments[0][0][1];
+  const referenceLongitude = rawSegments[0]?.[0]?.[1] ?? wifiVisits[0].point[1];
+  function wrapLongitude(longitude, reference) {
+    return longitude + 360 * Math.round((reference - longitude) / 360);
+  }
   const segments = rawSegments.map((segment) => {
     let previousLongitude = referenceLongitude;
     return segment.map(([latitude, longitude]) => {
-      const wrapped = longitude + 360 * Math.round((previousLongitude - longitude) / 360);
+      const wrapped = wrapLongitude(longitude, previousLongitude);
       previousLongitude = wrapped;
       return [latitude, wrapped];
     });
@@ -18,6 +23,26 @@
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
   const bounds = L.latLngBounds(segments.flat());
+  const wifiMarkers = new Map();
+  for (const visit of wifiVisits) {
+    const [latitude, longitude] = visit.point;
+    const point = [latitude, wrapLongitude(longitude, referenceLongitude)];
+    const id = point.join(",");
+    if (!wifiMarkers.has(id)) wifiMarkers.set(id, {point, visits: []});
+    wifiMarkers.get(id).visits.push(visit);
+  }
+  for (const {point, visits} of wifiMarkers.values()) {
+    bounds.extend(point);
+    const popup = document.createElement("ul");
+    for (const {name, area, start, end} of visits) {
+      const row = document.createElement("li");
+      row.textContent = name + (area ? " · " + area : "") + " · " + start + " – " + end;
+      popup.append(row);
+    }
+    L.marker(point, {title: visits[0].name, alt: "WLAN-Ort · " + visits[0].name})
+      .bindPopup(popup)
+      .addTo(map);
+  }
   const editableGaps = [];
   const fitPoints = () => {
     const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
@@ -62,7 +87,7 @@
           if (start < section.from_index) lines.push(segment.slice(start, section.from_index + 1));
           let previousLongitude = segment[section.from_index][1];
           const shape = section.geometry.map(([latitude, longitude]) => {
-            const wrapped = longitude + 360 * Math.round((previousLongitude - longitude) / 360);
+            const wrapped = wrapLongitude(longitude, previousLongitude);
             previousLongitude = wrapped;
             return [latitude, wrapped];
           });

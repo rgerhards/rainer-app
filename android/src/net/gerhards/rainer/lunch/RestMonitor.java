@@ -41,10 +41,10 @@ final class RestMonitor {
     static String wifiLabel() { return current==null?"":current.wifi; }
 
     void arrive(WifiPlaces.Place place) {
-        if (liveScreen || started!=0) return;
+        if (!place.pause || liveScreen || started!=0) return;
         disarm();
-        startRest(place.name);
-        if (started!=0) wifi=place.name;
+        startRest(place);
+        if (started!=0) wifi=WifiStay.exactArea()?place.label():place.name;
     }
 
     boolean leave(boolean edited) {
@@ -320,14 +320,14 @@ final class RestMonitor {
         } catch (Exception failure) { failedWrite(context); }
     }
 
-    private void startRest(String place) {
+    private void startRest(WifiPlaces.Place place) {
         try {
             Store store=new Store(context);
             // A second quiet interval may start before another usable position arrives.
             JSONObject prior=store.restDraft();
             if (prior!=null && prior.has("end")) store.saveRest(prior,true);
             JSONObject row=newPhase(place==null?"stationary_motion":"wifi");
-            if (place!=null) row.put("place",place);
+            if (place!=null) place.describeVisit(row,WifiStay.exactArea());
             store.saveRest(row,false);
             draft=row;
             started=row.getLong("start");

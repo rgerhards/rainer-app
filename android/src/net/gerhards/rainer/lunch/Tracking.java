@@ -675,7 +675,7 @@ public final class Tracking extends Service {
             WifiPlaces.Place place=WifiStay.check(fix);
             if (testing!=WifiStay.testingHome()) rest.settingsChanged();
             if (WifiStay.testingHome()) return;
-            if (place!=null) rest.arrive(place);
+            if (place!=null && place.pause) rest.arrive(place);
             else rest.observe(fix);
         } else if (rest!=null) rest.observe(null);
     }

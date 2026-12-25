@@ -12,12 +12,16 @@ final class WifiPlaces {
     static final int DEFAULT_RADIUS = 150;
 
     static final class Place {
-        final String id, name, ssid;
+        final String id, poi, area, name, ssid;
         final double lat, lon;
         final int radius;
-        final boolean home;
+        final boolean home, pause;
 
-        Place(String id, String name, String ssid, double lat, double lon, int radius, boolean home) {
+        Place(String id, String poi, String area, String name, String ssid,
+              double lat, double lon, int radius, boolean home, boolean pause) {
+            this.pause = pause;
+            this.poi = poi;
+            this.area = area;
             this.id = id;
             this.name = name;
             this.ssid = ssid;
@@ -28,7 +32,8 @@ final class WifiPlaces {
         }
 
         boolean valid() {
-            return !id.isEmpty() && !name.isEmpty() && name.length() <= 80 && name.chars().noneMatch(ch -> ch < 32)
+            return !poi.isEmpty() && area.length()<=60 && area.chars().noneMatch(ch -> ch<32)
+                && !id.isEmpty() && !name.isEmpty() && name.length() <= 80 && name.chars().noneMatch(ch -> ch < 32)
                 && ssid != null && !displaySsid(ssid).isEmpty()
                 && displaySsid(ssid).getBytes(StandardCharsets.UTF_8).length <= 64
                 && Double.isFinite(lat) && lat >= -90 && lat <= 90
@@ -36,9 +41,18 @@ final class WifiPlaces {
                 && radius >= 25 && radius <= 1000;
         }
 
+        String label() { return area.isEmpty() ? name : name+" · "+area; }
+
+        void describeVisit(JSONObject row, boolean exact) throws JSONException {
+            row.put("place",name).put("poi_id",poi);
+            if (!exact) return;
+            row.put("poi_lat",lat).put("poi_lon",lon).put("poi_radius",radius);
+            if (!area.isEmpty()) row.put("poi_area",area);
+        }
+
         private JSONObject json(boolean useForSync) throws JSONException {
-            return new JSONObject().put("id", id).put("name", name).put("ssid", ssid)
-                .put("lat", lat).put("lon", lon).put("radius", radius).put("home", useForSync);
+            return new JSONObject().put("poi",poi).put("area",area).put("id", id).put("name", name).put("ssid", ssid)
+                .put("lat", lat).put("lon", lon).put("radius", radius).put("pause",pause).put("home", useForSync);
         }
     }
 
@@ -62,8 +76,9 @@ final class WifiPlaces {
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
-            Place place = new Place(row.optString("id"), row.optString("name"), row.optString("ssid"),
-                row.optDouble("lat"), row.optDouble("lon"), row.optInt("radius"), row.optBoolean("home"));
+            Place place = new Place(row.optString("id"), row.optString("poi",row.optString("id")),
+                row.optString("area"), row.optString("name"), row.optString("ssid"),
+                row.optDouble("lat"), row.optDouble("lon"), row.optInt("radius"), row.optBoolean("home"),row.optBoolean("pause",true));
             if (place.valid()) places.add(place);
         }
         return places;
@@ -84,6 +99,10 @@ final class WifiPlaces {
             if (place.id.equals(entry.id)) {
                 rows.put(entry.json(entry.home));
                 replaced = true;
+            } else if (place.poi.equals(entry.poi)) {
+                // Shared POI identity and network, independent geographic circles.
+                rows.put(new Place(place.id,place.poi,place.area,entry.name,entry.ssid,
+                    place.lat,place.lon,place.radius,entry.home,entry.pause).json(entry.home));
             } else {
                 rows.put(place.json(place.home && !entry.home));
             }
