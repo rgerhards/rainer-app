@@ -19,18 +19,18 @@ class DayUse(NamedTuple):
 def daily_use(readings):
     """Ordnet die Differenzen zur vorigen Ablesung den Kalendertagen zu.
 
-    ``readings`` sind aufsteigende Paare (Zeitpunkt, Zählerstand in m³). Die
+    ``readings`` enthält Zeitpunkt, Zählerstand in m³ und Zähler-ID. Die
     Differenz zählt am Tag der Ablesung. Fehlen dazwischen Tage, verteilt sie sich
     gleichmäßig auf alle Tage seit der vorigen Ablesung. Fällt der Zählerstand
     (Zählerwechsel oder Korrektur), ist der Verbrauch dieser Tage unbekannt.
     """
     litres = defaultdict(Decimal)
     averaged, unknown = set(), set()
-    for (start, before), (end, after) in zip(readings, readings[1:]):
+    for (start, before, old), (end, after, new) in zip(readings, readings[1:]):
         last = timezone.localdate(end)
         length = max((last - timezone.localdate(start)).days, 1)
         days = [last - timedelta(days=offset) for offset in range(length)]
-        if after < before:
+        if old != new or after < before:
             unknown.update(days)
             continue
         for day in days:

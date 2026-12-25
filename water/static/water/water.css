@@ -20,8 +20,50 @@
 .water-table .water-extra { min-width: 12rem; white-space: normal; }
 .water-extra span + span::before { content: " · "; }
 .water-table .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.water-reading-meter { display: block; max-width: 20ch; color: var(--muted); font-size: .8125rem; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
 .water-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .water-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; }
+
+.water-meter-list { display: grid; gap: 16px; padding: 0; list-style: none; }
+.water-meter-card { padding: 18px 20px; overflow-wrap: anywhere; }
+.water-meter-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.water-meter-status { font-size: .9rem; font-weight: 600; }
+.water-meter-body { display: flex; flex-wrap: wrap; align-items: start; gap: 16px 24px; }
+.water-meter-fields {
+  display: grid;
+  flex: 1 1 24rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 12px 20px;
+  min-width: 0;
+  margin: 0;
+}
+.water-meter-fields dt { color: var(--muted); font-size: .875rem; }
+.water-meter-fields dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.water-meter-detail { grid-column: 1 / -1; }
+.water-meter-photo { display: block; flex: 0 1 14rem; min-width: 0; }
+.water-meter-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-secondary);
+}
+.water-meter-photo span { display: flex; align-items: center; min-height: 44px; }
+.water-meter-photo summary { display: block; cursor: pointer; }
+.water-meter-photo[open] { flex-basis: 100%; }
+.water-meter-photo[open] span:first-of-type, .water-meter-photo:not([open]) span:last-of-type { display: none; }
+.water-meter-photo[open] img { aspect-ratio: auto; max-width: 1032px; margin-inline: auto; }
 
 .water-form { display: grid; gap: 14px; max-width: 760px; padding: 18px 20px; }
 .water-field { display: grid; align-content: start; gap: 6px; min-width: 0; }

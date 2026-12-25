@@ -4,6 +4,8 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Count, F, Q
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -11,10 +13,29 @@ from django.utils.formats import date_format
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import PeriodForm, ReadingForm, format_value
-from .models import Reading
+from .models import Reading, WaterMeter
 from .stats import daily_use, default_period
 
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
+
+
+@login_required
+@require_safe
+def meters(request):
+    records = WaterMeter.objects.filter(owner=request.user).defer("photo").annotate(
+        reading_count=Count("readings"), has_photo=Q(photo__isnull=False),
+    ).order_by(F("installed_at").desc(nulls_last=True))
+    return render(request, "water/meters.html", {"meters": records})
+
+
+@login_required
+@require_safe
+def photo(request, pk):
+    record = get_object_or_404(WaterMeter, owner=request.user, pk=pk)
+    if not record.photo:
+        raise Http404
+    return HttpResponse(bytes(record.photo), content_type="image/jpeg",
+                        headers={"Cache-Control": "private, no-store"})
 
 
 def _chart_data(days, use, readings, start, end):
@@ -37,6 +58,7 @@ def _chart_data(days, use, readings, start, end):
                 "fraction": round((local.hour * 60 + local.minute) / 1440, 4),
                 "value": float(reading.value),
                 "extras": reading.extras,
+                "meter": reading.meter_id,
             }
             for local, reading in zip(local_times, readings)
         ],
@@ -48,7 +70,7 @@ def _chart_data(days, use, readings, start, end):
 def overview(request):
     readings = Reading.objects.filter(owner=request.user)
     ordered = list(readings.order_by("measured_at"))
-    points = [(reading.measured_at, reading.value) for reading in ordered]
+    points = [(reading.measured_at, reading.value, reading.meter_id) for reading in ordered]
     if not points:
         return render(request, "water/overview.html", {"empty": True})
     first_day, last_day = timezone.localdate(points[0][0]), timezone.localdate(points[-1][0])
@@ -67,7 +89,7 @@ def overview(request):
     shown = [reading for reading in ordered if start <= timezone.localdate(reading.measured_at) <= end]
     known = [(day, use[day].litres) for day in days if day in use]
     total = sum(litres for _, litres in known)
-    page = Paginator(readings, 30).get_page(request.GET.get("seite"))
+    page = Paginator(readings.select_related("meter").defer("meter__photo"), 30).get_page(request.GET.get("seite"))
     _add_changes(page.object_list, readings)
     selection = {"von": start.isoformat(), "bis": end.isoformat()}
     presets = [(label, max(first_day, last_day - timedelta(days=length - 1))) for length, label in PERIODS]
@@ -102,7 +124,8 @@ def _add_changes(rows, readings):
     before = readings.filter(measured_at__lt=rows[-1].measured_at).first()
     for row, previous in zip(rows, [*rows[1:], before]):
         row.previous = previous
-        row.litres = (row.value - previous.value) * 1000 if previous else None
+        row.changed_meter = previous is not None and row.meter_id != previous.meter_id
+        row.litres = (row.value - previous.value) * 1000 if previous and not row.changed_meter else None
 
 
 def _form_page(request, reading, title, success):

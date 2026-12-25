@@ -30,6 +30,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="locationrest",
             name="poi_area",
-            field=models.CharField(blank=True, default="", max_length=60),
+            # The previous worker can still insert rows during handover or rollback.
+            field=models.CharField(blank=True, default="", db_default="", max_length=60),
         ),
     ]
