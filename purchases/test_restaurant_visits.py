@@ -29,6 +29,11 @@ class RestaurantVisitViewTests(TestCase):
         session["account_epoch"] = self.account.epoch
         session.save()
 
+    def test_visits_do_not_prevent_full_account_deletion(self):
+        visit = RestaurantVisit.objects.create(restaurant=self.other_restaurant, day=self.day)
+        self.other_owner.delete()
+        self.assertFalse(RestaurantVisit.objects.filter(pk=visit.pk).exists())
+
     def test_create_and_edit_visit_without_receipt(self):
         restaurant_url = reverse("purchases:restaurant_edit", args=[self.restaurant.pk])
         create = reverse("purchases:restaurant_visit_create", args=[self.restaurant.pk])

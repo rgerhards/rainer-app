@@ -23,7 +23,7 @@ class Restaurant(models.Model):
 class RestaurantVisit(models.Model):
     """Confirmed visits without a receipt. No impact on spending totals."""
 
-    restaurant = models.ForeignKey(Restaurant, on_delete=models.RESTRICT, related_name="visits")
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name="visits")
     vacation = models.ForeignKey(
         "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="restaurant_visits",
     )

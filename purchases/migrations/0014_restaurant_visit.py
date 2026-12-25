@@ -22,7 +22,7 @@ class Migration(migrations.Migration):
                 ('note', models.TextField(blank=True)),
                 ('rating', models.PositiveSmallIntegerField(blank=True, null=True)),
                 ('rating_comment', models.TextField(blank=True, null=True)),
-                ('restaurant', models.ForeignKey(on_delete=django.db.models.deletion.RESTRICT, related_name='visits', to='purchases.restaurant')),
+                ('restaurant', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='visits', to='purchases.restaurant')),
                 ('vacation', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='restaurant_visits', to='vacations.vacation')),
             ],
             options={

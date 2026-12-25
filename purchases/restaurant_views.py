@@ -3,7 +3,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q, RestrictedError
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -128,14 +128,13 @@ def _restaurant_form(request, restaurant):
 @never_cache
 def restaurant_delete(request, pk):
     if request.method == "POST":
-        try:
-            with transaction.atomic():
-                _lock_owner(request.user.pk)
-                restaurant = get_object_or_404(Restaurant, owner=request.user, pk=pk)
-                restaurant.delete()
-        except RestrictedError:
-            messages.error(request, "Dieses Restaurant hat Besuche ohne Kassenbon und kann deshalb nicht gelöscht werden.")
-            return _visit_history(pk)
+        with transaction.atomic():
+            _lock_owner(request.user.pk)
+            restaurant = get_object_or_404(Restaurant.objects.select_for_update(), owner=request.user, pk=pk)
+            if restaurant.visits.exists():
+                messages.error(request, "Dieses Restaurant hat Besuche ohne Kassenbon und kann deshalb nicht gelöscht werden.")
+                return _visit_history(pk)
+            restaurant.delete()
         messages.success(request, "Restaurant gelöscht.")
         return redirect("purchases:restaurants")
     restaurant = get_object_or_404(Restaurant, owner=request.user, pk=pk)
