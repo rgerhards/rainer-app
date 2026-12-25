@@ -79,6 +79,8 @@ POWER_EVENT_LABELS = {
     "wifi_lost": "WLAN-Verbindung verloren",
     "wifi_snapshot": "WLAN beim Start bereits verbunden",
     "wifi_identified": "WLAN-Name nachträglich lesbar",
+    "bt_connected": "Bluetooth-Gerät verbunden",
+    "bt_disconnected": "Bluetooth-Verbindung getrennt",
 }
 ACTIVITY_SCORE_LABELS = {
     "vehicle": "Im Fahrzeug",

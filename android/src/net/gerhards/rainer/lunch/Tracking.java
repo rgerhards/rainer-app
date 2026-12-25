@@ -72,6 +72,20 @@ public final class Tracking extends Service {
     private boolean wasPaused;
     private PowerDiagnostics diagnostics;
     private WifiDiagnostics wifiLog;
+    private BluetoothDiagnostics bluetoothLog;
+
+    static void bluetoothLogChanged() {
+        Tracking t=instance;
+        if (t==null || !t.running || t.diagnostics==null) return;
+        boolean on=settings(t).getBoolean(BluetoothDiagnostics.ENABLED,false) && BluetoothDiagnostics.allowed(t);
+        if (on && t.bluetoothLog==null) {
+            t.bluetoothLog=new BluetoothDiagnostics(t,t.diagnostics);
+            t.bluetoothLog.start();
+        } else if (!on && t.bluetoothLog!=null) {
+            t.bluetoothLog.stop();
+            t.bluetoothLog=null;
+        }
+    }
 
     static void wifiLogChanged() {
         Tracking t=instance;
@@ -441,6 +455,7 @@ public final class Tracking extends Service {
             }
             WifiStay.watch(this);
             wifiLogChanged();
+            bluetoothLogChanged();
             activitySettingsChanged(this);
             ActivitySamples.refresh(this);
         }
@@ -733,6 +748,7 @@ public final class Tracking extends Service {
         if (!running) return;
         running = false;
         WifiStay.cancelGrace();
+        if (bluetoothLog!=null) { bluetoothLog.stop(); bluetoothLog=null; }
         if (wifiLog!=null) { wifiLog.stop(); wifiLog=null; }
         unregisterReceiver(idleChanges);
         instance = null;

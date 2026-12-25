@@ -316,6 +316,7 @@ class MobileLunchTests(TestCase):
             self._power_event(
                 kind=kind, light_idle=None, plugged=None, battery=None,
                 activity_elapsed_ms=120_000 if kind in PowerEvent.ACTIVITY_KINDS else None,
+                **({"bt_tag": "0123456789abcdef"} if kind in PowerEvent.BLUETOOTH_KINDS else {}),
             )
             for kind in PowerEvent.Kind.values if kind != PowerEvent.Kind.ACTIVITY_SAMPLE
         ]
@@ -386,6 +387,50 @@ class MobileLunchTests(TestCase):
         for overrides in invalid_events:
             with self.subTest(overrides=overrides):
                 events = [self._power_event(), self._power_event(**overrides)]
+                self.assertEqual(self._post("diagnostics", {"events": events}, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
+    def test_bluetooth_diagnostics_store_tags_and_optional_types(self):
+        token = self._pair()
+        tag = "0123456789abcdef"
+        events = [
+            self._power_event(kind="bt_connected", bt_tag=tag, bt_type=bt_type)
+            for bt_type in ("car_audio", "headset", "wearable", "other", "unknown")
+        ]
+        events.append(self._power_event(kind="bt_disconnected", bt_tag=tag))
+
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertCountEqual(
+            PowerEvent.objects.values_list("kind", "bt_tag", "bt_type"),
+            [(event["kind"], tag, event.get("bt_type")) for event in events],
+        )
+
+    def test_bluetooth_diagnostics_reject_invalid_fields_for_entire_batch(self):
+        token = self._pair()
+        tag = "0123456789abcdef"
+        connected = {"kind": "bt_connected", "bt_tag": tag}
+        invalid_events = [
+            {"kind": "bt_connected"},
+            {"kind": "bt_disconnected", "bt_type": "headset"},
+            {"kind": "screen_off", "bt_tag": None},
+            {"kind": "wifi_connected", "bt_type": "headset"},
+            connected | {"name": "Example"},
+            connected | {"address": "00:00:00:00:00:00"},
+            connected | {"wifi_tag": tag, "wifi_known": True},
+        ]
+        invalid_events.extend(
+            connected | {"bt_tag": value}
+            for value in (None, 0, "", tag[:-1], tag + "0", tag.upper(), tag[:-1] + "g", tag + "\n")
+        )
+        invalid_events.extend(
+            connected | {"bt_type": value}
+            for value in (None, 0, "", "Headset", "Example")
+        )
+        for overrides in invalid_events:
+            with self.subTest(overrides=overrides):
+                events = [self._power_event(**connected), self._power_event(**overrides)]
                 self.assertEqual(self._post("diagnostics", {"events": events}, token).status_code, 400)
         self.assertFalse(PowerEvent.objects.exists())
 

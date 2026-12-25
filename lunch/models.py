@@ -357,10 +357,20 @@ class PowerEvent(models.Model):
         WIFI_LOST = "wifi_lost"
         WIFI_SNAPSHOT = "wifi_snapshot"
         WIFI_IDENTIFIED = "wifi_identified"
+        BT_CONNECTED = "bt_connected"
+        BT_DISCONNECTED = "bt_disconnected"
+
+    class BluetoothType(models.TextChoices):
+        CAR_AUDIO = "car_audio", "Auto-Audio"
+        HEADSET = "headset", "Headset"
+        WEARABLE = "wearable", "Wearable"
+        OTHER = "other", "Sonstiges Gerät"
+        UNKNOWN = "unknown", "Unbekannt"
 
     WIFI_IDENTITY_KINDS = frozenset({
         Kind.WIFI_CONNECTED, Kind.WIFI_LOST, Kind.WIFI_SNAPSHOT, Kind.WIFI_IDENTIFIED,
     })
+    BLUETOOTH_KINDS = frozenset({Kind.BT_CONNECTED, Kind.BT_DISCONNECTED})
     ACTIVITY_KINDS = frozenset({
         Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,
         Kind.RUN_ENTER, Kind.RUN_EXIT, Kind.BIKE_ENTER, Kind.BIKE_EXIT, Kind.STILL_ENTER, Kind.STILL_EXIT,
@@ -385,6 +395,8 @@ class PowerEvent(models.Model):
     home_test = models.BooleanField()
     wifi_tag = models.CharField(max_length=16, null=True, blank=True)
     wifi_known = models.BooleanField(null=True, blank=True)
+    bt_tag = models.CharField(max_length=16, null=True, blank=True)
+    bt_type = models.CharField(max_length=9, choices=BluetoothType.choices, null=True, blank=True)
 
     class Meta:
         constraints = [

@@ -157,6 +157,19 @@ public final class DiaryActivity extends Activity {
         });
         body.addView(wifiLog);
         label("Nur während der Aufzeichnung. Verbindung und Trennung werden mit einer Kennung pro WLAN-Name synchronisiert, sofern Android ihn freigibt. Gleiche Namen ergeben auf diesem Telefon dieselbe Kennung. Die Diagnose enthält weder WLAN-Namen noch Geräteadressen.",14);
+        bluetoothLog=new CheckBox(this);
+        bluetoothLog.setText("Bluetooth-Verbindungen protokollieren");
+        bluetoothLog.setTextColor(INK);
+        bluetoothLog.setMinHeight(dp(48));
+        bluetoothLog.setChecked(prefs.getBoolean(BluetoothDiagnostics.ENABLED,false));
+        bluetoothLog.setOnClickListener(v -> {
+            if (bluetoothLog.isChecked() && !BluetoothDiagnostics.allowed(this)) {
+                bluetoothLog.setChecked(false);
+                requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},65);
+            } else setBluetoothLog(bluetoothLog.isChecked());
+        });
+        body.addView(bluetoothLog);
+        label("Nur während der Aufzeichnung. Bei gekoppelten Geräten werden Verbindung und Trennung mit Uhrzeit, Geräteklasse und einer Kennung pro Gerät synchronisiert. Namen und Bluetooth-Adressen werden nicht gespeichert.",14);
         activityLog = new CheckBox(this);
         activityLog.setText("Aktivitätswechsel protokollieren");
         activityLog.setTextColor(INK);
@@ -582,8 +595,18 @@ public final class DiaryActivity extends Activity {
         refresh();
     }
 
+    private CheckBox bluetoothLog;
+
+    private void setBluetoothLog(boolean enabled) {
+        prefs.edit().putBoolean(BluetoothDiagnostics.ENABLED,enabled).apply();
+        bluetoothLog.setChecked(enabled);
+        Tracking.bluetoothLogChanged();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (bluetoothLog!=null && bluetoothLog.isChecked() && !BluetoothDiagnostics.allowed(this))
+            setBluetoothLog(false);
         if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
         ActivitySamples.refresh(this);
         if (prefs.getBoolean("window",false)) Tracking.schedule(this);
@@ -597,6 +620,12 @@ public final class DiaryActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(code, permissions, grants);
+        if (code == 65) {
+            boolean allowed=BluetoothDiagnostics.allowed(this);
+            setBluetoothLog(allowed);
+            if (!allowed) toast("Ohne die Berechtigung für Geräte in der Nähe bleibt die Bluetooth-Diagnose aus.");
+            return;
+        }
         if (code == 64) {
             boolean allowed=ActivityTransitions.allowed(this);
             setSamples(allowed);
