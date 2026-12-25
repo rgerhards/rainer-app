@@ -32,7 +32,7 @@ def _helpers():
 
 def _format_value(value):
     value = Decimal(value)
-    if not value.is_finite() or value < 0 or value > Decimal("99999999.999"):
+    if not value.is_finite() or value < 0 or value > Decimal("9999999.999"):
         raise ValueError
     rounded = value.quantize(Decimal("0.001"))
     if rounded != value:

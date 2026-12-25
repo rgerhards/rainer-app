@@ -45,10 +45,12 @@
       </dl>
       {% if meter.has_photo %}
       {% url 'water:photo' meter.pk as photo_url %}
-      <a class="water-meter-photo text-link" href="{{ photo_url }}" aria-label="Foto öffnen für Zähler {{ meter.number }}">
-        <img src="{{ photo_url }}" alt="" loading="lazy" decoding="async">
-        <span>Foto öffnen</span>
-      </a>
+      <details class="water-meter-photo">
+        <summary class="text-link">
+          <img src="{{ photo_url }}" alt="Zähler {{ meter.number }}" loading="lazy" decoding="async">
+          <span>Foto vergrößern</span><span>Foto verkleinern</span>
+        </summary>
+      </details>
       {% endif %}
     </div>
   </li>
