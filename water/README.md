@@ -1,5 +1,30 @@
 # Wasserverbrauch
 
+Unter „Wasserzähler“ stehen die Geräte mit Wechselzeitpunkt, offiziellen
+Ständen und privaten Belegfotos. Die Ablesungen behalten ihre eigene Genauigkeit.
+Ab dem Einbauzeitpunkt gehört eine Ablesung zum neuen Gerät. Beim Wechsel
+beginnt eine neue Messreihe. Über diese Grenze wird keine Differenz gebildet.
+
+Zur Ersteinrichtung liest `python manage.py set_water_meters` JSON von stdin.
+`account` nennt das Konto, `meters` enthält je Gerät `number`, optional
+`manufacturer`, `model`, `installed_at`, `removed_at` (ISO mit UTC-Offset),
+`initial_value`, `final_value`, `source`, `note` und `photo_jpeg_base64`.
+Erst `--apply` speichert Stammdaten und ordnet passende Bestandsablesungen zu.
+Bei weiteren Geräten die Zeiträume vorab abstimmen. Abweichende bestehende
+Stammdaten werden nicht überschrieben.
+
+„Verbrauchsspitzen kappen“ begrenzt nur die Grafik auf das Doppelte des
+unteren Medians positiver Balken, auf volle Liter aufgerundet. Ein Dreieck
+kennzeichnet gekappte Balken. Die Detailanzeige behält den vollen Wert.
+
+Die gekoppelte Android-App sendet ein Foto per HTTPS an die eigene App.
+Die experimentelle Erkennung erwartet ein waagerechtes iPERL-Display mit
+sechs großen und drei kleinen Stellen und drei führenden Nullen. Bei
+Spiegelungen oder unsicherer Erkennung erneut fotografieren. Die App zeigt
+den Vorschlag zur Prüfung. Erst die Bestätigung innerhalb von fünf Minuten
+speichert den Stand mit dem Zeitpunkt der Erkennung. Das Ablesefoto wird
+serverseitig nur im Arbeitsspeicher verarbeitet.
+
 Ablesungen des Wasserzählers je Konto und Tagesverbrauch.
 Ersetzt die Tabelle `rainerdb.wasser` und die Auswertung `tools/wasser.php`.
 

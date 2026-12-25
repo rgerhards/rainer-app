@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Wasserzähler · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'water/water.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'water:overview' %}">Wasserverbrauch</a>
+<header class="page-heading"><h1>Wasserzähler</h1></header>
+{% if meters %}
+<ul class="water-meter-list" role="list">
+  {% for meter in meters %}
+  <li class="card water-meter-card">
+    <header class="water-meter-heading">
+      <h2>Zähler {{ meter.number }}</h2>
+      <p class="water-meter-status">{% if meter.removed_at %}Ausgebaut{% else %}In Betrieb{% endif %}</p>
+    </header>
+    <div class="water-meter-body">
+      <dl class="water-meter-fields">
+        {% if meter.manufacturer %}
+        <div><dt>Hersteller</dt><dd>{{ meter.manufacturer }}</dd></div>
+        {% endif %}
+        {% if meter.model %}
+        <div><dt>Modell</dt><dd>{{ meter.model }}</dd></div>
+        {% endif %}
+        <div><dt>Eingebaut am</dt><dd>{{ meter.installed_at|date:"d.m.Y, H:i"|default:"Unbekannt" }}</dd></div>
+        {% if meter.removed_at %}
+        <div><dt>Ausgebaut am</dt><dd>{{ meter.removed_at|date:"d.m.Y, H:i" }}</dd></div>
+        {% endif %}
+        <div>
+          <dt>Anfangsstand</dt>
+          <dd>{% if meter.initial_value is not None %}{{ meter.initial_value|floatformat:"-3g" }} m³{% else %}Unbekannt{% endif %}</dd>
+        </div>
+        {% if meter.removed_at or meter.final_value is not None %}
+        <div>
+          <dt>Endstand</dt>
+          <dd>{% if meter.final_value is not None %}{{ meter.final_value|floatformat:"-3g" }} m³{% else %}Unbekannt{% endif %}</dd>
+        </div>
+        {% endif %}
+        <div><dt>Ablesungen</dt><dd>{{ meter.reading_count }}</dd></div>
+        {% if meter.source %}
+        <div class="water-meter-detail"><dt>Quelle</dt><dd>{{ meter.source }}</dd></div>
+        {% endif %}
+        {% if meter.note %}
+        <div class="water-meter-detail"><dt>Bemerkung</dt><dd>{{ meter.note|linebreaksbr }}</dd></div>
+        {% endif %}
+      </dl>
+      {% if meter.has_photo %}
+      {% url 'water:photo' meter.pk as photo_url %}
+      <a class="water-meter-photo text-link" href="{{ photo_url }}" aria-label="Foto öffnen für Zähler {{ meter.number }}">
+        <img src="{{ photo_url }}" alt="" loading="lazy" decoding="async">
+        <span>Foto öffnen</span>
+      </a>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="card empty">Noch keine Wasserzähler hinterlegt.</p>
+{% endif %}
+{% endblock %}

@@ -18,8 +18,10 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.*;
 
 final class Store {
-    private static final String BASE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
-    private static final String REMINDERS = "https://rainerapp.grf.gerhards.net/tasks/mobile/";
+    private static final String HOST = "https://rainerapp.grf.gerhards.net";
+    private static final String BASE = HOST + "/mittagessen/mobil/";
+    private static final String REMINDERS = HOST + "/tasks/mobile/";
+    private static final String WATER = HOST + "/wasser/mobil/";
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
     private static final Object NETWORK = new Object();
@@ -182,6 +184,41 @@ final class Store {
         String token;
         synchronized (LOCK) { token=state.getString("token"); }
         return request(endpoint,null,token);
+    }
+
+    WaterClient waterClient() {
+        synchronized (LOCK) {
+            return new WaterClient(state.optString("token"));
+        }
+    }
+
+    final class WaterClient {
+        private final String token;
+
+        private WaterClient(String token) {
+            this.token = token;
+        }
+
+        boolean available() {
+            synchronized (LOCK) {
+                return !token.isEmpty() && token.equals(state.optString("token"))
+                        && !state.optBoolean("revoked");
+            }
+        }
+
+        JSONObject recognize(byte[] jpeg) throws Exception {
+            return send("water-photo", null, jpeg);
+        }
+
+        JSONObject confirm(String ticket) throws Exception {
+            return send("water-confirm", new JSONObject().put("ticket", ticket), null);
+        }
+
+        private JSONObject send(String endpoint, JSONObject body, byte[] jpeg) throws Exception {
+            if (!available()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
+            if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
+            return request(endpoint, body, jpeg, token);
+        }
     }
 
     JSONArray localPoints(long from,long to) throws Exception {
@@ -595,12 +632,16 @@ final class Store {
         }
     }
 
-    private static final class ApiError extends IOException {
+    static final class ApiError extends IOException {
         final int code;
         ApiError(int code,String message) { super(message); this.code=code; }
     }
 
     private JSONObject request(String endpoint,JSONObject body,String token) throws Exception {
+        return request(endpoint, body, null, token);
+    }
+
+    private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token) throws Exception {
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null);
         try (InputStream pem=context.getAssets().open("ca.pem")) {
@@ -610,15 +651,29 @@ final class Store {
         trust.init(roots);
         SSLContext ssl = SSLContext.getInstance("TLS");
         ssl.init(null,trust.getTrustManagers(),null);
-        String address = endpoint.equals("reminders") ? REMINDERS : BASE+endpoint+"/";
+        String address;
+        switch (endpoint) {
+            case "reminders": address = REMINDERS; break;
+            case "water-photo": address = WATER + "foto/"; break;
+            case "water-confirm": address = WATER + "speichern/"; break;
+            default: address = BASE + endpoint + "/";
+        }
         HttpsURLConnection http=(HttpsURLConnection)new URL(address).openConnection();
         try {
             http.setSSLSocketFactory(ssl.getSocketFactory());
             http.setInstanceFollowRedirects(false);
             http.setConnectTimeout(6000);
-            http.setReadTimeout(20000);
+            http.setReadTimeout(jpeg == null ? 20000 : 45000);
             if (!token.isEmpty()) http.setRequestProperty("Authorization","Bearer "+token);
-            if (body!=null) {
+            if (jpeg != null) {
+                http.setRequestMethod("POST");
+                http.setDoOutput(true);
+                http.setRequestProperty("Content-Type","image/jpeg");
+                http.setFixedLengthStreamingMode(jpeg.length);
+                try (OutputStream out=http.getOutputStream()) {
+                    out.write(jpeg);
+                }
+            } else if (body!=null) {
                 http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","application/json");
                 try (OutputStream out=http.getOutputStream()) {

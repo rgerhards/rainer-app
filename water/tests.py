@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts.models import Account
 from water.forms import ReadingForm
-from water.models import Reading
+from water.models import Reading, WaterMeter
 from water.sqldump import DumpError, read_table
 from water.stats import daily_use
 
@@ -43,7 +43,7 @@ def moment(text):
 
 class DailyUseTests(SimpleTestCase):
     def use(self, *rows):
-        result = daily_use([(moment(at), Decimal(value)) for at, value in rows])
+        result = daily_use([(moment(at), Decimal(value), None) for at, value in rows])
         return {day.isoformat(): (float(use.litres), use.averaged) for day, use in result.items()}
 
     def test_difference_counts_on_the_reading_day(self):
@@ -105,6 +105,43 @@ class WaterCase(TestCase):
 
     def add(self, at, value, account=None, **values):
         return Reading.objects.create(owner=(account or self.owner).user, measured_at=moment(at), value=value, **values)
+
+
+class MeterViewTests(WaterCase):
+    def test_owner_only_photo_and_list(self):
+        meter = WaterMeter.objects.create(owner=self.owner.user, number="MeterA", photo=b"jpeg")
+        url = reverse("water:photo", args=[meter.pk])
+        self.assertContains(self.client.get(reverse("water:meters")), url)
+        response = self.client.get(url)
+        self.assertEqual(response.content, b"jpeg")
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        meter.owner = self.other.user
+        meter.save()
+        self.assertNotContains(self.client.get(reverse("water:meters")), meter.number)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_switch_and_retroactive_edit(self):
+        at = moment("2025-02-02 12:00")
+        old = WaterMeter.objects.create(owner=self.owner.user, number="A", removed_at=at)
+        new = WaterMeter.objects.create(owner=self.owner.user, number="B", installed_at=at)
+        for day, value in [(1, 1), (2, 20), (3, 21)]:
+            response = self.client.post(reverse("water:create"), {
+                "measured_at": f"2025-02-0{day}T12:00", "value": str(value),
+            })
+            self.assertEqual(response.status_code, 302)
+        page = self.client.get(reverse("water:overview"))
+        self.assertContains(page, "Zählerwechsel")
+        self.assertEqual(page.context["known_days"], 1)
+        self.assertEqual(page.context["average"], 1000)
+        reading = Reading.objects.get(measured_at=at)
+        self.assertEqual(reading.meter, new)
+        self.client.post(reverse("water:edit", args=[reading.pk]), {
+            "measured_at": "2025-02-02T11:59", "value": "2",
+        })
+        reading.refresh_from_db()
+        self.assertEqual(reading.meter, old)
 
 
 class ImportTests(WaterCase):
@@ -181,8 +218,8 @@ class ViewTests(WaterCase):
                 {"date": "2024-01-02", "litres": 250.0, "averaged": False},
                 {"date": "2024-01-03", "litres": 100.0, "averaged": False},
             ],
-            "readings": [{"date": "2024-01-02", "fraction": 0.25, "value": 1.25, "extras": ["Pool"]},
-                         {"date": "2024-01-03", "fraction": 0.3333, "value": 1.35, "extras": []}],
+            "readings": [{"date": "2024-01-02", "fraction": 0.25, "value": 1.25, "extras": ["Pool"], "meter": None},
+                         {"date": "2024-01-03", "fraction": 0.3333, "value": 1.35, "extras": [], "meter": None}],
         })
         self.assertEqual(response.context["average"], 175)
         self.assertNotContains(response, "900")

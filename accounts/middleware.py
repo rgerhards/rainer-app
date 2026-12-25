@@ -37,7 +37,7 @@ class AccountAccessMiddleware:
         # Django's runserver static-file handler sits outside application middleware.
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
-        if match.view_name == "tasks:mobile":
+        if match.view_name in {"tasks:mobile", "water:mobile_photo", "water:mobile_save_photo"}:
             return None
         if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
             return None

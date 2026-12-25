@@ -3,7 +3,7 @@ from datetime import timedelta
 from django import forms
 from django.utils import timezone
 
-from .models import Reading
+from .models import Reading, WaterMeter
 
 
 class ReadingForm(forms.ModelForm):
@@ -42,6 +42,8 @@ class ReadingForm(forms.ModelForm):
         others = Reading.objects.filter(owner=self.instance.owner).exclude(pk=self.instance.pk)
         if others.filter(measured_at=at).exists():
             self.add_error("measured_at", "Für diesen Zeitpunkt gibt es bereits eine Ablesung.")
+        self.instance.meter = WaterMeter.for_time(self.instance.owner, at)
+        others = others.filter(meter_id=self.instance.meter_id)
         before = others.filter(measured_at__lt=at).order_by("-measured_at").first()
         after = others.filter(measured_at__gt=at).order_by("measured_at").first()
         problem = None

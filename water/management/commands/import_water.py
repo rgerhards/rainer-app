@@ -9,7 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from water.models import Reading
+from water.models import Reading, WaterMeter
 from water.sqldump import DumpError, load, require
 
 MARKS = {"pool": "pool", "zisterne": "cistern", "giessen": "watering"}
@@ -88,6 +88,11 @@ class Command(BaseCommand):
             if not options["apply"]:
                 self.stdout.write("Vorschau, nichts gespeichert.")
                 return
+            meters = list(WaterMeter.objects.filter(owner=owner).defer("photo"))
+            for reading in new:
+                reading.meter = next((meter for meter in meters
+                                      if (meter.installed_at is None or meter.installed_at <= reading.measured_at)
+                                      and (meter.removed_at is None or reading.measured_at < meter.removed_at)), None)
             Reading.objects.bulk_create(new)
             Reading.objects.bulk_update(changed, FIELDS, batch_size=500)
         self.stdout.write("Import gespeichert.")

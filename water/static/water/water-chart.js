@@ -13,9 +13,12 @@
     const readings = data.readings.map(entry => ({
       at: Date.parse(entry.date) + entry.fraction * DAY,
       value: entry.value,
+      meter: entry.meter,
       extras: entry.extras,
     }));
     const output = document.getElementById("water-reading");
+    const cap = document.getElementById("water-cap");
+    const limitText = document.getElementById("water-limit");
     const format = digits => new Intl.NumberFormat("de-DE", {maximumFractionDigits: digits});
     const whole = format(0);
     const meter = format(3);
@@ -93,7 +96,7 @@
       context.beginPath();
       let previous = null;
       for (const point of points) {
-        if (previous === null || point.value < previous.value) context.moveTo(plot.x(point.at), y(point.value));
+        if (previous === null || point.meter !== previous.meter || point.value < previous.value) context.moveTo(plot.x(point.at), y(point.value));
         else context.lineTo(plot.x(point.at), y(point.value));
         previous = point;
       }
@@ -137,14 +140,22 @@
       const title = grouped.size === 1 ? "Tagesverbrauch" : `Tagesverbrauch, Mittel je ${grouped.size} Tage`;
       const bottomEdge = height - 24;
       const useBottom = bottomEdge * 0.6 - 8;
-      const useY = panel(title, "Litern", useColor, 34, useBottom, scale(known.length ? known : [1], true, 1), left, right);
+      const positive = known.filter(value => value > 0).sort((a, b) => a - b);
+      // Unterer Median, damit ein einzelner Ausreißer auch bei kurzen Reihen nicht dominiert.
+      const limit = cap.checked && positive.length
+        ? Math.ceil(2 * positive[Math.floor((positive.length - 1) / 2)]) : Infinity;
+      const peak = positive.at(-1) ?? 1;
+      const hint = peak > limit ? `▲ Über ${meter.format(limit)} l gekappt. Details zeigen den vollen Wert.`
+        : cap.checked ? "Keine Spitzen im gewählten Zeitraum." : "";
+      if (limitText.textContent !== hint) limitText.textContent = hint;
+      const useY = panel(title, "Litern", useColor, 34, useBottom, scale([Math.min(peak, limit)], true, 1), left, right);
       context.fillStyle = useColor;
       for (const bin of bins) {
         if (bin.litres === null) continue;
         const from = plot.x(bin.at);
         const slot = plot.x(bin.end) - from;
         const gap = slot > 6 ? 2 : slot > 3 ? 1 : 0.5;
-        const top = useY(bin.litres);
+        const top = useY(Math.min(bin.litres, limit));
         // Der letzte Abschnitt kann aus wenigen Tagen bestehen und schmaler als die Lücke sein.
         const barWidth = Math.max(0.5, Math.min(slot - gap, 36));
         context.globalAlpha = bin.averaged ? 0.6 : 1;
@@ -152,6 +163,15 @@
         context.roundRect(from + (slot - barWidth) / 2, top, barWidth, useBottom - top,
           [Math.min(4, barWidth / 2, useBottom - top), Math.min(4, barWidth / 2, useBottom - top), 0, 0]);
         context.fill();
+        if (bin.litres > limit) {
+          const x = from + slot / 2;
+          context.globalAlpha = 1;
+          context.beginPath();
+          context.moveTo(x - 4, top - 2);
+          context.lineTo(x, top - 8);
+          context.lineTo(x + 4, top - 2);
+          context.fill();
+        }
       }
       context.globalAlpha = 1;
 
@@ -240,6 +260,7 @@
         select(target);
       }
     });
+    cap.addEventListener("change", redraw);
     chart.hidden = false;
     new ResizeObserver(redraw).observe(canvas);
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);

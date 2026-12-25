@@ -1,0 +1,328 @@
+package net.gerhards.rainer.lunch;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.json.JSONObject;
+
+/** Photograph the display and save a reading only after explicit confirmation. */
+public final class WaterActivity extends Activity {
+    private static final int TAKE_PHOTO = 1;
+    private static final String FRAMING = "LCD-Anzeige waagerecht und formatfüllend fotografieren. Alle neun Ziffern müssen sichtbar sein. Spiegelungen vermeiden.";
+
+    private AppStyle ui;
+    private TextView status;
+    private LinearLayout details;
+    private Session session;
+    private String captureName;
+
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        if (saved != null) captureName = saved.getString("capture");
+        Object retained = getLastNonConfigurationInstance();
+        session = retained instanceof Session ? (Session) retained : new Session(getApplicationContext());
+
+        ui = new AppStyle(this);
+        LinearLayout page = ui.page("Wasserzähler ablesen");
+        LinearLayout panel = ui.card(page, null);
+        status = ui.text("", 16, AppStyle.MUTED, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.add(panel, status, 0);
+        details = ui.column();
+        ui.add(panel, details, 0);
+
+        session.updated = this::render;
+        render();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle saved) {
+        saved.putString("capture", captureName);
+        super.onSaveInstanceState(saved);
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return session;
+    }
+
+    @Override protected void onDestroy() {
+        session.updated = null;
+        if (!isChangingConfigurations()) {
+            Photo.clearCapture(this, captureName);
+            session.close();
+        }
+        super.onDestroy();
+    }
+
+    private void takePhoto() {
+        if (captureName != null) return;
+        captureName = Photo.captureName();
+        try {
+            startActivityForResult(Photo.waterCameraIntent(this, captureName), TAKE_PHOTO);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Photo.clearCapture(this, captureName);
+            captureName = null;
+            session.error = "Auf diesem Gerät ist keine Kamera-App verfügbar.";
+        }
+        render();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent response) {
+        super.onActivityResult(requestCode, resultCode, response);
+        if (requestCode != TAKE_PHOTO) return;
+        String name = captureName;
+        captureName = null;
+        if (resultCode == RESULT_OK && !isFinishing()) {
+            session.prepare(name);
+        } else {
+            Photo.clearCapture(this, name);
+            render();
+        }
+    }
+
+    private void render() {
+        details.removeAllViews();
+        if (!session.client.available() && session.phase != Phase.SAVED) {
+            status.setText("Für die Fotoablesung muss das Gerät auf der Startseite gekoppelt sein.");
+            return;
+        }
+        if (captureName != null) {
+            status.setText("Kamera geöffnet …");
+            return;
+        }
+        status.setText(session.error.isEmpty() ? session.phase.hint : session.error);
+        if (session.value != null) {
+            String value = session.value.setScale(3).toPlainString().replace('.', ',');
+            ui.add(details, ui.text(value + " m³", 34, AppStyle.INK, true), 8);
+        }
+        if (session.preview != null) {
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(session.preview);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setContentDescription("Foto der Zähleranzeige");
+            LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, ui.dp(148));
+            layout.topMargin = ui.dp(12);
+            details.addView(image, layout);
+        }
+
+        switch (session.phase) {
+            case READY:
+                cameraButton("Foto aufnehmen", true);
+                break;
+            case PREPARING:
+            case ANALYZING:
+            case SAVING:
+                LinearLayout.LayoutParams progress = new LinearLayout.LayoutParams(ui.dp(42), ui.dp(42));
+                progress.gravity = Gravity.CENTER_HORIZONTAL;
+                progress.topMargin = ui.dp(12);
+                details.addView(new ProgressBar(this), progress);
+                break;
+            case REVIEW:
+                ui.add(details, ui.button("Zählerstand speichern", true, v -> session.confirm()), 12);
+                cameraButton("Neues Foto aufnehmen", false);
+                break;
+            case UPLOAD_RETRY:
+                ui.add(details, ui.button("Foto erneut senden", true, v -> session.recognize()), 12);
+                cameraButton("Neues Foto aufnehmen", false);
+                break;
+            case SAVE_RETRY:
+                ui.add(details, ui.button("Speichern erneut versuchen", true, v -> session.confirm()), 12);
+                break;
+            case RETAKE:
+                ui.add(details, ui.text(FRAMING, 16, AppStyle.MUTED, false), 12);
+                cameraButton("Neues Foto aufnehmen", true);
+                break;
+            case NO_METER:
+            case SAVED:
+                ui.add(details, ui.button("Fertig", true, v -> finish()), 12);
+                break;
+        }
+    }
+
+    private void cameraButton(String label, boolean primary) {
+        ui.add(details, ui.button(label, primary, v -> takePhoto()), 12);
+    }
+
+    private enum Phase {
+        READY(FRAMING),
+        PREPARING("Foto wird vorbereitet …"),
+        ANALYZING("Zählerstand wird erkannt …"),
+        REVIEW("Stimmt der erkannte Zählerstand mit der Anzeige überein?"),
+        SAVING("Ablesung wird gespeichert …"),
+        UPLOAD_RETRY("Das Foto konnte nicht übertragen werden."),
+        SAVE_RETRY("Speichern konnte nicht bestätigt werden. Bitte erneut versuchen."),
+        RETAKE("Zählerstand nicht lesbar."),
+        NO_METER("Für den Aufnahmezeitpunkt ist kein Wasserzähler hinterlegt."),
+        SAVED("Ablesung gespeichert.");
+
+        final String hint;
+
+        Phase(String hint) { this.hint = hint; }
+    }
+
+    // Keep an in-progress capture across rotation without putting photos or tickets in saved instance state.
+    private static final class Session {
+        private final Context context;
+        private final Store.WaterClient client;
+        private final ExecutorService worker = Executors.newSingleThreadExecutor();
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private boolean closed;
+        private Runnable updated;
+        private Phase phase = Phase.READY;
+        private String error = "";
+        private byte[] jpeg;
+        private Bitmap preview;
+        private BigDecimal value;
+        private String ticket;
+
+        Session(Context context) {
+            this.context = context;
+            client = new Store(context).waterClient();
+        }
+
+        void close() {
+            closed = true;
+            worker.shutdown();
+            clearPhoto();
+        }
+
+        private void clearPhoto() {
+            jpeg = null;
+            preview = null;
+            value = null;
+            ticket = null;
+        }
+
+        private void show(Phase next, String message) {
+            phase = next;
+            error = message;
+            if (updated != null) updated.run();
+        }
+
+        private void deliver(Runnable result) {
+            main.post(() -> {
+                if (!closed) result.run();
+            });
+        }
+
+        void prepare(String name) {
+            clearPhoto();
+            show(Phase.PREPARING, "");
+            worker.execute(() -> {
+                try {
+                    byte[] photo = Photo.waterCameraJpeg(context, name);
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = 2;
+                    Bitmap image = BitmapFactory.decodeByteArray(photo, 0, photo.length, options);
+                    deliver(() -> {
+                        jpeg = photo;
+                        preview = image;
+                        recognize();
+                    });
+                } catch (IOException | RuntimeException unreadable) {
+                    deliver(() -> show(Phase.RETAKE, "Das Kamerafoto konnte nicht geladen werden."));
+                } finally {
+                    Photo.clearCapture(context, name);
+                }
+            });
+        }
+
+        void recognize() {
+            if (jpeg == null || phase == Phase.ANALYZING) return;
+            byte[] photo = jpeg;
+            show(Phase.ANALYZING, "");
+            worker.execute(() -> {
+                try {
+                    JSONObject response = client.recognize(photo);
+                    BigDecimal recognized = readValue(response);
+                    String confirmation = response.getString("ticket");
+                    if (confirmation.isEmpty() || response.isNull("ticket")) throw new IOException("Ticket fehlt.");
+                    deliver(() -> {
+                        ticket = confirmation;
+                        value = recognized;
+                        jpeg = null;
+                        show(Phase.REVIEW, "");
+                    });
+                } catch (Exception failure) {
+                    deliver(() -> {
+                        switch (statusCode(failure)) {
+                            case 400:
+                            case 422:
+                                jpeg = null;
+                                show(Phase.RETAKE, "");
+                                break;
+                            case 409:
+                                clearPhoto();
+                                show(Phase.NO_METER, "");
+                                break;
+                            default:
+                                show(Phase.UPLOAD_RETRY, networkError(failure));
+                        }
+                    });
+                }
+            });
+        }
+
+        void confirm() {
+            if (ticket == null || phase == Phase.SAVING) return;
+            String confirmation = ticket;
+            show(Phase.SAVING, "");
+            worker.execute(() -> {
+                try {
+                    BigDecimal saved = readValue(client.confirm(confirmation));
+                    deliver(() -> {
+                        clearPhoto();
+                        value = saved;
+                        show(Phase.SAVED, "");
+                    });
+                } catch (Exception failure) {
+                    deliver(() -> {
+                        int code = statusCode(failure);
+                        if (code == 400 || code == 409) {
+                            ticket = null;
+                            value = null;
+                            show(Phase.RETAKE, code == 400
+                                    ? "Die Bestätigung ist nicht mehr gültig. Bitte fotografiere den Zähler erneut."
+                                    : "Der Zählerstand konnte nicht übernommen werden. Bitte prüfe die Anzeige.");
+                        } else {
+                            show(Phase.SAVE_RETRY, networkError(failure));
+                        }
+                    });
+                }
+            });
+        }
+
+        private static BigDecimal readValue(JSONObject reply) throws Exception {
+            String number = reply.getString("value");
+            if (!number.matches("[0-9]{1,7}(\\.[0-9]{1,3})?")) throw new IOException("Ungültiger Zählerstand.");
+            return new BigDecimal(number);
+        }
+
+        private static int statusCode(Exception failure) {
+            return failure instanceof Store.ApiError ? ((Store.ApiError) failure).code : 0;
+        }
+
+        private String networkError(Exception failure) {
+            if (statusCode(failure) == 404) return "Die Fotoablesung ist auf dem Server nicht verfügbar.";
+            if (!SyncJob.reachable(context)) return "Bitte stelle die Verbindung zum Heimnetz oder VPN wieder her.";
+            return "";
+        }
+    }
+}
