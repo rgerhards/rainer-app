@@ -74,6 +74,28 @@
       {% if stays %}Weitere Unterkunft zuordnen{% else %}Unterkunft zuordnen{% endif %}
     </a>
   </section>
+  {% if purchases_enabled %}
+    <section class="card import-card vacation-detail-section" id="einkaeufe" aria-labelledby="vacation-purchases-heading">
+      <h2 id="vacation-purchases-heading">Einkäufe</h2>
+      {% if receipts %}
+        <ul class="vacation-entries">
+          {% for receipt in receipts %}
+            <li>
+              <a class="vacation-entry" href="{% url 'purchases:detail' receipt.pk %}#beleg">
+                <span>
+                  <strong>{{ receipt.get_merchant_display|default:"Kassenbon" }}</strong>
+                  <small>{% if receipt.purchase_date %}{{ receipt.purchase_date|date:"d.m.Y" }}{% else %}Ohne Datum{% endif %}{% if receipt.receipt_number %} · Bon {{ receipt.receipt_number }}{% endif %}</small>
+                </span>
+                {% if receipt.total != None %}<strong>{{ receipt.total|floatformat:2 }} €</strong>{% endif %}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Für diesen Urlaub sind noch keine Kassenbons zugeordnet.</p>
+      {% endif %}
+    </section>
+  {% endif %}
   {% include "vacations/linked_tracks.html" %}
 </div>
 

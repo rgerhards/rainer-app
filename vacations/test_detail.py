@@ -7,6 +7,7 @@ from unittest import SkipTest, skipUnless
 from unittest.mock import patch
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
@@ -72,6 +73,32 @@ class VacationDetailTests(TestCase):
         self.assertContains(response, f'class="vacation-stay-link" href="{reverse("vacations:stay", args=[stay.pk])}"')
         self.assertContains(response, "Wohnung Süd · Küstenort")
         self.assertNotContains(response, 'class="vacation-stay-thumbnail"')
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_shows_only_owned_linked_receipts_and_opens_receipt_outside_merchant_filter(self):
+        from purchases.models import Receipt
+
+        self.login(self.owner)
+        self.assertContains(self.client.get(self.detail_url), "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+        receipt = Receipt.objects.create(
+            owner=self.owner.user, vacation=self.vacation, purchase_date=date(2025, 6, 12),
+            merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"",
+        )
+        Receipt.objects.create(
+            owner=self.other.user, vacation=self.vacation, receipt_number="FREMD", content_hash="c" * 64, pdf=b"",
+        )
+        Receipt.objects.create(
+            owner=self.owner.user, receipt_number="OHNEURLAUB", content_hash="d" * 64, pdf=b"",
+        )
+        response = self.client.get(self.detail_url)
+        receipt_url = reverse("purchases:detail", args=[receipt.pk])
+        self.assertContains(response, f'href="{receipt_url}#beleg"')
+        self.assertContains(response, "12.06.2025 · Bon 1234")
+        self.assertNotContains(response, "FREMD")
+        self.assertNotContains(response, "OHNEURLAUB")
+        detail = self.client.get(receipt_url)
+        self.assertEqual(detail.context["selected"], receipt)
+        self.assertContains(detail, f'href="{self.detail_url}#einkaeufe"')
 
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)

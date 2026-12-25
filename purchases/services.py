@@ -5,6 +5,7 @@ from dataclasses import asdict
 from decimal import Decimal
 from hashlib import sha256
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
@@ -178,8 +179,20 @@ def _store_parse(receipt, parsed, *, reparse=False):
     receipt.branch = parsed.branch
     receipt.original_text = parsed.original_text
     receipt.parser_version = PARSER_VERSION
+    # Match only on first import. A manually cleared link must stay cleared.
+    extra_fields = []
+    if not reparse and not reasons and parsed.purchase_date and "vacations" in settings.APP_MODULES:
+        from vacations.models import Vacation
+
+        matches = list(Vacation.objects.filter(
+            source__owner_id=receipt.owner_id, status=Vacation.Status.CONFIRMED,
+            start_date__lte=parsed.purchase_date, end_date__gte=parsed.purchase_date,
+        ).order_by().values_list("pk", flat=True)[:2])
+        if len(matches) == 1:
+            receipt.vacation_id = matches[0]
+            extra_fields.append("vacation")
     receipt.save(update_fields=[
-        "purchase_date", "total", "status", "review_reason", "receipt_number",
+        *extra_fields, "purchase_date", "total", "status", "review_reason", "receipt_number",
         "merchant", "merchant_source", "branch", "original_text", "parser_version",
     ])
 

@@ -158,6 +158,23 @@
           </form>
         {% endif %}
       </div>
+      <div class="receipt-notes">
+        {% if selected.comment %}
+          <p class="receipt-comment"><strong>Kommentar</strong><br>{{ selected.comment }}</p>
+        {% endif %}
+        {% if linked_vacation %}
+          <p>Urlaub · <a class="text-link" href="{% url 'vacations:detail' linked_vacation.pk %}#einkaeufe">{{ linked_vacation.destination|default:"Reise ohne Titel" }}</a></p>
+        {% endif %}
+        <details{% if notes_form.errors %} open{% endif %}>
+          <summary>{% if notes_form.vacation %}Kommentar und Urlaub bearbeiten{% else %}Kommentar bearbeiten{% endif %}</summary>
+          <form method="post" class="receipt-notes-form" action="{% url 'purchases:detail' selected.pk %}#beleg">
+            {% csrf_token %}
+            {% include "purchases/period_fields.html" %}
+            {{ notes_form.as_div }}
+            <button class="button primary" type="submit">Belegnotizen speichern</button>
+          </form>
+        </details>
+      </div>
       <div class="items-heading" aria-hidden="true"><span>Position</span><span>Betrag</span></div>
       <ol class="receipt-items">
         {% for row in selected_rows %}

@@ -8,3 +8,10 @@ class VacationsConfig(AppConfig):
     assistant_module = Module(
         "vacations", "Urlaubshistorie", "vacations:overview", "urlaubshistorie/", "vacations.urls",
     )
+
+
+class VacationModelsConfig(AppConfig):
+    """Provide the receipt foreign key without publishing vacation routes."""
+
+    default = False
+    name = "vacations"
