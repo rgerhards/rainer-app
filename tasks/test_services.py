@@ -126,9 +126,10 @@ class TaskMobileTests(TestCase):
         self.url = reverse("tasks:mobile")
         self.headers = {"Authorization": f"Bearer {self.token}"}
 
-    def _post(self, payload):
+    def _post(self, payload, *, include_tasks=False):
+        url = f"{self.url}?tasks=1" if include_tasks else self.url
         return self.api.post(
-            self.url, payload, content_type="application/json", headers=self.headers, secure=True,
+            url, payload, content_type="application/json", headers=self.headers, secure=True,
         )
 
     def test_mobile_snapshot_and_versioned_actions(self):
@@ -159,6 +160,52 @@ class TaskMobileTests(TestCase):
         self.assertTrue(self._post(payload).json()["items"][1]["read"])
         self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
         self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
+
+    def test_mobile_opt_in_lists_only_open_tasks_owned_by_the_device_account(self):
+        now = timezone.now()
+        owner = self.account.user
+        scheduled = save_task(Task(
+            owner=owner, title="Wartung", due=date(2026, 3, 29), due_time=time(10, 30, 45),
+            revisit=date(2026, 3, 28), revisit_time=time(9), remind_at=now + timedelta(days=1),
+        ))
+        reminder = Notification.objects.get(task=scheduled)
+        unscheduled = save_task(Task(owner=owner, title="Prüfen"))
+        Task.objects.create(owner=owner, title="Erledigt", completed_at=now)
+        save_task(Task(owner=self.other, title="Privat", remind_at=now))
+
+        default = self.api.get(self.url, headers=self.headers, secure=True)
+        disabled = self.api.get(f"{self.url}?tasks=0", headers=self.headers, secure=True)
+        enabled = self.api.get(f"{self.url}?tasks=1", headers=self.headers, secure=True)
+
+        self.assertNotIn("tasks", default.json())
+        self.assertEqual(disabled.json(), default.json())
+        self.assertEqual(enabled.json(), {**default.json(), "tasks": [
+            {
+                "id": scheduled.pk, "title": "Wartung", "due": "2026-03-29", "due_time": "10:30",
+                "revisit": "2026-03-28", "revisit_time": "09:00", "reminder_id": reminder.pk,
+            },
+            {
+                "id": unscheduled.pk, "title": "Prüfen", "due": None, "due_time": None,
+                "revisit": None, "revisit_time": None, "reminder_id": None,
+            },
+        ]})
+
+    def test_mobile_opt_in_post_returns_tasks_after_notification_action(self):
+        owner = self.account.user
+        scheduled = save_task(Task(owner=owner, title="Wartung", remind_at=timezone.now()))
+        reminder = Notification.objects.get(task=scheduled)
+        unscheduled = save_task(Task(owner=owner, title="Prüfen"))
+        payload = {"id": reminder.pk, "version": str(reminder.version), "action": "done"}
+
+        response = self._post(payload, include_tasks=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"items": [], "tasks": [
+            {
+                "id": unscheduled.pk, "title": "Prüfen", "due": None, "due_time": None,
+                "revisit": None, "revisit_time": None, "reminder_id": None,
+            },
+        ]})
 
     def test_mobile_rejects_bad_requests_and_revoked_token(self):
         self.assertEqual(self.api.get(self.url, secure=True).status_code, 401)

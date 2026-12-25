@@ -35,14 +35,22 @@ bleiben unter **Erledigt** sichtbar.
 
 ## Auf dem Telefon
 
-Das gekoppelte Android-Gerät lädt unter **Aufgaben & Hinweise** die
-Benachrichtigungen einschließlich künftiger Termine. Gerätebenachrichtigungen
+Ab APK 0.7.3 zeigt **Aufgaben & Hinweise** alle offenen Aufgaben des
+gekoppelten Kontos, auch ohne Erinnerung. Fälligkeit und Wiedervorlage
+erscheinen mit der jeweils eingetragenen Uhrzeit (Europe/Berlin).
+Die Liste bleibt offline verfügbar und wird beim nächsten Abgleich ersetzt.
+Erledigte Aufgaben verschwinden dabei. Bei Aufgaben mit Erinnerung kannst
+du wie bisher „Erledigt“ oder „Auf morgen verschieben“ wählen. Aufgaben
+ohne Erinnerung bearbeitest du in der Web-App.
+
+Nur Erinnerungen und Hinweise können einen Alarm auslösen. Gerätebenachrichtigungen
 dort einschalten und bei Bedarf die Android-Berechtigung erteilen.
 Die vollständige Aufgabenverwaltung bleibt in der Web-App. Deren private
 Aufgabenseiten sind vom Offline-Seitencache ausgeschlossen.
 
 Beim bestehenden Abgleich im bestätigten Heimnetz oder VPN ruft die APK
-GET /tasks/mobile/ auf. Der verschlüsselte Gerätespeicher enthält den
+GET /tasks/mobile/?tasks=1 auf. Ohne den Parameter liefert der Server wie
+bisher nur Benachrichtigungen. Der verschlüsselte Gerätespeicher enthält den
 letzten Stand und ausstehende Aktionen. Android plant lokale, ungenaue
 Alarme. Energiespareinstellungen und Standortintervalle bleiben unverändert.
 Eine neue oder geänderte Meldung erreicht das Telefon erst beim Abgleich.
