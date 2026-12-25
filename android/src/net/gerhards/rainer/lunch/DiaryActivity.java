@@ -28,6 +28,11 @@ public final class DiaryActivity extends Activity {
     private CheckBox activityLog, activityFix, deepFix;
     private CheckBox samples;
     private TextView activityStatus, sampleStatus;
+    private TextView trackStatus, trackHint;
+    private Button trackStart, trackStop;
+    private CheckBox autoEnd;
+    private LinearLayout gpsCard;
+    private int pendingTrackMinutes;
     private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
     private final Handler timer = new Handler(Looper.getMainLooper());
@@ -74,7 +79,25 @@ public final class DiaryActivity extends Activity {
             Tracking.stop(this);
             refresh();
         });
-        body=ui.card(page,"GPS live");
+        body=ui.card(page,"Trackmodus");
+        trackStatus=label("",16);
+        trackStart=ui.button("Track starten",true,v -> trackDuration());
+        ui.add(body,trackStart,9);
+        trackStop=action("Track beenden",()->{ Tracking.stopTrack(this); refresh(); });
+        label("Für Spaziergänge und Wanderungen. GPS alle 2 Sekunden, bei Stillstand bis zu 2 Minuten. Ersetzt vorübergehend die Einzelmessungen und verbraucht mehr Akku. Nach dem Abgleich unter Tracks und in der Zeitachse.",14);
+        autoEnd=new CheckBox(this);
+        autoEnd.setText("Bei Fahrt im eigenen Fahrzeug beenden");
+        autoEnd.setTextColor(INK);
+        autoEnd.setChecked(prefs.getBoolean(AdaptiveTrack.AUTO_END,true));
+        autoEnd.setOnClickListener(v -> {
+            prefs.edit().putBoolean(AdaptiveTrack.AUTO_END,autoEnd.isChecked()).apply();
+            Tracking.bluetoothLogChanged();
+            refresh();
+        });
+        body.addView(autoEnd);
+        trackHint=label("",14);
+        action("Eigene Fahrzeuge",()->Vehicles.open(this));
+        body=gpsCard=ui.card(page,"GPS live");
         action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
         action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
         body=ui.card(page,"Messprotokoll");
@@ -605,6 +628,7 @@ public final class DiaryActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        Tracking.resumeTrack(this);
         if (bluetoothLog!=null && bluetoothLog.isChecked() && !BluetoothDiagnostics.allowed(this))
             setBluetoothLog(false);
         if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
@@ -620,6 +644,19 @@ public final class DiaryActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(code, permissions, grants);
+        if (code==Vehicles.PERMISSION_REQUEST) {
+            if (BluetoothDiagnostics.allowed(this)) {
+                Tracking.bluetoothLogChanged();
+                Vehicles.open(this);
+            } else toast("Für die Fahrzeugauswahl bitte Geräte in der Nähe erlauben.");
+            return;
+        }
+        if (code==67) {
+            int minutes=pendingTrackMinutes;
+            pendingTrackMinutes=0;
+            if (minutes>0) beginTrack(minutes);
+            return;
+        }
         if (code == 65) {
             boolean allowed=BluetoothDiagnostics.allowed(this);
             setBluetoothLog(allowed);
@@ -648,6 +685,7 @@ public final class DiaryActivity extends Activity {
     private String hm(int m) { return String.format(Locale.GERMANY,"%02d:%02d",m/60,m%60); }
 
     static String recordingStatus(Context context) {
+        if (Tracking.trackActive(context)) return Tracking.trackInfo(context);
         long now = System.currentTimeMillis();
         long manual = Tracking.manualUntil(context);
         long automatic = Tracking.automaticUntil(context);
@@ -694,7 +732,19 @@ public final class DiaryActivity extends Activity {
         samples.setChecked(prefs.getBoolean(ActivitySamples.ENABLED,false) && ActivityTransitions.allowed(this));
         sampleStatus.setText(ActivitySamples.status(this));
         long end = Tracking.until(this);
-        recording.setText(recordingStatus(this));
+        boolean tracking=Tracking.trackActive(this);
+        recording.setText(tracking ? "Tagebuch · Einzelmessungen pausieren während des Tracks" : recordingStatus(this));
+        start.setVisibility(tracking ? View.GONE : View.VISIBLE);
+        gpsCard.setVisibility(tracking ? View.GONE : View.VISIBLE);
+        int pending=TrackStore.pending(this);
+        trackStatus.setText(Tracking.trackInfo(this)+(pending==0 ? "" : "\nNoch lokal gespeicherte Tracks: "+pending));
+        trackStart.setText(tracking ? "Track verlängern" : "Track starten");
+        trackStop.setVisibility(tracking ? View.VISIBLE : View.GONE);
+        trackHint.setText(!autoEnd.isChecked() ? "Endet manuell oder mit Ablauf der Zeit." :
+            !Vehicles.hasAny(this) ? "Zuerst ein eigenes Fahrzeug auswählen. Ohne Zuordnung läuft der Track weiter." :
+            !BluetoothDiagnostics.allowed(this) ? "Für das automatische Ende bitte Geräte in der Nähe erlauben." :
+            !ActivityTransitions.allowed(this) ? "Für das automatische Ende wird die Berechtigung für körperliche Aktivität benötigt." :
+            "Nur bei Bluetooth-Verbindung zu einem ausgewählten Fahrzeug und bestätigter Fahrt. Eine Verbindung allein genügt nicht.");
         Store store = new Store(this);
         StringJoiner info = new StringJoiner("\n");
         long fix = prefs.getLong("fix",0);
@@ -730,7 +780,7 @@ public final class DiaryActivity extends Activity {
         completeHome.setVisibility(home == null && prefs.contains("home") ? View.VISIBLE : View.GONE);
         verifyHome.setVisibility(WifiPlaces.list(this).isEmpty() ? View.GONE : View.VISIBLE);
         start.setText(Tracking.manualUntil(this)>0?"Manuell verlängern":"Manuell starten");
-        stop.setVisibility(end>0?View.VISIBLE:View.GONE);
+        stop.setVisibility(!tracking && end>0?View.VISIBLE:View.GONE);
         String period = prefs.getBoolean("all_day",false) ? "Ganztägig"
                 : hm(prefs.getInt("from",480))+" – "+hm(prefs.getInt("to",1320));
         window.setText(!prefs.getBoolean("window",false)?"Zeitfenster einrichten":
@@ -770,6 +820,32 @@ public final class DiaryActivity extends Activity {
             return false;
         }
         return true;
+    }
+
+    private void trackDuration() {
+        if (!permissions()) return;
+        boolean active=Tracking.trackActive(this);
+        long available=active ? prefs.getLong(TrackStore.START,0)+5*3600000L-prefs.getLong(TrackStore.END,0)
+                              : 4*3600000L;
+        ArrayList<String> labels=new ArrayList<>();
+        int[] minutes={30,60,120,240};
+        for (int n:minutes) if (n*60000L<=available)
+            labels.add(n==30 ? "30 Minuten" : n==60 ? "1 Stunde" : n/60+" Stunden");
+        if (labels.isEmpty()) { toast("Maximal 5 Stunden pro Track. Danach einen neuen Track starten."); return; }
+        new AlertDialog.Builder(this).setTitle(active ? "Track verlängern um" : "Track aufzeichnen für")
+            .setItems(labels.toArray(new String[0]),(dialog,index)->{
+                if (!active && !ActivityTransitions.allowed(this)) {
+                    pendingTrackMinutes=minutes[index];
+                    requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION},67);
+                } else beginTrack(minutes[index]);
+            }).show();
+    }
+
+    private void beginTrack(int minutes) {
+        if (!ActivityTransitions.allowed(this))
+            toast("Ohne Aktivitätserkennung erfolgt kein automatisches Ende bei einer Autofahrt.");
+        if (!Tracking.startTrack(this,minutes)) toast("Track konnte nicht gestartet oder verlängert werden.");
+        refresh();
     }
 
     private void duration() {

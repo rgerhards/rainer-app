@@ -166,6 +166,12 @@ class WifiPlaceSet(models.Model):
     places = models.JSONField(default=list)
 
 
+class VehicleSet(models.Model):
+    account = models.OneToOneField("accounts.Account", primary_key=True, on_delete=models.CASCADE)
+    revision = models.PositiveBigIntegerField(default=0)
+    vehicles = models.JSONField(default=list)
+
+
 class MobileTripReceipt(models.Model):
     trip_id = models.PositiveBigIntegerField()
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)

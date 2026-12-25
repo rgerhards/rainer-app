@@ -57,8 +57,12 @@ public final class ActivityTransitions extends BroadcastReceiver {
         return PendingIntent.getBroadcast(c, 612, intent, flags);
     }
 
+    static boolean needed(Context c) {
+        return enabled(c) || (Tracking.trackActive(c) && allowed(c));
+    }
+
     static void start(Context c) {
-        if (!enabled(c) || session != null) return;
+        if (!needed(c) || session != null) return;
         ActivityPolicy current = new ActivityPolicy(SystemClock.elapsedRealtime());
         session = current;
         status = "Aktivitätserkennung wird angemeldet …";
@@ -110,7 +114,7 @@ public final class ActivityTransitions extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent intent) {
         if (!ACTION.equals(intent.getAction())) return;
-        if (session == null || !enabled(c)) { stop(c); return; }
+        if (session == null || !needed(c)) { stop(c); return; }
         try {
             ActivityTransitionResult result = ActivityTransitionResult.extractResult(intent);
             if (result == null) return;
@@ -125,6 +129,8 @@ public final class ActivityTransitions extends BroadcastReceiver {
                 boolean enter = event.getTransitionType() == ActivityTransition.ACTIVITY_TRANSITION_ENTER;
                 String kind = KEYS[i] + (enter ? "_enter" : "_exit");
                 if (!session.accept(kind,when,now)) continue;
+                Tracking.trackActivity(kind,when);
+                if (!enabled(c)) continue;
                 Tracking.activityEvent(kind,when);
                 last = " · zuletzt " + LABELS[i] + (enter ? " begonnen" : " beendet");
                 if (enter) {

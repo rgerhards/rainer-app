@@ -118,7 +118,20 @@
 <details class="card track-section">
   <summary>Quelle</summary>
   <dl class="track-metrics">
-    <div><dt>Outdooractive-ID</dt><dd>{{ track.source_id }}</dd></div>
+    {% if android_track %}
+      <div><dt>Aufgenommen mit</dt><dd>Rainer-App für Android</dd></div>
+      {% if android_recording.started_at %}
+        <div><dt>Aufzeichnung gestartet</dt><dd>{{ android_recording.started_at|date:"j. F Y, H:i:s" }} Uhr</dd></div>
+      {% endif %}
+      {% if android_recording.ended_at %}
+        <div><dt>Aufzeichnung beendet</dt><dd>{{ android_recording.ended_at|date:"j. F Y, H:i:s" }} Uhr</dd></div>
+      {% endif %}
+      {% if android_recording.end_reason %}
+        <div><dt>Abschlussgrund</dt><dd>{{ android_recording.end_reason }}</dd></div>
+      {% endif %}
+    {% else %}
+      <div><dt>Outdooractive-ID</dt><dd>{{ track.source_id }}</dd></div>
+    {% endif %}
     <div><dt>Importiert am</dt><dd>{{ track.imported_at|date:"j. F Y" }}</dd></div>
     <div><dt>SHA-256 der Originaldatei</dt><dd class="track-hash">{{ track.source_sha256 }}</dd></div>
   </dl>

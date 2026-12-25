@@ -39,7 +39,7 @@ final class DiaryQueue extends SQLiteOpenHelper {
         return (int)DatabaseUtils.queryNumEntries(getReadableDatabase(),"pending","kind=?",new String[]{kind});
     }
 
-    private ContentValues seal(SecretKey key,String kind,JSONObject row) throws Exception {
+    ContentValues seal(SecretKey key,String kind,JSONObject row) throws Exception {
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE,key);
         cipher.updateAAD(kind.getBytes(StandardCharsets.UTF_8));
@@ -71,7 +71,7 @@ final class DiaryQueue extends SQLiteOpenHelper {
         getWritableDatabase().insertOrThrow("pending",null,seal(key,"rests",rest));
     }
 
-    private static JSONObject open(SecretKey key,String kind,byte[] data) throws Exception {
+    static JSONObject open(SecretKey key,String kind,byte[] data) throws Exception {
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,data,0,12));
         cipher.updateAAD(kind.getBytes(StandardCharsets.UTF_8));

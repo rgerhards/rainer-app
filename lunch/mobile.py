@@ -24,7 +24,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from accounts.models import Account
 from accounts.services import rate_limited
 
-from . import wifi_places
+from . import vehicles, wifi_places
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
 from .models import (
@@ -631,6 +631,33 @@ def sync_wifi_places(request):
     except (ValueError, UnreadablePostError, RecursionError):
         return _error("invalid_request", 400)
     return JsonResponse({"revision": revision, "places": places, "conflict": conflict})
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def sync_vehicles(request):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    try:
+        payload = _json(request, max_bytes=40_000)
+        if payload and payload.keys() != {"revision", "vehicles"}:
+            raise ValueError
+        with transaction.atomic():
+            account = _lock_device_account(device)
+            if account is None:
+                return _error("unauthorized", 401)
+            if payload:
+                revision, rows, conflict = vehicles.replace_vehicles(
+                    account, payload["revision"], payload["vehicles"],
+                )
+            else:
+                revision, rows = vehicles.read_vehicles(account)
+                conflict = False
+    except (ValueError, UnreadablePostError, RecursionError):
+        return _error("invalid_request", 400)
+    return JsonResponse({"revision": revision, "vehicles": rows, "conflict": conflict})
 
 
 def _write_data(request, *, delete):

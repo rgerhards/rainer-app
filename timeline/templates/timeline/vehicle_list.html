@@ -1,0 +1,25 @@
+{% extends "timeline/wifi_base.html" %}
+{% block wifi_content %}
+<a class="back-link" href="{% url 'timeline:overview' %}">Zur Zeitachse</a>
+<header class="page-heading">
+  <h1>{{ title }}</h1>
+  <a class="button primary" href="{% url 'timeline:vehicle_new' %}">Fahrzeug anlegen</a>
+</header>
+<p class="wifi-sync">Wähle deine Fahrzeuge in der Android-App aus den gekoppelten Bluetooth-Geräten aus. Die App gleicht die Bezeichnungen und Bluetooth-Kennungen dieser Fahrzeuge mit deinem Konto ab.</p>
+{% for vehicle in vehicles %}
+  <section class="card wifi-place" aria-labelledby="vehicle-{{ vehicle.tag }}">
+    <header class="wifi-place-header">
+      <div>
+        <h2 id="vehicle-{{ vehicle.tag }}">{{ vehicle.name }}</h2>
+        <p>Bluetooth-Kennung <bdi class="wifi-ssid">{{ vehicle.tag }}</bdi></p>
+      </div>
+      <div class="page-actions">
+        <a class="button secondary" href="{% url 'timeline:vehicle_edit' tag=vehicle.tag %}" aria-label="{{ vehicle.name }} bearbeiten">Bearbeiten</a>
+        <a class="button subtle wifi-danger" href="{% url 'timeline:vehicle_delete' tag=vehicle.tag %}" aria-label="{{ vehicle.name }} löschen">Löschen</a>
+      </div>
+    </header>
+  </section>
+{% empty %}
+  <p>Du hast noch keine Fahrzeuge hinterlegt.</p>
+{% endfor %}
+{% endblock %}

@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from .android_recordings import SOURCE_PREFIX, recording_details
 from .end_marker_forms import EndTimeForm, point_at_or_before
 from .end_markers import apply_end_marker, set_end_marker
 from .gpx import ISSUE_LABELS, editable_segments
@@ -103,7 +104,16 @@ def detail(request, pk):
         overlaps = similar.exclude(duplicates).filter(
             started_at__lte=track.ended_at, ended_at__gte=track.started_at,
         )[:10]
+    android_track = track.source_id.startswith(SOURCE_PREFIX)
+    android_recording = None
+    if android_track:
+        try:
+            android_recording = recording_details(track.original_gpx)
+        except ValueError:
+            pass
     return render(request, "tracks/detail.html", {
+        "android_track": android_track,
+        "android_recording": android_recording,
         "track": track,
         "hikes": Hike.objects.filter(owner=request.user, standard_track__owner=request.user).filter(
             Q(standard_track=track) | Q(visits__track=track, visits__confirmed=True),
@@ -130,9 +140,10 @@ def original(request, pk):
     track = get_object_or_404(
         Track.objects.only("source_id", "original_gpx"), owner=request.user, pk=pk,
     )
+    filename = track.source_id if track.source_id.startswith(SOURCE_PREFIX) else f"outdooractive-{track.source_id}"
     return FileResponse(
         BytesIO(track.original_gpx),
         as_attachment=True,
-        filename=f"outdooractive-{track.source_id}.gpx",
+        filename=f"{filename}.gpx",
         content_type="application/gpx+xml",
     )

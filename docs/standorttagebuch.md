@@ -106,3 +106,17 @@ Die App übernimmt die GPS-Höhe über dem WGS84-Ellipsoid und die vertikale Gen
 Mit „Karte vergrößern“ öffnet sich die Tageskarte im ganzen Fenster. „Verkleinern“ oder Escape führt zurück. Ein blauer Pin steht für einen bekannten WLAN-Ort. Orange verbindet die Messpunkte, orange gestrichelt überbrückt eine Messlücke. Blau gestrichelt zeigt eine geschätzte Autofahrt. Die Farbe bezeichnet keine Fahrtrichtung. Bei automatisch angepassten Abschnitten zeigt ein Klick den Zeitraum und gegebenenfalls den Hinweis auf geringe Sicherheit. Der Schalter „An Straßennetz anpassen“ blendet die Schätzung aus oder ein.
 
 Die automatische Zuordnung nutzt Geschwindigkeit, Entfernung und Messgenauigkeit. Bei sehr niedrigem positivem Router-Score sind mindestens sechs Punkte nötig. Jeder muss höchstens acht Meter von der Straße entfernt liegen. Zwischenpunkte müssen eindeutig sein. Auch Länge und Fahrzeit müssen plausibel sein. Die Originaldaten bleiben erhalten.
+
+## Trackmodus und eigene Fahrzeuge ab 0.7.4
+
+Unter **Standort & Akku → Trackmodus** für 30 Minuten, eine, zwei oder vier Stunden starten. Eine Verlängerung ist bis zu insgesamt fünf Stunden möglich. Zum Beenden die App oder die Benachrichtigung verwenden. Der Modus ersetzt die normalen Einzelmessungen, auch an bekannten WLAN-Orten. Anschließend gilt wieder der vorherige Tagebuch-Zeitplan. Android Doze bleibt unverändert. Ohne GPS-Empfang können Lücken entstehen.
+
+Die App fordert GPS zunächst alle zwei Sekunden an. Bei stabilen Positionen und sehr geringer Geschwindigkeit wechselt sie nach 30 Sekunden auf zehn Sekunden, nach zwei Minuten auf 30 Sekunden und nach fünf Minuten mit bestätigtem Stillstand auf 120 Sekunden. Bewegung verkürzt das Intervall wieder. Android kann Meldungen und GPS verzögern. Die angezeigte Strecke ist eine Schätzung.
+
+Unter **Eigene Fahrzeuge** die gekoppelten Geräte einzeln auswählen und benennen. Nur die ausgewählten Bezeichnungen und die auf dem Telefon gebildeten Kennungen werden abgeglichen. In der Web-App stehen sie unter **Zeitachse → Eigene Fahrzeuge**. Die Kennung kann nach einem Gerätewechsel oder einer Neuinstallation wechseln. Aus der bloßen Kopplung folgt keine Fahrt.
+
+Das automatische Ende ist standardmäßig aktiviert. Es erfordert die Berechtigungen für Geräte in der Nähe und körperliche Aktivität, eine während der Aufzeichnung beobachtete Verbindung mit einem eigenen Fahrzeug, eine Android-Fahrzeugmeldung und mindestens eine Minute verlässlicher GPS-Fahrbewegung. Bei fehlender Bestätigung läuft der Track weiter. Eine vor Dienststart bestehende Verbindung kann unbemerkt bleiben. Die bestätigten Fahrtpunkte gehen in das Tagebuch über.
+
+Die zusätzliche Bluetooth-Diagnose unter **Messungen** ist unabhängig und zunächst aus. Sie überträgt für gekoppelte Geräte Verbindungswechsel mit Kennung und Geräteklasse. Die Ereignisse erscheinen unter **Messdauer & Akku**.
+
+Beendete Tracks werden lokal verschlüsselt vorgemerkt. Der vollständige Abgleich über Heimnetz oder VPN überträgt sie als eigenständige Aufzeichnung für Tracks und Zeitachse. Der GPX-Download enthält die Messwerte einschließlich der verfügbaren Höhen-, Genauigkeits- und Akkudaten. Der Akkustand bezieht sich auf das gesamte Telefon. Vor dem App-Update den Server mit den Migrationen bis lunch 0027 aktualisieren.

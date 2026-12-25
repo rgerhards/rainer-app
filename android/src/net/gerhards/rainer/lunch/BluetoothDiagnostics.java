@@ -1,15 +1,19 @@
 package net.gerhards.rainer.lunch;
 
 import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import javax.crypto.SecretKey;
 
 /** Passive ACL events only. No discovery, polling, location requests or alarms. */
 final class BluetoothDiagnostics extends BroadcastReceiver {
     static final String ENABLED="bluetooth_diagnostics";
+    private static final String TAG_ALIAS="diary-bluetooth-tag-v1";
+    private static SecretKey cachedKey;
     private final Context context;
     private final PowerDiagnostics diagnostics;
     private boolean registered;
@@ -27,6 +31,8 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
     void start() {
         IntentFilter filter=new IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED);
         filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         try {
             // Bluetooth runs under a separate UID. Both actions are protected broadcasts.
             if (Build.VERSION.SDK_INT>=33) context.registerReceiver(this,filter,Context.RECEIVER_EXPORTED);
@@ -36,7 +42,10 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
     }
 
     void stop() {
-        if (registered) context.unregisterReceiver(this);
+        if (registered) {
+            context.unregisterReceiver(this);
+            AdaptiveTrack.clearConnections();
+        }
         registered=false;
     }
 
@@ -55,19 +64,39 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
         }
     }
 
+    static synchronized String tag(BluetoothDevice device) throws Exception {
+        String address=device.getAddress();
+        if (address==null || address.equals("02:00:00:00:00:00") || address.equals("00:00:00:00:00:00"))
+            return null;
+        if (cachedKey==null) cachedKey=WifiDiagnostics.loadKey(TAG_ALIAS);
+        return WifiObservations.tag(cachedKey,address);
+    }
+
     @Override public void onReceive(Context c, Intent intent) {
-        if (!registered || !allowed(c) || !Diary.prefs(c).getBoolean(ENABLED,false)) return;
+        if (!registered) return;
+        if (!allowed(c)) { AdaptiveTrack.clearConnections(); return; }
+        boolean log=Diary.prefs(c).getBoolean(ENABLED,false);
         String action=intent.getAction();
+        if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
+            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE,-1)!=BluetoothAdapter.STATE_ON)
+                AdaptiveTrack.clearConnections();
+            return;
+        }
+        boolean bondChanged=BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action);
         boolean connected=BluetoothDevice.ACTION_ACL_CONNECTED.equals(action);
-        if (!connected && !BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) return;
+        if (!bondChanged && !connected && !BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) return;
         try {
             BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-            if (device==null || device.getBondState()!=BluetoothDevice.BOND_BONDED) return;
-            String address=device.getAddress();
-            if (address==null || address.equals("02:00:00:00:00:00") || address.equals("00:00:00:00:00:00")) return;
-            String tag=WifiObservations.tag(WifiDiagnostics.loadKey("diary-bluetooth-tag-v1"),address);
-            diagnostics.recordBluetooth(connected ? "bt_connected" : "bt_disconnected",tag,
+            if (device==null) { if (!connected) AdaptiveTrack.clearConnections(); return; }
+            if (bondChanged || device.getBondState()!=BluetoothDevice.BOND_BONDED) {
+                if (device.getBondState()!=BluetoothDevice.BOND_BONDED) AdaptiveTrack.connection(tag(device),false);
+                return;
+            }
+            String tag=tag(device);
+            if (tag==null) return;
+            if (!connected || Vehicles.owns(c,tag)) AdaptiveTrack.connection(tag,connected);
+            if (log) diagnostics.recordBluetooth(connected ? "bt_connected" : "bt_disconnected",tag,
                 category(device.getBluetoothClass()));
-        } catch (Exception unavailable) { failed(); }
+        } catch (Exception unavailable) { AdaptiveTrack.clearConnections(); failed(); }
     }
 }
