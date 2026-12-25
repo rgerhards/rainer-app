@@ -32,7 +32,7 @@ INSTALLED_APPS = [
 ]
 # Receipt has a nullable foreign key even when vacation pages are disabled.
 if "purchases" in APP_MODULES and "vacations" not in APP_MODULES:
-    INSTALLED_APPS.append("vacations")
+    INSTALLED_APPS.append("vacations.apps.VacationModelsConfig")
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "core.middleware.BrowserPolicy",
     "whitenoise.middleware.WhiteNoiseMiddleware",
