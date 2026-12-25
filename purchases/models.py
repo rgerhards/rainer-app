@@ -5,6 +5,21 @@ from django.db import models
 from django.db.models import Sum
 
 
+class Restaurant(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=160)
+    address = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["name", "address", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "name", "address"], name="restaurant_owner_name_address"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} · {self.address}" if self.address else self.name
+
+
 class Receipt(models.Model):
     class Status(models.TextChoices):
         CONFIRMED = "confirmed", "Bestätigt"
@@ -23,14 +38,22 @@ class Receipt(models.Model):
         MPREIS = "mpreis", "MPREIS"
         COLOSSEO = "colosseo", "Ristorante Colosseo"
         SPORT_WOELL = "sport_woell", "Sport Wöll"
+        FISCHERWIRT = "fischerwirt", "Landgasthof Hotel Fischerwirt"
+        DORFWIRT = "dorfwirt", "Gasthof Dorfwirt"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     comment = models.TextField(blank=True, db_default="")
     is_warranty = models.BooleanField(default=False, db_default=False)
+    restaurant = models.ForeignKey(
+        Restaurant, null=True, blank=True, on_delete=models.SET_NULL, related_name="receipts",
+    )
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rating_comment = models.TextField(null=True, blank=True)
     vacation = models.ForeignKey(
         "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="receipts",
     )
     purchase_date = models.DateField(null=True, blank=True)
+    receipt_time = models.TimeField(null=True, blank=True)
     total = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     status = models.CharField(max_length=9, choices=Status, default=Status.REVIEW)
     review_reason = models.TextField(blank=True)
@@ -52,6 +75,7 @@ class Receipt(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(condition=models.Q(rating__range=(1, 5)), name="receipt_rating_stars"),
             models.UniqueConstraint(fields=["owner", "content_hash"], name="receipt_owner_hash_unique"),
             models.UniqueConstraint(
                 fields=["owner", "assisted_source_id"], name="receipt_assisted_source_unique"
@@ -123,10 +147,14 @@ class ReceiptLine(models.Model):
     discounted = models.BooleanField(default=False)
     discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     manual_assignment = models.BooleanField(default=False)
+    is_main_dish = models.BooleanField(default=False, db_default=False)
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    rating_comment = models.TextField(null=True, blank=True)
 
     class Meta:
         ordering = ["position"]
         constraints = [
+            models.CheckConstraint(condition=models.Q(rating__range=(1, 5)), name="dish_rating_stars"),
             models.UniqueConstraint(fields=["receipt", "position"], name="receipt_line_position_unique"),
         ]
 

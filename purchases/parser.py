@@ -3,12 +3,12 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
 from .netto import has_netto_header_v1
 
-PARSER_VERSION = 9
+PARSER_VERSION = 10
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 PACK_UNITS = {"g", "kg", "ml", "l", "St"}
@@ -146,6 +146,7 @@ class ParsedLine:
 
 @dataclass
 class ParsedReceipt:
+    receipt_time: time | None = None
     purchase_date: date | None = None
     total: Decimal | None = None
     receipt_number: str = ""
@@ -817,10 +818,52 @@ def parse_sport_woell(text):
     return result
 
 
+RESTAURANT_SCANS = {
+    "Landgasthof Hotel Fischerwirt": ("fischerwirt", "A-6215 Achenkirch 15"),
+    "Gasthof Dorfwirt": ("dorfwirt", "A-6213 Pertisau 31a"),
+}
+
+
+def parse_restaurant_scan(text):
+    """Checked transcription with quantity, unit price and printed line total."""
+    result = ParsedReceipt(original_text=text)
+    lines = _lines(text)
+    if not lines or lines[0][1] not in RESTAURANT_SCANS:
+        return result
+    result.merchant, address = RESTAURANT_SCANS[lines[0][1]]
+    if len(lines) < 5 or lines[1][1] != address:
+        result.review_reasons.append("Restaurantadresse oder Rechnungsdaten fehlen.")
+        return result
+    result.branch = address
+    header = re.fullmatch(
+        r"Rechnung ([0-9]{1,16}) (\d{2}\.\d{2}\.\d{4}) ((?:[01]\d|2[0-3]):[0-5]\d)", lines[2][1],
+    )
+    total = re.fullmatch(r"Summe ([0-9]{1,9},[0-9]{2})", lines[-1][1])
+    if not header or not total:
+        result.review_reasons.append("Rechnungsnummer, Datum oder Summe nicht eindeutig.")
+        return result
+    result.receipt_number = header[1]
+    _set_purchase_date(result, header[2])
+    result.receipt_time = time.fromisoformat(header[3])
+    result.total = decimal_german(total[1])
+    for index, label, raw in lines[3:-1]:
+        match = re.fullmatch(r"([1-9][0-9]{0,5})x (.{1,255}?) ([0-9]{1,9},[0-9]{2}) ([0-9]{1,9},[0-9]{2})", label)
+        if not match or Decimal(match[1]) * decimal_german(match[3]) != decimal_german(match[4]):
+            result.review_reasons.append(f"Unklare Restaurantposition in Zeile {index}.")
+            continue
+        result.lines.append(ParsedLine(
+            "product", match[2], decimal_german(match[4]), raw, index, index,
+            quantity=Decimal(match[1]), quantity_unit="St", unit_price=decimal_german(match[3]),
+        ))
+    _reconcile(result)
+    return result
+
+
 def parse_receipt(text):
     if has_netto_header_v1(text):
         return parse_netto(text)
-    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo, parse_mpreis, parse_sport_woell):
+    for parse in (parse_rewe, parse_aldi_sued, parse_edeka, parse_colosseo, parse_mpreis, parse_sport_woell,
+                  parse_restaurant_scan):
         parsed = parse(text)
         if parsed.merchant:
             return parsed

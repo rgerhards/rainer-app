@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_http_methods, require_safe
 
-from .forms import ReceiptNotesForm
+from .forms import DishRatingForm, ReceiptNotesForm, ReceiptRatingForm
 from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
 from .models import GmailConnection, Product, Receipt, ReceiptLine
 from .parser import MAX_PDF_BYTES, PACK_UNITS, article_discounts, is_netto_free_discount
@@ -276,6 +276,8 @@ def overview(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def detail(request, pk):
+    if request.method == "POST" and request.POST.get("action") in ("receipt_rating", "dish_rating"):
+        return _save_rating(request, pk)
     receipt = get_object_or_404(
         Receipt.objects.defer("pdf", "original_text"), owner=request.user, pk=pk,
     )
@@ -295,7 +297,48 @@ def detail(request, pk):
     return _overview(request, selected_receipt=receipt, notes_form=form)
 
 
-def _overview(request, *, selected_receipt=None, notes_form=None):
+def _save_rating(request, pk):
+    receipt_form, dish_form, dish_id = None, None, None
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().only("pk").get(pk=request.user.pk)
+        receipt = get_object_or_404(
+            Receipt.objects.select_for_update().defer("pdf", "original_text"), owner=request.user, pk=pk,
+        )
+        if request.POST["action"] == "receipt_rating":
+            receipt_form = ReceiptRatingForm(receipt, request.POST)
+            form = receipt_form
+            if form.is_valid():
+                receipt.restaurant = form.cleaned_data["restaurant"]
+                receipt.rating = form.cleaned_data["rating"]
+                receipt.rating_comment = form.cleaned_data["rating_comment"]
+                receipt.save(update_fields=["restaurant", "rating", "rating_comment"])
+        else:
+            if not receipt.restaurant_id or receipt.restaurant.owner_id != receipt.owner_id:
+                raise Http404
+            dish_id = numeric_id(request.POST.get("line_id"))
+            dish = get_object_or_404(
+                receipt.lines.select_for_update(), pk=dish_id, kind=ReceiptLine.Kind.PRODUCT,
+            )
+            dish_form = DishRatingForm(dish, request.POST)
+            form = dish_form
+            if form.is_valid():
+                dish.is_main_dish = form.cleaned_data["is_main_dish"]
+                dish.rating = form.cleaned_data["rating"] if dish.is_main_dish else None
+                dish.rating_comment = form.cleaned_data["rating_comment"] if dish.is_main_dish else None
+                dish.save(update_fields=["is_main_dish", "rating", "rating_comment"])
+    if form.errors:
+        return _overview(
+            request, selected_receipt=receipt, receipt_rating_form=receipt_form, dish_form=dish_form, dish_id=dish_id,
+        )
+    messages.success(request, "Bewertung gespeichert.")
+    period, _ = read_period(request.POST, timezone.localdate())
+    page = numeric_id(request.POST.get("seite"))
+    anchor = f"#position-{dish_id}" if dish_id else "#belegbewertung"
+    return redirect(period_url("purchases:detail", period, args=[receipt.pk], page=page) + anchor)
+
+
+def _overview(request, *, selected_receipt=None, notes_form=None, receipt_rating_form=None,
+              dish_form=None, dish_id=None):
     merchant_filter = current_merchant_filter(request)
     today = timezone.localdate()
     params = request.POST if request.method == "POST" else request.GET
@@ -324,13 +367,28 @@ def _overview(request, *, selected_receipt=None, notes_form=None):
             receipt_list[0] if receipt_list else None,
         )
     linked_vacation = None
+    linked_restaurant = None
     if selected is not None:
         if notes_form is None:
             notes_form = ReceiptNotesForm(selected)
         if selected.vacation_id and "vacation" in notes_form.fields:
             linked_vacation = notes_form.fields["vacation"].queryset.filter(pk=selected.vacation_id).first()
+        if receipt_rating_form is None:
+            receipt_rating_form = ReceiptRatingForm(selected)
+        if selected.restaurant_id:
+            linked_restaurant = receipt_rating_form.fields["restaurant"].queryset.filter(
+                pk=selected.restaurant_id,
+            ).first()
     selected_rows = list(_receipt_rows(selected, period, page.number)) if selected else []
     assignable_rows = [row for row in selected_rows if row["can_assign"]]
+    if linked_restaurant:
+        requested_dish = dish_id or numeric_id(request.GET.get("gericht"))
+        detail_url = period_url("purchases:detail", period, args=[selected.pk], page=page.number)
+        for row in assignable_rows:
+            line_id = row["line"].pk
+            row["dish_url"] = f"{detail_url}&gericht={line_id}#position-{line_id}"
+            if line_id == requested_dish:
+                row["dish_form"] = dish_form if dish_form is not None else DishRatingForm(row["line"])
     requested_assignment = numeric_id(request.GET.get("zuordnen"))
     assignment_id = next(
         (row["line"].pk for row in assignable_rows if row["line"].pk == requested_assignment), None,
@@ -374,6 +432,8 @@ def _overview(request, *, selected_receipt=None, notes_form=None):
         "selected_amount": _money(selected.total) if selected else "",
         "notes_form": notes_form,
         "linked_vacation": linked_vacation,
+        "receipt_rating_form": receipt_rating_form,
+        "linked_restaurant": linked_restaurant,
         "selected_rows": selected_rows,
         "assignment_id": assignment_id,
         "has_assignable_rows": bool(assignable_rows),

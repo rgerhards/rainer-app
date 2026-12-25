@@ -572,6 +572,39 @@ ul, ol { margin: 0; }
 .receipt-notes-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-block: 4px 8px; }
 .receipt-notes-form textarea, .receipt-notes-form select { width: 100%; }
 .receipt-notes-form .button { justify-self: start; }
+.receipt-rating { scroll-margin-block: 16px; }
+.receipt-rating h3 { margin-bottom: 4px; font-size: .95rem; }
+.receipt-rating .text-link, .dish-rating > a {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  font-size: .86rem;
+}
+.dish-rating { margin-top: 6px; overflow-wrap: anywhere; }
+.dish-rating p { margin-bottom: 4px; }
+.rating-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.rating-options > div:first-child { flex-basis: 100%; }
+.rating-options label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  color: var(--green-deep);
+  cursor: pointer;
+}
+.rating-options > div:first-child label { width: fit-content; }
+.rating-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.rating-options label:has(input:checked) { background: var(--mint); border-color: var(--green); }
+.rating-options label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.rating-star { font-size: 1.25rem; line-height: 1; }
+.rating-star::before { content: "☆"; }
+.rating-options label:has(input:checked) .rating-star::before,
+.rating-options > div:has(~ div input:checked) .rating-star::before { content: "★"; }
 .original-text { padding: 14px 20px; border-top: 1px solid var(--line); font-size: .88rem; }
 .original-text pre { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .items-heading { display: flex; justify-content: space-between; padding: 9px 20px; background: var(--paper); color: var(--muted); font-size: .8125rem; font-weight: 600; }
