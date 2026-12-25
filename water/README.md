@@ -39,7 +39,8 @@ Vor der Umstellung einen frischen Dump ziehen und die Zeilenzahl mit
 
 `sync_daily_temperatures` holt Tagesmittel aus der öffentlichen Wetter-API, zuerst
 ab der ersten Ablesung (oder `--from JJJJ-MM-TT`), danach ab dem letzten gespeicherten
-Tag mit sieben Tagen Überlappung. Der laufende Tag fehlt, bis er abgeschlossen ist.
+Tag mit sieben Tagen Überlappung. Nach dem Import älterer Ablesungen lädt der
+nächste Lauf auch die Temperaturen davor. Der laufende Tag fehlt, bis er abgeschlossen ist.
 
 Für den täglichen Abruf die beiden `deploy/rainerapp-temperatures.*` nach
 `/etc/systemd/system/` installieren, dann `systemctl daemon-reload` und

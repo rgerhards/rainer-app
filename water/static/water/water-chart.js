@@ -130,7 +130,10 @@
       const grouped = group(right - left);
       const old = focus === null ? null : bins[focus]?.at;
       bins = grouped.result;
-      if (old !== null) focus = bins.findIndex(bin => bin.at <= old && old < bin.end);
+      if (old !== null) {
+        focus = bins.findIndex(bin => bin.at <= old && old < bin.end);
+        describe(bins[focus]);
+      }
       plot = {left, right, x: at => left + (right - left) * (at - start) / span};
 
       const known = bins.map(bin => bin.litres).filter(value => value !== null);
@@ -150,7 +153,8 @@
         const slot = plot.x(bin.end) - from;
         const gap = slot > 6 ? 2 : slot > 3 ? 1 : 0.5;
         const top = useY(bin.litres);
-        const barWidth = Math.min(slot - gap, 36);
+        // Der letzte Abschnitt kann aus wenigen Tagen bestehen und schmaler als die Lücke sein.
+        const barWidth = Math.max(0.5, Math.min(slot - gap, 36));
         context.globalAlpha = bin.averaged ? 0.6 : 1;
         context.beginPath();
         context.roundRect(from + (slot - barWidth) / 2, top, barWidth, useBottom - top,
@@ -202,10 +206,7 @@
       });
     }
 
-    function select(index) {
-      if (index === focus) return;
-      focus = index;
-      const bin = bins[index];
+    function describe(bin) {
       if (!bin) {
         output.textContent = "";
       } else {
@@ -216,8 +217,15 @@
         if (bin.temperature !== null) parts.push(`${tenth.format(bin.temperature)} °C`);
         const reading = readings.findLast(entry => entry.at < bin.end);
         if (reading) parts.push(`Zähler ${meter.format(reading.value)} m³`);
-        output.textContent = parts.join(" · ");
+        const text = parts.join(" · ");
+        if (output.textContent !== text) output.textContent = text;
       }
+    }
+
+    function select(index) {
+      if (index === focus) return;
+      focus = index;
+      describe(bins[index]);
       redraw();
     }
 

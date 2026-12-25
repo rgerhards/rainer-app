@@ -1,6 +1,6 @@
 """Übernimmt die Ablesungen aus einem Dump der alten Tabelle ``wasser``."""
 from argparse import FileType
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth import get_user_model
@@ -21,12 +21,13 @@ def parse_rows(rows, owner):
     for number, row in enumerate(rows, 1):
         try:
             # Die alte Tabelle speichert Ortszeit ohne Zeitzone.
-            at = timezone.make_aware(datetime.fromisoformat(row["datum"]))
+            # In UTC bleiben Zeitpunkte auch bei der Zeitumstellung vergleichbar.
+            at = timezone.make_aware(datetime.fromisoformat(row["datum"])).astimezone(UTC)
             marks = {field: {"0": False, "1": True}[row[name]] for name, field in MARKS.items()}
             reading = Reading(owner=owner, measured_at=at, value=Decimal(row["reading"]),
                               note=row["bemerkung"] or "", **marks)
             reading.clean_fields(exclude=["owner"])
-        except (InvalidOperation, KeyError, TypeError, ValueError):
+        except (InvalidOperation, KeyError, OverflowError, TypeError, ValueError):
             raise CommandError(f"Zeile {number}: Datum, Zählerstand oder Marke ist nicht lesbar.") from None
         except ValidationError as error:
             raise CommandError(f"Zeile {number}: ungültige Angabe in {', '.join(error.message_dict)}.") from None

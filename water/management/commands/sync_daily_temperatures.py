@@ -20,15 +20,15 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         start = options["start"]
         if start is None:
-            latest = DailyTemperature.objects.aggregate(day=Max("date"))["day"]
-            first = Reading.objects.aggregate(at=Min("measured_at"))["at"]
-            if latest:
-                start = latest - OVERLAP
-            elif first:
-                start = timezone.localdate(first)
-            else:
+            stored = DailyTemperature.objects.aggregate(first=Min("date"), last=Max("date"))
+            first_reading = Reading.objects.aggregate(at=Min("measured_at"))["at"]
+            if first_reading is None:
                 self.stdout.write("Noch keine Ablesungen, nichts zu laden.")
                 return
+            start = timezone.localdate(first_reading)
+            # Nach dem Import älterer Ablesungen fehlen auch die Temperaturen davor.
+            if stored["first"] and stored["first"] <= start:
+                start = stored["last"] - OVERLAP
         try:
             count = sync(start, timezone.localdate())
         except TemperatureError as error:

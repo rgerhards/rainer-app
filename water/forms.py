@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django import forms
+from django.utils import timezone
 
 from .models import Reading
 
@@ -24,6 +27,12 @@ class ReadingForm(forms.ModelForm):
         value.widget = forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"})
         value.widget.is_localized = True
         self.needs_confirmation = False
+
+    def clean_measured_at(self):
+        at = self.cleaned_data["measured_at"]
+        if at.year < 1990 or at > timezone.now() + timedelta(days=1):
+            raise forms.ValidationError("Bitte das Datum prüfen.")
+        return at
 
     def clean(self):
         data = super().clean()

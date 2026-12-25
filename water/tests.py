@@ -150,6 +150,16 @@ class ImportTests(WaterCase):
                 self.run_import(DUMP.replace(old, new), "--apply")
         self.assertFalse(Reading.objects.exists())
 
+    def test_clock_change_hours_import_repeatedly(self):
+        for day in ("2024-03-31", "2024-10-27"):
+            text = CREATE + f"INSERT INTO `wasser` VALUES ('{day} 02:30:00',1,0,0,0,NULL);"
+            self.run_import(text, "--apply")
+            self.assertIn("unverändert: 1", self.run_import(text, "--apply"))
+        text = CREATE + ("INSERT INTO `wasser` VALUES ('2025-03-30 02:30:00',1,0,0,0,NULL),"
+                         "('2025-03-30 03:30:00',1,0,0,0,NULL);")
+        with self.assertRaisesMessage(CommandError, "mehrfach"):
+            self.run_import(text, "--apply")
+
     def test_temperature_dump_updates_days(self):
         DailyTemperature.objects.create(date=date(2024, 1, 1), mean=9)
         text = "INSERT INTO `std_daily` (`datum`,`temp_hi`,`temp_avg`) VALUES ('2024-01-01',5,1.256),('2024-01-02',5,-3);"
@@ -167,10 +177,13 @@ class TemperatureTests(WaterCase):
         })
 
     def test_unexpected_answers_are_reported(self):
-        for content in (b"<html>", b"[]", b'{"points": [{"t": "x", "v": 1}]}', b'{"points": [{"t": 1704236400, "v": 999}]}',
-                        b'{"points": [{"t": 1704236400, "v": NaN}]}'):
+        for content in (b"<html>", b"[]", b'{"points": [{"t": "x", "v": 1}]}', b'{"points": [{"t": null, "v": 1}]}'):
             with self.subTest(content=content), self.assertRaises(temperatures.TemperatureError):
                 temperatures.parse(content)
+
+    def test_implausible_values_do_not_block_other_days(self):
+        content = b'{"points": [{"t": 1704236400, "v": 999}, {"t": 1704322800, "v": NaN}, {"t": 1704409200, "v": 1}]}'
+        self.assertEqual(temperatures.parse(content), {date(2024, 1, 5): Decimal("1")})
 
     def test_sync_loads_completed_days_in_chunks(self):
         today = timezone.localdate()
@@ -192,7 +205,10 @@ class TemperatureTests(WaterCase):
             self.assertEqual(DailyTemperature.objects.count(), 1400)
             self.assertFalse(DailyTemperature.objects.filter(date=today).exists())
             call_command("sync_daily_temperatures", stdout=StringIO())
-        self.assertEqual(spans[2:], [7])
+            self.assertEqual(spans[2:], [7])
+            self.add((today - timedelta(days=1500)).isoformat(), 0)
+            call_command("sync_daily_temperatures", stdout=StringIO())
+        self.assertEqual(DailyTemperature.objects.count(), 1500)
 
 
 class ViewTests(WaterCase):
@@ -247,6 +263,12 @@ class ViewTests(WaterCase):
         self.assertContains(self.post(url), "bereits eine Ablesung")
         self.assertRedirects(self.post(url, measured_at="2024-01-04T08:00", value="0,2", meter_changed="on"),
                              reverse("water:overview"))
+
+    def test_implausible_dates_are_rejected(self):
+        for at in ("0026-12-01T08:00", "2099-01-01T08:00"):
+            with self.subTest(at=at):
+                self.assertContains(self.post(reverse("water:create"), measured_at=at), "Bitte das Datum prüfen.")
+        self.assertFalse(Reading.objects.exists())
 
     def test_edit_keeps_seconds_and_delete_needs_post(self):
         reading = self.add("2024-01-01 08:00:17", "10.123")

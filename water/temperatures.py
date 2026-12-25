@@ -33,6 +33,14 @@ def to_mean(value):
     return mean
 
 
+def is_plausible(value):
+    try:
+        to_mean(value)
+    except ValueError:
+        return False
+    return True
+
+
 def store(means):
     DailyTemperature.objects.bulk_create(
         [DailyTemperature(date=day, mean=mean) for day, mean in sorted(means.items())],
@@ -72,8 +80,10 @@ def parse(content):
     try:
         means = {}
         for point in json.loads(content)["points"]:
-            if point["v"] is not None:
-                means[_local_day(point["t"])] = to_mean(point["v"])
+            day = _local_day(point["t"])
+            # Ein Ausreißer des Sensors darf die übrigen Tage nicht aufhalten.
+            if point["v"] is not None and is_plausible(point["v"]):
+                means[day] = to_mean(point["v"])
         return means
     except (KeyError, TypeError, ValueError, OverflowError, OSError, RecursionError):
         raise TemperatureError("Die Antwort der Wetter-API hat einen unerwarteten Aufbau.") from None
