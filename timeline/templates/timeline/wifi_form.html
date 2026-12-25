@@ -1,0 +1,45 @@
+{% extends "timeline/wifi_base.html" %}
+{% block wifi_content %}
+<a class="back-link" href="{% url 'timeline:wifi_places' %}">Zu den WLAN-Orten</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if place %}<p>{{ place.name }}</p>{% endif %}
+  </div>
+</header>
+<form class="card wifi-place wifi-form" method="post">
+  {% csrf_token %}
+  {{ form.revision }}
+  {{ form.revision.errors }}
+  {{ form.non_field_errors }}
+  {% if place_fields %}
+    {% if area_fields %}<fieldset><legend>Einstellungen des Orts</legend>{% endif %}
+    {% include "timeline/wifi_field.html" with field=form.name only %}
+    {% include "timeline/wifi_field.html" with field=form.ssid only %}
+    <div class="wifi-field">
+      <label class="wifi-check" for="{{ form.home.id_for_label }}">{{ form.home }} {{ form.home.label }}</label>
+      <p id="{{ form.home.auto_id }}_helptext" class="wifi-help">{{ form.home.help_text }}</p>
+      {{ form.home.errors }}
+    </div>
+    <div class="wifi-field">
+      <label class="wifi-check" for="{{ form.pause.id_for_label }}">{{ form.pause }} {{ form.pause.label }}</label>
+      {{ form.pause.errors }}
+    </div>
+    {% if area_fields %}</fieldset>{% endif %}
+  {% endif %}
+  {% if area_fields %}
+    {% if place_fields %}<fieldset><legend>Erster Bereich</legend>{% endif %}
+    {% include "timeline/wifi_field.html" with field=form.area only %}
+    <div class="wifi-coordinate-fields">
+      {% include "timeline/wifi_field.html" with field=form.lat only %}
+      {% include "timeline/wifi_field.html" with field=form.lon only %}
+    </div>
+    {% include "timeline/wifi_field.html" with field=form.radius only %}
+    {% if place_fields %}</fieldset>{% endif %}
+  {% endif %}
+  <div class="page-actions">
+    <button class="button primary" type="submit">{{ save_label }}</button>
+    <a class="button secondary" href="{% url 'timeline:wifi_places' %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

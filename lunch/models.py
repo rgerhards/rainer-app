@@ -160,6 +160,12 @@ class ChargingPreferences(models.Model):
     cards = models.JSONField(default=list)
 
 
+class WifiPlaceSet(models.Model):
+    account = models.OneToOneField("accounts.Account", primary_key=True, on_delete=models.CASCADE)
+    revision = models.PositiveBigIntegerField(default=0)
+    places = models.JSONField(default=list)
+
+
 class MobileTripReceipt(models.Model):
     trip_id = models.PositiveBigIntegerField()
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
@@ -342,7 +348,19 @@ class PowerEvent(models.Model):
         ACTIVITY_BLOCKED = "activity_blocked"
         SERVICE_RECOVERED = "service_recovered"
         ACTIVITY_SAMPLE = "activity_sample"
+        WIFI_GRACE = "wifi_grace"
+        WIFI_REJOINED = "wifi_rejoined"
+        WIFI_EXPIRED = "wifi_expired"
+        WIFI_SWITCH = "wifi_switch"
+        WIFI_VEHICLE = "wifi_vehicle"
+        WIFI_CONNECTED = "wifi_connected"
+        WIFI_LOST = "wifi_lost"
+        WIFI_SNAPSHOT = "wifi_snapshot"
+        WIFI_IDENTIFIED = "wifi_identified"
 
+    WIFI_IDENTITY_KINDS = frozenset({
+        Kind.WIFI_CONNECTED, Kind.WIFI_LOST, Kind.WIFI_SNAPSHOT, Kind.WIFI_IDENTIFIED,
+    })
     ACTIVITY_KINDS = frozenset({
         Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,
         Kind.RUN_ENTER, Kind.RUN_EXIT, Kind.BIKE_ENTER, Kind.BIKE_EXIT, Kind.STILL_ENTER, Kind.STILL_EXIT,
@@ -365,6 +383,8 @@ class PowerEvent(models.Model):
     battery = models.PositiveSmallIntegerField(null=True, blank=True)
     plugged = models.BooleanField(null=True, blank=True)
     home_test = models.BooleanField()
+    wifi_tag = models.CharField(max_length=16, null=True, blank=True)
+    wifi_known = models.BooleanField(null=True, blank=True)
 
     class Meta:
         constraints = [

@@ -102,9 +102,102 @@ final class Store {
         }
     }
 
-    void saveWifiPlaces(JSONArray rows) throws Exception {
+    long wifiGeneration() {
+        synchronized (LOCK) { return state.optLong("wifi_generation",0); }
+    }
+
+    void saveWifiPlaces(JSONArray rows,long generation) throws Exception {
         synchronized (LOCK) {
-            commit(copy(state).put("wifi_places", new JSONArray(rows.toString())));
+            if (rows.length()>256) throw new IllegalArgumentException();
+            if (generation!=wifiGeneration()) throw new ConcurrentModificationException();
+            commit(copy(state).put("wifi_places",new JSONArray(rows.toString()))
+                .put("wifi_generation",generation+1));
+        }
+    }
+
+    boolean wifiConflict() {
+        synchronized (LOCK) { return state.has("wifi_remote"); }
+    }
+
+    JSONArray wifiRemote() throws JSONException {
+        synchronized (LOCK) { return new JSONArray(state.getJSONArray("wifi_remote").toString()); }
+    }
+
+    void resolveWifi(boolean useWeb,long generation) throws Exception {
+        synchronized (LOCK) {
+            if (generation!=wifiGeneration()) throw new ConcurrentModificationException();
+            JSONArray remote=state.getJSONArray("wifi_remote");
+            JSONObject next=copy(state).put("wifi_base",remote).put("wifi_generation",generation+1);
+            next.remove("wifi_remote");
+            if (useWeb) next.put("wifi_places",remote);
+            commit(next);
+        }
+    }
+
+    private void syncPlaces(String token) throws Exception {
+        long revision, generation;
+        JSONArray local, base;
+        synchronized (LOCK) {
+            if (wifiConflict()) return;
+            generation=wifiGeneration();
+            revision=state.optLong("wifi_revision",0);
+            local=wifiPlaces();
+            base=state.optJSONArray("wifi_base");
+            if (base==null) base=new JSONArray();
+        }
+        Map<String,Map<String,String>> phone=WifiPlaces.groups(local);
+        Map<String,Map<String,String>> before=WifiPlaces.groups(base);
+        boolean writing=!phone.equals(before);
+        JSONObject body=new JSONObject();
+        if (writing) body.put("revision",revision).put("places",WifiPlaces.flatten(phone));
+        JSONObject answer;
+        try { answer=request("wlan-orte",body,token); }
+        catch (ApiError error) { if (error.code==404) return; throw error; }
+        JSONArray remote=answer.getJSONArray("places");
+        long rev=answer.getLong("revision");
+        Map<String,Map<String,String>> web=WifiPlaces.groups(remote);
+        if (rev<0 || WifiPlaces.flatten(web)==null) throw new IOException("Ungültige WLAN-Orte");
+        boolean conflict=answer.getBoolean("conflict");
+        if (conflict) {
+            Map<String,Map<String,String>> merged=WifiMerge.combine(before,phone,web);
+            JSONArray combined=merged==null?null:WifiPlaces.flatten(merged);
+            if (combined!=null) {
+                if (!merged.equals(web)) {
+                    synchronized (LOCK) { if (generation!=wifiGeneration()) return; }
+                    answer=request("wlan-orte",new JSONObject().put("revision",rev).put("places",combined),token);
+                    if (answer.getBoolean("conflict")) throw new IOException("WLAN-Orte wurden erneut geändert");
+                    remote=answer.getJSONArray("places");
+                    rev=answer.getLong("revision");
+                    web=WifiPlaces.groups(remote);
+                    if (!web.equals(merged)) throw new IOException("WLAN-Orte nicht bestätigt");
+                }
+                conflict=false;
+            }
+        }
+        synchronized (LOCK) {
+            if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
+            if (generation!=wifiGeneration()) {
+                // A concurrent edit stays local. Remember only an acknowledged phone write.
+                if (writing && !conflict && phone.equals(web))
+                    commit(copy(state).put("wifi_base",remote).put("wifi_revision",rev));
+                return;
+            }
+            if (!conflict && revision==rev && phone.equals(web) && before.equals(web)) return;
+            JSONObject next=copy(state).put("wifi_revision",rev);
+            if (conflict) {
+                commit(next.put("wifi_remote",remote).put("wifi_generation",generation+1));
+                return;
+            }
+            next.put("wifi_base",remote);
+            if (!phone.equals(web)) next.put("wifi_places",remote).put("wifi_generation",generation+1);
+            commit(next);
+        }
+        if (!phone.equals(web)) {
+            String connected=SyncJob.wifi(context);
+            if (WifiPlaces.home(context)!=null) Diary.prefs(context).edit().remove("home").apply();
+            if (connected!=null && !WifiPlaces.forNetwork(local,connected).equals(WifiPlaces.forNetwork(remote,connected))) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(()->WifiStay.changed(context));
+            }
         }
     }
 
@@ -586,6 +679,7 @@ final class Store {
                     try { cache("trips",request("reisen",null,token)); }
                     catch (Exception offline) { /* retain the most recent usable list */ }
                 }
+                syncPlaces(token);
                 if (remindersFailure != null) throw remindersFailure;
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
@@ -673,7 +767,10 @@ final class Store {
                 try (OutputStream out=http.getOutputStream()) {
                     out.write(jpeg);
                 }
-            } else if (body!=null) {
+            } else if (body!=null || "wlan-orte".equals(endpoint)) {
+                // WLAN reads are POST {} even when no local changes need uploading.
+                if (body==null) body=new JSONObject();
+                http.setRequestMethod("POST");
                 http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","application/json");
                 try (OutputStream out=http.getOutputStream()) {

@@ -71,6 +71,20 @@ public final class Tracking extends Service {
     private SampleSchedule attempt;
     private boolean wasPaused;
     private PowerDiagnostics diagnostics;
+    private WifiDiagnostics wifiLog;
+
+    static void wifiLogChanged() {
+        Tracking t=instance;
+        if (t==null || !t.running || t.diagnostics==null) return;
+        boolean on=settings(t).getBoolean(WifiDiagnostics.ENABLED,false);
+        if (on && t.wifiLog==null) {
+            t.wifiLog=new WifiDiagnostics(t,t.diagnostics);
+            t.wifiLog.start();
+        } else if (!on && t.wifiLog!=null) {
+            t.wifiLog.stop();
+            t.wifiLog=null;
+        }
+    }
 
     static void diagnosticsChanged(boolean homeChanged) {
         Tracking t = instance;
@@ -143,7 +157,16 @@ public final class Tracking extends Service {
         return wasDeep;
     }
 
+    static void wifiDiagnostic(String kind) {
+        Tracking t=instance;
+        if (t!=null && t.running && t.diagnostics!=null) t.diagnostics.record(kind);
+    }
+
     static void wifiChanged(boolean edited, boolean known) {
+        wifiChanged(edited,known,false);
+    }
+
+    static void wifiChanged(boolean edited, boolean known, boolean vehicle) {
         Tracking t=instance;
         if (t==null || !t.running || t.rest==null) return;
         boolean staying=!RestMonitor.wifiLabel().isEmpty();
@@ -151,7 +174,7 @@ public final class Tracking extends Service {
         boolean left=t.rest.leave(edited);
         if (left && !edited) t.departing=true;
         if (t.listener==null) t.sampleStarted=0;
-        t.tick();
+        t.tick(vehicle && left);
     }
     private int attemptIntervalSeconds;
     private long sampleStarted;
@@ -417,6 +440,7 @@ public final class Tracking extends Service {
                 registerReceiver(idleChanges, filter);
             }
             WifiStay.watch(this);
+            wifiLogChanged();
             activitySettingsChanged(this);
             ActivitySamples.refresh(this);
         }
@@ -708,6 +732,8 @@ public final class Tracking extends Service {
     private void cleanUp() {
         if (!running) return;
         running = false;
+        WifiStay.cancelGrace();
+        if (wifiLog!=null) { wifiLog.stop(); wifiLog=null; }
         unregisterReceiver(idleChanges);
         instance = null;
         handler.removeCallbacks(tick);

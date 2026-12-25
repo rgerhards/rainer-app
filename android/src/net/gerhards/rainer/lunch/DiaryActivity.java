@@ -87,14 +87,17 @@ public final class DiaryActivity extends Activity {
         label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
         body=ui.card(page,"Synchronisation");
         network = label("",15);
-        completeHome = action("Heimnetz-Koordinaten ergänzen", () -> editWifiPlace(null, true));
+        completeHome = action("Heimnetz-Koordinaten ergänzen", () -> {
+            placeGeneration=new Store(this).wifiGeneration();
+            editWifiPlace(null,true);
+        });
         action("Jetzt synchronisieren",()->{
             if (!new Store(this).paired()) { toast("Bitte zuerst auf der Startseite koppeln."); return; }
             SyncJob.requestNow(this);
             toast("Abgleich vorgemerkt");
         });
         action("WLAN-Orte einrichten", this::chooseWifiPlace);
-        label("Die Standortpause braucht WLAN und Position. Für weitere Räume einen Ort öffnen und „Bereich hinzufügen“ wählen. Bei Überschneidungen bleibt der Raum offen.",14);
+        label("Eingerichtete Orte werden mit WLAN-Namen im Web unter Zeitachse → WLAN-Orte abgeglichen. Die Standortpause braucht WLAN und Position. Für weitere Räume einen Ort öffnen und „Bereich hinzufügen“ wählen. Bei Überschneidungen bleibt der Raum offen.",14);
         verifyHome = action("WLAN-Ort prüfen", () -> {
             if (allowWifiLocation()) WifiStay.verify(this);
         });
@@ -143,6 +146,17 @@ public final class DiaryActivity extends Activity {
         label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
         body.addView(diagnostics);
         label("Während der Aufzeichnung werden Bildschirm, Entsperrung, Doze, Energiesparmodus, Akku und Bewegungsereignisse protokolliert und synchronisiert. Die Diagnose folgt dem Heimnetztest, bis du sie separat einstellst.",14);
+        CheckBox wifiLog = new CheckBox(this);
+        wifiLog.setText("WLAN-Verbindungen protokollieren");
+        wifiLog.setTextColor(INK);
+        wifiLog.setMinHeight(dp(48));
+        wifiLog.setChecked(prefs.getBoolean(WifiDiagnostics.ENABLED,false));
+        wifiLog.setOnCheckedChangeListener((view,on)->{
+            prefs.edit().putBoolean(WifiDiagnostics.ENABLED,on).apply();
+            Tracking.wifiLogChanged();
+        });
+        body.addView(wifiLog);
+        label("Nur während der Aufzeichnung. Verbindung und Trennung werden mit einer Kennung pro WLAN-Name synchronisiert, sofern Android ihn freigibt. Gleiche Namen ergeben auf diesem Telefon dieselbe Kennung. Die Diagnose enthält weder WLAN-Namen noch Geräteadressen.",14);
         activityLog = new CheckBox(this);
         activityLog.setText("Aktivitätswechsel protokollieren");
         activityLog.setTextColor(INK);
@@ -212,7 +226,45 @@ public final class DiaryActivity extends Activity {
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
     }
 
+    private long placeGeneration;
+
+    private String placeSummary(JSONArray rows) {
+        StringBuilder text=new StringBuilder();
+        for (WifiPlaces.Place p:WifiPlaces.parse(rows)) {
+            text.append("\n").append(p.label()).append(" · ").append(WifiPlaces.displaySsid(p.ssid))
+                .append(p.home?" · Heimnetz":"").append(p.pause?" · Pause an":" · Pause aus")
+                .append("\n").append(p.lat).append(", ").append(p.lon).append(" · ").append(p.radius).append(" m");
+        }
+        return text.length()==0?" keine Orte":text.toString();
+    }
+
+    private void resolvePlaces(Store store,boolean web) {
+        new AlertDialog.Builder(this).setTitle(web?"Alle Orte vom Server übernehmen?":"Alle Orte vom Telefon übernehmen?")
+            .setMessage(web?"Die lokale Liste wird ersetzt.":"Die Liste im Web wird beim nächsten Abgleich ersetzt.")
+            .setNegativeButton("Abbrechen",null)
+            .setPositiveButton("Übernehmen",(d,i)->{
+                try {
+                    store.resolveWifi(web,placeGeneration);
+                    if (web) wifiPlacesChanged();
+                    else { SyncJob.requestNow(this); refresh(); }
+                } catch (Exception changed) { toast("Bitte WLAN-Orte erneut öffnen."); }
+            }).show();
+    }
+
     private void chooseWifiPlace() {
+        Store store=new Store(this);
+        placeGeneration=store.wifiGeneration();
+        if (store.wifiConflict()) {
+            try {
+                new AlertDialog.Builder(this).setTitle("WLAN-Orte auf beiden Seiten geändert")
+                    .setMessage("Bitte eine vollständige Liste auswählen. Bis dahin bleiben beide erhalten.\n\nTelefon:"
+                        +placeSummary(store.wifiPlaces())+"\n\nWeb:"+placeSummary(store.wifiRemote()))
+                    .setPositiveButton("Web",(d,i)->resolvePlaces(store,true))
+                    .setNegativeButton("Telefon",(d,i)->resolvePlaces(store,false))
+                    .setNeutralButton("Später",null).show();
+            } catch (JSONException changed) { toast("Bitte WLAN-Orte erneut öffnen."); }
+            return;
+        }
         List<WifiPlaces.Place> places = WifiPlaces.list(this);
         Map<String,List<WifiPlaces.Place>> groups=new LinkedHashMap<>();
         for (WifiPlaces.Place p:places) groups.computeIfAbsent(p.poi,k->new ArrayList<>()).add(p);
@@ -282,7 +334,7 @@ public final class DiaryActivity extends Activity {
         TextView hint=new TextView(this);
         hint.setText((group==null ? "Auch für eine weitere Filiale mit demselben WLAN. " :
             "Ort, WLAN und Heimnetz gelten für alle Bereiche dieses Orts. ")+
-            "Beim Besuch werden Name, bei eindeutiger Zuordnung auch Bereich, Position und Radius synchronisiert. Der WLAN-Name bleibt hier.");
+            "Eingerichtete Orte werden einschließlich WLAN-Name und Koordinaten mit deinem Webkonto abgeglichen.");
         form.addView(hint);
         EditText name=placeField(form,"Ort im Tagebuch (POI)",completing?"Zuhause":group==null?"":group.name,plain);
         EditText area=placeField(form,"Bereich, z. B. Sitzungssaal (optional)",place==null?"":place.area,plain);
@@ -360,9 +412,11 @@ public final class DiaryActivity extends Activity {
                     name.getText().toString().trim(), rawSsid, decimalDegrees(lat), decimalDegrees(lon),
                     Integer.parseInt(radius.getText().toString().trim()), home.isChecked(), pause.isChecked());
                 if (!entry.valid()) throw new IllegalArgumentException();
-                WifiPlaces.save(this, entry);
+                WifiPlaces.save(this, entry,placeGeneration);
                 dialog.dismiss();
                 wifiPlacesChanged();
+            } catch (ConcurrentModificationException changed) {
+                toast("WLAN-Orte wurden geändert. Bitte erneut öffnen.");
             } catch (IllegalArgumentException invalid) {
                 toast("Ort (max. 80 Zeichen), Bereich (max. 60), WLAN, Koordinaten und Radius von 25 bis 1000 m prüfen.");
             } catch (Exception failure) {
@@ -375,7 +429,7 @@ public final class DiaryActivity extends Activity {
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Entfernen", (confirm, which) -> {
                     try {
-                        WifiPlaces.remove(this, place.id);
+                        WifiPlaces.remove(this, place.id,placeGeneration);
                         dialog.dismiss();
                         wifiPlacesChanged();
                     } catch (Exception failure) {
@@ -387,6 +441,7 @@ public final class DiaryActivity extends Activity {
     private void wifiPlacesChanged() {
         if (WifiPlaces.home(this) != null) prefs.edit().remove("home").apply();
         WifiStay.changed(this);
+        if (new Store(this).paired()) SyncJob.schedule(this);
         refresh();
     }
 
@@ -634,6 +689,7 @@ public final class DiaryActivity extends Activity {
         info.add("Nur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte"));
         info.add(logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend");
         info.add(rests+(rests==1?" Phase":" Phasen")+" ausstehend");
+        if (store.wifiConflict()) info.add("WLAN-Orte auf beiden Seiten geändert · unter „WLAN-Orte einrichten“ prüfen");
         if (!store.paired()) info.add("Noch nicht gekoppelt");
         status.setText(info.toString());
         WifiPlaces.Place home = WifiPlaces.home(this);

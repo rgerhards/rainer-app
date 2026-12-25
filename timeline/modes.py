@@ -15,7 +15,7 @@ from .mode_models import MovementDay
 from .movement_routing import STRONG_MATCH_CONFIDENCE, RoutingUnavailable, road_match
 
 
-ALGORITHM_VERSION = 3
+ALGORITHM_VERSION = 4
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300

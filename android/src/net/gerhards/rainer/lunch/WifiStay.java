@@ -12,8 +12,10 @@ final class WifiStay {
     private static Context app;
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static final Set<Network> networks=new HashSet<>();
+    private static final WifiGrace grace=new WifiGrace();
+    private static final Runnable retry=() -> refresh(false);
     private static volatile Network network;
-    private static String ssid;
+    private static volatile String ssid;
     private static long connectedAt;
     private static volatile WifiPlaces.Place proof;
     private static boolean watching;
@@ -22,7 +24,7 @@ final class WifiStay {
 
     static boolean home(Context c,Network active) {
         WifiPlaces.Place place=proof;
-        return place!=null && place.home && active.equals(network) && place.ssid.equals(SyncJob.wifi(c));
+        return place!=null && place.home && place.ssid.equals(ssid) && active.equals(network) && place.ssid.equals(SyncJob.wifi(c));
     }
 
     static final String HOME_TEST = "measure_at_home";
@@ -62,10 +64,52 @@ final class WifiStay {
         refresh(true);
     }
 
-    private static void refresh(boolean edited) {
+    static void cancelGrace() {
+        main.removeCallbacks(retry);
+        if (grace.pending()) {
+            grace.clear();
+            proof=null;
+            exactArea=false;
+        }
+    }
+
+    static boolean vehicleDeparture() {
+        if (!grace.pending() || !ActivityTransitions.driving(app,SystemClock.elapsedRealtime())) return false;
+        refresh(false,true);
+        return label().isEmpty();
+    }
+
+    private static void refresh(boolean edited) { refresh(edited,false); }
+
+    private static void refresh(boolean edited, boolean freshActivity) {
         Network next=networks.size()==1?networks.iterator().next():null;
         String name=next==null?null:SyncJob.wifi(app);
-        if (!edited && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
+        if (!edited && !grace.pending() && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
+        boolean vehicle=false;
+        if (!edited && proof!=null && !label().isEmpty()) {
+            long now=SystemClock.elapsedRealtime();
+            WifiGrace.Action action=grace.update(now,proof.ssid,name,
+                ActivityTransitions.driving(app,now));
+            // Never authorize sync on the old network while recognition is pending.
+            network=next;
+            ssid=name;
+            if (action==WifiGrace.Action.START) {
+                // Handler uses uptime. Sleep may delay the callback, but never wakes the device.
+                main.postDelayed(retry,WifiGrace.WINDOW_MS);
+                Tracking.wifiDiagnostic("wifi_grace");
+                return;
+            }
+            if (action==WifiGrace.Action.WAIT) return;
+            if (action==WifiGrace.Action.REJOIN) {
+                main.removeCallbacks(retry);
+                Tracking.wifiDiagnostic("wifi_rejoined");
+                return;
+            }
+            vehicle=action==WifiGrace.Action.VEHICLE;
+            Tracking.wifiDiagnostic(vehicle?"wifi_vehicle":
+                action==WifiGrace.Action.SWITCH?"wifi_switch":"wifi_expired");
+        }
+        cancelGrace();
         boolean leavingTest=testingHome();
         proof=null;
         exactArea=false;
@@ -75,7 +119,7 @@ final class WifiStay {
         boolean known=false;
         if (ssid!=null) for (WifiPlaces.Place p:WifiPlaces.list(app))
             if (ssid.equals(p.ssid)) known=true;
-        Tracking.wifiChanged(edited,known || leavingTest);
+        Tracking.wifiChanged(edited,known || leavingTest,vehicle && freshActivity);
     }
 
     static WifiPlaces.Place check(Location fix) {

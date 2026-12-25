@@ -24,6 +24,7 @@ urlpatterns = [
     path("mobil/messungen/", mobile.measurements, name="mobile_measurements"),
     path("mobil/ruhephasen/", mobile.rests, name="mobile_rests"),
     path("mobil/diagnose/", mobile.diagnostics, name="mobile_diagnostics"),
+    path("mobil/wlan-orte/", mobile.sync_wifi_places, name="mobile_wifi_places"),
     path("mobil/speichern/", mobile.save, name="mobile_save"),
     path("mobil/loeschen/", mobile.delete, name="mobile_delete"),
     path("gerichte/", dish_views.dish_list, name="dishes"),

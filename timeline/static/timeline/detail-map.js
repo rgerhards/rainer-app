@@ -22,6 +22,16 @@
   });
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
+  const roadLegend = document.getElementById("timeline-source-road");
+  if (roadLegend) {
+    const roadLayers = new Set();
+    map.on("layeradd layerremove", ({type, layer}) => {
+      if (!layer.options?.timelineEstimatedRoad) return;
+      if (type === "layeradd") roadLayers.add(layer);
+      else roadLayers.delete(layer);
+      roadLegend.hidden = !roadLayers.size;
+    });
+  }
   const bounds = L.latLngBounds(segments.flat());
   const wifiMarkers = new Map();
   for (const visit of wifiVisits) {
@@ -60,14 +70,12 @@
   function drawDiaryLines(group, movement, style) {
     const matched = movement.filter((section) => section.geometry);
     const toggle = document.getElementById("timeline-road-matching");
-    const info = document.getElementById("timeline-road-info");
 
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
-      if (info) info.hidden = !toggle?.checked;
       if (!matched.length || !toggle?.checked) {
         const continuous = group.filter((segment) => segment.length > 1);
         rawOutline.setLatLngs(continuous);
@@ -92,7 +100,7 @@
             return [latitude, wrapped];
           });
           L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
-          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6"}).bindPopup(
+          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelineEstimatedRoad: true}).bindPopup(
             "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label +
             (section.map_uncertain ? " · geringe Sicherheit" : ""),
           ).addTo(estimated);
@@ -245,9 +253,42 @@
     });
   });
 
+  if (editableGaps.length) {
+    document.getElementById("timeline-source-gap").hidden = false;
+    document.getElementById("timeline-road-info").hidden = false;
+  }
   window.enableTimelineWaypoints?.(map, editableGaps);
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
+  const panel = document.getElementById("timeline-map-panel");
+  const dialog = document.getElementById("timeline-map-dialog");
+  const expand = document.getElementById("timeline-map-expand");
+  if (dialog?.showModal && panel && expand) {
+    // Reuse the map and editor so an unsaved waypoint survives either transition.
+    const resize = () => map.invalidateSize({animate: false});
+    const updateSize = (expanded) => {
+      expand.textContent = expanded ? "Verkleinern" : "Karte vergrößern";
+      expand.setAttribute("aria-expanded", String(expanded));
+      resize();
+      expand.focus({preventScroll: true});
+    };
+    expand.addEventListener("click", () => {
+      if (dialog.open) {
+        dialog.close();
+        return;
+      }
+      dialog.append(panel);
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      updateSize(true);
+    });
+    dialog.addEventListener("close", () => {
+      dialog.after(panel);
+      updateSize(false);
+    });
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(container);
+    expand.hidden = false;
+  }
   const reset = document.getElementById("timeline-map-reset");
   reset.addEventListener("click", fitPoints);
   reset.hidden = false;

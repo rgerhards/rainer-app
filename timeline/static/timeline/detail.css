@@ -21,19 +21,36 @@
   margin: 0.5rem 0;
 }
 
-.timeline-map-legend li::before {
-  content: "";
+.timeline-map-legend li::before,
+.timeline-source-wifi img {
   display: inline-block;
   width: 1.5rem;
   margin-inline-end: 0.4rem;
   vertical-align: middle;
 }
 
+.timeline-map-legend li:not(.timeline-source-wifi)::before { content: ""; }
 .timeline-source-google::before { border-block-start: 4px solid #235ba8; }
 .timeline-source-tracks::before { border-block-start: 4px solid var(--route-tracks, #12735b); }
 .timeline-source-health::before { border-block-start: 4px dashed var(--route-health, #7145a0); }
-.timeline-source-diary::before { border-block-start: 4px dotted #b64c19; }
-.timeline-source-wifi::before { border-block-start: 4px solid #337dc5; }
+.timeline-source-gap::before { border-block-start: 3px dashed #b64c19; }
+
+.timeline-source-road::before {
+  border-block-start: 4px dashed #3158ab;
+  border-block-start-color: light-dark(#3158ab, #527bd3);
+}
+
+.timeline-source-diary::before {
+  height: 0.625rem;
+  background:
+    radial-gradient(circle, #b64c19 3px, #fff 3px, #fff 4px, transparent 4px) center / 0.75rem 100% repeat-x,
+    linear-gradient(#b64c19, #b64c19) center / 100% 4px no-repeat;
+}
+
+.timeline-source-wifi img {
+  height: 1.25rem;
+  object-fit: contain;
+}
 
 .timeline-day-navigation,
 .timeline-day-forms,
@@ -215,4 +232,47 @@
 #timeline-waypoint-editor[hidden],
 [data-waypoint-delete][hidden] {
   display: none;
+}
+
+.timeline-map-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+html:has(#timeline-map-dialog[open]) { overflow: hidden; }
+#timeline-map-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  background: Canvas;
+  overscroll-behavior: contain;
+}
+#timeline-map-dialog #timeline-map-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+#timeline-map-dialog .timeline-map-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  background: Canvas;
+  padding: 4px 8px;
+}
+#timeline-map-dialog .timeline-map {
+  order: 1;
+  flex: 1 0 calc(100dvh - 4rem);
+  min-height: 200px;
+  border-radius: 0;
+}
+#timeline-map-dialog #timeline-map-panel > :not(.timeline-map, .timeline-map-toolbar) {
+  order: 2;
+  margin-inline: 8px;
 }

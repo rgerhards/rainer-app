@@ -330,6 +330,65 @@ class MobileLunchTests(TestCase):
         self.assertIsNone(saved.battery)
         self.assertTrue(PowerEvent.objects.filter(kind="vehicle_enter", activity_elapsed_ms=120_000).exists())
 
+    def test_wifi_diagnostics_accept_event_kinds_without_network_identifier(self):
+        token = self._pair()
+        kinds = ["wifi_grace", "wifi_rejoined", "wifi_expired", "wifi_switch", "wifi_vehicle"]
+        events = [self._power_event(kind=kind, app_version="0.6.4") for kind in kinds]
+
+        payload = {"events": [*events, self._power_event(kind="wifi_switch", ssid="Example")]}
+        self.assertEqual(self._post("diagnostics", payload, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertCountEqual(PowerEvent.objects.values_list("kind", flat=True), kinds)
+
+    def test_wifi_identity_diagnostics_accept_readable_and_unreadable_networks(self):
+        token = self._pair()
+        events = [
+            self._power_event(kind="wifi_connected", wifi_tag="0123456789abcdef", wifi_known=True),
+            self._power_event(kind="wifi_lost", wifi_tag="0123456789abcdef", wifi_known=True),
+            self._power_event(kind="wifi_snapshot"),
+            self._power_event(kind="wifi_identified", wifi_tag="fedcba9876543210", wifi_known=False),
+        ]
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        saved = {
+            kind: (tag, known)
+            for kind, tag, known in PowerEvent.objects.values_list("kind", "wifi_tag", "wifi_known")
+        }
+        self.assertEqual(saved, {
+            event["kind"]: (event.get("wifi_tag"), event.get("wifi_known")) for event in events
+        })
+
+    def test_wifi_identity_diagnostics_reject_invalid_fields_for_entire_batch(self):
+        token = self._pair()
+        tag = "0123456789abcdef"
+        connected = {"kind": "wifi_connected"}
+        invalid_events = [
+            connected | {"wifi_tag": tag},
+            connected | {"wifi_known": True},
+            connected | {"wifi_tag": None, "wifi_known": None},
+            connected | {"wifi_tag": tag, "wifi_known": 0},
+            connected | {"wifi_tag": tag, "wifi_known": "false"},
+            connected | {"wifi_tag": tag, "wifi_known": None},
+            connected | {"wifi_tag": tag, "wifi_known": True, "ssid": "Example"},
+            connected | {"wifi_tag": tag, "wifi_known": False, "bssid": "00:00:00:00:00:00"},
+            {"kind": "screen_off", "wifi_tag": tag, "wifi_known": False},
+            {"kind": "wifi_switch", "wifi_tag": tag, "wifi_known": True},
+        ]
+        invalid_events.extend(
+            connected | {"wifi_tag": value, "wifi_known": True}
+            for value in (0, "", tag[:-1], tag + "0", tag.upper(), tag[:-1] + "g", tag + "\n")
+        )
+        for overrides in invalid_events:
+            with self.subTest(overrides=overrides):
+                events = [self._power_event(), self._power_event(**overrides)]
+                self.assertEqual(self._post("diagnostics", {"events": events}, token).status_code, 400)
+        self.assertFalse(PowerEvent.objects.exists())
+
     def test_activity_diagnostics_require_valid_transition_time(self):
         token = self._pair()
         for overrides in (

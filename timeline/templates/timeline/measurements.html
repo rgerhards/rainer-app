@@ -9,6 +9,12 @@
             <strong><time datetime="{{ event.recorded_at|date:'c' }}">{{ event.recorded_at|date:"H:i:s T" }}</time></strong>
             <span>· {{ event.label }}</span>
             {% if event.app_version %}<span>· APK {{ event.app_version }}</span>{% endif %}
+            {% if event.wifi_status %}
+              <div class="timeline-power-states">
+                {% if event.wifi_tag %}<span>WLAN-Kennung <code>{{ event.wifi_tag }}</code></span>{% endif %}
+                <span>{{ event.wifi_status }}</span>
+              </div>
+            {% endif %}
             {% if event.activity_elapsed_ms is not None %}
               <div class="timeline-power-states">
                 <span>{% if event.kind == "activity_sample" %}Erkennung ca.{% else %}Übergang ca.{% endif %} <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>

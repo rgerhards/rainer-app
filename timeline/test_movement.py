@@ -187,6 +187,58 @@ class MovementTests(TestCase):
             opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
             self.assertIsNone(road_match(OSRM, points, 8900))
 
+    def test_very_low_confidence_car_shape_requires_close_snaps_and_complete_trace(self):
+        points = [self.fix(148 * index, 49 + 0.02556 * index, accuracy=20) for index in range(8)]
+        coords = [[9.00009, point.latitude] for point in points]
+        payload = {
+            "code": "Ok",
+            "matchings": [{
+                "confidence": 0.0399, "duration": 1151, "distance": 22723,
+                "geometry": {"type": "LineString", "coordinates": coords},
+            }],
+            "tracepoints": [
+                {"matchings_index": 0, "alternatives_count": 0, "location": coord}
+                for coord in coords
+            ],
+        }
+        payload["tracepoints"][-1]["alternatives_count"] = 1
+        changes = [
+            ("zero confidence", ("matchings", 0, "confidence"), 0),
+            ("missing snap", ("tracepoints", 1), None),
+            ("ambiguous interior snap", ("tracepoints", 1, "alternatives_count"), 1),
+            ("unspecified interior alternatives", ("tracepoints", 1, "alternatives_count"), None),
+            ("snap outside 8 m", ("tracepoints", 1, "location"), [9.00015, points[1].latitude]),
+            ("detour", ("matchings", 0, "distance"), 25000),
+            ("excessive time", ("matchings", 0, "duration"), 1600),
+            ("invalid geometry", ("matchings", 0, "geometry", "type"), "Point"),
+        ]
+        with patch("timeline.movement_routing.build_opener") as opener:
+            opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+            self.assertEqual(analyze_day(self.owner, DAY), "updated")
+            section = MovementDay.objects.get(owner=self.owner, day=DAY).segments[0]
+            self.assertEqual(section["geometry"], [[lat, lon] for lon, lat in coords])
+            self.assertEqual(section["matched_distance_m"], 22723)
+            self.assertEqual(section["map_score"], 0.04)
+            self.assertTrue(section["map_uncertain"])
+
+            for label, path, value in changes:
+                with self.subTest(case=label):
+                    rejected = deepcopy(payload)
+                    field = rejected
+                    for part in path[:-1]:
+                        field = field[part]
+                    field[path[-1]] = value
+                    opener.return_value.open.return_value = BytesIO(json.dumps(rejected).encode())
+                    self.assertIsNone(road_match(OSRM, points, 19896))
+
+            short = deepcopy(payload)
+            short["tracepoints"] = short["tracepoints"][:5]
+            short["matchings"][0].update(
+                duration=592, distance=11400, geometry={"type": "LineString", "coordinates": coords[:5]},
+            )
+            opener.return_value.open.return_value = BytesIO(json.dumps(short).encode())
+            self.assertIsNone(road_match(OSRM, points[:5], 11368))
+
     def test_two_fix_match_requires_strong_unambiguous_and_plausible_shape(self):
         points = [self.fix(0, 49), self.fix(150, 49.02)]
         coords = [[9, 49], [9, 49.02]]

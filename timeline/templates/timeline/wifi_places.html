@@ -1,0 +1,52 @@
+{% extends "timeline/wifi_base.html" %}
+{% block wifi_content %}
+<a class="back-link" href="{% url 'timeline:overview' %}">Zur Zeitachse</a>
+<header class="page-heading">
+  <div>
+    <h1>WLAN-Orte</h1>
+    <p>Hinterlege einen WLAN-Namen und einen oder mehrere Bereiche für einen Ort. Du kannst denselben WLAN-Namen an mehreren Orten verwenden.</p>
+  </div>
+  <a class="button primary" href="{% url 'timeline:wifi_place_new' %}">WLAN-Ort anlegen</a>
+</header>
+
+<p class="wifi-sync">Die Android-App gleicht die gesamte Liste deiner WLAN-Orte mit diesem Konto ab. Änderungen und Löschungen werden beim nächsten erfolgreichen Abgleich übernommen.</p>
+
+{% for place in places %}
+  <section class="card wifi-place" aria-labelledby="wifi-place-{{ place.poi }}">
+    <header class="wifi-place-header">
+      <div>
+        <h2 id="wifi-place-{{ place.poi }}">{{ place.name }}</h2>
+        <p>WLAN <bdi class="wifi-ssid">{{ place.ssid }}</bdi></p>
+        <p>{% if place.home %}<strong>Zuhause</strong> · {% endif %}{% if place.pause %}Aufzeichnung pausiert im WLAN{% else %}Aufzeichnung läuft im WLAN weiter{% endif %}</p>
+      </div>
+      <a class="button secondary" href="{% url 'timeline:wifi_place_edit' poi=place.poi %}">Ort bearbeiten</a>
+    </header>
+    <ul class="wifi-areas" aria-label="Bereiche">
+      {% for area in place.areas %}
+        <li class="wifi-area">
+          <div>
+            <h3>{{ area.area|default:"Bereich ohne Namen" }}</h3>
+            <p>Radius {{ area.radius }} m</p>
+            <p>Breite {{ area.lat }}, Länge {{ area.lon }}</p>
+          </div>
+          <div class="page-actions">
+            <a class="button secondary" href="{% url 'timeline:wifi_area_edit' poi=place.poi area_id=area.id %}">Bearbeiten</a>
+            {% if place.areas|length > 1 %}
+              <a class="button subtle wifi-danger" href="{% url 'timeline:wifi_area_delete' poi=place.poi area_id=area.id %}">Löschen</a>
+            {% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    <div class="page-actions">
+      <a class="button secondary" href="{% url 'timeline:wifi_area_new' poi=place.poi %}">Bereich hinzufügen</a>
+      <a class="button subtle wifi-danger" href="{% url 'timeline:wifi_place_delete' poi=place.poi %}">Ort löschen</a>
+    </div>
+  </section>
+{% empty %}
+  <section class="card wifi-place">
+    <h2>Du hast noch keine WLAN-Orte hinterlegt</h2>
+    <p>Lege einen WLAN-Ort an, damit die Android-App Aufenthalte dort erkennen kann.</p>
+  </section>
+{% endfor %}
+{% endblock %}
