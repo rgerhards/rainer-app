@@ -21,6 +21,8 @@ import java.util.Set;
 
 /** Fine-grained recording within the existing location foreground service. Main thread only. */
 final class AdaptiveTrack {
+    static final String RENTAL="track_without_bluetooth";
+    static final String KEEP="track_rental_veto";
     static final String AUTO_END = "track_auto_end";
     private static final String TAG = "AdaptiveTrack";
     private static final Set<String> connectedTags = new LinkedHashSet<>();
@@ -28,7 +30,10 @@ final class AdaptiveTrack {
 
     interface Callback {
         void point(Location location);
-        void driving(long wallMillis, List<Location> carPoints);
+        void driving(long wallMillis, List<Location> carPoints,boolean inferred);
+        boolean warn();
+        void cancelWarning();
+        boolean visible();
         void intervalChanged(int seconds);
     }
 
@@ -43,6 +48,10 @@ final class AdaptiveTrack {
     private long started, lastFix = -1;
     private String drivingTag;
     private boolean stopped;
+    private final RentalPolicy rental=new RentalPolicy();
+    private final RentalCountdown countdown=new RentalCountdown();
+    private final ArrayDeque<Location> rentalPoints=new ArrayDeque<>();
+    private final Runnable stale=this::cancelRental;
 
     private final LocationListener listener = new LocationListener() {
         @Override public void onLocationChanged(Location location) { onFix(location); }
@@ -69,6 +78,7 @@ final class AdaptiveTrack {
     void stop() {
         if (stopped) return;
         stopped = true;
+        cancelRental();
         if (active == this) active = null;
         handler.removeCallbacks(watchdog);
         if (requestedInterval != 0) {
@@ -131,6 +141,7 @@ final class AdaptiveTrack {
 
     private void applyActivity(AdaptiveTrackPolicy.Activity state, long eventElapsed, boolean sampled) {
         policy.activity(state, eventElapsed, sampled);
+        if (state!=AdaptiveTrackPolicy.Activity.VEHICLE) cancelRental();
         updateRequest();
     }
 
@@ -150,6 +161,7 @@ final class AdaptiveTrack {
         }
         if (drivingTag != null || tag != null) resetDrive();
         drivingTag = tag;
+        if (tag!=null) cancelRental();
     }
 
     private void resetDrive() {
@@ -178,6 +190,10 @@ final class AdaptiveTrack {
             if (active != this) return;
         }
 
+        if (drivingTag==null) {
+            rentalFix(location,fix,now);
+            if (active!=this) return;
+        }
         long candidate = policy.drivingCandidate();
         if (candidate < 0) {
             possibleDrive.clear();
@@ -191,11 +207,71 @@ final class AdaptiveTrack {
         if (policy.drivingSince() >= 0) {
             List<Location> carPoints = Collections.unmodifiableList(new ArrayList<>(possibleDrive));
             resetDrive();
-            callback.driving(carPoints.get(0).getTime(), carPoints);
+            callback.driving(carPoints.get(0).getTime(), carPoints,false);
         }
     }
 
+    private boolean eligible(long now) {
+        android.content.SharedPreferences prefs=Diary.prefs(context);
+        return drivingTag==null && prefs.getBoolean(RENTAL,false)
+            && !prefs.getString(KEEP,"").equals(prefs.getString(TrackStore.ID,null))
+            && ActivityTransitions.allowed(context)
+            && policy.currentActivity(now)==AdaptiveTrackPolicy.Activity.VEHICLE;
+    }
+
+    void cancelRental() {
+        handler.removeCallbacks(stale);
+        if (countdown.pending()) {
+            countdown.update(0,-1,false);
+            callback.cancelWarning();
+        }
+        rentalPoints.clear();
+        rental.reset();
+    }
+
+    private void rentalFix(Location location,AdaptiveTrackPolicy.Fix fix,long now) {
+        if (!eligible(now)) { cancelRental(); return; }
+        rental.observe(fix,location.hasAltitude()?location.getAltitude():Double.NaN,
+            location.hasVerticalAccuracy()?location.getVerticalAccuracyMeters():Float.NaN,true);
+        long since=rental.since();
+        if (since<0) { cancelRental(); return; }
+        while (!rentalPoints.isEmpty() && rentalPoints.getFirst().getElapsedRealtimeNanos()/1000000L<since)
+            rentalPoints.removeFirst();
+        rentalPoints.addLast(new Location(location));
+        if (rentalPoints.size()>300) { cancelRental(); return; }
+        RentalCountdown.Step step=countdown.update(now,since,rental.likely());
+        if (step==RentalCountdown.Step.CANCEL) {
+            callback.cancelWarning();
+            cancelRental();
+            return;
+        }
+        if (step==RentalCountdown.Step.SHOW && !callback.warn()) {
+            cancelRental();
+            return;
+        }
+        if (!countdown.pending()) return;
+        handler.removeCallbacks(stale);
+        handler.postDelayed(stale,RentalCountdown.MAX_GAP_MS);
+        if (step==RentalCountdown.Step.FINISH) {
+            if (callback.visible()) confirmRental();
+            else cancelRental();
+        }
+    }
+
+    void confirmRental() {
+        long now=SystemClock.elapsedRealtime();
+        if (!countdown.pending() || !eligible(now) || rentalPoints.isEmpty()
+                || now-lastFix>RentalCountdown.MAX_GAP_MS || !rental.likely()) {
+            cancelRental();
+            return;
+        }
+        List<Location> points=new ArrayList<>(rentalPoints);
+        cancelRental();
+        callback.driving(points.get(0).getTime(),points,true);
+    }
+
     private void lostFix() {
+        cancelRental();
         if (active != this) return;
         policy.lostFix();
         resetDrive();

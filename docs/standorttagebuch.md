@@ -120,3 +120,13 @@ Das automatische Ende ist standardmäßig aktiviert. Es erfordert die Berechtigu
 Die zusätzliche Bluetooth-Diagnose unter **Messungen** ist unabhängig und zunächst aus. Sie überträgt für gekoppelte Geräte Verbindungswechsel mit Kennung und Geräteklasse. Die Ereignisse erscheinen unter **Messdauer & Akku**.
 
 Beendete Tracks werden lokal verschlüsselt vorgemerkt. Der vollständige Abgleich über Heimnetz oder VPN überträgt sie als eigenständige Aufzeichnung für Tracks und Zeitachse. Der GPX-Download enthält die Messwerte einschließlich der verfügbaren Höhen-, Genauigkeits- und Akkudaten. Der Akkustand bezieht sich auf das gesamte Telefon. Vor dem App-Update den Server mit den Migrationen bis lunch 0027 aktualisieren.
+
+## Trackende ohne Bluetooth ab 0.7.5
+
+**Standort & Akku → Trackmodus → Autofahrten auch ohne Bluetooth erkennen** ist zunächst ausgeschaltet und unabhängig von der Regel für eigene Fahrzeuge. Die Erkennung nutzt lokal die laufenden Trackmessungen, braucht die Freigabe für körperliche Aktivität und Benachrichtigungen und weckt das Telefon nicht zusätzlich auf.
+
+Bei gemeldeter Fahrzeugaktivität müssen mindestens drei Minuten, 1,5 km Entfernung vom ersten Fahrtpunkt, 20 Sekunden über 40 km/h, langsamere Fahrt und Kurven in beide Richtungen zusammenkommen. Schlechte Messwerte, starke Höhenänderungen und wiederholte längere Stopps verwerfen den Verdacht. Damit können auch echte Autofahrten unerkannt bleiben. Bus, Bahn, Fähre oder Seilbahn lassen sich nicht sicher ausschließen.
+
+Bei Verdacht erscheint eine Benachrichtigung für 60 Sekunden. Antippen, Wegwischen oder **Weiter aufzeichnen** setzt diese Erkennung für den restlichen Track aus. **Jetzt beenden** bestätigt die Fahrt sofort. Ohne Reaktion endet der Track nur bei weiter vorliegenden Fahrtindizien und noch aktiver Benachrichtigung. Ab dem ermittelten Fahrtbeginn gehen die Punkte ins Tagebuch.
+
+Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car` akzeptiert.

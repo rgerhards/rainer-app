@@ -110,6 +110,7 @@ final class TrackStore {
                 .put("ended_at",end).put("end_reason",reason);
             if (count>0) db.insertOrThrow("pending",null,q.seal(Store.trackKey(),CLOSED,meta));
             String result=count==0 ? "Beendet · kein GPS-Punkt" :
+                "suspected_car".equals(reason) ? "Beendet · Autofahrt ohne Bluetooth vermutet" :
                 "car".equals(reason) ? "Beendet · Fahrt im eigenen Fahrzeug erkannt" :
                 "timeout".equals(reason) ? "Beendet · Zeit abgelaufen" : "Track beendet";
             Diary.prefs(context).edit().remove(ID).remove(START).remove(END).putString(STATUS,result)

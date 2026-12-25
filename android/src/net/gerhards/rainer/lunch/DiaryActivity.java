@@ -28,7 +28,7 @@ public final class DiaryActivity extends Activity {
     private CheckBox activityLog, activityFix, deepFix;
     private CheckBox samples;
     private TextView activityStatus, sampleStatus;
-    private TextView trackStatus, trackHint;
+    private TextView trackStatus, trackHint, rentalHint;
     private Button trackStart, trackStop;
     private CheckBox autoEnd;
     private LinearLayout gpsCard;
@@ -97,6 +97,18 @@ public final class DiaryActivity extends Activity {
         body.addView(autoEnd);
         trackHint=label("",14);
         action("Eigene Fahrzeuge",()->Vehicles.open(this));
+        CheckBox rental=new CheckBox(this);
+        rental.setText("Autofahrten auch ohne Bluetooth erkennen");
+        rental.setTextColor(INK);
+        rental.setChecked(prefs.getBoolean(AdaptiveTrack.RENTAL,false));
+        rental.setOnClickListener(v -> {
+            prefs.edit().putBoolean(AdaptiveTrack.RENTAL,rental.isChecked()).apply();
+            Tracking.rentalChanged();
+            refresh();
+        });
+        body.addView(rental);
+        label("Optional für Mietwagen. Nach mindestens 3 Minuten plausibler Fahrt bleiben 60 Sekunden zum Widersprechen. „Weiter aufzeichnen“ oder Wegwischen schützt den restlichen Track vor dieser Erkennung. Busse können wie Autos wirken.",14);
+        rentalHint=label("",14);
         body=gpsCard=ui.card(page,"GPS live");
         action("GPS live · ins Tagebuch aufzeichnen",()->startActivity(new Intent(this,GpsActivity.class).putExtra("record",true)));
         action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
@@ -740,8 +752,13 @@ public final class DiaryActivity extends Activity {
         trackStatus.setText(Tracking.trackInfo(this)+(pending==0 ? "" : "\nNoch lokal gespeicherte Tracks: "+pending));
         trackStart.setText(tracking ? "Track verlängern" : "Track starten");
         trackStop.setVisibility(tracking ? View.VISIBLE : View.GONE);
-        trackHint.setText(!autoEnd.isChecked() ? "Endet manuell oder mit Ablauf der Zeit." :
-            !Vehicles.hasAny(this) ? "Zuerst ein eigenes Fahrzeug auswählen. Ohne Zuordnung läuft der Track weiter." :
+        boolean rentalActive=prefs.getBoolean(AdaptiveTrack.RENTAL,false);
+        rentalHint.setVisibility(rentalActive?View.VISIBLE:View.GONE);
+        rentalHint.setText(!ActivityTransitions.allowed(this) ? "Ohne Berechtigung für körperliche Aktivität bleibt die Erkennung aus." :
+            prefs.getString(AdaptiveTrack.KEEP,"").equals(prefs.getString(TrackStore.ID,null)) ?
+            "Für diesen Track ausgesetzt." : "Bei unsicheren Messungen läuft der Track weiter.");
+        trackHint.setText(!autoEnd.isChecked() ? "Erkennung über eigene Fahrzeuge aus." :
+            !Vehicles.hasAny(this) ? "Für die Bluetooth-Erkennung zuerst ein eigenes Fahrzeug auswählen." :
             !BluetoothDiagnostics.allowed(this) ? "Für das automatische Ende bitte Geräte in der Nähe erlauben." :
             !ActivityTransitions.allowed(this) ? "Für das automatische Ende wird die Berechtigung für körperliche Aktivität benötigt." :
             "Nur bei Bluetooth-Verbindung zu einem ausgewählten Fahrzeug und bestätigter Fahrt. Eine Verbindung allein genügt nicht.");

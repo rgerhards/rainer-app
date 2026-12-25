@@ -134,6 +134,59 @@ public final class Tracking extends Service {
         if (instance!=null && instance.adaptive!=null) instance.adaptive.activitySample(kind,confidence,when);
     }
 
+    private static final String KEEP_TRACK="net.gerhards.rainer.lunch.KEEP_TRACK";
+    private static final String CUT_TRACK="net.gerhards.rainer.lunch.CUT_TRACK";
+    private static final int WARNING_ID=33;
+    private static final String WARNING_CHANNEL="track_drive_warning";
+    private String warningId;
+
+    private PendingIntent decision(String action) {
+        Intent intent=new Intent(this,Receiver.class).setAction(action)
+            .setData(android.net.Uri.parse("rainer-track://decision/"+warningId));
+        return PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private boolean warningAllowed() {
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        NotificationChannel channel=manager.getNotificationChannel(WARNING_CHANNEL);
+        return manager.areNotificationsEnabled() && channel!=null
+            && channel.getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private boolean showWarning() {
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(WARNING_CHANNEL,
+            "Vermutete Autofahrt",NotificationManager.IMPORTANCE_DEFAULT));
+        if (!warningAllowed()) return false;
+        warningId=java.util.UUID.randomUUID().toString();
+        PendingIntent keep=decision(KEEP_TRACK);
+        Notification notice=new Notification.Builder(this,WARNING_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("Autofahrt vermutet · Track endet in Kürze")
+            .setContentText("Bei Bus, Bahn oder Seilbahn weiter aufzeichnen.")
+            .setUsesChronometer(true).setChronometerCountDown(true)
+            .setWhen(System.currentTimeMillis()+RentalCountdown.DELAY_MS)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .addAction(new Notification.Action.Builder(null,"Weiter aufzeichnen",keep).build())
+            .addAction(new Notification.Action.Builder(null,"Jetzt beenden",decision(CUT_TRACK)).build())
+            .setDeleteIntent(keep).setContentIntent(keep).build();
+        try { manager.notify(WARNING_ID,notice); return true; }
+        catch (SecurityException unavailable) { return false; }
+    }
+
+    static void rentalChanged() {
+        if (instance!=null && instance.adaptive!=null) instance.adaptive.cancelRental();
+    }
+
+    private void decision(Intent intent) {
+        if (warningId==null || adaptive==null || intent.getData()==null ||
+                !warningId.equals(intent.getData().getLastPathSegment())) return;
+        if (KEEP_TRACK.equals(intent.getAction())) {
+            settings(this).edit().putString(AdaptiveTrack.KEEP,settings(this).getString(TrackStore.ID,null)).apply();
+            adaptive.cancelRental();
+        } else adaptive.confirmRental();
+    }
+
     private java.util.List<Location> driveTail;
     private String pendingReason;
     private long pendingEnd;
@@ -152,6 +205,7 @@ public final class Tracking extends Service {
             handler.postDelayed(tick,30000);
             return;
         }
+        boolean inferred="suspected_car".equals(pendingReason);
         pendingReason=null;
         trackStore=null;
         if (driveTail!=null) {
@@ -160,7 +214,7 @@ public final class Tracking extends Service {
             Notification notice=new Notification.Builder(this,CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
                 .setContentTitle("Track automatisch beendet")
-                .setContentText("Fahrt im eigenen Fahrzeug erkannt").setAutoCancel(true).build();
+                .setContentText(inferred?"Vermutete Autofahrt ohne Bluetooth":"Fahrt im eigenen Fahrzeug erkannt").setAutoCancel(true).build();
             if (ready(this)) getSystemService(NotificationManager.class).notify(32,notice);
         }
         RestMonitor.live(false);
@@ -190,14 +244,26 @@ public final class Tracking extends Service {
                     if (trackStore!=null) trackStore.point(fix);
                 }
                 public void intervalChanged(int seconds) { trackInterval=seconds; }
-                public void driving(long wallMillis,java.util.List<Location> points) {
+                public boolean warn() { return showWarning(); }
+                public void cancelWarning() {
+                    warningId=null;
+                    getSystemService(NotificationManager.class).cancel(WARNING_ID);
+                }
+                public boolean visible() {
+                    if (warningId==null || !warningAllowed()) return false;
+                    for (android.service.notification.StatusBarNotification n:
+                            getSystemService(NotificationManager.class).getActiveNotifications())
+                        if (n.getId()==WARNING_ID) return true;
+                    return false;
+                }
+                public void driving(long wallMillis,java.util.List<Location> points,boolean inferred) {
                     if (!trackActive(Tracking.this)) return;
                     if (System.currentTimeMillis()>=settings(Tracking.this).getLong(TrackStore.END,0)) {
                         tick();
                         return;
                     }
                     driveTail=points;
-                    finishTrack("car",wallMillis-1);
+                    finishTrack(inferred?"suspected_car":"car",wallMillis-1);
                     tick();
                 }
             });
@@ -585,6 +651,7 @@ public final class Tracking extends Service {
             return START_NOT_STICKY;
         }
         if (!running) {
+            notifications.cancel(WARNING_ID);
             running = true;
             instance = this;
             locations = getSystemService(LocationManager.class);
@@ -937,7 +1004,10 @@ public final class Tracking extends Service {
     public static final class Receiver extends BroadcastReceiver {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (STOP_TRACK.equals(action)) {
+            if (KEEP_TRACK.equals(action) || CUT_TRACK.equals(action)) {
+                if (instance!=null) instance.decision(intent);
+                else context.getSystemService(NotificationManager.class).cancel(WARNING_ID);
+            } else if (STOP_TRACK.equals(action)) {
                 stopTrack(context);
             } else if (STOP.equals(action)) {
                 stop(context);

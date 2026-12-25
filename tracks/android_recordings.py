@@ -17,6 +17,7 @@ SOURCE_PREFIX = "android-"
 END_REASONS = {
     "manual": "Manuell beendet",
     "timeout": "Zeitlimit erreicht",
+    "suspected_car": "Vermutete Autofahrt ohne Bluetooth",
     "car": "Fahrt im eigenen Fahrzeug erkannt",
 }
 POINT_EXTENSIONS = ("accuracy_m", "altitude_wgs84_m", "vertical_accuracy_m", "battery_percent")
