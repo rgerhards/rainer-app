@@ -27,6 +27,12 @@ final class SampleSchedule {
 
     // Intentional pauses have their own records. Do not count them again as
     // delayed alarms or manufacture measurements for elapsed slots.
+    // Only the explicit movement path can opt in. Never turn a regular deadline into a Deep Doze poll.
+    static SampleSchedule deepMovement(Idle idle, boolean approved, boolean departure, int interval) {
+        if (idle != Idle.DEEP || !approved) return null;
+        return new SampleSchedule(idle,departure ? "wifi_exit" : "activity",0,interval);
+    }
+
     static SampleSchedule due(Idle idle,long now,long due,int intervalSeconds,
                               boolean departure,boolean motion,boolean resumed) {
         return due(idle,now,due,intervalSeconds,departure,motion,resumed,false);

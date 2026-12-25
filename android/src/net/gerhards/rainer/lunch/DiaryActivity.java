@@ -25,7 +25,7 @@ public final class DiaryActivity extends Activity {
     private AppStyle ui;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
-    private CheckBox activityLog, activityFix;
+    private CheckBox activityLog, activityFix, deepFix;
     private TextView activityStatus;
     private Button start, stop, window, verifyHome, completeHome;
     private PlaceCapture placeCapture;
@@ -138,7 +138,7 @@ public final class DiaryActivity extends Activity {
             refresh();
         });
         body.addView(homeTest);
-        label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, Deep Doze pausiert GPS. Der Test kann mehr Akku verbrauchen.",14);
+        label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
         body.addView(diagnostics);
         label("Während der Aufzeichnung werden Bildschirm, Entsperrung, Doze, Energiesparmodus, Akku und Bewegungsereignisse protokolliert und synchronisiert. Die Diagnose folgt dem Heimnetztest, bis du sie separat einstellst.",14);
         activityLog = new CheckBox(this);
@@ -158,11 +158,22 @@ public final class DiaryActivity extends Activity {
         activityFix.setText("Bei Bewegungsbeginn Standort messen");
         activityFix.setTextColor(INK);
         activityFix.setMinHeight(dp(48));
-        activityFix.setOnClickListener(v ->
-            prefs.edit().putBoolean(ActivityTransitions.MEASURE,activityFix.isChecked()).apply());
+        activityFix.setOnClickListener(v -> {
+            prefs.edit().putBoolean(ActivityTransitions.MEASURE,activityFix.isChecked()).apply();
+            refresh();
+        });
         body.addView(activityFix);
+        deepFix = new CheckBox(this);
+        deepFix.setText("Einzelmessung bei Bewegung auch in Deep Doze");
+        deepFix.setTextColor(INK);
+        deepFix.setMinHeight(dp(48));
+        deepFix.setOnClickListener(v ->
+            prefs.edit().putBoolean(ActivityTransitions.DEEP,deepFix.isChecked()).apply());
+        body.addView(deepFix);
+        label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
+            "Ein Versuch bei neu erkanntem Bewegungsbeginn. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
         activityStatus = label("",14);
-        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die optionale Messung respektiert WLAN-Pausen und Deep Doze.",14);
+        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. WLAN-Pausen haben Vorrang.",14);
         label("Messintervall für manuelle und automatische Aufzeichnungen",16);
         button(intervalLabel(Tracking.intervalSeconds(this)), v -> chooseInterval((Button) v));
         CheckBox rest = new CheckBox(this);
@@ -451,7 +462,7 @@ public final class DiaryActivity extends Activity {
 
     private void setActivityLog(boolean enabled) {
         SharedPreferences.Editor edit = prefs.edit().putBoolean(ActivityTransitions.ENABLED,enabled);
-        if (!enabled) edit.remove(ActivityTransitions.MEASURE);
+        if (!enabled) edit.remove(ActivityTransitions.MEASURE).remove(ActivityTransitions.DEEP);
         edit.apply();
         Tracking.activitySettingsChanged(this);
         refresh();
@@ -504,7 +515,7 @@ public final class DiaryActivity extends Activity {
             String place = WifiStay.label();
             if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
             if (Tracking.lightIdle()) text.append("\nLight Doze · normales Messintervall");
-            if (Tracking.dozing()) text.append("\nDeep Doze · GPS pausiert");
+            if (Tracking.dozing()) text.append("\n").append(Tracking.deepStatus());
             else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
             else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
             else if (nextFix > 0) text.append("\nNächste Messung · ")
@@ -527,6 +538,8 @@ public final class DiaryActivity extends Activity {
         activityLog.setChecked(ActivityTransitions.enabled(this));
         activityFix.setEnabled(activityLog.isChecked());
         activityFix.setChecked(activityLog.isChecked() && prefs.getBoolean(ActivityTransitions.MEASURE,false));
+        deepFix.setEnabled(Build.VERSION.SDK_INT >= 31 && activityFix.isChecked());
+        deepFix.setChecked(deepFix.isEnabled() && prefs.getBoolean(ActivityTransitions.DEEP,false));
         activityStatus.setText(ActivityTransitions.status(this));
         long end = Tracking.until(this);
         recording.setText(recordingStatus(this));

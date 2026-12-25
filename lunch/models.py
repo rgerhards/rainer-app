@@ -174,6 +174,7 @@ class MobileTripReceipt(models.Model):
 
 class LocationDiaryPoint(models.Model):
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    app_version = models.CharField(max_length=11, blank=True, null=True)
     point_id = models.UUIDField()
     session_id = models.UUIDField(null=True, blank=True)
     missed = models.BooleanField(default=False)
@@ -223,6 +224,7 @@ class LocationMeasurement(models.Model):
         ACTIVITY = "activity"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    app_version = models.CharField(max_length=11, blank=True, null=True)
     measurement_id = models.UUIDField()
     session_id = models.UUIDField()
     recorded_at = models.DateTimeField()
@@ -270,6 +272,7 @@ class LocationRest(models.Model):
         TRANSITION = "transition"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    app_version = models.CharField(max_length=11, blank=True, null=True)
     rest_id = models.UUIDField()
     session_id = models.UUIDField()
     started_at = models.DateTimeField()
@@ -325,6 +328,14 @@ class PowerEvent(models.Model):
         BIKE_EXIT = "bike_exit"
         STILL_ENTER = "still_enter"
         STILL_EXIT = "still_exit"
+        ACTIVITY_WIFI = "activity_wifi"
+        ACTIVITY_BUSY = "activity_busy"
+        ACTIVITY_RECENT = "activity_recent"
+        ACTIVITY_DEEP = "activity_deep"
+        ACTIVITY_STALE = "activity_stale"
+        ACTIVITY_OFF = "activity_off"
+        ACTIVITY_BLOCKED = "activity_blocked"
+        SERVICE_RECOVERED = "service_recovered"
 
     ACTIVITY_KINDS = frozenset({
         Kind.VEHICLE_ENTER, Kind.VEHICLE_EXIT, Kind.WALK_ENTER, Kind.WALK_EXIT,
@@ -332,6 +343,7 @@ class PowerEvent(models.Model):
     })
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
+    app_version = models.CharField(max_length=11, blank=True, null=True)
     event_id = models.UUIDField()
     session_id = models.UUIDField()
     recorded_at = models.DateTimeField()

@@ -49,6 +49,17 @@ class LocationRestDayTests(TestCase):
         self.assertEqual((phase["battery_start"], phase["battery_end"], phase["battery_delta"]), (80, 79, -1))
         self.assertEqual((phase["plugged_start"], phase["plugged_end"]), (False, True))
 
+    def test_rest_shows_version_when_known(self):
+        self.rest("2026-03-29T08:02:00+00:00", "2026-03-29T08:06:00+00:00")
+        self.rest("2026-03-29T09:02:00+00:00", "2026-03-29T09:06:00+00:00", app_version="0.6.3")
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertContains(response, "<dt>APK-Version</dt><dd>0.6.3</dd>", count=1)
+
     def test_rest_breaks_short_route_link_and_does_not_add_a_point(self):
         session = uuid4()
         self.rest("2026-03-29T08:02:00+00:00", "2026-03-29T08:06:00+00:00", session_id=session)

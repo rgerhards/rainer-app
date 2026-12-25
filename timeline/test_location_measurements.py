@@ -171,6 +171,26 @@ class LocationMeasurementDayTests(TestCase):
         self.assertContains(response, "Übergang ca.", count=2)
         self.assertContains(response, "Android-Aktivität erkannt")
 
+    def test_movement_diagnostics_show_reason_and_service_restart(self):
+        self.power_event(START, "activity_deep", deep_idle=True)
+        self.power_event(START + timedelta(seconds=1), "service_recovered")
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Bewegungsmessung in tiefem Doze übersprungen")
+        self.assertContains(response, "Aufzeichnungsdienst wieder gestartet")
+        self.assertContains(response, "Doze tief an")
+        self.assertNotContains(response, "Empfangsverzögerung")
+        self.assertNotContains(response, "Unbekanntes Ereignis")
+
+    def test_measurements_and_power_events_show_version_when_known(self):
+        self.measurement(START)
+        self.measurement(START + timedelta(seconds=1), app_version="0.6.3")
+        self.power_event(START, "screen_off")
+        self.power_event(START + timedelta(seconds=1), "screen_on", app_version="0.6.2")
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "<dt>APK-Version</dt><dd>0.6.3</dd>", count=1)
+        self.assertContains(response, "APK 0.6.2", count=1)
+
     def test_pagination_keeps_the_date_and_summary_covers_the_entire_day(self):
         for index in range(51):
             self.measurement(START + timedelta(seconds=index))

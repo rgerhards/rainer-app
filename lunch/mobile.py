@@ -253,11 +253,23 @@ def _optional_number(value, minimum=-math.inf):
     return None if value is None else _bounded_number(value, minimum, math.inf)
 
 
+def _app_version(row):
+    if "app_version" not in row:
+        return None
+    version = row["app_version"]
+    component = r"(?:0|[1-9][0-9]{0,2})"
+    if not isinstance(version, str) or not re.fullmatch(rf"{component}\.{component}\.{component}", version):
+        raise ValueError
+    if any(int(part) > 255 for part in version.split(".")):
+        raise ValueError
+    return version
+
+
 def _diary_points(request, account_id):
     required_keys = {"id", "time", "lat", "lon", "accuracy"}
     allowed_keys = required_keys | {
         "session", "missed", "altitude_wgs84_m", "vertical_accuracy_m", "altitude_msl_m", "msl_accuracy_m",
-        "msl_calculated",
+        "msl_calculated", "app_version",
     }
     by_id = {}
     for point in _location_batch(request, "diary", DIARY_JSON_BYTES):
@@ -274,6 +286,7 @@ def _diary_points(request, account_id):
         point_id = _uuid(point["id"])
         by_id.setdefault(point_id, LocationDiaryPoint(
             account_id=account_id,
+            app_version=_app_version(point),
             point_id=point_id,
             session_id=_uuid(session) if session is not None else None,
             missed=missed,
@@ -305,7 +318,7 @@ def _location_measurements(request, account_id):
     for measurement in _location_batch(request, "measurements", MEASUREMENT_JSON_BYTES):
         if not isinstance(measurement, dict):
             raise ValueError
-        provided_keys = measurement.keys()
+        provided_keys = measurement.keys() - {"app_version"}
         has_timing = extended_keys <= provided_keys <= extended_keys | {"end_idle_mode"}
         if not has_timing and provided_keys != keys:
             raise ValueError
@@ -351,6 +364,7 @@ def _location_measurements(request, account_id):
         measurement_id = _uuid(measurement["id"])
         by_id.setdefault(measurement_id, LocationMeasurement(
             account_id=account_id,
+            app_version=_app_version(measurement),
             measurement_id=measurement_id,
             session_id=_uuid(measurement["session"]),
             recorded_at=recorded_at,
@@ -391,7 +405,7 @@ def _rest_phases(request, account_id):
     }
     by_id = {}
     for phase in _location_batch(request, "rests", REST_JSON_BYTES):
-        if not isinstance(phase, dict) or phase.keys() - {"place"} != keys:
+        if not isinstance(phase, dict) or phase.keys() - {"place", "app_version"} != keys:
             raise ValueError
         started_at = _recorded_at(phase["start"])
         ended_at = _recorded_at(phase["end"])
@@ -422,6 +436,7 @@ def _rest_phases(request, account_id):
         rest_id = _uuid(phase["id"])
         by_id.setdefault(rest_id, LocationRest(
             account_id=account_id,
+            app_version=_app_version(phase),
             rest_id=rest_id,
             session_id=_uuid(phase["session"]),
             started_at=started_at,
@@ -446,7 +461,7 @@ def _power_events(request, account_id):
     keys = {"id", "session", "time", "kind", "elapsed_ms", "battery"} | flags | optional_flags
     by_id = {}
     for event in _location_batch(request, "events", DIAGNOSTICS_JSON_BYTES):
-        if not isinstance(event, dict) or not keys <= event.keys() <= keys | {"activity_elapsed_ms"}:
+        if not isinstance(event, dict) or not keys <= event.keys() <= keys | {"activity_elapsed_ms", "app_version"}:
             raise ValueError
         if any(type(event[key]) is not bool for key in flags):
             raise ValueError
@@ -468,6 +483,7 @@ def _power_events(request, account_id):
         battery = event["battery"]
         by_id.setdefault(event_id, PowerEvent(
             account_id=account_id,
+            app_version=_app_version(event),
             event_id=event_id,
             session_id=_uuid(event["session"]),
             recorded_at=recorded_at,

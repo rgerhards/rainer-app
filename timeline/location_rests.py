@@ -171,6 +171,7 @@ def day_rests(owner, day):
         departure = departures.get((rest.account_id, rest.after_id)) if wifi and end == rest.ended_at else None
         phases.append({
             "wifi": wifi,
+            "app_version": rest.app_version,
             "doze": rest.sensor in PAUSING_DOZE_SENSORS,
             "doze_label": DOZE_LABELS.get(rest.sensor),
             "light_doze": rest.sensor == LIGHT_DOZE_SENSOR,

@@ -22,6 +22,7 @@
         {% if phase.clipped %}<span> · Ausschnitt des gewählten Tages</span>{% endif %}
         <dl class="timeline-measurement-fields">
           <div><dt>Dauer</dt><dd>{{ phase.duration }}</dd></div>
+          {% if phase.app_version %}<div><dt>APK-Version</dt><dd>{{ phase.app_version }}</dd></div>{% endif %}
           {% if phase.wifi %}
             <div><dt>Beginn</dt><dd>{% if phase.starts_here %}WLAN erreicht · Messungen pausiert{% else %}Bereits im WLAN bei Tagesbeginn{% endif %}</dd></div>
             <div><dt>Ende</dt><dd>{% if phase.ends_here %}{{ phase.reason }}{% else %}Aufenthalt setzt sich nach Mitternacht fort{% endif %}</dd></div>

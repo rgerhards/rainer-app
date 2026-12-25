@@ -64,6 +64,9 @@ public final class Tracking extends Service {
     private boolean running;
     private int accuracy;
     private boolean departing;
+    private long sampleExpiry;
+    private boolean movementSample;
+    private static boolean recovering;
     private SampleSchedule.Idle idle = SampleSchedule.Idle.ACTIVE;
     private SampleSchedule attempt;
     private boolean wasPaused;
@@ -89,11 +92,26 @@ public final class Tracking extends Service {
             t.diagnostics.record(kind,eventElapsed);
     }
 
-    static void activityMeasurement() {
-        Tracking t = instance;
-        if (t == null || !t.running || t.rest == null || !WifiStay.label().isEmpty()) return;
-        t.rest.activityDetected();
-        t.tick(true);
+    static void activityMeasurement(long onset) {
+        Tracking t=instance;
+        if (t==null || !t.running || t.rest==null || deadline(t)<=System.currentTimeMillis()) return;
+        long now=SystemClock.elapsedRealtime();
+        boolean enabled=ActivityTransitions.measure(t);
+        boolean wifi=!WifiStay.label().isEmpty();
+        boolean fresh=enabled && ActivityPolicy.fresh(now,onset) && !wifi;
+        if (fresh) {
+            t.rest.activityDetected();
+            if (t.listener!=null && ActivityTransitions.allowDeep(t)) t.movementSample=true;
+        }
+        String reason=ActivityPolicy.suppression(now,onset,t.sampleStarted,enabled,t.listener!=null,
+            wifi,t.getSystemService(PowerManager.class).isDeviceIdleMode(),ActivityTransitions.allowDeep(t));
+        if (reason!=null) t.diagnostics.record(reason,-1);
+        if (fresh) t.tick(reason==null);
+    }
+
+    static String deepStatus() {
+        return instance!=null && instance.listener!=null
+            ? "Deep Doze · Einzelmessung läuft" : "Deep Doze · Messtakt pausiert";
     }
 
     private final BroadcastReceiver idleChanges = new BroadcastReceiver() {
@@ -113,7 +131,10 @@ public final class Tracking extends Service {
         if (idle == observed) return false;
         boolean wasDeep = idle.pausesGps();
         idle = observed;
-        if (idle.pausesGps() && listener != null) {
+        if (idle.pausesGps() && listener != null && movementSample && ActivityTransitions.allowDeep(this)) {
+            // The provider has its own wall-time limit. Do not retain a CPU lock in Deep Doze.
+            releaseCpu();
+        } else if (idle.pausesGps() && listener != null) {
             boolean retryDeparture = departing && best == null;
             completeSample("cancelled", best);
             departing = retryDeparture;
@@ -221,6 +242,20 @@ public final class Tracking extends Service {
             Log.w("LocationDiary", "Tracking could not start", error);
             return false;
         }
+    }
+
+    private static void recoverService(Context c) {
+        if (active() || deadline(c)<=System.currentTimeMillis()) return;
+        recovering=true;
+        if (!ready(c) || !requestStart(c)) {
+            recovering=false;
+            reportBlocked(c);
+        }
+    }
+
+    private static void reportBlocked(Context c) {
+        if (PowerDiagnostics.enabled(c) && settings(c).contains("recording"))
+            new PowerDiagnostics(c).record("activity_blocked",-1);
     }
 
     static void stop(Context context) {
@@ -339,6 +374,8 @@ public final class Tracking extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         starting = false;
+        boolean recovered = recovering || intent==null;
+        recovering=false;
         long end = deadline(this);
         if (!ready(this)) {
             clearSession(this);
@@ -353,6 +390,7 @@ public final class Tracking extends Service {
             startForeground(NOTIFICATION_ID, notification(notificationText));
         } catch (IllegalStateException | SecurityException error) {
             Log.w("LocationDiary", "Location foreground service unavailable", error);
+            if (recovered) reportBlocked(this);
             clearSession(this);
             stopSelf(startId);
             return START_NOT_STICKY;
@@ -369,6 +407,7 @@ public final class Tracking extends Service {
             Diary.begin(this);
             diagnostics = new PowerDiagnostics(this);
             diagnosticsChanged(false);
+            if (recovered) diagnostics.record("service_recovered");
             rest = new RestMonitor(this, this::tick);
             IntentFilter filter = new IntentFilter(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
             if (Build.VERSION.SDK_INT >= 33) {
@@ -418,7 +457,7 @@ public final class Tracking extends Service {
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
         if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
-        if (idle.pausesGps()) return text.append("\nDeep Doze · GPS pausiert").toString();
+        if (idle.pausesGps()) return text.append("\n").append(deepStatus()).toString();
         if (idle == SampleSchedule.Idle.LIGHT) text.append("\nLight Doze");
         if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
         if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
@@ -488,18 +527,23 @@ public final class Tracking extends Service {
             schedule(this, false);
             return;
         }
+        if (listener!=null && SystemClock.elapsedRealtime() >= sampleExpiry) completeSample("timeout",best);
         boolean resumed = updateIdle();
         boolean wake = !idle.pausesGps() && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
         long lastFix = settings(this).getLong("fix", 0L);
         boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
         boolean paused = resting();
-        if (listener == null && !paused) {
+        if (listener == null && idle.pausesGps() && activity) {
+            int interval=intervalSeconds(this);
+            SampleSchedule single=SampleSchedule.deepMovement(idle,
+                ActivityTransitions.allowDeep(this) && WifiStay.label().isEmpty(),departing,interval);
+            if (single!=null) beginSample(single,interval);
+        } else if (listener == null && !paused) {
             int interval = intervalSeconds(this);
             long due = sampleStarted == 0 ? 0 : sampleStarted + interval * SECOND;
             boolean restart = (resumed && stale) || (wasPaused && elapsed >= due);
-            boolean extra = activity && ActivityPolicy.sample(elapsed,sampleStarted,
-                listener != null,!WifiStay.label().isEmpty(),idle.pausesGps());
+            boolean extra = activity && WifiStay.label().isEmpty();
             SampleSchedule schedule = SampleSchedule.due(idle,elapsed,due,interval,departing,wake,restart,extra);
             wasPaused = false;
             if (schedule != null) beginSample(schedule,interval);
@@ -549,12 +593,18 @@ public final class Tracking extends Service {
         long limit=departing?2*FIX_TIMEOUT:FIX_TIMEOUT;
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         sampleStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
-        PowerManager power = getSystemService(PowerManager.class);
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":diary-fix");
-        wakeLock.acquire(limit + 5000L);
+        sampleExpiry=sampleStarted+limit;
+        movementSample=idle.pausesGps() || "activity".equals(schedule.trigger) || "motion".equals(schedule.trigger);
+        if (!idle.pausesGps()) {
+            PowerManager power = getSystemService(PowerManager.class);
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":diary-fix");
+            wakeLock.acquire(limit + 5000L);
+        }
         listener = new LocationListener() {
             @Override public void onLocationChanged(Location location) {
-                if (listener != this || !location.hasAccuracy() || location.getAccuracy() <= 0
+                if (listener != this) return;
+                if (SystemClock.elapsedRealtime() >= sampleExpiry) { finishSample("timeout"); return; }
+                if (!location.hasAccuracy() || location.getAccuracy() <= 0
                         || location.getElapsedRealtimeNanos() < sampleStartedNanos) {
                     return;
                 }
@@ -583,7 +633,15 @@ public final class Tracking extends Service {
     private boolean listen(String provider) {
         try {
             if (!locations.isProviderEnabled(provider)) return false;
-            locations.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper());
+            if (Build.VERSION.SDK_INT >= 31) {
+                // Handler time stops during suspend. Bound the location request in Android too.
+                android.location.LocationRequest request = new android.location.LocationRequest.Builder(1000L)
+                    .setDurationMillis(Math.max(1L,sampleExpiry-SystemClock.elapsedRealtime()))
+                    .setQuality(LocationManager.GPS_PROVIDER.equals(provider)
+                        ? android.location.LocationRequest.QUALITY_HIGH_ACCURACY
+                        : android.location.LocationRequest.QUALITY_BALANCED_POWER_ACCURACY).build();
+                locations.requestLocationUpdates(provider,request,getMainExecutor(),listener);
+            } else locations.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper());
             return true;
         } catch (IllegalArgumentException | SecurityException error) {
             Log.w("LocationDiary", "Location provider unavailable", error);
@@ -630,6 +688,10 @@ public final class Tracking extends Service {
             locations.removeUpdates(listener);
             listener = null;
         }
+        releaseCpu();
+    }
+
+    private void releaseCpu() {
         if (wakeLock != null) {
             if (wakeLock.isHeld()) wakeLock.release();
             wakeLock = null;
@@ -681,6 +743,7 @@ public final class Tracking extends Service {
                 stop(context);
             } else if (WAKE_SERVICE.equals(action)) {
                 if (instance != null) instance.tick();
+                else recoverService(context);
             } else if (OPEN_WINDOW.equals(action)) {
                 if (allowedWindow(context, ZonedDateTime.now()) != null) requestStart(context);
                 schedule(context, false);

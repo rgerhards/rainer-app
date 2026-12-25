@@ -8,6 +8,7 @@
           <li>
             <strong><time datetime="{{ event.recorded_at|date:'c' }}">{{ event.recorded_at|date:"H:i:s T" }}</time></strong>
             <span>· {{ event.label }}</span>
+            {% if event.app_version %}<span>· APK {{ event.app_version }}</span>{% endif %}
             {% if event.activity_elapsed_ms is not None %}
               <div class="timeline-power-states">
                 <span>Übergang ca. <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>
@@ -76,6 +77,7 @@
             <strong><time datetime="{{ measurement.recorded_at|date:'c' }}">{{ measurement.recorded_at|date:"H:i:s T" }}</time></strong>
             <span>· {% if measurement.mode == "live" %}GPS live{% else %}Periodisch{% endif %} · {{ measurement.result_label }}</span>
             <dl class="timeline-measurement-fields">
+              {% if measurement.app_version %}<div><dt>APK-Version</dt><dd>{{ measurement.app_version }}</dd></div>{% endif %}
               <div><dt>{{ measurement.duration_label }}</dt><dd>{{ measurement.duration_s|floatformat:"-3" }} s</dd></div>
               <div><dt>Akku</dt><dd>{% if measurement.battery is not None %}{{ measurement.battery }} %{% else %}—{% endif %}</dd></div>
               <div><dt>Am Strom</dt><dd>{{ measurement.plugged|yesno:"Ja,Nein,—" }}</dd></div>

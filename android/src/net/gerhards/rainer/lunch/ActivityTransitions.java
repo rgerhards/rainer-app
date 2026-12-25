@@ -12,6 +12,7 @@ import java.util.ArrayList;
 /** Explicit GMS callback. Never starts a service or creates a new recording. */
 public final class ActivityTransitions extends BroadcastReceiver {
     static final String ENABLED = "activity_detection";
+    static final String DEEP = "activity_deep_fix";
     static final String MEASURE = "activity_measure";
     private static final String ACTION = "net.gerhards.rainer.lunch.TRANSITIONS";
     private static final int[] TYPES = {DetectedActivity.IN_VEHICLE, DetectedActivity.WALKING,
@@ -29,6 +30,14 @@ public final class ActivityTransitions extends BroadcastReceiver {
 
     static boolean enabled(Context c) {
         return Diary.prefs(c).getBoolean(ENABLED,false) && allowed(c);
+    }
+
+    static boolean measure(Context c) {
+        return enabled(c) && Diary.prefs(c).getBoolean(MEASURE,false);
+    }
+
+    static boolean allowDeep(Context c) {
+        return Build.VERSION.SDK_INT >= 31 && measure(c) && Diary.prefs(c).getBoolean(DEEP,false);
     }
 
     static String status(Context c) {
@@ -103,6 +112,7 @@ public final class ActivityTransitions extends BroadcastReceiver {
             if (result == null) return;
             long now = SystemClock.elapsedRealtime();
             String movement = null;
+            long onset = -1;
             for (ActivityTransitionEvent event : result.getTransitionEvents()) {
                 int i = 0;
                 while (i < TYPES.length && TYPES[i] != event.getActivityType()) i++;
@@ -113,10 +123,13 @@ public final class ActivityTransitions extends BroadcastReceiver {
                 if (!session.accept(kind,when,now)) continue;
                 Tracking.activityEvent(kind,when);
                 last = " · zuletzt " + LABELS[i] + (enter ? " begonnen" : " beendet");
-                if (enter) movement = ActivityPolicy.moving(kind) && ActivityPolicy.fresh(now,when) ? KEYS[i] : null;
+                if (enter) {
+                    movement = ActivityPolicy.moving(kind) ? KEYS[i] : null;
+                    onset = when;
+                }
                 else if (KEYS[i].equals(movement)) movement = null;
             }
-            if (movement != null && Diary.prefs(c).getBoolean(MEASURE,false)) Tracking.activityMeasurement();
+            if (movement != null) Tracking.activityMeasurement(onset);
         } catch (RuntimeException | LinkageError failure) {
             status = "Aktivitätsmeldung konnte nicht verarbeitet werden.";
         }

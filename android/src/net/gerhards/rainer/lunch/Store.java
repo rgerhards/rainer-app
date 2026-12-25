@@ -422,7 +422,7 @@ final class Store {
             String id=UUID.randomUUID().toString();
             measurement.put("point",id);
             point=new JSONObject().put("id",id).put("time",fix.getTime())
-                .put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
+                .put("app_version",Diary.appVersion(context)).put("lat",fix.getLatitude()).put("lon",fix.getLongitude())
                 .put("accuracy",fix.getAccuracy()).put("session",measurement.getString("session"))
                 .put("missed",missed);
             PointAltitude.capture(point,fix);

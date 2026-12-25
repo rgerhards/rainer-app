@@ -61,6 +61,14 @@ POWER_EVENT_LABELS = {
     "bike_exit": "Radfahren beendet",
     "still_enter": "Stillstand erkannt",
     "still_exit": "Stillstand beendet",
+    "activity_wifi": "Bewegungsmessung wegen WLAN-Pause übersprungen",
+    "activity_busy": "Bewegungsmessung übersprungen, da bereits eine Messung läuft",
+    "activity_recent": "Bewegungsmessung wegen kurzem Abstand zur letzten Messung übersprungen",
+    "activity_deep": "Bewegungsmessung in tiefem Doze übersprungen",
+    "activity_stale": "Bewegungsmessung wegen verspäteter Aktivitätsmeldung übersprungen",
+    "activity_off": "Bewegungsmessung in den Einstellungen ausgeschaltet",
+    "activity_blocked": "Android konnte den Aufzeichnungsdienst nicht starten",
+    "service_recovered": "Aufzeichnungsdienst wieder gestartet",
 }
 
 

@@ -8,6 +8,20 @@ import org.json.JSONObject;
 import java.util.UUID;
 
 final class Diary {
+    private static volatile String version;
+
+    // Read once per process. Never stamp records at upload time after an update.
+    static String appVersion(Context c) {
+        if (version == null) {
+            try {
+                version = c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                return null;
+            }
+        }
+        return version;
+    }
+
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("diary", Context.MODE_PRIVATE);
     }
@@ -90,7 +104,7 @@ final class Diary {
                 && fix.getAccuracy()>0;
             JSONObject measurement=new JSONObject()
                 .put("id",UUID.randomUUID().toString()).put("session",session)
-                .put("time",now).put("duration_ms",durationMs)
+                .put("app_version",appVersion(c)).put("time",now).put("duration_ms",durationMs)
                 .put("battery",percent<0?JSONObject.NULL:percent)
                 .put("plugged",charge==null || !charge.hasExtra(BatteryManager.EXTRA_PLUGGED)
                     ?JSONObject.NULL:charge.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0)

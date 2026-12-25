@@ -239,6 +239,51 @@ class MobileLunchTests(TestCase):
             **overrides,
         }
 
+    def test_location_telemetry_accepts_version_and_legacy_rows_in_same_batch(self):
+        token = self._pair()
+        endpoints = (
+            ("diary", "diary", "diary_ids", self._diary_point, LocationDiaryPoint, "point_id"),
+            ("measurements", "measurements", "measurement_ids", self._timed_measurement,
+             LocationMeasurement, "measurement_id"),
+            ("rests", "rests", "rest_ids", self._rest, LocationRest, "rest_id"),
+            ("diagnostics", "events", "event_ids", self._power_event, PowerEvent, "event_id"),
+        )
+        for endpoint, key, ack, make, model, field in endpoints:
+            with self.subTest(endpoint=endpoint):
+                legacy = make()
+                versioned = make(app_version="0.6.3")
+                maximum = make(app_version="255.255.255")
+                rows = [legacy, versioned, maximum]
+                response = self._post(endpoint, {key: rows}, token)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {ack: [row["id"] for row in rows]})
+                versions = dict(model.objects.values_list(field, "app_version"))
+                self.assertEqual([versions[UUID(row["id"])] for row in rows], [None, "0.6.3", "255.255.255"])
+
+        live = self._measurement(mode="live", result="first_fix", app_version="0.6.3")
+        response = self._post("measurements", {"measurements": [live]}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(LocationMeasurement.objects.get(measurement_id=live["id"]).app_version, "0.6.3")
+
+    def test_location_telemetry_rejects_malformed_version_on_every_endpoint(self):
+        token = self._pair()
+        endpoints = (
+            ("diary", "diary", self._diary_point, LocationDiaryPoint),
+            ("measurements", "measurements", self._measurement, LocationMeasurement),
+            ("rests", "rests", self._rest, LocationRest),
+            ("diagnostics", "events", self._power_event, PowerEvent),
+        )
+        invalid = (
+            None, 63, True, "", "0.6", "0.6.3.0", "00.6.3", "0.06.3", "0.6.03", "256.0.0",
+            "0.256.0", "0.0.256", "0.6.-3", "0.6.３", "0.6.3-beta", " 0.6.3", "0.6.3\n",
+        )
+        for endpoint, key, make, model in endpoints:
+            for version in invalid:
+                with self.subTest(endpoint=endpoint, version=version):
+                    payload = {key: [make(), make(app_version=version)]}
+                    self.assertEqual(self._post(endpoint, payload, token).status_code, 400)
+            self.assertFalse(model.objects.exists())
+
     def test_diagnostics_upload_is_idempotent_per_account(self):
         token = self._pair()
         another_device = self._pair()
@@ -311,12 +356,31 @@ class MobileLunchTests(TestCase):
             [0, 125_000],
         )
 
-    def test_measurement_accepts_activity_trigger(self):
+    def test_measurement_accepts_activity_trigger_during_deep_doze(self):
         token = self._pair()
-        measurement = self._timed_measurement(trigger="activity")
+        measurement = self._timed_measurement(trigger="activity", idle_mode="deep", end_idle_mode="deep")
         response = self._post("measurements", {"measurements": [measurement]}, token)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"measurement_ids": [measurement["id"]]})
-        self.assertEqual(LocationMeasurement.objects.get().trigger, "activity")
+        saved = LocationMeasurement.objects.get()
+        self.assertEqual((saved.trigger, saved.idle_mode, saved.end_idle_mode), ("activity", "deep", "deep"))
+
+    def test_movement_diagnostics_do_not_use_activity_transition_timestamps(self):
+        token = self._pair()
+        events = [
+            self._power_event(kind=kind, deep_idle=True)
+            for kind in (
+                "activity_wifi", "activity_busy", "activity_recent", "activity_deep",
+                "activity_stale", "activity_off", "activity_blocked", "service_recovered",
+            )
+        ]
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertEqual(PowerEvent.objects.filter(deep_idle=True, activity_elapsed_ms=None).count(), len(events))
+
+        event = self._power_event(kind="activity_deep", activity_elapsed_ms=120_000)
+        self.assertEqual(self._post("diagnostics", {"events": [event]}, token).status_code, 400)
 
     def test_diagnostics_reject_invalid_batches_without_partial_writes(self):
         token = self._pair()

@@ -126,7 +126,7 @@ final class PowerDiagnostics extends BroadcastReceiver {
             int level = Diary.percent(battery);
             JSONObject row = new JSONObject()
                 .put("id", UUID.randomUUID().toString())
-                .put("session", Diary.prefs(context).getString("recording",null))
+                .put("app_version",Diary.appVersion(context)).put("session", Diary.prefs(context).getString("recording",null))
                 .put("time",now).put("elapsed_ms",elapsed).put("kind",kind)
                 .put("light_idle",light == null ? JSONObject.NULL : light)
                 .put("deep_idle",deep).put("interactive",power.isInteractive())

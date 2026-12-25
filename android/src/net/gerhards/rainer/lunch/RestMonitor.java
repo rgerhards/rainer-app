@@ -293,7 +293,7 @@ final class RestMonitor {
     private JSONObject newPhase(String sensor) throws Exception {
         SharedPreferences p=Diary.prefs(context);
         JSONObject row=new JSONObject().put("id",UUID.randomUUID().toString())
-            .put("session",p.getString("recording",null)).put("start",System.currentTimeMillis())
+            .put("app_version",Diary.appVersion(context)).put("session",p.getString("recording",null)).put("start",System.currentTimeMillis())
             .put("before",p.contains("last_point")?p.getString("last_point",null):JSONObject.NULL)
             .put("after",JSONObject.NULL).put("sensor",sensor)
             .put("interval_s",Tracking.intervalSeconds(context));
