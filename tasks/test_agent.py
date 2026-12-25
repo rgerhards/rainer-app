@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -32,6 +32,33 @@ class AgentTests(TestCase):
         task = Task.objects.get(owner=self.owner, pk=response.json()["id"])
         self.assertEqual(Notification.objects.get(task=task).at, task.remind_at)
         self.assertEqual(self.send("tasks", {"title": "Anrufen"}).status_code, 201)
+
+    def test_create_with_due_and_revisit_times(self):
+        response = self.send("tasks", {
+            "title": "Buch zurückgeben", "due": "2030-01-02", "due_time": "00:00",
+            "revisit": "2030-01-01", "revisit_time": "16:30",
+        })
+        self.assertEqual(response.status_code, 201)
+        task = Task.objects.get(owner=self.owner, pk=response.json()["id"])
+        self.assertEqual(task.due, date(2030, 1, 2))
+        self.assertEqual(task.due_time, time(0))
+        self.assertEqual(task.revisit, date(2030, 1, 1))
+        self.assertEqual(task.revisit_time, time(16, 30))
+        self.assertFalse(Notification.objects.filter(task=task).exists())
+
+    def test_task_times_require_dates_and_hour_minute_format(self):
+        for field, values in (
+            ("due_time", {"due_time": "12:30"}),
+            ("due_time", {"due": "2030-01-02", "due_time": "8:30"}),
+            ("due_time", {"due": "2030-01-02", "due_time": "24:00"}),
+            ("revisit_time", {"revisit_time": "12:30"}),
+            ("revisit_time", {"revisit": "2030-01-02", "revisit_time": "08:30:15"}),
+        ):
+            with self.subTest(values=values):
+                response = self.send("tasks", {"title": "Buch zurückgeben", **values})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.json()["errors"])
+        self.assertFalse(Task.objects.exists())
 
     def test_general_notification(self):
         payload = {"title": "Bericht fertig"}

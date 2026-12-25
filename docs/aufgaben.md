@@ -1,28 +1,34 @@
-# Private Aufgaben und gemeinsamer Posteingang
+# Private Aufgaben und Benachrichtigungen
 
 ## Im Alltag
 
 Unter **Aufgaben** reicht ein Titel und die Eingabetaste. Ohne Fälligkeit oder
-Wiedervorlage landet der Eintrag im **Eingang**. Zur Tagesplanung auch
-**Überfällig** und **Eingang** prüfen. **Heute** enthält nur die für heute
-fälligen oder bereits wieder vorgelegten, noch nicht überfälligen Aufgaben.
+Wiedervorlage steht die Aufgabe unter **Ungeplant**, auch mit Erinnerung.
+**Heute** zeigt die drei neuesten ungeplanten Aufgaben unter der Tagesliste.
+Überfällige Aufgaben stehen separat unter **Überfällig**.
 
 Beispiel für einen Bibliotheksbesuch
 
-* **Fällig am** ist die Rückgabefrist für das Buch.
+* **Fällig am** ist die Rückgabefrist für das Buch. Wer das Buch bis zu
+  einer bestimmten Uhrzeit abgeben muss, kann sie zusätzlich eintragen.
+  Mit Uhrzeit ist die Frist ab der angegebenen Minute überschritten.
+  Ohne Uhrzeit läuft die Frist erst mit dem Fälligkeitstag ab.
 * **Wiedervorlegen am** bestimmt, ab wann die Aufgabe auf der Tagesliste
-  erscheint. Bis dahin steht sie unter **Demnächst**, auch bei alter Frist.
+  erscheint. Mit Uhrzeit erscheint sie ab der angegebenen Minute,
+  ohne Uhrzeit ab Tagesbeginn. Bis dahin steht sie unter **Demnächst**,
+  auch bei alter Frist. Für beide Uhrzeiten gilt Europe/Berlin.
 * **Erinnern am** ist optional und erzeugt eine Meldung mit Uhrzeit.
   Die Frist allein löst keinen Alarm aus.
 * **Auf morgen** lässt die Frist stehen und verschiebt Wiedervorlage und
-  Erinnerung auf morgen. Ohne bisherige Uhrzeit wird 09:00 Uhr verwendet.
-  Für die Planung gilt Europe/Berlin.
+  Erinnerung auf morgen. Die Aufgabe erscheint ab Tagesbeginn wieder.
+  Für die Erinnerung gilt die bisherige Erinnerungszeit oder 09:00 Uhr.
 * **Wiederholen** erzeugt erst beim Erledigen den nächsten Eintrag.
   Der Abstand in Tagen zählt vom Fälligkeitstag, ersatzweise von Wiedervorlage,
   Erinnerung oder heute. Bei Verspätung zählt der Erledigungstag.
   Die übrigen Termine verschieben sich um dieselbe Zahl von Tagen.
+  Die Uhrzeiten für Fälligkeit und Wiedervorlage bleiben erhalten.
 
-Der **Posteingang** enthält aktuelle Meldungen, auch solche ohne Aufgabe.
+Unter **Benachrichtigungen** findest du aktuelle Meldungen, auch solche ohne Aufgabe.
 Lesen lässt die Aufgabe offen. Beim Erledigen entfällt ihre Erinnerung.
 Bei Änderungen ersetzt die neue Erinnerung die alte. Erledigte Aufgaben
 bleiben unter **Erledigt** sichtbar.
@@ -57,10 +63,12 @@ oder in Aufgaben schreiben. POST als application/json mit Bearer-Token.
 
 | Pfad | Recht | Beispiel |
 | --- | --- | --- |
-| /tasks/agent/tasks/ | tasks.create | {"title":"Buch zurückgeben","due":"2027-01-15","revisit":"2027-01-12","remind_at":"2027-01-14T09:00:00+01:00","repeat_days":0} |
+| /tasks/agent/tasks/ | tasks.create | {"title":"Buch zurückgeben","due":"2027-01-15","due_time":"16:30","revisit":"2027-01-12","revisit_time":"14:00","remind_at":"2027-01-14T09:00:00+01:00","repeat_days":0} |
 | /tasks/agent/notifications/ | tasks.notify | {"title":"Auswertung fertig","at":"2027-01-12T08:30:00+01:00","expires":"2027-01-13T08:30:00+01:00"} |
 
-Nur title ist erforderlich. Erfolg liefert HTTP 201 mit id. Jeder Aufruf
+Nur title ist erforderlich. due_time und revisit_time sind optionale
+Ortszeiten in Europe/Berlin im Format HH:MM. Sie setzen jeweils ein Datum
+in due bzw. revisit voraus. Erfolg liefert HTTP 201 mit id. Jeder Aufruf
 legt einen Eintrag an. Bei unklarer Antwort vor Wiederholung im Konto prüfen.
 Es findet kein automatischer Zugriff auf andere Systeme statt.
 
@@ -73,7 +81,7 @@ migrieren und die APK erst nach erfolgreicher Prüfung des Servers anbieten.
 Beim Rückwechsel die ursprüngliche Modulliste und APK wiederherstellen.
 Die zusätzlichen Tabellen können bestehen bleiben.
 
-Zuerst privat eine Woche lang beobachten, was im Eingang liegen bleibt
+Zuerst privat eine Woche lang beobachten, was ungeplant bleibt
 und welche Erinnerungen überflüssig sind. Danach den größten Störfaktor
 ändern und erneut vergleichen. Vor einer geschäftlichen Anbindung sind
 Quellkennung, Abgleich externer IDs, Urlaubsruhe je Bereich und eine

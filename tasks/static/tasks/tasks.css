@@ -25,6 +25,7 @@
 
 .task-quick-entry { align-items: end; }
 .task-date-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.task-date-fields + .task-date-fields { margin-top: .75rem; }
 .task-field { gap: .25rem; align-content: start; }
 .task-field input { width: 100%; }
 .task-field p { color: var(--muted); font-size: .875rem; }

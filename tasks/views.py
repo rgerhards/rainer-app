@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, F, Q, When
+from django.db.models import Case, F, Q, Value, When
 from django.db.models.functions import Coalesce
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -18,10 +18,10 @@ from .models import Task
 
 
 LISTS = {
-    "today": ("Heute", "Für heute stehen keine Aufgaben an."),
+    "today": ("Heute", "Für heute ist aktuell nichts eingeplant."),
     "overdue": ("Überfällig", "Du hast keine überfälligen Aufgaben."),
     "upcoming": ("Demnächst", "Für später sind keine Aufgaben geplant."),
-    "capture": ("Eingang", "Im Eingang sind keine Aufgaben ohne Termin."),
+    "capture": ("Ungeplant", "Du hast keine ungeplanten Aufgaben."),
     "completed": ("Erledigt", "Du hast noch keine Aufgaben erledigt."),
 }
 TASK_ACTIONS = {"done": services.complete, "tomorrow": services.tomorrow}
@@ -36,35 +36,39 @@ def _list_url(section):
     return f"{reverse('tasks:index')}?liste={section}"
 
 
-def _task_section(task, today):
-    if task.revisit and task.revisit > today:
-        return "upcoming"
-    if task.due and task.due < today:
-        return "overdue"
-    if task.revisit or task.due == today:
-        return "today"
-    return "upcoming" if task.due else "capture"
+def _section_rules(now):
+    today, clock = now.date(), now.time()
+    deferred = Q(revisit__gt=today) | Q(revisit=today, revisit_time__gt=clock)
+    expired = Q(due__lt=today) | Q(due=today, due_time__lte=clock)
+    return {
+        "upcoming": deferred | Q(revisit__isnull=True, due__gt=today),
+        "overdue": ~deferred & expired,
+        "today": ~deferred & ~expired & (Q(due=today) | Q(revisit__lte=today)),
+        "capture": Q(due__isnull=True, revisit__isnull=True),
+    }
 
 
-def _tasks_for_section(owner, section, today):
+def _task_section(task):
+    rules = _section_rules(timezone.localtime())
+    return Task.objects.filter(pk=task.pk).values_list(
+        Case(*(When(rule, then=Value(key)) for key, rule in rules.items())), flat=True
+    ).get()
+
+
+def _tasks_for_section(owner, section, now):
     tasks = Task.objects.filter(owner=owner)
     if section == "completed":
         return tasks.filter(completed_at__isnull=False).order_by("-completed_at", "-pk")
-    tasks = tasks.filter(completed_at__isnull=True)
-    actionable = Q(revisit__isnull=True) | Q(revisit__lte=today)
-    if section == "today":
-        pending = Q(due__isnull=True) | Q(due__gte=today)
-        planned = Q(due=today) | Q(revisit__lte=today)
-        return tasks.filter(actionable & pending & planned).order_by(
-            F("due").asc(nulls_last=True), "pk"
-        )
-    if section == "overdue":
-        return tasks.filter(actionable, due__lt=today).order_by("due", "pk")
+    tasks = tasks.filter(_section_rules(now)[section], completed_at__isnull=True)
+    if section == "capture":
+        return tasks.order_by("-pk")
     if section == "upcoming":
-        return tasks.filter(
-            Q(revisit__gt=today) | Q(revisit__isnull=True, due__gt=today)
-        ).order_by(Coalesce("revisit", "due"), "pk")
-    return tasks.filter(due__isnull=True, revisit__isnull=True).order_by("-pk")
+        return tasks.order_by(
+            Coalesce("revisit", "due"),
+            Case(When(revisit__isnull=False, then="revisit_time"), default="due_time").asc(nulls_first=True),
+            "pk",
+        )
+    return tasks.order_by(F("due").asc(nulls_last=True), F("due_time").asc(nulls_last=True), "pk")
 
 
 def _section_for_request(request):
@@ -78,25 +82,26 @@ def _section_for_request(request):
 @sensitive_post_parameters()
 def index(request):
     section = _section_for_request(request)
-    today = timezone.localdate()
+    now = timezone.localtime()
     form = TaskForm(request.POST if request.method == "POST" else None)
     if form.is_valid():
         task = form.save(commit=False)
         task.owner = request.user
         services.save_task(task)
         messages.success(request, "Aufgabe hinzugefügt.")
-        return redirect(_list_url(_task_section(task, today)))
-    rows = _tasks_for_section(request.user, section, today)
+        return redirect(_list_url(_task_section(task)))
+    rows = _tasks_for_section(request.user, section, now)
     page = Paginator(rows, 30).get_page(request.GET.get("seite"))
     label, empty = LISTS[section]
     counts = {
-        key: page.paginator.count if key == section else _tasks_for_section(request.user, key, today).count()
+        key: page.paginator.count if key == section else _tasks_for_section(request.user, key, now).count()
         for key in ("capture", "overdue", "today")
     }
-    now = timezone.now()
     return render(request, "tasks/index.html", {
         "form": form,
         "page": page,
+        "unplanned": _tasks_for_section(request.user, "capture", now)[:3] if section == "today" else None,
+        "unplanned_count": counts["capture"],
         "unread": services.active_notifications(request.user, now=now).filter(
             at__lte=now, read_at__isnull=True
         ).count(),
@@ -121,7 +126,7 @@ def edit(request, pk):
             if form.is_valid():
                 services.save_task(form.save(commit=False))
                 messages.success(request, "Aufgabe gespeichert.")
-                return redirect(_list_url(_task_section(task, timezone.localdate())))
+                return redirect(_list_url(_task_section(task)))
     else:
         task = get_object_or_404(tasks, pk=pk)
         form = TaskForm(instance=task)

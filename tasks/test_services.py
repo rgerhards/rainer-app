@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -52,8 +52,9 @@ class TaskServicesTests(TestCase):
 
     def test_repeat_after_late_completion_creates_one_next_occurrence(self):
         task = save_task(Task(
-            owner=self.owner, title="Wartung", due=date(2026, 3, 26),
-            revisit=date(2026, 3, 25), remind_at=datetime(2026, 3, 26, 8, tzinfo=UTC),
+            owner=self.owner, title="Wartung", due=date(2026, 3, 26), due_time=time(10, 30),
+            revisit=date(2026, 3, 25), revisit_time=time(13),
+            remind_at=datetime(2026, 3, 26, 8, tzinfo=UTC),
             repeat_days=7,
         ))
         reminder = Notification.objects.get(task=task)
@@ -67,14 +68,17 @@ class TaskServicesTests(TestCase):
 
         next_task = Task.objects.get(owner=self.owner, completed_at__isnull=True)
         self.assertEqual(next_task.due, date(2026, 4, 4))
+        self.assertEqual(next_task.due_time, time(10, 30))
         self.assertEqual(next_task.revisit, date(2026, 4, 3))
+        self.assertEqual(next_task.revisit_time, time(13))
         new_reminder = Notification.objects.get(task=next_task)
         self.assertEqual(new_reminder.at, datetime(2026, 4, 4, 7, tzinfo=UTC))
         self.assertEqual(new_reminder.title, task.title)
 
     def test_tomorrow_preserves_due_and_local_reminder_time(self):
         task = save_task(Task(
-            owner=self.owner, title="Wartung", due=date(2026, 3, 28),
+            owner=self.owner, title="Wartung", due=date(2026, 3, 28), due_time=time(11),
+            revisit=date(2026, 3, 28), revisit_time=time(10),
             remind_at=datetime(2026, 3, 28, 8, tzinfo=UTC),
         ))
         original = Notification.objects.get(task=task)
@@ -82,7 +86,9 @@ class TaskServicesTests(TestCase):
         self.assertFalse(act(self.owner, original.pk, original.version, "tomorrow"))
         task.refresh_from_db()
         self.assertEqual(task.due, date(2026, 3, 28))
+        self.assertEqual(task.due_time, time(11))
         self.assertEqual(task.revisit, date(2026, 3, 29))
+        self.assertIsNone(task.revisit_time)
         self.assertEqual(task.remind_at, datetime(2026, 3, 29, 7, tzinfo=UTC))
 
         without_reminder = save_task(Task(owner=self.owner, title="Prüfen"))

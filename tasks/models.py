@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils import timezone
@@ -10,13 +11,35 @@ class Task(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     title = models.CharField(max_length=240)
     due = models.DateField(null=True, blank=True)
+    due_time = models.TimeField(null=True, blank=True)
     revisit = models.DateField(null=True, blank=True)
+    revisit_time = models.TimeField(null=True, blank=True)
     remind_at = models.DateTimeField(null=True, blank=True)
     repeat_days = models.PositiveIntegerField(default=0, validators=[MaxValueValidator(36500)])
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["owner", "completed_at"], name="task_owner_completed_idx")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(due_time__isnull=True) | models.Q(due__isnull=False),
+                name="task_due_time_requires_due",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(revisit_time__isnull=True) | models.Q(revisit__isnull=False),
+                name="task_revisit_time_requires_date",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.due_time is not None and self.due is None:
+            errors["due_time"] = "Eine Uhrzeit braucht ein Fälligkeitsdatum."
+        if self.revisit_time is not None and self.revisit is None:
+            errors["revisit_time"] = "Eine Uhrzeit braucht ein Wiedervorlagedatum."
+        if errors:
+            raise ValidationError(errors)
 
 
 class Notification(models.Model):

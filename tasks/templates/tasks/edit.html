@@ -9,12 +9,7 @@
     {% csrf_token %}
     {{ form.non_field_errors }}
     {% include "tasks/field.html" with field=form.title only %}
-    <div class="task-date-fields">
-      {% include "tasks/field.html" with field=form.due only %}
-      {% include "tasks/field.html" with field=form.revisit only %}
-      {% include "tasks/field.html" with field=form.remind_at only %}
-      {% include "tasks/field.html" with field=form.repeat_days only %}
-    </div>
+    {% include "tasks/schedule.html" %}
     <div class="page-actions">
       <button class="button primary" type="submit">Speichern</button>
       <a class="button secondary" href="{{ back_url }}">Abbrechen</a>
