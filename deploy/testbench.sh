@@ -58,7 +58,7 @@ port=$("${docker_local[@]}" port "$container_id" 5432/tcp)
 
 app_env=("${test_env[@]}"
     APP_DEV=1 APP_ORIGIN=https://localhost:18473
-    'APP_MODULES=purchases health lunch vacations tracks timeline investments tasks'
+    'APP_MODULES=purchases health lunch vacations tracks timeline investments tasks water'
     DJANGO_SECRET_KEY=isolated-test-only "AUTH_FERNET_KEYS=$fernet_key"
     PGUSER=postgres PGDATABASE=postgres PGHOST=127.0.0.1
     "PGPORT=${port##*:}" "PGPASSWORD=$password")

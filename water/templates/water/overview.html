@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Wasserverbrauch · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'water/water.css' %}">
+{% if not empty %}<script src="{% static 'water/water-chart.js' %}" defer></script>{% endif %}
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Wasserverbrauch</h1>
+  <div class="page-actions"><a class="button primary" href="{% url 'water:create' %}">Ablesung erfassen</a></div>
+</header>
+{% if empty %}
+<p class="card empty">Noch keine Ablesungen. Aus zwei Zählerständen berechnet die App den Verbrauch pro Tag.</p>
+{% else %}
+<div class="water-period">
+  <nav class="segmented" aria-label="Zeitraum bis zur letzten Ablesung">
+    {% for label, href, current in presets %}<a href="{{ href }}"{% if current %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <form method="get" class="water-range" aria-label="Eigener Zeitraum">
+    {{ form.non_field_errors }}
+    {% for field in form %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+    <button class="button secondary" type="submit">Anzeigen</button>
+  </form>
+</div>
+
+<div class="summary-grid">
+  <article class="card stat stat-main">
+    <h2>Verbrauch pro Tag</h2>
+    <p class="stat-value">{% if average is not None %}{{ average|floatformat:"0g" }} l{% else %}–{% endif %}</p>
+    <p>{% if known_days %}Mittel aus {{ known_days }} Tag{{ known_days|pluralize:"en" }}, zusammen {{ total|floatformat:"1g" }} m³{% else %}Kein berechenbarer Tag im Zeitraum{% endif %}</p>
+  </article>
+  <article class="card stat">
+    <h2>Höchster Tagesverbrauch</h2>
+    <p class="stat-value">{% if peak %}{{ peak.1|floatformat:"0g" }} l{% else %}–{% endif %}</p>
+    {% if peak %}<p>{{ peak.0|date:"l, d.m.Y" }}</p>{% endif %}
+  </article>
+  <article class="card stat">
+    <h2>Letzter Zählerstand</h2>
+    <p class="stat-value">{{ latest.value|floatformat:"-3g" }} m³</p>
+    <p>{{ latest.measured_at|date:"d.m.Y, H:i" }} Uhr</p>
+  </article>
+</div>
+
+<figure id="water-chart" class="card water-chart" hidden>
+  <figcaption class="card-heading"><h2>Verlauf {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }}</h2></figcaption>
+  <canvas tabindex="0" role="img" aria-label="Tagesverbrauch als Balken, darunter der Zählerstand als Linie. Mit den Pfeiltasten von Tag zu Tag."></canvas>
+  <p class="water-reading" id="water-reading" role="status"></p>
+</figure>
+<noscript><p>Für das Diagramm ist JavaScript erforderlich. Die Ablesungen stehen in der Tabelle.</p></noscript>
+{{ chart|json_script:"water-chart-data" }}
+
+<section class="card" aria-labelledby="water-readings">
+  <div class="card-heading"><h2 id="water-readings">Ablesungen</h2></div>
+  <div class="table-wrap">
+    <table class="water-table">
+      <thead><tr><th scope="col">Abgelesen</th><th scope="col">Zählerstand</th><th scope="col">Seit voriger Ablesung</th><th scope="col">Zusatzverbraucher und Bemerkung</th><th scope="col"><span class="water-hidden">Aktion</span></th></tr></thead>
+      <tbody>
+      {% for row in page %}
+        <tr>
+          <th scope="row">{{ row.measured_at|date:"d.m.Y, H:i" }}</th>
+          <td>{{ row.value|floatformat:"-3g" }} m³</td>
+          <td>{% if row.litres is None %}–{% elif row.litres < 0 %}Zählerstand gesunken{% else %}{{ row.litres|floatformat:"0g" }} l{% endif %}</td>
+          <td class="water-extra">{% for extra in row.extras %}<span>{{ extra }}</span>{% endfor %}{% if row.note %}<span>{{ row.note }}</span>{% endif %}</td>
+          <td><a class="text-link" href="{% url 'water:edit' row.pk %}" aria-label="Ablesung vom {{ row.measured_at|date:'d.m.Y, H:i' }} bearbeiten">Bearbeiten</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <nav class="water-pages" aria-label="Seiten der Ablesungen">
+    {% if page.has_previous %}<a class="button secondary" href="?{{ selection }}&amp;seite={{ page.previous_page_number|unlocalize }}#water-readings">Neuere</a>{% endif %}
+    <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="button secondary" href="?{{ selection }}&amp;seite={{ page.next_page_number|unlocalize }}#water-readings">Ältere</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

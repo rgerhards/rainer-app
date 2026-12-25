@@ -1,0 +1,38 @@
+/* Wasserverbrauch: Projekttokens, dazu eigene Farben der beiden Messreihen. */
+.water-period { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
+.water-range { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.water-range > div { display: grid; gap: 4px; }
+
+.water-chart {
+  --water-use: #2f74c0;
+  --water-meter: #a0569f;
+  margin: 0 0 16px;
+  padding: 0 20px 16px;
+}
+.water-chart .card-heading { padding-inline: 0; }
+.water-chart canvas { display: block; width: 100%; height: 400px; cursor: crosshair; touch-action: pan-y; }
+.water-chart canvas:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.water-reading { min-height: 1.5em; margin-top: 8px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+
+.water-table th[scope="row"], .water-table td { white-space: nowrap; }
+.water-table td:nth-child(2), .water-table td:nth-child(3), .water-table th:nth-child(2), .water-table th:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.water-table thead th { position: relative; }
+.water-table .water-extra { min-width: 12rem; white-space: normal; }
+.water-extra span + span::before { content: " · "; }
+.water-table .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.water-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.water-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; }
+
+.water-form { display: grid; gap: 14px; max-width: 760px; padding: 18px 20px; }
+.water-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.water-field textarea { width: 100%; resize: vertical; }
+.water-extras { display: flex; flex-wrap: wrap; gap: 0 24px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.water-extras legend { padding: 0 0 8px; color: var(--muted); }
+
+@media (max-width: 520px) {
+  .water-chart { padding-inline: 12px; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .water-chart { --water-use: #5b9be0; --water-meter: #b877b5; }
+}

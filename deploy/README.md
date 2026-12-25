@@ -62,6 +62,11 @@ Die Android-Kopplung verwendet zusätzlich `lunch`. Die Migration
 [Modulwechsel](../docs/aufgaben.md#einführung-und-nächste-iteration)
 und [Releaseablauf](RELEASE.md) beachten.
 
+### Wasserverbrauch aktivieren
+
+Import der bisherigen Ablesungen und Aktivierung stehen in der
+[Modulbeschreibung](../water/README.md).
+
 ### Outdooractive-Tracks importieren
 
 Für den Produktivbetrieb `tracks` zur bestehenden Liste in `APP_MODULES` hinzufügen und darauf achten, dass auch `vacations` enthalten ist. Anschließend die Migrationen anwenden. Das Importkommando prüft ein Verzeichnis oder ein unkomprimiertes TAR mit `manifest.json` und allen `<id>.gpx` direkt auf der obersten Ebene. Das JSON enthält `count` und eine Liste `tracks` mit `id`, `sha256`, `bytes` und `trackpoints` pro Datei.
@@ -102,7 +107,7 @@ Die Anwendung erwartet einen festen internen HTTPS-Namen, eine PostgreSQL-Datenb
 | DJANGO_SECRET_KEY | Eigenes kryptografisch zufälliges Geheimnis, mindestens 50 Zeichen |
 | AUTH_FERNET_KEYS | Mit cryptography.fernet.Fernet.generate_key() erzeugte Schlüssel, bei Rotation aktueller zuerst, per Leerzeichen getrennt |
 | PGDATABASE, PGHOST, PGPORT, PGUSER, PGPASSWORD | Libpq-Verbindungsparameter nach Bedarf |
-| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks timeline investments tasks`. Bei einer expliziten Liste `timeline` für die [Google-Maps-Zeitachse](../docs/google-maps-zeitachse.md) und `investments` für die [Geldanlagen](../investments/README.md) hinzufügen. `tracks` setzt `vacations` voraus. |
+| APP_MODULES | Aktivierte Django-Apps mit Modulregistrierung. Standard ist `purchases lunch vacations tracks timeline investments tasks water`. Bei einer expliziten Liste `timeline` für die [Google-Maps-Zeitachse](../docs/google-maps-zeitachse.md) und `investments` für die [Geldanlagen](../investments/README.md) hinzufügen. `tracks` setzt `vacations` voraus. |
 | ENTSOE_API_TOKEN | Optionales REST-API-Token für die Stromtabelle auf der Startseite. |
 | STATIC_ROOT | Ziel für collectstatic (Standard staticfiles im Checkout) |
 
