@@ -13,7 +13,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import services
-from .forms import TaskForm
+from .forms import WebTaskForm
 from .models import Task
 
 
@@ -26,6 +26,7 @@ LISTS = {
 }
 TASK_ACTIONS = {"done": services.complete, "tomorrow": services.tomorrow}
 ACTION_MESSAGES = {
+    **{key: f"Erneut erinnern: {label}." for key, label in services.SNOOZE_LABELS.items()},
     "read": "Als gelesen markiert.",
     "done": "Aufgabe erledigt.",
     "tomorrow": "Aufgabe auf morgen verschoben.",
@@ -83,7 +84,7 @@ def _section_for_request(request):
 def index(request):
     section = _section_for_request(request)
     now = timezone.localtime()
-    form = TaskForm(request.POST if request.method == "POST" else None)
+    form = WebTaskForm(request.POST if request.method == "POST" else None)
     if form.is_valid():
         task = form.save(commit=False)
         task.owner = request.user
@@ -100,6 +101,7 @@ def index(request):
     return render(request, "tasks/index.html", {
         "form": form,
         "page": page,
+        "snoozes": services.SNOOZE_LABELS,
         "unplanned": _tasks_for_section(request.user, "capture", now)[:3] if section == "today" else None,
         "unplanned_count": counts["capture"],
         "unread": services.active_notifications(request.user, now=now).filter(
@@ -122,14 +124,14 @@ def edit(request, pk):
     if request.method == "POST":
         with transaction.atomic():
             task = get_object_or_404(tasks.select_for_update(), pk=pk)
-            form = TaskForm(request.POST, instance=task)
+            form = WebTaskForm(request.POST, instance=task)
             if form.is_valid():
                 services.save_task(form.save(commit=False))
                 messages.success(request, "Aufgabe gespeichert.")
                 return redirect(_list_url(_task_section(task)))
     else:
         task = get_object_or_404(tasks, pk=pk)
-        form = TaskForm(instance=task)
+        form = WebTaskForm(instance=task)
     return render(request, "tasks/edit.html", {"form": form, "back_url": _list_url(section)})
 
 
@@ -138,10 +140,11 @@ def edit(request, pk):
 @require_POST
 def task_action(request, pk):
     action = request.POST.get("action")
-    if action not in TASK_ACTIONS:
+    if action not in TASK_ACTIONS and action not in services.SNOOZE_LABELS:
         return HttpResponseBadRequest()
     task = get_object_or_404(Task, owner=request.user, pk=pk)
-    if TASK_ACTIONS[action](task) is not None:
+    result = services.snooze(task, action) if action in services.SNOOZE_LABELS else TASK_ACTIONS[action](task)
+    if result is not None:
         messages.success(request, ACTION_MESSAGES[action])
     else:
         messages.info(request, "Die Aufgabe wurde inzwischen erledigt oder entfernt.")
@@ -158,7 +161,7 @@ def inbox(request):
         Case(When(read_at__isnull=True, then=0), default=1), "-at", "-pk"
     )
     page = Paginator(notes, 30).get_page(request.GET.get("seite"))
-    return render(request, "tasks/inbox.html", {"page": page})
+    return render(request, "tasks/inbox.html", {"page": page, "snoozes": services.SNOOZE_LABELS})
 
 
 @login_required

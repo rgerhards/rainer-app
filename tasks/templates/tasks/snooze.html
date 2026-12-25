@@ -1,0 +1,6 @@
+<details class="task-snooze">
+  <summary class="button subtle" aria-label="Später erinnern – {{ title }}">Später erinnern</summary>
+  {% for action, label in snoozes.items %}
+    <button class="button secondary" type="submit" name="action" value="{{ action }}">{{ label }}</button>
+  {% endfor %}
+</details>

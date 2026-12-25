@@ -14,10 +14,7 @@
       {% include "tasks/field.html" with field=form.title only %}
       <button class="button primary" type="submit">Hinzufügen</button>
     </div>
-    <details{% if form.errors %} open{% endif %}>
-      <summary>Termine und Wiederholung</summary>
-      {% include "tasks/schedule.html" %}
-    </details>
+    {% include "tasks/schedule.html" %}
   </form>
 
   <nav class="segmented" aria-label="Aufgabenlisten">

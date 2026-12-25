@@ -17,9 +17,17 @@ Beispiel für einen Bibliotheksbesuch
   erscheint. Mit Uhrzeit erscheint sie ab der angegebenen Minute,
   ohne Uhrzeit ab Tagesbeginn. Bis dahin steht sie unter **Demnächst**,
   auch bei alter Frist. Für beide Uhrzeiten gilt Europe/Berlin.
-* **Erinnern am** ist optional und erzeugt eine Meldung mit Uhrzeit.
-  Die Frist allein löst keinen Alarm aus.
-* **Auf morgen** lässt die Frist stehen und verschiebt Wiedervorlage und
+* In der Web-App ist **Bei Fälligkeit** voreingestellt. Mit Uhrzeit kommt
+  die Erinnerung zum Fälligkeitstermin, bei reinem Datum um 09:00 Uhr.
+  Liegt der Zeitpunkt schon zurück, wähle **Anderer Zeitpunkt** oder
+  **Keine Erinnerung**. Ohne Fälligkeit entsteht keine automatische Meldung.
+  Bestehende Fristen ohne Erinnerung bleiben beim Bearbeiten ohne Erinnerung.
+* **Später erinnern** in Aufgaben und Benachrichtigungen verschiebt
+  Wiedervorlage und Erinnerung um 15 Minuten, eine oder drei Stunden ab
+  jetzt oder auf morgen um 09:00 Uhr. Die Fälligkeit bleibt bestehen.
+  Unter **Weitere Optionen** kannst du die Wiedervorlage und Wiederholung
+  auch direkt festlegen.
+* **Auf morgen** in der APK lässt die Frist stehen und verschiebt Wiedervorlage und
   Erinnerung auf morgen. Die Aufgabe erscheint ab Tagesbeginn wieder.
   Für die Erinnerung gilt die bisherige Erinnerungszeit oder 09:00 Uhr.
 * **Wiederholen** erzeugt erst beim Erledigen den nächsten Eintrag.
