@@ -11,7 +11,7 @@ from django.utils import timezone
 from accounts.models import Account
 
 from .models import Notification, Task
-from .services import act, complete, notify, save_task, tomorrow
+from .services import act, complete, notify, save_task, snooze, tomorrow
 
 
 NOW = datetime(2026, 3, 28, 12, tzinfo=UTC)
@@ -95,6 +95,68 @@ class TaskServicesTests(TestCase):
         postponed = tomorrow(without_reminder)
         self.assertEqual(postponed.revisit, task.revisit)
         self.assertEqual(Notification.objects.get(task=postponed).at, task.remind_at)
+
+    def test_snooze_uses_elapsed_minutes_across_berlin_clock_change(self):
+        now = datetime(2026, 3, 29, 0, 50, 35, tzinfo=UTC)
+        task = save_task(Task(owner=self.owner, title="Prüfen"))
+        for action, elapsed, local_time in (
+            ("snooze_15", 15, time(3, 5)),
+            ("snooze_60", 60, time(3, 50)),
+            ("snooze_180", 180, time(5, 50)),
+        ):
+            with self.subTest(action=action), patch("tasks.services.timezone.now", return_value=now):
+                updated = snooze(task, action)
+                expected = now.replace(second=0) + timedelta(minutes=elapsed)
+
+                self.assertEqual(updated.revisit, date(2026, 3, 29))
+                self.assertEqual(updated.revisit_time, local_time)
+                self.assertEqual(updated.remind_at, expected)
+                self.assertEqual(Notification.objects.get(task=task).at, expected)
+        complete(task)
+        self.assertIsNone(snooze(task, "snooze_15"))
+        self.assertFalse(Notification.objects.filter(task=task).exists())
+
+    def test_notification_snooze_tomorrow_preserves_deadline_and_changes_version(self):
+        task = save_task(Task(
+            owner=self.owner, title="Wartung", due=date(2026, 3, 30), due_time=time(10),
+            remind_at=NOW,
+        ))
+        original = Notification.objects.get(task=task)
+        manual = notify(self.owner, "Hinweis")
+        action = "snooze_tomorrow"
+        self.assertFalse(act(self.owner, manual.pk, manual.version, action))
+        self.assertFalse(act(self.other, original.pk, original.version, action))
+        self.assertTrue(act(self.owner, original.pk, original.version, "read"))
+        self.assertTrue(act(self.owner, original.pk, original.version, action))
+        self.assertFalse(act(self.owner, original.pk, original.version, action))
+
+        task.refresh_from_db()
+        self.assertEqual(task.due, date(2026, 3, 30))
+        self.assertEqual(task.due_time, time(10))
+        self.assertEqual(task.revisit, date(2026, 3, 29))
+        self.assertEqual(task.revisit_time, time(9))
+        self.assertEqual(task.remind_at, datetime(2026, 3, 29, 7, tzinfo=UTC))
+        reminder = Notification.objects.get(task=task)
+        self.assertEqual(reminder.pk, original.pk)
+        self.assertEqual(reminder.at, task.remind_at)
+        self.assertIsNone(reminder.read_at)
+        self.assertNotEqual(reminder.version, original.version)
+
+    def test_completion_after_snooze_creates_next_occurrence(self):
+        task = save_task(Task(
+            owner=self.owner, title="Wartung", due=date(2026, 3, 28), due_time=time(18),
+            remind_at=NOW, repeat_days=7,
+        ))
+        snooze(task, "snooze_15")
+        complete(task)
+
+        next_task = Task.objects.get(owner=self.owner, completed_at__isnull=True)
+        self.assertEqual(next_task.due, date(2026, 4, 4))
+        self.assertEqual(next_task.due_time, time(18))
+        self.assertEqual(next_task.revisit, date(2026, 4, 4))
+        self.assertEqual(next_task.revisit_time, time(13, 15))
+        self.assertEqual(next_task.remind_at, datetime(2026, 4, 4, 11, 15, tzinfo=UTC))
+        self.assertEqual(Notification.objects.get(task=next_task).at, next_task.remind_at)
 
     def test_completion_with_date_beyond_next_possible_occurrence(self):
         task = save_task(Task(owner=self.owner, title="Aufgabe", due=date.max, repeat_days=1))

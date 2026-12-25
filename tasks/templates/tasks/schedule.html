@@ -1,12 +1,18 @@
-<div class="task-date-fields">
+{% load static %}
+<script defer src="{% static 'tasks/schedule.js' %}"></script>
+<div class="task-date-fields" data-schedule="due">
   {% include "tasks/field.html" with field=form.due only %}
   {% include "tasks/field.html" with field=form.due_time only %}
 </div>
 <div class="task-date-fields">
-  {% include "tasks/field.html" with field=form.revisit only %}
-  {% include "tasks/field.html" with field=form.revisit_time only %}
-</div>
-<div class="task-date-fields">
+  {% include "tasks/field.html" with field=form.reminder_mode only %}
   {% include "tasks/field.html" with field=form.remind_at only %}
-  {% include "tasks/field.html" with field=form.repeat_days only %}
 </div>
+<details{% if form.revisit.value or form.revisit.errors or form.revisit_time.errors or form.repeat_days.value or form.repeat_days.errors %} open{% endif %}>
+  <summary>Weitere Optionen</summary>
+  <div class="task-date-fields" data-schedule="revisit">
+    {% include "tasks/field.html" with field=form.revisit only %}
+    {% include "tasks/field.html" with field=form.revisit_time only %}
+  </div>
+  {% include "tasks/field.html" with field=form.repeat_days only %}
+</details>

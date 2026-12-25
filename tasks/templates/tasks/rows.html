@@ -27,7 +27,7 @@
         <form class="task-row-actions" method="post" action="{% url 'tasks:task_action' task.pk %}?liste={{ section }}">
           {% csrf_token %}
           <button class="button secondary" type="submit" name="action" value="done" aria-label="Erledigen – {{ task.title }}">Erledigen</button>
-          <button class="button subtle" type="submit" name="action" value="tomorrow" aria-label="Auf morgen verschieben – {{ task.title }}">Auf morgen</button>
+          {% include "tasks/snooze.html" with title=task.title %}
           <a class="button subtle" href="{% url 'tasks:edit' task.pk %}?liste={{ section }}" aria-label="Bearbeiten – {{ task.title }}">Bearbeiten</a>
         </form>
       {% endif %}

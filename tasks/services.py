@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID, uuid4
 
 from django.db import transaction
@@ -8,7 +8,14 @@ from django.utils import timezone
 from .models import Notification, Task
 
 
-ACTIONS = {"read", "done", "tomorrow"}
+SNOOZE_LABELS = {
+    "snooze_15": "15 Minuten",
+    "snooze_60": "1 Stunde",
+    "snooze_180": "3 Stunden",
+    "snooze_tomorrow": "Morgen um 09:00 Uhr",
+}
+_SNOOZE_MINUTES = {"snooze_15": 15, "snooze_60": 60, "snooze_180": 180}
+ACTIONS = {"read", "done", "tomorrow", *SNOOZE_LABELS}
 TASK_FIELDS = ("title", "due", "due_time", "revisit", "revisit_time", "remind_at", "repeat_days")
 
 
@@ -128,6 +135,32 @@ def tomorrow(task):
     return None
 
 
+def _snooze_locked(task, action, *, now):
+    local_timezone = timezone.get_default_timezone()
+    if action == "snooze_tomorrow":
+        tomorrow_date = timezone.localdate(now, local_timezone) + timedelta(days=1)
+        remind_at = datetime.combine(tomorrow_date, time(9), tzinfo=local_timezone)
+    else:
+        minute = now.astimezone(UTC).replace(second=0, microsecond=0)
+        remind_at = (minute + timedelta(minutes=_SNOOZE_MINUTES[action])).astimezone(local_timezone)
+    task.revisit = remind_at.date()
+    task.revisit_time = remind_at.time()
+    task.remind_at = remind_at
+    task.save(update_fields=["revisit", "revisit_time", "remind_at"])
+    _refresh_reminder(task, changed=True)
+    return task
+
+
+@transaction.atomic
+def snooze(task, action):
+    if action not in SNOOZE_LABELS:
+        raise ValueError("Invalid snooze action")
+    current = _lock_task(task.owner_id, task.pk)
+    if current is not None and current.completed_at is None:
+        return _snooze_locked(current, action, now=timezone.now())
+    return None
+
+
 @transaction.atomic
 def act(owner, id, version, action):
     if action not in ACTIONS:
@@ -162,6 +195,8 @@ def act(owner, id, version, action):
         return False
     if action == "done":
         _complete_locked(task)
-    else:
+    elif action == "tomorrow":
         _tomorrow_locked(task)
+    else:
+        _snooze_locked(task, action, now=now)
     return True

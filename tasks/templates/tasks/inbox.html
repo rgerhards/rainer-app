@@ -26,7 +26,7 @@
                 <input type="hidden" name="version" value="{{ note.version }}">
                 {% if note.task and not note.task.completed_at %}
                   <button class="button secondary" type="submit" name="action" value="done" aria-label="Aufgabe erledigen – {{ note.title }}">Erledigen</button>
-                  <button class="button subtle" type="submit" name="action" value="tomorrow" aria-label="Auf morgen verschieben – {{ note.title }}">Auf morgen</button>
+                  {% include "tasks/snooze.html" with title=note.title %}
                 {% endif %}
                 {% if not note.read_at %}
                   <button class="button subtle" type="submit" name="action" value="read" aria-label="Als gelesen markieren – {{ note.title }}">Als gelesen markieren</button>
