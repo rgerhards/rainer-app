@@ -204,6 +204,8 @@ class ViewTests(WaterCase):
         response = self.client.get(reverse("water:overview"))
         self.assertEqual((response.context["start"], response.context["end"]), (date(2024, 1, 3), date(2024, 6, 30)))
         self.assertEqual(len(response.context["chart"]["days"]), 180)
+        self.assertContains(response, 'id="water-cap" checked')
+        self.assertContains(response, f'data-account="{self.owner.user.pk}"')
         self.assertContains(response, 'aria-current="page">180 Tage</a>')
 
     def test_selected_period_and_chart_values(self):
