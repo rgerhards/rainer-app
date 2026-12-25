@@ -15,6 +15,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -50,7 +53,7 @@ public final class RemindersActivity extends Activity {
         style.add(notifications,toggle,8);
         items = style.column();
         style.add(page,items,0);
-        if (store.cacheAllowed() && !Reminders.snapshot(store).has("items")) SyncJob.schedule(this);
+        if (store.cacheAllowed() && !Reminders.snapshot(store).has("tasks")) SyncJob.schedule(this);
     }
 
     @Override protected void onStart() {
@@ -113,23 +116,52 @@ public final class RemindersActivity extends Activity {
         }
         items.removeAllViews();
         JSONArray rows = Reminders.items(snapshot);
-        ArrayList<JSONObject> tasks = new ArrayList<>();
+        JSONArray tasks = snapshot.optJSONArray("tasks");
+        Map<Long,JSONObject> reminders = new HashMap<>();
         ArrayList<JSONObject> notes = new ArrayList<>();
         long now = Reminders.now();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject item = rows.optJSONObject(i);
-            if (item != null && !Reminders.expired(item,now)) {
-                (item.optBoolean("task") ? tasks : notes).add(item);
+            if (item == null || Reminders.expired(item,now)) continue;
+            if (item.optBoolean("task")) reminders.put(item.optLong("id"),item);
+            else notes.add(item);
+        }
+        if (tasks == null) {
+            // Previous server or cache format only contains reminders.
+            ArrayList<JSONObject> legacy = new ArrayList<>(reminders.values());
+            legacy.sort(Comparator.comparingLong(item -> item.optLong("at")));
+            section("Aufgabenerinnerungen",legacy,snapshot);
+        } else if (tasks.length() > 0) {
+            heading("Offene Aufgaben");
+            ArrayList<JSONObject> sorted = new ArrayList<>();
+            for (int i = 0; i < tasks.length(); i++) sorted.add(tasks.optJSONObject(i));
+            sorted.sort(Comparator.comparing((JSONObject t) -> t.isNull("due") ? "~" : t.optString("due"))
+                    .thenComparing(t -> t.isNull("due_time") ? "~" : t.optString("due_time")));
+            for (JSONObject task : sorted) {
+                String label = task.optString("title");
+                LinearLayout card = style.card(items,label);
+                if (task.isNull("due") && task.isNull("revisit")) {
+                    style.add(card,style.text("Ungeplant",15,AppStyle.MUTED,false),4);
+                }
+                schedule(card,task,"due","Fällig am ");
+                schedule(card,task,"revisit","Wiedervorlage am ");
+                JSONObject reminder = reminders.get(task.optLong("reminder_id",-1));
+                if (reminder != null) notification(card,reminder,snapshot);
             }
         }
-        if (tasks.isEmpty() && notes.isEmpty()) {
+        if ((tasks == null ? reminders.isEmpty() : tasks.length() == 0) && notes.isEmpty()) {
             empty("Keine Aufgaben oder Hinweise vorhanden.");
             return;
         }
-        tasks.sort(Comparator.comparingLong(item -> item.optLong("at")));
         notes.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("at")).reversed());
-        section("Aufgaben",tasks,snapshot);
         section("Hinweise",notes,snapshot);
+    }
+
+    private void schedule(LinearLayout card,JSONObject task,String key,String label) {
+        if (task.isNull(key)) return;
+        String date = LocalDate.parse(task.optString(key)).format(DateTimeFormatter.ofPattern("dd.MM.yyyy",Locale.GERMANY));
+        if (!task.isNull(key+"_time")) date += " um "+task.optString(key+"_time")+" Uhr";
+        style.add(card,style.text(label+date,15,AppStyle.MUTED,false),4);
     }
 
     private void empty(String message) {
@@ -139,30 +171,38 @@ public final class RemindersActivity extends Activity {
 
     private void section(String title,ArrayList<JSONObject> rows,JSONObject state) {
         if (rows.isEmpty()) return;
+        heading(title);
+        for (JSONObject item : rows) {
+            notification(style.card(items,item.optString("title")),item,state);
+        }
+    }
+
+    private void heading(String title) {
         TextView heading = style.text(title,22,AppStyle.INK,true);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         style.add(items,heading,22);
-        for (JSONObject item : rows) {
-            String label = item.optString("title");
-            LinearLayout card = style.card(items,label);
-            long at = item.optLong("at");
-            String date = DATE.format(Instant.ofEpochSecond(at));
-            style.add(card,style.text(at > Reminders.now() ? "Geplant für "+date : date,
-                    15,AppStyle.MUTED,false),4);
-            String pending = Reminders.pendingAction(state,item);
-            if (!pending.isEmpty()) {
-                String description = "tomorrow".equals(pending) ? "Auf morgen verschieben"
-                        : "done".equals(pending) ? "Als erledigt markieren" : "Als gelesen markieren";
-                style.add(card,style.text(description+" · Abgleich vorgemerkt",
-                        15,AppStyle.MUTED,false),8);
-            } else if (item.optBoolean("task")) {
-                action(card,item,label,"done","Erledigt");
-                action(card,item,label,"tomorrow","Auf morgen verschieben");
-            } else if (item.optBoolean("read")) {
-                style.add(card,style.text("Gelesen",15,AppStyle.MUTED,false),8);
-            } else {
-                action(card,item,label,"read","Als gelesen markieren");
-            }
+    }
+
+    private void notification(LinearLayout card,JSONObject item,JSONObject state) {
+        String label = item.optString("title");
+        long at = item.optLong("at");
+        String date = DATE.format(Instant.ofEpochSecond(at));
+        style.add(card,style.text(item.optBoolean("task") ? "Erinnerung am "+date
+                : at > Reminders.now() ? "Geplant für "+date : date,
+                15,AppStyle.MUTED,false),4);
+        String pending = Reminders.pendingAction(state,item);
+        if (!pending.isEmpty()) {
+            String description = "tomorrow".equals(pending) ? "Auf morgen verschieben"
+                    : "done".equals(pending) ? "Als erledigt markieren" : "Als gelesen markieren";
+            style.add(card,style.text(description+" · Abgleich vorgemerkt",
+                    15,AppStyle.MUTED,false),8);
+        } else if (item.optBoolean("task")) {
+            action(card,item,label,"done","Erledigt");
+            action(card,item,label,"tomorrow","Auf morgen verschieben");
+        } else if (item.optBoolean("read")) {
+            style.add(card,style.text("Gelesen",15,AppStyle.MUTED,false),8);
+        } else {
+            action(card,item,label,"read","Als gelesen markieren");
         }
     }
 

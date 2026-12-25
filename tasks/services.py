@@ -9,7 +9,7 @@ from .models import Notification, Task
 
 
 ACTIONS = {"read", "done", "tomorrow"}
-TASK_FIELDS = ("title", "due", "revisit", "remind_at", "repeat_days")
+TASK_FIELDS = ("title", "due", "due_time", "revisit", "revisit_time", "remind_at", "repeat_days")
 
 
 def active_notifications(owner, *, now=None):
@@ -79,7 +79,9 @@ def _next_task(task, today):
             owner_id=task.owner_id,
             title=task.title,
             due=task.due + delta if task.due is not None else None,
+            due_time=task.due_time,
             revisit=revisit,
+            revisit_time=task.revisit_time,
             remind_at=reminder + delta if reminder is not None else None,
             repeat_days=task.repeat_days,
         )
@@ -110,9 +112,10 @@ def complete(task):
 
 def _tomorrow_locked(task):
     task.revisit = timezone.localdate() + timedelta(days=1)
+    task.revisit_time = None
     local_time = time(9) if task.remind_at is None else timezone.localtime(task.remind_at).time()
     task.remind_at = timezone.make_aware(datetime.combine(task.revisit, local_time))
-    task.save(update_fields=["revisit", "remind_at"])
+    task.save(update_fields=["revisit", "revisit_time", "remind_at"])
     _refresh_reminder(task, changed=True)
     return task
 

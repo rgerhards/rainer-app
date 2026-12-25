@@ -20,7 +20,7 @@ import javax.net.ssl.*;
 final class Store {
     private static final String HOST = "https://rainerapp.grf.gerhards.net";
     private static final String BASE = HOST + "/mittagessen/mobil/";
-    private static final String REMINDERS = HOST + "/tasks/mobile/";
+    private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
     private static final String WATER = HOST + "/wasser/mobil/";
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();

@@ -92,4 +92,4 @@ Für einen dedizierten internen Host setzt die Anwendung HSTS auf dessen Namen. 
 
 ## Aufgaben und Benachrichtigungen
 
-[Private Aufgaben, Posteingang, Android-Erinnerungen und Agentenzugriff](docs/aufgaben.md).
+[Private Aufgaben, Benachrichtigungen, Android-Erinnerungen und Agentenzugriff](docs/aufgaben.md).

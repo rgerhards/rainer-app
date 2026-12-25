@@ -1,5 +1,6 @@
 """Write-only endpoints bound to the account of the calling agent."""
 import json
+import re
 
 from django import forms
 from django.http import JsonResponse
@@ -42,8 +43,13 @@ def submit(request, form_class):
                    for key, value in data.items())):
         return json_error("invalid_fields", 400)
     form = form_class(data)
-    if not form.is_valid():
-        return JsonResponse({"errors": form.errors}, status=400)
+    errors = form.errors
+    for field in ("due_time", "revisit_time"):
+        value = data.get(field)
+        if value and not re.fullmatch(r"[0-9]{2}:[0-9]{2}", value):
+            form.add_error(field, "Die Uhrzeit muss im Format HH:MM angegeben werden.")
+    if errors:
+        return JsonResponse({"errors": errors}, status=400)
     if form_class is TaskForm:
         result = form.save(commit=False)
         result.owner = request.agent_user

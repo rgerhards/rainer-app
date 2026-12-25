@@ -3,7 +3,16 @@ from django import forms
 from .models import Task
 
 
+def optional_time(label):
+    return forms.TimeField(
+        label=label, required=False, input_formats=["%H:%M"],
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+    )
+
+
 class TaskForm(forms.ModelForm):
+    due_time = optional_time("Fällig um (optional)")
+    revisit_time = optional_time("Wiedervorlegen um (optional)")
     repeat_days = forms.IntegerField(
         label="Wiederholen alle … Tage",
         help_text="Leer oder 0 für eine einmalige Aufgabe.",
@@ -14,12 +23,17 @@ class TaskForm(forms.ModelForm):
 
     class Meta:
         model = Task
-        fields = ("title", "due", "revisit", "remind_at", "repeat_days")
+        fields = ("title", "due", "due_time", "revisit", "revisit_time", "remind_at", "repeat_days")
         labels = {
             "title": "Aufgabe",
             "due": "Fällig am",
             "revisit": "Wiedervorlegen am",
             "remind_at": "Erinnern am",
+        }
+        help_texts = {
+            "due": "Nach Ablauf der Frist ist die Aufgabe überfällig.",
+            "revisit": "Bis dahin bleibt die Aufgabe unter „Demnächst“.",
+            "remind_at": "Nur hier legst du eine Benachrichtigung fest.",
         }
         widgets = {
             "title": forms.TextInput(attrs={"autocomplete": "off"}),

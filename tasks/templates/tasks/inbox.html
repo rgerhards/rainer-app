@@ -1,9 +1,9 @@
 {% extends "tasks/base.html" %}
-{% block title %}Posteingang · Rainer{% endblock %}
+{% block title %}Benachrichtigungen · Rainer{% endblock %}
 {% block content %}
 <div class="task-content">
   <header class="task-heading">
-    <h1>Posteingang</h1>
+    <h1>Benachrichtigungen</h1>
     {% include "tasks/navigation.html" %}
   </header>
   <section aria-label="Benachrichtigungen">
@@ -37,7 +37,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="card task-empty">Keine Benachrichtigungen im Posteingang.</p>
+      <p class="card task-empty">Keine Benachrichtigungen im Benachrichtigungen.</p>
     {% endif %}
     {% include "tasks/pagination.html" %}
   </section>

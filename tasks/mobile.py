@@ -5,11 +5,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from .models import Task
 from .services import ACTIONS, act, active_notifications
 
 
-def _snapshot(owner):
-    return JsonResponse({"items": [
+def _snapshot(owner, *, include_tasks):
+    notifications = list(active_notifications(owner).order_by("at", "id"))
+    payload = {"items": [
         {
             "id": item.pk,
             "version": str(item.version),
@@ -19,8 +21,26 @@ def _snapshot(owner):
             "task": item.task_id is not None,
             "read": item.read_at is not None,
         }
-        for item in active_notifications(owner).order_by("at", "id")
-    ]})
+        for item in notifications
+    ]}
+    if include_tasks:
+        reminder_ids = {item.task_id: item.pk for item in notifications if item.task_id is not None}
+        tasks = Task.objects.filter(owner=owner, completed_at__isnull=True).order_by("pk")
+        payload["tasks"] = [
+            {
+                "id": task.pk,
+                "title": task.title,
+                "due": task.due.isoformat() if task.due is not None else None,
+                "due_time": task.due_time.isoformat(timespec="minutes") if task.due_time is not None else None,
+                "revisit": task.revisit.isoformat() if task.revisit is not None else None,
+                "revisit_time": (
+                    task.revisit_time.isoformat(timespec="minutes") if task.revisit_time is not None else None
+                ),
+                "reminder_id": reminder_ids.get(task.pk),
+            }
+            for task in tasks
+        ]
+    return JsonResponse(payload)
 
 
 @csrf_exempt
@@ -58,4 +78,4 @@ def mobile(request):
         owner = account.user
         if request.method == "POST":
             act(owner, item_id, version, action)
-        return _snapshot(owner)
+        return _snapshot(owner, include_tasks=request.GET.get("tasks") == "1")

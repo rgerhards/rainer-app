@@ -14,14 +14,9 @@
       {% include "tasks/field.html" with field=form.title only %}
       <button class="button primary" type="submit">Hinzufügen</button>
     </div>
-    <details{% if form.due.errors or form.revisit.errors or form.remind_at.errors or form.repeat_days.errors %} open{% endif %}>
+    <details{% if form.errors %} open{% endif %}>
       <summary>Termine und Wiederholung</summary>
-      <div class="task-date-fields">
-        {% include "tasks/field.html" with field=form.due only %}
-        {% include "tasks/field.html" with field=form.revisit only %}
-        {% include "tasks/field.html" with field=form.remind_at only %}
-        {% include "tasks/field.html" with field=form.repeat_days only %}
-      </div>
+      {% include "tasks/schedule.html" %}
     </details>
   </form>
 
@@ -33,47 +28,21 @@
 
   <section class="task-section" aria-labelledby="task-list-title">
     <h2 id="task-list-title">{{ section_name }}</h2>
+    {% if section == "capture" %}<p>Aufgaben ohne Fälligkeit und ohne Wiedervorlage.</p>{% endif %}
     {% if page.object_list %}
-      <ul class="card task-list">
-        {% for task in page %}
-          <li class="task-row">
-            <div class="task-row-copy">
-              <h3>{{ task.title }}</h3>
-              {% if task.due or task.revisit or task.remind_at or task.repeat_days or task.completed_at %}
-                <ul class="task-meta">
-                  {% if task.completed_at %}
-                    <li>Erledigt am <time datetime="{{ task.completed_at|date:'c' }}">{{ task.completed_at|date:"d.m.Y" }}</time></li>
-                  {% endif %}
-                  {% if task.due %}
-                    <li>Fällig am <time datetime="{{ task.due|date:'Y-m-d' }}">{{ task.due|date:"d.m.Y" }}</time></li>
-                  {% endif %}
-                  {% if task.revisit and not task.completed_at %}
-                    <li>Wiedervorlage am <time datetime="{{ task.revisit|date:'Y-m-d' }}">{{ task.revisit|date:"d.m.Y" }}</time></li>
-                  {% endif %}
-                  {% if task.remind_at and not task.completed_at %}
-                    <li>Erinnerung am <time datetime="{{ task.remind_at|date:'c' }}">{{ task.remind_at|date:"d.m.Y, H:i" }}</time></li>
-                  {% endif %}
-                  {% if task.repeat_days and not task.completed_at %}
-                    <li>{% if task.repeat_days == 1 %}Täglich{% else %}Alle {{ task.repeat_days }} Tage{% endif %}</li>
-                  {% endif %}
-                </ul>
-              {% endif %}
-            </div>
-            {% if not task.completed_at %}
-              <form class="task-row-actions" method="post" action="{% url 'tasks:task_action' task.pk %}?liste={{ section }}">
-                {% csrf_token %}
-                <button class="button secondary" type="submit" name="action" value="done" aria-label="Erledigen – {{ task.title }}">Erledigen</button>
-                <button class="button subtle" type="submit" name="action" value="tomorrow" aria-label="Auf morgen verschieben – {{ task.title }}">Auf morgen</button>
-                <a class="button subtle" href="{% url 'tasks:edit' task.pk %}?liste={{ section }}" aria-label="Bearbeiten – {{ task.title }}">Bearbeiten</a>
-              </form>
-            {% endif %}
-          </li>
-        {% endfor %}
-      </ul>
+      {% include "tasks/rows.html" with rows=page %}
     {% else %}
       <p class="card task-empty">{{ empty }}</p>
     {% endif %}
     {% include "tasks/pagination.html" with section=section %}
   </section>
+  {% if unplanned %}
+    <section class="task-section" aria-labelledby="unplanned-title">
+      <h2 id="unplanned-title">Ungeplant</h2>
+      <p>Diese Aufgaben haben weder eine Fälligkeit noch eine Wiedervorlage.</p>
+      {% include "tasks/rows.html" with rows=unplanned %}
+      {% if unplanned_count > 3 %}<a href="?liste=capture">Alle ungeplanten Aufgaben ({{ unplanned_count }})</a>{% endif %}
+    </section>
+  {% endif %}
 </div>
 {% endblock %}

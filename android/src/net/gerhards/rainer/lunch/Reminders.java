@@ -33,7 +33,10 @@ final class Reminders {
         while (true) {
             JSONObject action = pending(snapshot(store)).optJSONObject(0);
             if (action == null && fetched) break;
-            JSONArray items = request.send(action).getJSONArray("items");
+            JSONObject response = request.send(action);
+            JSONArray items = response.getJSONArray("items");
+            JSONArray tasks = response.has("tasks") ? response.getJSONArray("tasks") : null;
+            if (tasks != null) validateTasks(tasks);
             validate(items);
             synchronized (Reminders.class) {
                 if (!store.cacheAllowed()) return;
@@ -50,9 +53,25 @@ final class Reminders {
                         retained.put(id,delivered.get(id));
                     }
                 }
-                store.cache(CACHE,state.put("items",items).put("pending",waiting).put("delivered",retained));
+                store.cache(CACHE,state.put("tasks",tasks).put("items",items).put("pending",waiting).put("delivered",retained));
                 refresh(context);
                 changed(context);
+            }
+        }
+    }
+
+    private static void validateTasks(JSONArray tasks) throws Exception {
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.getJSONObject(i);
+            task.getLong("id");
+            task.getString("title");
+            if (!task.isNull("reminder_id")) task.getLong("reminder_id");
+            for (String key : new String[]{"due","revisit"}) {
+                if (!task.isNull(key)) java.time.LocalDate.parse(task.getString(key));
+                if (!task.isNull(key+"_time")) {
+                    if (task.isNull(key)) throw new IllegalArgumentException("Datum fehlt");
+                    java.time.LocalTime.parse(task.getString(key+"_time"));
+                }
             }
         }
     }

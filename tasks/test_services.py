@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -52,8 +52,9 @@ class TaskServicesTests(TestCase):
 
     def test_repeat_after_late_completion_creates_one_next_occurrence(self):
         task = save_task(Task(
-            owner=self.owner, title="Wartung", due=date(2026, 3, 26),
-            revisit=date(2026, 3, 25), remind_at=datetime(2026, 3, 26, 8, tzinfo=UTC),
+            owner=self.owner, title="Wartung", due=date(2026, 3, 26), due_time=time(10, 30),
+            revisit=date(2026, 3, 25), revisit_time=time(13),
+            remind_at=datetime(2026, 3, 26, 8, tzinfo=UTC),
             repeat_days=7,
         ))
         reminder = Notification.objects.get(task=task)
@@ -67,14 +68,17 @@ class TaskServicesTests(TestCase):
 
         next_task = Task.objects.get(owner=self.owner, completed_at__isnull=True)
         self.assertEqual(next_task.due, date(2026, 4, 4))
+        self.assertEqual(next_task.due_time, time(10, 30))
         self.assertEqual(next_task.revisit, date(2026, 4, 3))
+        self.assertEqual(next_task.revisit_time, time(13))
         new_reminder = Notification.objects.get(task=next_task)
         self.assertEqual(new_reminder.at, datetime(2026, 4, 4, 7, tzinfo=UTC))
         self.assertEqual(new_reminder.title, task.title)
 
     def test_tomorrow_preserves_due_and_local_reminder_time(self):
         task = save_task(Task(
-            owner=self.owner, title="Wartung", due=date(2026, 3, 28),
+            owner=self.owner, title="Wartung", due=date(2026, 3, 28), due_time=time(11),
+            revisit=date(2026, 3, 28), revisit_time=time(10),
             remind_at=datetime(2026, 3, 28, 8, tzinfo=UTC),
         ))
         original = Notification.objects.get(task=task)
@@ -82,7 +86,9 @@ class TaskServicesTests(TestCase):
         self.assertFalse(act(self.owner, original.pk, original.version, "tomorrow"))
         task.refresh_from_db()
         self.assertEqual(task.due, date(2026, 3, 28))
+        self.assertEqual(task.due_time, time(11))
         self.assertEqual(task.revisit, date(2026, 3, 29))
+        self.assertIsNone(task.revisit_time)
         self.assertEqual(task.remind_at, datetime(2026, 3, 29, 7, tzinfo=UTC))
 
         without_reminder = save_task(Task(owner=self.owner, title="Prüfen"))
@@ -120,9 +126,10 @@ class TaskMobileTests(TestCase):
         self.url = reverse("tasks:mobile")
         self.headers = {"Authorization": f"Bearer {self.token}"}
 
-    def _post(self, payload):
+    def _post(self, payload, *, include_tasks=False):
+        url = f"{self.url}?tasks=1" if include_tasks else self.url
         return self.api.post(
-            self.url, payload, content_type="application/json", headers=self.headers, secure=True,
+            url, payload, content_type="application/json", headers=self.headers, secure=True,
         )
 
     def test_mobile_snapshot_and_versioned_actions(self):
@@ -153,6 +160,52 @@ class TaskMobileTests(TestCase):
         self.assertTrue(self._post(payload).json()["items"][1]["read"])
         self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
         self.assertEqual(len(self._post({**payload, "action": "done"}).json()["items"]), 1)
+
+    def test_mobile_opt_in_lists_only_open_tasks_owned_by_the_device_account(self):
+        now = timezone.now()
+        owner = self.account.user
+        scheduled = save_task(Task(
+            owner=owner, title="Wartung", due=date(2026, 3, 29), due_time=time(10, 30, 45),
+            revisit=date(2026, 3, 28), revisit_time=time(9), remind_at=now + timedelta(days=1),
+        ))
+        reminder = Notification.objects.get(task=scheduled)
+        unscheduled = save_task(Task(owner=owner, title="Prüfen"))
+        Task.objects.create(owner=owner, title="Erledigt", completed_at=now)
+        save_task(Task(owner=self.other, title="Privat", remind_at=now))
+
+        default = self.api.get(self.url, headers=self.headers, secure=True)
+        disabled = self.api.get(f"{self.url}?tasks=0", headers=self.headers, secure=True)
+        enabled = self.api.get(f"{self.url}?tasks=1", headers=self.headers, secure=True)
+
+        self.assertNotIn("tasks", default.json())
+        self.assertEqual(disabled.json(), default.json())
+        self.assertEqual(enabled.json(), {**default.json(), "tasks": [
+            {
+                "id": scheduled.pk, "title": "Wartung", "due": "2026-03-29", "due_time": "10:30",
+                "revisit": "2026-03-28", "revisit_time": "09:00", "reminder_id": reminder.pk,
+            },
+            {
+                "id": unscheduled.pk, "title": "Prüfen", "due": None, "due_time": None,
+                "revisit": None, "revisit_time": None, "reminder_id": None,
+            },
+        ]})
+
+    def test_mobile_opt_in_post_returns_tasks_after_notification_action(self):
+        owner = self.account.user
+        scheduled = save_task(Task(owner=owner, title="Wartung", remind_at=timezone.now()))
+        reminder = Notification.objects.get(task=scheduled)
+        unscheduled = save_task(Task(owner=owner, title="Prüfen"))
+        payload = {"id": reminder.pk, "version": str(reminder.version), "action": "done"}
+
+        response = self._post(payload, include_tasks=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"items": [], "tasks": [
+            {
+                "id": unscheduled.pk, "title": "Prüfen", "due": None, "due_time": None,
+                "revisit": None, "revisit_time": None, "reminder_id": None,
+            },
+        ]})
 
     def test_mobile_rejects_bad_requests_and_revoked_token(self):
         self.assertEqual(self.api.get(self.url, secure=True).status_code, 401)
