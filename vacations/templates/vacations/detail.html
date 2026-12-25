@@ -85,6 +85,7 @@
                 <span>
                   <strong>{{ receipt.get_merchant_display|default:"Kassenbon" }}</strong>
                   <small>{% if receipt.purchase_date %}{{ receipt.purchase_date|date:"d.m.Y" }}{% else %}Ohne Datum{% endif %}{% if receipt.receipt_number %} · Bon {{ receipt.receipt_number }}{% endif %}</small>
+                  {% if receipt.is_warranty %}<small>Garantiebeleg</small>{% endif %}
                 </span>
                 {% if receipt.total != None %}<strong>{{ receipt.total|floatformat:2 }} €</strong>{% endif %}
               </a>

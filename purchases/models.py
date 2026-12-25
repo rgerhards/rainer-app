@@ -26,6 +26,7 @@ class Receipt(models.Model):
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     comment = models.TextField(blank=True, db_default="")
+    is_warranty = models.BooleanField(default=False, db_default=False)
     vacation = models.ForeignKey(
         "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="receipts",
     )

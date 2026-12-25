@@ -282,7 +282,8 @@ def detail(request, pk):
     form = ReceiptNotesForm(receipt, request.POST) if request.method == "POST" else None
     if form is not None and form.is_valid():
         receipt.comment = form.cleaned_data["comment"]
-        fields = ["comment"]
+        receipt.is_warranty = form.cleaned_data["is_warranty"]
+        fields = ["comment", "is_warranty"]
         if "vacation" in form.cleaned_data:
             receipt.vacation = form.cleaned_data["vacation"]
             fields.append("vacation")
