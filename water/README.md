@@ -12,6 +12,9 @@ Ersetzt die Tabelle `rainerdb.wasser` und die Auswertung `tools/wasser.php`.
   dem Tag der späteren Ablesung zu.
 - Fällt der Zählerstand, bleibt der Verbrauch dieser Tage unbekannt und die Linie
   ist unterbrochen. `wasser.php` nahm den neuen Stand als Verbrauch.
+- Pool, Zisterne und Gießen sind Schalter für Zusatzverbraucher, die am Tag der
+  Ablesung oder am Vortag aktiv waren. Sie erklären hohe Werte und gehen nicht in
+  die Berechnung ein.
 - Der Zählerstand gilt als m³. Die Linie zeigt den Zählerstand selbst.
 - Standard sind 180 Tage bis zur letzten Ablesung.
 
@@ -38,6 +41,4 @@ Vor der Umstellung einen frischen Dump ziehen und die Zeilenzahl mit
 ## Aktivierung
 
 Bei explizitem `APP_MODULES` die Liste um `water` ergänzen und die Migration
-`water.0001_initial` anwenden. Bevor die App einziger Ort der Ablesungen wird,
-muss ihre Datenbank regelmäßig gesichert werden. Die Dumps beim Ausliefern liegen
-auf demselben Host und entstehen nur bei einem Release.
+`water.0001_initial` anwenden.

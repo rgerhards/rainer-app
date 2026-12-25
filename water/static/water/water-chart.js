@@ -13,6 +13,7 @@
     const readings = data.readings.map(entry => ({
       at: Date.parse(entry.date) + entry.fraction * DAY,
       value: entry.value,
+      extras: entry.extras,
     }));
     const output = document.getElementById("water-reading");
     const format = digits => new Intl.NumberFormat("de-DE", {maximumFractionDigits: digits});
@@ -198,6 +199,8 @@
           : `${whole.format(bin.litres)} l${single ? "" : " pro Tag"}${bin.averaged ? " (Mittel über Tage ohne Ablesung)" : ""}`);
         const reading = readings.findLast(entry => entry.at < bin.end);
         if (reading) parts.push(`Zähler ${meter.format(reading.value)} m³`);
+        const extras = new Set(readings.filter(entry => bin.at <= entry.at && entry.at < bin.end).flatMap(entry => entry.extras));
+        if (extras.size) parts.push(`Zusatzverbraucher: ${[...extras].join(", ")}`);
         const text = parts.join(" · ");
         if (output.textContent !== text) output.textContent = text;
       }

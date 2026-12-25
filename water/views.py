@@ -17,7 +17,8 @@ from .stats import daily_use, default_period
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
 
 
-def _chart_data(days, use, points, start, end):
+def _chart_data(days, use, readings, start, end):
+    local_times = [timezone.localtime(reading.measured_at) for reading in readings]
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
@@ -34,9 +35,10 @@ def _chart_data(days, use, points, start, end):
             {
                 "date": local.date().isoformat(),
                 "fraction": round((local.hour * 60 + local.minute) / 1440, 4),
-                "value": float(value),
+                "value": float(reading.value),
+                "extras": reading.extras,
             }
-            for local, value in points
+            for local, reading in zip(local_times, readings)
         ],
     }
 
@@ -45,7 +47,8 @@ def _chart_data(days, use, points, start, end):
 @require_safe
 def overview(request):
     readings = Reading.objects.filter(owner=request.user)
-    points = list(readings.order_by("measured_at").values_list("measured_at", "value"))
+    ordered = list(readings.order_by("measured_at"))
+    points = [(reading.measured_at, reading.value) for reading in ordered]
     if not points:
         return render(request, "water/overview.html", {"empty": True})
     first_day, last_day = timezone.localdate(points[0][0]), timezone.localdate(points[-1][0])
@@ -61,7 +64,7 @@ def overview(request):
 
     use = daily_use(points)
     days = [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
-    shown = [(timezone.localtime(at), value) for at, value in points if start <= timezone.localdate(at) <= end]
+    shown = [reading for reading in ordered if start <= timezone.localdate(reading.measured_at) <= end]
     known = [(day, use[day].litres) for day in days if day in use]
     total = sum(litres for _, litres in known)
     page = Paginator(readings, 30).get_page(request.GET.get("seite"))

@@ -181,8 +181,8 @@ class ViewTests(WaterCase):
                 {"date": "2024-01-02", "litres": 250.0, "averaged": False},
                 {"date": "2024-01-03", "litres": 100.0, "averaged": False},
             ],
-            "readings": [{"date": "2024-01-02", "fraction": 0.25, "value": 1.25},
-                         {"date": "2024-01-03", "fraction": 0.3333, "value": 1.35}],
+            "readings": [{"date": "2024-01-02", "fraction": 0.25, "value": 1.25, "extras": ["Pool"]},
+                         {"date": "2024-01-03", "fraction": 0.3333, "value": 1.35, "extras": []}],
         })
         self.assertEqual(response.context["average"], 175)
         self.assertNotContains(response, "900")

@@ -14,10 +14,16 @@ class Reading(models.Model):
     measured_at = models.DateTimeField("Abgelesen am")
     value = models.DecimalField("Zählerstand in m³", max_digits=10, decimal_places=3,
                                 validators=[MinValueValidator(0)])
+    # Zusatzverbraucher, die am Tag der Ablesung oder am Vortag aktiv waren.
     pool = models.BooleanField("Pool", default=False)
     cistern = models.BooleanField("Zisterne", default=False)
     watering = models.BooleanField("Gießen", default=False)
     note = models.TextField("Bemerkung", blank=True)
+
+    @property
+    def extras(self):
+        fields = (self._meta.get_field(name) for name in ("pool", "cistern", "watering"))
+        return [field.verbose_name for field in fields if getattr(self, field.name)]
 
     class Meta:
         ordering = ["-measured_at"]

@@ -12,7 +12,7 @@
   {% if form.needs_confirmation %}<label class="checkbox">{{ form.meter_changed }} {{ form.meter_changed.label }}</label>{% endif %}
   {% include "water/field.html" with field=form.measured_at only %}
   <fieldset class="water-extras">
-    <legend>Angaben (optional)</legend>
+    <legend>Zusatzverbraucher am Tag der Ablesung oder am Vortag</legend>
     <label class="checkbox">{{ form.pool }} {{ form.pool.label }}</label>
     <label class="checkbox">{{ form.cistern }} {{ form.cistern.label }}</label>
     <label class="checkbox">{{ form.watering }} {{ form.watering.label }}</label>
