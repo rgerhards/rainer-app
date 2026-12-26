@@ -36,6 +36,17 @@ class LocationDiaryFlightTests(TestCase):
         self.assertFalse(limited)
         return geometry, source
 
+    def test_two_flight_points_with_delayed_fix_and_switch(self):
+        self.sample(0, 0)
+        self.sample(23, 2.4, accuracy=200, missed=True)
+        geometry, source = self.day_map()
+        self.assertTrue(source["flightDetected"])
+        self.assertEqual(source["flightGaps"], [[[0, 0], [0, 2.4]]])
+        self.assertEqual(len(geometry), 2)
+        geometry, _, source = diary_map(self.owner, START.date(), flights_enabled=False)
+        self.assertFalse(source["flightDetected"])
+        self.assertEqual(geometry, [[[0, 0]]])
+
     def test_sustained_flight_samples_remain_continuous(self):
         points = [
             self.sample(minute, longitude) for minute, longitude in [(0, 0), (1, 0.12), (2, 0.24), (3, 0.36)]

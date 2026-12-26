@@ -135,6 +135,14 @@ Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car
 
 Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als WLAN-Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
 
+## Flüge ab 0.7.8
+
+Im Standorttagebuch erkennt die laufende periodische Aufzeichnung einen möglichen Flug anhand zweier zeitlich passender GPS-Punkte. Bei plausiblen 400 bis 1.250 km/h beginnt der nächste Versuch nach 20 Minuten. Das Ziel sind höchstens 200 m gemeldete Unsicherheit. Bei fehlendem Empfang sind zwei weitere Versuche im Abstand von jeweils zwei Minuten vorgesehen. Eine erkannte Landung oder ausbleibende Bestätigung führt zum normalen Takt zurück.
+
+Unter „Standort & Akku“ stoppt „Flugpause für Standortscans“ die Standortabfragen der App bis zum manuellen Ausschalten. Die Einstellung bleibt nach einem Neustart erhalten. Sie ist vom Android-Flugmodus unabhängig.
+
+Der Schalter „Flugmodus“ auf der Tageskarte ist zu Beginn einer Sitzung eingeschaltet. Er steuert nur die Auswertung der vorhandenen Punkte. Für wahrscheinliche Flugabschnitte berücksichtigt die Karte auch Messungen mit bis zu 200 m Unsicherheit. Gestrichelte Fluglinien verbinden Lücken als Schätzung. Die Originaldaten bleiben unverändert. Bei Google-Flügen müssen beide Endpunkte auf denselben lokalen Tag fallen.
+
 ## Wiederaufnahme ab 0.7.7
 
 Bei einem Prozessneustart oder App-Update bleibt ein offener WLAN-Aufenthalt mit eindeutigem Bereich zunächst lokal vorgemerkt. Erst die nächste reguläre Standortbestimmung darf ihn bestätigen. Dafür müssen das verbundene WLAN, der gespeicherte Ort und der geografische Bereich weiterhin übereinstimmen. Dann bleiben Beginn, Aufenthalts-ID und ursprüngliche App-Version erhalten. Während der Prüfung ist die WLAN-Pause noch nicht aktiv. Es wird kein zusätzlicher Wecktermin gesetzt.

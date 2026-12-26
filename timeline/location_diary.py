@@ -18,6 +18,8 @@ MAX_ACCURACY_M = 100
 MAX_GAP = timedelta(minutes=20)
 MAX_SPEED_M_S = 300 / 3.6
 MIN_FLIGHT_SPEED_M_S = 400 / 3.6
+FLIGHT_ACCURACY_M = 200
+FLIGHT_SAMPLE_WINDOW = timedelta(minutes=25)
 MAX_FLIGHT_SPEED_M_S = 1250 / 3.6
 MIN_FLIGHT_DURATION = timedelta(minutes=2)
 MAX_FLIGHT_GAP = timedelta(hours=1)
@@ -76,11 +78,11 @@ def _outliers(points, intersects_rest, flight_links):
             yield index
 
 
-def _usable_points(points):
+def _usable_points(points, flight_ids=()):
     usable = []
     skipped = False
     for point in points:
-        if point.accuracy > MAX_ACCURACY_M:
+        if point.accuracy > MAX_ACCURACY_M and point.pk not in flight_ids:
             skipped = True
             continue
         point.after_exclusion = skipped
@@ -93,7 +95,8 @@ def _flight_candidates(points, intersects_rest):
     for before, after in pairwise(points):
         elapsed = after.recorded_at - before.recorded_at
         if (
-            not before.session_id or before.session_id != after.session_id or before.account_id != after.account_id
+            max(before.accuracy, after.accuracy) > FLIGHT_ACCURACY_M
+            or not before.session_id or before.session_id != after.session_id or before.account_id != after.account_id
             or not timedelta(0) < elapsed <= MAX_FLIGHT_GAP
         ):
             yield None
@@ -108,13 +111,15 @@ def _flight_candidates(points, intersects_rest):
         ):
             yield None
             continue
-        missing = after.missed or after.after_exclusion or elapsed > MAX_GAP
+        # A retry after the regular 20-minute flight interval can still yield
+        # a useful observation. Its preceding gap remains dashed.
+        missing = (after.missed and elapsed <= MAX_GAP) or elapsed > FLIGHT_SAMPLE_WINDOW
         yield before, after, distance, missing
 
 
 def _confirmed_flight(run):
-    # One fast edge can be a GPS jump. A round trip to a bad fix adds distance but makes little progress.
-    if len(run) < 2:
+    # A round trip to a bad fix adds distance but makes little progress.
+    if not run:
         return False
     before, after = run[0][0], run[-1][1]
     displacement = _distance(before, after)
@@ -134,7 +139,10 @@ def _flights(points, intersects_rest):
             run.append(candidate)
             continue
         if _confirmed_flight(run):
-            links.update((before.pk, after.pk) for before, after, _, _ in run)
+            for before, after, _, _ in run:
+                links.add((before.pk, after.pk))
+                if after.recorded_at - before.recorded_at > MAX_GAP:
+                    gaps.append((before, after))
         run.clear()
         if candidate:
             gaps.append(candidate[:2])
@@ -144,7 +152,8 @@ def _flights(points, intersects_rest):
     departures = {before for before, _ in links}
     bridges = {
         (before.pk, after.pk): [[before.latitude, before.longitude], [after.latitude, after.longitude]]
-        for before, after in gaps if before.pk in arrivals and after.pk in departures
+        for before, after in gaps
+        if (before.pk, after.pk) in links or (before.pk in arrivals and after.pk in departures)
     }
     return links, bridges
 
@@ -250,9 +259,9 @@ def diary_map(owner, day, *, flights_enabled=True):
 
     intersects_rest, departures = rest_intersections(owner, day)
     plotted_points = points[:POINT_LIMIT]
-    usable = _usable_points(plotted_points)
-    flight_links, flight_bridges = _flights(usable, intersects_rest) if flights_enabled else (set(), {})
-    segments, rejected = _partition(usable, intersects_rest, flight_links)
+    flight_links, flight_bridges = _flights(plotted_points, intersects_rest) if flights_enabled else (set(), {})
+    usable = _usable_points(plotted_points, set(chain.from_iterable(flight_links)))
+    segments, rejected = _partition(usable, intersects_rest, flight_links.difference(flight_bridges))
     from .modes import map_movement
 
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]

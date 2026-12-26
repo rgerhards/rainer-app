@@ -20,6 +20,7 @@ final class WifiStay {
     private static volatile WifiPlaces.Place proof;
     private static boolean watching;
     private static boolean exactArea;
+    private static Runnable closeVerification;
     static boolean exactArea() { return exactArea; }
 
     static boolean home(Context c,Network active) {
@@ -152,6 +153,8 @@ final class WifiStay {
     // Explicit, non-recording one-shot verification outside a schedule.
     static void verify(Activity activity) {
         watch(activity);
+        if (Tracking.flightPaused(activity)) return;
+        cancelVerification();
         if (!watching || SyncJob.wifi(activity)==null) {
             message("WLAN nicht erkennbar. Standort und Berechtigungen prüfen.");
             return;
@@ -166,14 +169,21 @@ final class WifiStay {
             final long start=SystemClock.elapsedRealtimeNanos();
             boolean done;
             @Override public void onLocationChanged(Location fix) {
+                if (Tracking.flightPaused(app)) { close(); return; }
                 if (Tracking.until(app)>0 || (!done && fix.getElapsedRealtimeNanos()>=start && check(fix)!=null)) run();
             }
-            @Override public void run() {
+            void close() {
                 if (done) return;
                 done=true;
                 main.removeCallbacks(this);
                 manager.removeUpdates(this);
-                message(proof!=null?(exactArea?proof.label():proof.name):"WLAN-Ort nicht bestätigt");
+                closeVerification=null;
+            }
+            @Override public void run() {
+                if (done) return;
+                close();
+                if (!Tracking.flightPaused(app))
+                    message(proof!=null?(exactArea?proof.label():proof.name):"WLAN-Ort nicht bestätigt");
             }
             @Override public void onProviderEnabled(String provider) {}
             @Override public void onProviderDisabled(String provider) {}
@@ -189,6 +199,7 @@ final class WifiStay {
             } catch (SecurityException | IllegalArgumentException ignored) {}
         }
         if (registered) {
+            closeVerification=listener::close;
             main.postDelayed(listener,40000);
             message("WLAN-Ort wird geprüft …");
         } else message("Bitte genauen Standort erlauben und aktivieren.");
@@ -198,3 +209,7 @@ final class WifiStay {
         Toast.makeText(app,text,Toast.LENGTH_LONG).show();
     }
 }
+
+    static void cancelVerification() {
+        if (closeVerification != null) closeVerification.run();
+    }

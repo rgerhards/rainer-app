@@ -43,6 +43,7 @@ public final class Tracking extends Service {
     private static final String LEGACY_AUTOMATIC = "tracking_automatic";
     private static final String SKIP_WINDOW = "tracking_skip_window";
     private static final String SKIP_DAY = "tracking_skip_day";
+    static final String FLIGHT_PAUSED = "tracking_flight_paused";
     private static final int NOTIFICATION_ID = 31;
     static final int DEFAULT_INTERVAL_SECONDS = 150;
     private static final long SECOND = 1000L;
@@ -70,6 +71,8 @@ public final class Tracking extends Service {
     private SampleSchedule.Idle idle = SampleSchedule.Idle.ACTIVE;
     private SampleSchedule attempt;
     private boolean wasPaused;
+    private final FlightSampling flight = new FlightSampling();
+    private Location lastFlightFix;
     private PowerDiagnostics diagnostics;
     private WifiDiagnostics wifiLog;
     private BluetoothDiagnostics bluetoothLog;
@@ -225,12 +228,19 @@ public final class Tracking extends Service {
 
     private boolean runTrack() {
         if (!trackActive(this)) return false;
-        updateIdle();
         long remaining=settings(this).getLong(TrackStore.END,0)-System.currentTimeMillis();
         if (pendingReason!=null || remaining<=0 || !ready(this)) {
             finishTrack(remaining<=0?"timeout":"manual",System.currentTimeMillis());
             return trackActive(this);
         }
+        if (flightPaused(this)) {
+            pauseRequests();
+            updateNotification();
+            handler.removeCallbacks(tick);
+            handler.postDelayed(tick, Math.min(remaining, 15000L));
+            return true;
+        }
+        updateIdle();
         if (adaptive==null) {
             if (listener!=null) completeSample("cancelled",null);
             getSystemService(AlarmManager.class).cancel(broadcast(this,WAKE_SERVICE));
@@ -367,7 +377,8 @@ public final class Tracking extends Service {
         if (idle == observed) return false;
         boolean wasDeep = idle.pausesGps();
         idle = observed;
-        if (idle.pausesGps() && listener != null && movementSample && ActivityTransitions.allowDeep(this)) {
+        if (idle.pausesGps() && listener != null
+                && (flight.flying() || (movementSample && ActivityTransitions.allowDeep(this)))) {
             // The provider has its own wall-time limit. Do not retain a CPU lock in Deep Doze.
             releaseCpu();
         } else if (idle.pausesGps() && listener != null) {
@@ -403,6 +414,21 @@ public final class Tracking extends Service {
 
     private static SharedPreferences settings(Context context) {
         return context.getSharedPreferences("diary", Context.MODE_PRIVATE);
+    }
+
+    static boolean flightPaused(Context context) {
+        return settings(context).getBoolean(FLIGHT_PAUSED, false);
+    }
+
+    static boolean flying(Context context) {
+        return instance != null && !flightPaused(context) && instance.flight.flying();
+    }
+
+    static void setFlightPaused(Context context, boolean paused) {
+        settings(context).edit().putBoolean(FLIGHT_PAUSED, paused).apply();
+        if (paused) WifiStay.cancelVerification();
+        if (instance != null) instance.tick();
+        else if (!paused && deadline(context) > System.currentTimeMillis() && ready(context)) requestStart(context);
     }
 
     private static boolean granted(Context context, String permission) {
@@ -702,6 +728,7 @@ public final class Tracking extends Service {
     }
 
     private String statusText() {
+        if (flightPaused(this)) return "Standortmessungen pausiert";
         if (trackActive(this)) return trackInfo(this);
         long manual = manualEnd(this);
         long auto = automaticEnd(this);
@@ -712,6 +739,13 @@ public final class Tracking extends Service {
             text.append("Automatik bis ").append(clock(auto));
         }
         if (text.length() == 0) return "Aufzeichnung beendet";
+        if (flight.flying()) {
+            text.append("\nFlug erkannt");
+            if (listener != null) return text.append(" · Standortmessung läuft").toString();
+            long next = nextFix(this);
+            if (next != 0L) text.append(" · Nächste Messung ca. ").append(clock(next));
+            return text.toString();
+        }
         if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
         if (idle.pausesGps()) return text.append("\n").append(deepStatus()).toString();
         if (idle == SampleSchedule.Idle.LIGHT) text.append("\nLight Doze");
@@ -748,7 +782,8 @@ public final class Tracking extends Service {
     }
 
     private boolean resting() {
-        return idle.pausesGps() || (listener == null && rest != null && rest.paused());
+        return flightPaused(this)
+            || (!flight.flying() && (idle.pausesGps() || (listener == null && rest != null && rest.paused())));
     }
 
     static long nextFix(Context context) {
@@ -762,6 +797,7 @@ public final class Tracking extends Service {
     }
 
     private long nextSample() {
+        if (flight.flying()) return flight.nextDue();
         return sampleStarted == 0L ? 0L : sampleStarted + intervalSeconds(this) * SECOND;
     }
 
@@ -783,14 +819,28 @@ public final class Tracking extends Service {
             schedule(this, false);
             return;
         }
+        if (flightPaused(this)) {
+            pauseRequests();
+            armNextWake();
+            updateNotification();
+            return;
+        }
         if (listener!=null && SystemClock.elapsedRealtime() >= sampleExpiry) completeSample("timeout",best);
         boolean resumed = updateIdle();
         boolean wake = !idle.pausesGps() && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
+        if (flight.flying()) {
+            flight.expire(elapsed);
+            if (!flight.flying()) lastFlightFix = null;
+        }
         long lastFix = settings(this).getLong("fix", 0L);
         boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
         boolean paused = resting();
-        if (listener == null && idle.pausesGps() && activity) {
+        if (flight.flying()) {
+            if (listener == null && elapsed >= flight.nextDue()) {
+                beginSample(SampleSchedule.flight(idle, elapsed, flight.nextDue()), FlightSampling.INTERVAL_SECONDS);
+            }
+        } else if (listener == null && idle.pausesGps() && activity) {
             int interval=intervalSeconds(this);
             SampleSchedule single=SampleSchedule.deepMovement(idle,
                 ActivityTransitions.allowDeep(this) && WifiStay.label().isEmpty(),departing,interval);
@@ -831,7 +881,7 @@ public final class Tracking extends Service {
         AlarmManager alarms = getSystemService(AlarmManager.class);
         PendingIntent alarm = broadcast(this, WAKE_SERVICE);
         // Replacing the same pending intent removes any previous sampling alarm.
-        if (boundary) {
+        if (boundary || flight.flying()) {
             alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsed + delay, alarm);
         } else {
             alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsed + delay, alarm);
@@ -839,14 +889,17 @@ public final class Tracking extends Service {
     }
 
     private void beginSample(SampleSchedule schedule,int interval) {
+        if (flightPaused(this)) return;
         diagnostics.record("sample_start");
         attempt = schedule;
         best = null;
         lastHeightFix = null;
         attemptIntervalSeconds = interval;
-        accuracy = Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
-        if (departing) accuracy=5;
-        long limit=departing?2*FIX_TIMEOUT:FIX_TIMEOUT;
+        boolean flightAttempt = interval == FlightSampling.INTERVAL_SECONDS;
+        accuracy = flightAttempt ? FlightSampling.ACCURACY_METERS
+                : Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
+        if (departing && !flightAttempt) accuracy=5;
+        long limit=departing && !flightAttempt ? 2*FIX_TIMEOUT : FIX_TIMEOUT;
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         sampleStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
         sampleExpiry=sampleStarted+limit;
@@ -858,7 +911,7 @@ public final class Tracking extends Service {
         }
         listener = new LocationListener() {
             @Override public void onLocationChanged(Location location) {
-                if (listener != this) return;
+                if (listener != this || flightPaused(Tracking.this)) return;
                 if (SystemClock.elapsedRealtime() >= sampleExpiry) { finishSample("timeout"); return; }
                 if (!location.hasAccuracy() || location.getAccuracy() <= 0
                         || location.getElapsedRealtimeNanos() < sampleStartedNanos) {
@@ -877,7 +930,7 @@ public final class Tracking extends Service {
             @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
         };
         boolean listening = listen(LocationManager.GPS_PROVIDER);
-        listening = listen(LocationManager.NETWORK_PROVIDER) || listening;
+        if (!flightAttempt) listening = listen(LocationManager.NETWORK_PROVIDER) || listening;
         if (listening) {
             timeout = () -> finishSample("timeout");
             handler.postDelayed(timeout, limit);
@@ -907,7 +960,7 @@ public final class Tracking extends Service {
 
     private void finishSample(String result) {
         long remaining = deadline(this) - System.currentTimeMillis();
-        if (remaining > 0L && ready(this)) {
+        if (remaining > 0L && ready(this) && !flightPaused(this)) {
             completeSample(result, best);
         } else {
             completeSample("cancelled", null);
@@ -919,6 +972,15 @@ public final class Tracking extends Service {
         long durationMs = SystemClock.elapsedRealtime() - sampleStarted;
         releaseSample();
         diagnostics.record("sample_end");
+        if (!"cancelled".equals(result)) {
+            boolean accepted = observeFlightFix(fix);
+            if (attemptIntervalSeconds == FlightSampling.INTERVAL_SECONDS && !accepted) {
+                fix = null;
+                if ("fix".equals(result)) result = "timeout";
+                flight.missed(SystemClock.elapsedRealtime());
+                if (!flight.flying()) lastFlightFix = null;
+            }
+        }
         LastAltitude.remember(this, lastHeightFix, true);
         lastHeightFix = null;
         String previous=settings(this).getString("last_point",null);
@@ -936,6 +998,29 @@ public final class Tracking extends Service {
                 rest.observe(fix);
             }
         } else if (rest!=null) rest.observe(null);
+    }
+
+    private boolean observeFlightFix(Location fix) {
+        if (fix == null || !LocationManager.GPS_PROVIDER.equals(fix.getProvider()) || !fix.hasAccuracy()) return false;
+        double distance = lastFlightFix == null ? Double.NaN : lastFlightFix.distanceTo(fix);
+        double speedUpper = fix.hasSpeed() && fix.hasSpeedAccuracy()
+                ? fix.getSpeed() + fix.getSpeedAccuracyMetersPerSecond() : Double.POSITIVE_INFINITY;
+        long timestamp = TimeUnit.NANOSECONDS.toMillis(fix.getElapsedRealtimeNanos());
+        if (!flight.accept(timestamp, fix.getAccuracy(), distance, speedUpper)) return false;
+        lastFlightFix = fix;
+        return true;
+    }
+
+    private void pauseRequests() {
+        if (listener != null) completeSample("cancelled", null);
+        if (adaptive != null) {
+            adaptive.stop();
+            adaptive = null;
+            RestMonitor.live(false);
+        }
+        flight.reset();
+        lastFlightFix = null;
+        sampleStarted = 0L;
     }
 
     private void releaseSample() {
@@ -988,6 +1073,8 @@ public final class Tracking extends Service {
         diagnostics.stop();
         diagnostics = null;
         idle = SampleSchedule.Idle.ACTIVE;
+        flight.reset();
+        lastFlightFix = null;
         wasPaused = false;
         notificationText = null;
         sampleStarted = 0L;

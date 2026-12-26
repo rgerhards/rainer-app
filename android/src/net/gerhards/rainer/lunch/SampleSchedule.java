@@ -33,6 +33,10 @@ final class SampleSchedule {
         return new SampleSchedule(idle,departure ? "wifi_exit" : "activity",0,interval);
     }
 
+    static SampleSchedule flight(Idle idle, long now, long due) {
+        return new SampleSchedule(idle,"interval",Math.max(0L, now-due),FlightSampling.INTERVAL_SECONDS);
+    }
+
     static SampleSchedule due(Idle idle,long now,long due,int intervalSeconds,
                               boolean departure,boolean motion,boolean resumed) {
         return due(idle,now,due,intervalSeconds,departure,motion,resumed,false);
