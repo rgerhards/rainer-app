@@ -123,7 +123,6 @@
       const journeyLimited = document.getElementById("vacation-journey-limited");
       const journeyBoundary = document.getElementById("vacation-journey-boundary");
       const stayNotes = panel.querySelectorAll("[data-vacation-stay-note]");
-      const color = "#006a80";
       let payload = null;
       let request = null;
       let requested = false;
@@ -132,7 +131,13 @@
         const extraFlights = L.featureGroup();
         const links = document.createDocumentFragment();
         let hasGaps = false;
-        for (const {label, url, segments, gaps} of data.flights) {
+        for (const {label: flight, direction, url, segments, gaps} of data.flights) {
+          const outbound = direction === "outbound";
+          const inbound = direction === "return";
+          const label = outbound ? `Hinflug · ${flight}` : inbound ? `Rückflug · ${flight}` : flight;
+          // Draw the wider outbound track first so coincident routes stay visible.
+          const color = inbound ? "#ef7200" : "#006a80";
+          const weight = outbound ? 9 : inbound ? 4 : 5;
           const positionByCoordinate = new Map();
           let previousLongitude = referenceLongitude;
           const paths = segments.filter((segment) => segment.length).map((segment) => {
@@ -144,19 +149,22 @@
           for (const [from, to] of gaps) {
             const start = positionByCoordinate.get(from.join(",")) ?? projectPoint(from);
             const end = projectPoint(to, start[1]);
-            L.polyline([start, end], {color, weight: 4, dashArray: "12 8"})
+            L.polyline([start, end], {color, weight, dashArray: "12 8"})
               .bindPopup(makeLink(url, `${label} · Geschätzte Verbindung`)).addTo(extraFlights);
             hasGaps = true;
           }
           for (const points of paths) {
             const feature = points.length > 1
-              ? L.polyline(points, {color, weight: 5})
-              : L.circleMarker(points[0], {color, radius: 6, fillOpacity: 0.9});
+              ? L.polyline(points, {color, weight})
+              : L.circleMarker(points[0], {color, radius: outbound ? 9 : 5, fillOpacity: 0.9});
             feature.bindPopup(makeLink(url, `${label} · Zeitachse`)).addTo(extraFlights);
           }
           if (paths.length || gaps.length) {
             const row = document.createElement("li");
-            row.append(makeLink(url, label));
+            const link = makeLink(url, label);
+            link.className = "vacation-journey-flight-line";
+            link.style.setProperty("--flight-color", color);
+            row.append(link);
             links.append(row);
           }
         }

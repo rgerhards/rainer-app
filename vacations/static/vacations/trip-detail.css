@@ -144,7 +144,7 @@
   display: inline-block;
   width: 1.5rem;
   margin-inline-end: .4rem;
-  border-block-start: 4px solid light-dark(#006a80, #65ceda);
+  border-block-start: 4px solid var(--flight-color, currentColor);
   vertical-align: middle;
   content: "";
 }

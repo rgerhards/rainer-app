@@ -209,6 +209,56 @@ class VacationDetailTests(TestCase):
         self.assertEqual(flight["url"], f"{reverse('timeline:overview')}?tag={day.isoformat()}#flight-archive")
         self.assertEqual(flight["segments"], [coordinates[:2], coordinates[2:]])
         self.assertEqual(flight["gaps"], [[coordinates[1], coordinates[2]]])
+        self.assertEqual(flight["direction"], "")
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_labels_only_a_complete_unambiguous_round_trip(self):
+        from timeline.models import Flight
+
+        self.login(self.owner)
+        url = reverse("vacations:journey", args=[self.vacation.pk])
+        start = datetime(2026, 9, 10, 10, tzinfo=timezone.utc)
+
+        def flight(number, origin, destination, offset, day):
+            began = start + timedelta(minutes=offset)
+            ended = began + timedelta(minutes=45)
+            return Flight.objects.create(
+                owner=self.owner.user, vacation=self.vacation, day=day, origin=origin, destination=destination,
+                number=number, icao="000abc", callsign="TST123", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json",
+                samples=[[began.timestamp(), 50, 9, None, None], [ended.timestamp(), 48, 11, None, None]],
+                started_at=began, ended_at=ended,
+            )
+
+        # Enter the return first and assign the display days out of order.
+        returning = flight("XX456", "MUC", "FRA", 120, start.date())
+        outbound = flight("XX123", "FRA", "MUC", 0, (start + timedelta(days=1)).date())
+
+        def directions():
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            return [(row["label"], row["direction"]) for row in payload["flights"]], payload["limited"]
+
+        self.assertEqual(
+            directions(), ([("XX123 · FRA → MUC", "outbound"), ("XX456 · MUC → FRA", "return")], False),
+        )
+
+        for route in (("FRA", "MUC", "MUC", "STR"), ("", "MUC", "MUC", ""), ("FRA", "FRA", "FRA", "FRA")):
+            with self.subTest(route=route):
+                Flight.objects.filter(pk=outbound.pk).update(origin=route[0], destination=route[1])
+                Flight.objects.filter(pk=returning.pk).update(origin=route[2], destination=route[3])
+                self.assertEqual([direction for _, direction in directions()[0]], ["", ""])
+        Flight.objects.filter(pk=outbound.pk).update(origin="FRA", destination="MUC")
+        Flight.objects.filter(pk=returning.pk).update(origin="MUC", destination="FRA")
+        Flight.objects.filter(pk=outbound.pk).update(ended_at=returning.started_at + timedelta(minutes=1))
+        self.assertEqual([direction for _, direction in directions()[0]], ["", ""])
+        Flight.objects.filter(pk=outbound.pk).update(ended_at=outbound.ended_at)
+
+        flight("XX789", "FRA", "STR", 240, start.date())
+        self.assertEqual([direction for _, direction in directions()[0]], ["", "", ""])
+        with patch("vacations.places.JOURNEY_FLIGHT_POINT_LIMIT", 4):
+            self.assertEqual(directions(), ([("XX123 · FRA → MUC", ""), ("XX456 · MUC → FRA", "")], True))
 
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)
