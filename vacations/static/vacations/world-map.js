@@ -4,6 +4,7 @@
 
   const container = data.closest(".travel-world");
   const places = JSON.parse(data.textContent);
+  if (!places.length) return;
   const content = container.querySelector("[data-world-content]");
   const svg = content.querySelector("svg");
   const markers = svg.querySelector("[data-world-markers]");
@@ -22,6 +23,29 @@
   let centerY = worldHeight / 2;
   let drag = null;
 
+  // Cut the longitude circle in its largest empty gap, including Pacific trips.
+  function fitPlaces() {
+    const xs = places.map(place => place.lon + 180).sort((a, b) => a - b);
+    let gap = xs[0] + worldWidth - xs.at(-1);
+    let west = xs[0];
+    for (let i = 1; i < xs.length; i++) {
+      if (xs[i] - xs[i - 1] > gap) {
+        gap = xs[i] - xs[i - 1];
+        west = xs[i];
+      }
+    }
+    let south = 90, north = -90;
+    for (const {lat} of places) {
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+    const span = worldWidth - gap;
+    centerX = west + span / 2;
+    centerY = 90 - (south + north) / 2;
+    // Keep some geographical context even for a single destination.
+    scale(worldWidth / Math.max(28, span * 1.18, (north - south) * 2.5));
+  }
+
   function svgNode(name, attributes) {
     const node = document.createElementNS(svgNamespace, name);
     for (const [attribute, value] of Object.entries(attributes)) node.setAttribute(attribute, value);
@@ -30,9 +54,10 @@
 
   function clusters(bounds, unit) {
     const cells = new Map();
-    const cellSize = 46 * unit;
+    const cellSize = (dialog.open ? 46 : 6) * unit;
     for (const place of places) {
-      const x = place.lon + 180;
+      const raw = place.lon + 180;
+      const x = raw + worldWidth * Math.round((centerX - raw) / worldWidth);
       const y = 90 - place.lat;
       if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) continue;
       const key = Math.floor(x / cellSize) + ":" + Math.floor(y / cellSize);
@@ -72,7 +97,7 @@
   function draw() {
     const width = worldWidth / zoom;
     const height = worldHeight / zoom;
-    centerX = Math.max(width / 2, Math.min(worldWidth - width / 2, centerX));
+    centerX = ((centerX % worldWidth) + worldWidth) % worldWidth;
     centerY = Math.max(height / 2, Math.min(worldHeight - height / 2, centerY));
     const left = centerX - width / 2;
     const top = centerY - height / 2;
@@ -88,6 +113,11 @@
     for (const cluster of clusters(visible, unit)) {
       const x = cluster.x / cluster.count;
       const y = cluster.y / cluster.count;
+      if (!dialog.open) {
+        nodes.push(svgNode("circle", {cx: x, cy: y, r: 3.5 * unit,
+          class: "travel-marker-dot", "vector-effect": "non-scaling-stroke"}));
+        continue;
+      }
       const trips = [...cluster.trips.values()];
       const multiple = trips.length > 1;
       const trip = trips[0];
@@ -130,7 +160,9 @@
 
   controls.forEach(button => button.addEventListener("click", () => {
     const direction = button.dataset.worldZoom;
-    if (direction === "reset") {
+    if (direction === "fit") {
+      fitPlaces();
+    } else if (direction === "reset") {
       centerX = worldWidth / 2;
       centerY = worldHeight / 2;
       scale(1);
@@ -175,23 +207,31 @@
     scale(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
   }, {passive: false});
 
-  if (typeof dialog.showModal === "function") {
-    open.hidden = false;
-    open.addEventListener("click", () => {
-      dialog.querySelector("[data-world-large]").append(content);
-      dialog.showModal();
-      draw();
-    });
-    dialog.addEventListener("close", () => {
-      inline.append(content);
-      draw();
-      open.focus();
-    });
+  if (typeof dialog.showModal !== "function") return;
+  function preview() {
+    inline.append(content);
+    content.inert = true;
+    content.querySelector(".travel-world-tools").hidden = true;
+    fitPlaces();
   }
+  function enlarge() {
+    dialog.querySelector("[data-world-large]").append(content);
+    content.inert = false;
+    content.querySelector(".travel-world-tools").hidden = false;
+    dialog.showModal();
+    fitPlaces();
+  }
+  open.hidden = false;
+  open.addEventListener("click", enlarge);
+  inline.addEventListener("click", enlarge);
+  dialog.addEventListener("close", () => {
+    preview();
+    open.focus();
+  });
 
   content.hidden = false;
   const fallback = container.querySelector("[data-world-fallback]");
   if (fallback) fallback.hidden = true;
-  draw();
+  preview();
   if (typeof ResizeObserver === "function") new ResizeObserver(draw).observe(svg);
 })();

@@ -16,7 +16,6 @@
 </header>
 
 <div class="travel-overview-top">
-  {% include "vacations/world_map.html" %}
   <section class="card travel-latest" aria-labelledby="latest-trip-heading">
     <div class="travel-panel-heading">
       <h2 id="latest-trip-heading">Letzte Reise</h2>
@@ -34,6 +33,7 @@
       <p class="travel-empty">Es ist noch keine Reise mit Beginn gespeichert.</p>
     {% endif %}
   </section>
+  {% include "vacations/world_map.html" %}
 </div>
 
 {% if has_entries or sources %}
