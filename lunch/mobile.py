@@ -530,8 +530,8 @@ def _save_rest_phases(account_id, batch):
         if previous.poi_lat is None or previous.poi_lon is None:
             continue
         # The stored visit is authoritative even when a client replays a stale packet.
-        first = timezone.localdate(previous.started_at, zone)
-        last = timezone.localdate(previous.ended_at, zone)
+        first = previous.started_at.astimezone(zone).date()
+        last = previous.ended_at.astimezone(zone).date()
         # Bound work for malformed dates. Normal recording sessions are much shorter.
         if (last - first).days > 366:
             continue
