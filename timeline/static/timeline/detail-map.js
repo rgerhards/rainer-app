@@ -61,7 +61,8 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
-  const flightColors = {google: "#30439f", diary: "#a2324f"};
+  const aircraftColor = "#006a80";
+  const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
   const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
   for (const source of sources) {
     const color = flightColors[source.key];
@@ -79,6 +80,7 @@
     tracks: {color: "#12735b"},
     health: {color: "#7145a0", dashArray: "7 7"},
     diary: {color: "#b64c19"},
+    aircraft: {color: aircraftColor},
   };
   function drawDiaryLines(group, movement, style) {
     const matched = movement.filter((section) => section.geometry);

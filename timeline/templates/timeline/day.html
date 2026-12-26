@@ -50,7 +50,8 @@
             value="{{ flights_enabled|yesno:'off,on' }}" role="switch"
             aria-checked="{{ flights_enabled|yesno:'true,false' }}" aria-label="Flugmodus"
             aria-describedby="flight-help">Flugmodus · {{ flights_enabled|yesno:'An,Aus' }}</button>
-    <small id="flight-help">Flüge erkennen und Lücken gestrichelt verbinden. Die GPS-Aufzeichnung bleibt unverändert.</small>
+    <small id="flight-help">ADS-B-Spuren anzeigen und geschätzte Flugverbindungen gestrichelt darstellen.</small>
+    <a class="button secondary" href="{% url 'timeline:flight_import' %}?tag={{ day|date:'Y-m-d' }}">ADS-B-Flugspur importieren</a>
   </form>
   {% if has_measurements_page %}
     <div class="page-actions">
@@ -75,7 +76,8 @@
         {% endif %}
         {% if source.flightGaps %}
           {% if source.key == "google" %}<li class="timeline-source-flight-google">Geschätzte Flugverbindung (Google)</li>
-          {% elif source.key == "diary" %}<li class="timeline-source-flight-diary">Vermuteter Flug über Messlücke (GPS)</li>{% endif %}
+          {% elif source.key == "diary" %}<li class="timeline-source-flight-diary">Vermuteter Flug über Messlücke (GPS)</li>
+          {% elif source.key == "aircraft" %}<li class="timeline-source-flight-aircraft">Geschätzte Verbindung über ADS-B-Lücke</li>{% endif %}
         {% endif %}
       {% endfor %}
       {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
@@ -86,6 +88,9 @@
     </ul>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
+    {% for source in map_sources %}
+      {% if source.key == "aircraft" %}<p class="timeline-flight-attribution">{% include "timeline/flight_attribution.html" %}</p>{% endif %}
+    {% endfor %}
     {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
@@ -158,6 +163,7 @@
   {% endif %}
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
 </section>
+{% include "timeline/flight_archive.html" %}
 {% if rest_phases %}
   {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases has_light_doze_phases=has_light_doze_phases has_pause_phases=has_pause_phases only %}
 {% endif %}

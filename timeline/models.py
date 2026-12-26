@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 
 from .ev_models import ChargingSite, DrivePlan
+from .flight_models import Flight
 from .mode_models import MovementDay
 
 

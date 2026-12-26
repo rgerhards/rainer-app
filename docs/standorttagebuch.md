@@ -135,6 +135,22 @@ Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car
 
 Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als WLAN-Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
 
+## Flugspuren aus dem Archiv
+
+Auf der Tageskarte lassen sich Spuren aus dem [Tagesarchiv von adsb.lol](https://www.adsb.lol/docs/open-data/historical) importieren. Aus dem entpackten Tagesarchiv die einzelne Datei `traces/xx/trace_full_ICAO.json` auswählen. Sie kann intern noch mit gzip komprimiert sein. Beginn und Ende in UTC auf genau einen Flug eingrenzen und das Funkrufzeichen aus dem Archiv angeben. Der Anzeigetag bestimmt, auf welcher Tageskarte die Spur erscheint. Das gesamte gewählte Intervall bleibt an diesem Tag, auch über Mitternacht.
+
+Die Datenbank speichert die ausgewählten Flugzeugpositionen mit Zeit, verfügbarer barometrischer Höhe in Fuß, Geschwindigkeit über Grund in Knoten und Herkunft. Die übrigen Flüge der Maschine bleiben draußen. Der Kartenmodus lässt sich ausschalten. Die archivierte Spur bleibt dann als GPX abrufbar. Lücken von mehr als 60 Sekunden erscheinen gestrichelt und trennen GPX-Segmente. Der erste und letzte Empfang sagen allein nichts über die genaue Start- und Landezeit aus. Die Android-Aufzeichnung läuft unabhängig davon. Die Daten von adsb.lol stehen unter [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+### Abgleich ohne bekannte Flugnummer
+
+Bei vorhandenen Google-Wegpunkten kann die Verwaltung in einem lokalen Verzeichnis mit Einzelspuren nach Kandidaten suchen. Das folgende Beispiel nutzt synthetische Angaben.
+
+```sh
+python manage.py find_adsb_flights beispiel ./traces --start 2025-06-01T10:00:00Z --end 2025-06-01T13:00:00Z
+```
+
+Der Befehl liest nur lokale Daten. Er zählt übereinstimmende Wegpunktzeiten mit höchstens 90 Sekunden und drei Kilometern Abstand. Ein Vorschlag braucht mindestens drei Zeitpunkte über mindestens zehn Minuten und mindestens 50 Kilometer zwischen erstem und letztem Treffer. Die Ausgabe enthält Flugzeugadresse, Rufzeichen im Zeitfenster und Trefferzahl. Die Ergebnisse vor dem Import prüfen. Das Verfahren kann eng benachbarte Maschinen verwechseln und bei dünner Messabdeckung Flüge übersehen.
+
 ## Flüge ab 0.7.8
 
 Im Standorttagebuch erkennt die laufende periodische Aufzeichnung einen möglichen Flug anhand zweier zeitlich passender GPS-Punkte. Bei plausiblen 400 bis 1.250 km/h beginnt der nächste Versuch nach 20 Minuten. Das Ziel sind höchstens 200 m gemeldete Unsicherheit. Bei fehlendem Empfang sind zwei weitere Versuche im Abstand von jeweils zwei Minuten vorgesehen. Bleibt der Empfang aus, folgen weitere Versuche alle 20 Minuten. Eine erkannte Landung führt zum normalen Takt zurück.

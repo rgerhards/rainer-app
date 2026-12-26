@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import charging_status, ev, motorway, road_gap, vehicle_views, views, waypoints, wifi_views
+from . import charging_status, ev, flight_views, motorway, road_gap, vehicle_views, views, waypoints, wifi_views
 
 
 app_name = "timeline"
@@ -9,6 +9,9 @@ urlpatterns = [
     path("ladeplanung/autobahn/", motorway.motorway, name="motorway"),
     path("ladeplanung/status/", charging_status.status, name="charging-status"),
     path("", views.overview, name="overview"),
+    path("fluege/importieren/", flight_views.flight_import, name="flight_import"),
+    path("fluege/<int:pk>/gpx/", flight_views.flight_gpx, name="flight_gpx"),
+    path("fluege/<int:pk>/loeschen/", flight_views.flight_delete, name="flight_delete"),
     path("messungen/", views.measurements, name="measurements"),
     path("fahrzeuge/", vehicle_views.vehicle_list, name="vehicles"),
     path("fahrzeuge/neu/", vehicle_views.vehicle_form, name="vehicle_new"),
