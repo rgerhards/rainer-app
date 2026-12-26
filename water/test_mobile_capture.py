@@ -56,9 +56,9 @@ class WaterMobileCaptureTests(TestCase):
         return self.api.post(reverse("water:mobile_photo"), self.jpeg if jpeg is None else jpeg,
                              content_type="image/jpeg", secure=True, headers=headers)
 
-    def save(self, ticket, value, *, token=None):
+    def save(self, ticket, value, *, token=None, **extras):
         return self.api.post(
-            reverse("water:mobile_save_photo"), {"ticket": ticket, "value": value},
+            reverse("water:mobile_save_photo"), {"ticket": ticket, "value": value, **extras},
             content_type="application/json", secure=True, headers={"Authorization": f"Bearer {token or self.token}"},
         )
 
@@ -88,6 +88,43 @@ class WaterMobileCaptureTests(TestCase):
         self.assertIsNone(first.detected_value)
         self.assertEqual(first.reading.measured_at, first.measured_at)
         self.assertEqual(Reading.objects.count(), 1)
+        self.assertEqual(first.reading.extras, [])
+        self.assertEqual(first.reading.note, "")
+
+    @patch("water.ocr.read_meter", return_value=Decimal("31.010"))
+    def test_consumers_note_and_retries_preserve_confirmed_details(self, read_meter):
+        ticket = self.upload().json()["ticket"]
+        details = dict(pool=True, cistern=False, watering=True, note="  Büro & Garten\nPool  ")
+        saved = self.save(ticket, "31,011", **details)
+        self.assertEqual(saved.status_code, 200)
+        for retry in (details, {}, {"watering": True}):
+            self.assertEqual(self.save(ticket, "31.011", **retry).json(), saved.json())
+        for conflict in ({"pool": False}, {"cistern": True}, {"watering": False}, {"note": "Geändert"}):
+            with self.subTest(conflict=conflict):
+                result = self.save(ticket, "31.011", **conflict)
+                self.assertEqual(result.status_code, 409)
+                self.assertEqual(result.json(), {"error": "reading_conflict"})
+        reading = Reading.objects.get()
+        self.assertEqual(reading.extras, ["Pool", "Gießen"])
+        self.assertEqual(reading.note, "Büro & Garten\nPool")
+
+    @patch("water.ocr.read_meter", return_value=None)
+    def test_details_are_strict_and_invalid_confirmation_can_be_retried(self, read_meter):
+        ticket = self.upload().json()["ticket"]
+        for invalid in ({"pool": 1}, {"watering": "false"}, {"cistern": None},
+                        {"note": False}, {"note": "a\x00b"}, {"note": "x" * 2001}):
+            with self.subTest(invalid=invalid):
+                result = self.save(ticket, "31.010", **invalid)
+                self.assertEqual(result.status_code, 400)
+                self.assertEqual(result.json(), {"error": "invalid_extras"})
+        self.assertEqual(self.save(ticket, "31.010", owner_id=self.other.pk).status_code, 400)
+        self.assertFalse(Reading.objects.exists())
+        self.assertIsNone(WaterPhoto.objects.get().reading_id)
+        note = "💧" * 2000
+        self.assertEqual(self.save(ticket, "31.010", cistern=True, note=note).status_code, 200)
+        reading = Reading.objects.get()
+        self.assertEqual(reading.extras, ["Zisterne"])
+        self.assertEqual(reading.note, note)
 
     @patch("water.ocr.read_meter", return_value=Decimal("31.010"))
     def test_correction_respects_decimal_and_neighbor_bounds(self, read_meter):
