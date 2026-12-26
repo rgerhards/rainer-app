@@ -196,7 +196,7 @@ class TransactionForm(forms.ModelForm):
 
 
 class BulkValuationForm(forms.Form):
-    """Ein Stichtag, je offener Anlage ein optionales Wertfeld."""
+    """Ein Stichtag, je offener Anlage ein optionales Wertfeld, bei Stücknotierung mit Stückzahl."""
 
     date = forms.DateField(label="Stichtag", widget=DATE)
     source = forms.CharField(label="Quelle (optional)", max_length=160, required=False,
@@ -211,6 +211,12 @@ class BulkValuationForm(forms.Form):
                 label=asset.name, required=False, min_value=0, max_digits=14, decimal_places=2,
                 widget=forms.NumberInput(attrs=MONEY),
             )
+            if asset.last_quantity is not None or asset.entry_price is not None:
+                self.fields[f"quantity_{asset.pk}"] = forms.DecimalField(
+                    label="Stück", required=False, min_value=0, max_digits=18, decimal_places=6,
+                    initial=None if asset.last_quantity is None else format(asset.last_quantity.normalize(), "f"),
+                    widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any", "min": "0"}),
+                )
 
     def clean_date(self):
         day = self.cleaned_data["date"]
@@ -219,11 +225,15 @@ class BulkValuationForm(forms.Form):
         return day
 
     def rows(self):
-        return [(asset, self[f"asset_{asset.pk}"]) for asset in self.assets]
+        return [
+            (asset, self[f"asset_{asset.pk}"],
+             self[f"quantity_{asset.pk}"] if f"quantity_{asset.pk}" in self.fields else None)
+            for asset in self.assets
+        ]
 
     def entered(self):
-        return [(asset, self.cleaned_data[f"asset_{asset.pk}"]) for asset in self.assets
-                if self.cleaned_data.get(f"asset_{asset.pk}") is not None]
+        return [(asset, self.cleaned_data[f"asset_{asset.pk}"], self.cleaned_data.get(f"quantity_{asset.pk}"))
+                for asset in self.assets if self.cleaned_data.get(f"asset_{asset.pk}") is not None]
 
 
 class ImportForm(forms.Form):

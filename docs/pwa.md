@@ -38,7 +38,8 @@ Seiten angemeldeter Konten.
   Worker den Vorrat ebenfalls. Ohne Netz bleibt der Vorrat bis zu 14 Tage auf
   dem Gerät, auch wenn die Sitzung (8 Stunden) inzwischen abgelaufen ist; das
   ist der Zweck des Offline-Lesens. Für besonders schützenswerte Module
-  `offline=False` setzen.
+  `offline=False` setzen. Das gilt derzeit für Gesundheit und Geldanlagen. Bereits
+  gespeicherte Seiten eines solchen Moduls löscht der Worker beim nächsten Update.
 - **Statische Dateien** kommen sofort aus dem Vorrat und werden im Hintergrund
   aktualisiert.
 - **Updates**: Die Worker-Version ist ein Hash über Skript, Modulliste und den

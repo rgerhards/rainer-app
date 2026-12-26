@@ -63,6 +63,7 @@ th small, .finance-table th small { display: block; color: var(--muted); font-we
 .finance-bulk legend { padding-top: 8px; }
 .finance-bulk-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 12rem); gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--separator); }
 .finance-bulk-row label small { display: block; color: var(--muted); font-size: .82rem; font-weight: normal; }
+.finance-bulk-quantity { color: var(--muted); font-size: .9rem; font-weight: normal; }
 .finance-bulk-row .errorlist { grid-column: 1 / -1; }
 
 .finance-report { padding: 18px 20px; margin-bottom: 16px; }

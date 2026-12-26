@@ -1,3 +1,7 @@
+.timeline-day { padding: 18px 20px; }
+.timeline-day-navigation { margin-top: 0.75rem; }
+@media (max-width: 660px) { .timeline-day { padding: 16px 14px; } }
+
 .timeline-map {
   height: clamp(17rem, 55vh, 30rem);
   border: 1px solid var(--line);
