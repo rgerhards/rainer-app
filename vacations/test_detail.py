@@ -86,7 +86,7 @@ class VacationDetailTests(TestCase):
         response = self.client.get(self.detail_url)
         self.assertContains(response, "Testlokal")
         self.assertNotContains(response, "Fremdes Lokal")
-        self.assertContains(response, "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+        self.assertContains(response, "Diesem Urlaub sind keine Einkäufe zugeordnet.")
 
     @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
     def test_trip_and_home_list_restaurant_visits_separately_from_purchases(self):
@@ -143,7 +143,7 @@ class VacationDetailTests(TestCase):
         from purchases.models import Receipt
 
         self.login(self.owner)
-        self.assertContains(self.client.get(self.detail_url), "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+        self.assertContains(self.client.get(self.detail_url), "Diesem Urlaub sind keine Einkäufe zugeordnet.")
         receipt = Receipt.objects.create(
             owner=self.owner.user, vacation=self.vacation, purchase_date=date(2025, 6, 12),
             merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"", is_warranty=True,
