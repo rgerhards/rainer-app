@@ -1,23 +1,27 @@
 <section class="card travel-world" aria-labelledby="vacation-world-map-heading">
   <div class="travel-panel-heading">
     <h2 id="vacation-world-map-heading">Weltkarte</h2>
-    <button class="button" type="button" data-world-open hidden>Karte vergrößern</button>
+    <button class="button" type="button" data-world-open hidden aria-label="Karte vergrößern" aria-haspopup="dialog">Vergrößern</button>
   </div>
+  {% if world_map_places %}
   <div data-world-inline>
-    {% if world_map.trip_count %}
     <img class="travel-world-fallback" data-world-fallback src="{% url 'vacations:world_map_image' world_map.revision %}"
          width="960" height="500" alt="Kartenausschnitt mit den belegten Orten deiner Reisen">
-    {% endif %}
     <div class="travel-world-content" data-world-content hidden>
       <svg class="travel-world-svg" viewBox="0 0 360 180" xmlns="http://www.w3.org/2000/svg"
            tabindex="0" role="group" aria-label="Weltkarte aller Reisejahre. Mit Pfeiltasten verschieben und mit Plus oder Minus zoomen.">
+        <g id="travel-world-base">
         <path class="travel-world-grid" d="M30 0V180M60 0V180M90 0V180M120 0V180M150 0V180M180 0V180M210 0V180M240 0V180M270 0V180M300 0V180M330 0V180M0 30H360M0 60H360M0 90H360M0 120H360M0 150H360"/>
         <path class="travel-world-land" fill-rule="evenodd" d="{{ land_outline }}"/>
+        </g>
+        <use href="#travel-world-base" x="-360"/>
+        <use href="#travel-world-base" x="360"/>
         <g data-world-markers></g>
       </svg>
       <div class="travel-world-tools" role="group" aria-label="Kartenansicht">
         <button class="button" type="button" data-world-zoom="out" aria-label="Herauszoomen">−</button>
         <button class="button" type="button" data-world-zoom="in" aria-label="Hineinzoomen">+</button>
+        <button class="button" type="button" data-world-zoom="fit">Reiseziele</button>
         <button class="button" type="button" data-world-zoom="reset">Welt</button>
       </div>
       <section class="travel-world-selection" data-world-selection hidden aria-label="Reisen am Kartenpunkt">
@@ -26,9 +30,10 @@
       </section>
     </div>
   </div>
+  {% endif %}
   <div class="travel-world-caption">
     {% if world_map.trip_count %}
-      <strong>{{ world_map.manual_count|add:world_map.track_count }} von {{ world_map.trip_count }} Reisen mit Ortsbeleg</strong>
+      <strong>{{ world_map.manual_count|add:world_map.track_count }} von {{ world_map.trip_count }} Reisen mit Ort</strong>
     {% else %}
       <span>Es sind noch keine Reiseorte gespeichert.</span>
     {% endif %}

@@ -71,6 +71,8 @@ class VacationWorldMapTests(TestCase):
         )
         self.assertContains(page, 'id="travel-world-places"')
         self.assertContains(page, "Karte vergrößern")
+        self.assertContains(page, 'data-world-zoom="fit"')
+        self.assertContains(page, 'data-world-zoom="reset"')
         self.assertNotContains(page, "Privater Ort")
         self.assertIn("no-store", page.headers["Cache-Control"])
 
@@ -82,6 +84,7 @@ class VacationWorldMapTests(TestCase):
         self.login(self.owner)
         overview = self.client.get(self.overview)
         original = overview.context["world_map"]
+        self.assertNotContains(overview, "data-world-inline")
         self.assertEqual(original.manual_count, 0)
         data = {"action": "add-stop", "name": "Testort", "latitude": 51.4, "longitude": 7.1}
         self.assertEqual(self.client.post(self.detail, data).status_code, 302)
