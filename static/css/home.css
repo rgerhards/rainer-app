@@ -9,21 +9,27 @@
 .home-day { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.35rem; }
 .home-trip, .home-tasks, .home-metrics, .home-layout .module-grid { margin-top: .7rem; }
 .home-trip { overflow: hidden; gap: 0; color: var(--ink); }
-.home-trip img { width: 100%; height: 10rem; object-fit: cover; background: var(--mint); }
-.home-trip span { display: grid; gap: .2rem; padding: 1rem; color: var(--muted); font-size: .9rem; }
+.trip-placeholder { width: 100%; height: 10rem; object-fit: cover; }
+.trip-frame { position: relative; overflow: hidden; background: var(--inset); height: 15rem; }
+.trip-frame img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.trip-backdrop { object-fit: cover; filter: blur(16px) brightness(.78); transform: scale(1.18); }
+.trip-photo { object-fit: contain; }
+.home-trip span { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; padding: .7rem 1rem; color: var(--muted); font-size: .9rem; }
 .home-trip strong { color: var(--ink); font-size: 1.2rem; }
 .home-tasks, .home-log { padding: .3rem 1rem; }
 .home-tasks :is(p, summary, .day-link) { display: block; padding-block: .8rem; }
 .day-row { display: flex; gap: .75rem; align-items: center; min-height: 3.2rem; padding-block: .6rem; color: var(--ink); }
 .day-row + .day-row { border-top: 1px solid var(--separator); }
 .day-row strong { margin-inline-start: auto; font-size: .86rem; color: var(--green); text-align: right; }
-.day-row:hover span, .home-trip:hover strong, .home-stat:hover span { text-decoration: underline; }
+.day-row:hover span, .home-trip:hover strong { text-decoration: underline; }
 .home-timeline { background: var(--mint); color: var(--green-deep); border-radius: var(--radius); padding-inline: 1rem; font-weight: 650; }
 .home-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .85rem; }
-.home-stat { padding: 1rem; gap: .6rem; color: var(--ink); }
+.home-stat { padding: .6rem .9rem; gap: .3rem; color: var(--ink); }
 .home-stat strong { color: var(--green); font-size: 1.6rem; }
 .home-stat p { color: var(--muted); font-size: .9rem; }
-.home-stat span { font-weight: 600; color: var(--green); }
+.home-metrics h3 a { color: var(--green); text-underline-offset: .17em; }
+.home-metrics h3 a:hover { color: var(--green-hover); }
+.home-metrics h3 a { display: flex; align-items: center; gap: .45rem; padding-block: .62rem; margin-block: -.62rem; }
 .home-fold { padding: 0 1.1rem; }
 .home-fold summary { padding-block: .9rem; font-weight: 600; }
 .home-fold[open] { padding-bottom: 1rem; }
@@ -46,8 +52,10 @@
   .home-heading .button { font-size: .87rem; padding-inline: .65rem; }
   .home-layout .module-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.3rem), 1fr)); gap: .5rem; }
   .home-layout .module-card { flex-direction: column; font-size: .82rem; padding: .65rem .3rem; text-align: center; }
-  .home-layout:not(.home-compact) .home-trip { grid-template-columns: 30% 1fr; }
-  .home-layout:not(.home-compact) .home-trip img { height: 100%; }
+  .trip-frame { height: auto; }
+  .trip-frame .trip-photo { position: relative; display: block; height: auto; max-height: 18rem; }
+  .home-layout:not(.home-compact) .home-trip:has(.trip-placeholder) { grid-template-columns: 30% 1fr; }
+  .home-layout:not(.home-compact) .trip-placeholder { height: 100%; }
   .home-stat { gap: .35rem; }
 }
 .home-layout :is(.day-row, .home-trip, .home-stat) { text-decoration: none; }

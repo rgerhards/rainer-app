@@ -1,8 +1,9 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from django.utils import timezone
 from django.views.decorators.http import require_safe
 
 from .electricity import electricity_dashboard, electricity_price_history
@@ -34,17 +35,18 @@ def _gas_home_chart(data):
     values[end] = latest["value"]
 
     lowest, highest = min(values.values()), max(values.values())
-    # Keep a minimum vertical range so small changes do not dominate the chart.
-    lower, upper = max(0, lowest - 2), highest + 2
+    # Show the measured range, but never magnify noise below half a percentage point.
+    span = max(0.5, highest - lowest)
+    lower = max(0, (highest + lowest - span) / 2)
     path = []
     markers = []
     previous = None
     for day, value in sorted(values.items()):
         x = f"{3 + 194 * (day - start).days / 6:.2f}"
-        y = f"{44 - 40 * (value - lower) / (upper - lower):.2f}"
+        y = f"{44 - 40 * (value - lower) / span:.2f}"
         command = "L" if previous and day - previous == timedelta(days=1) else "M"
         path.append(f"{command}{x} {y}")
-        markers.append((x, y))
+        markers.append((x, y, day, value))
         previous = day
     return {
         "start": start, "end": end, "path": " ".join(path), "markers": markers,
@@ -64,6 +66,16 @@ def _price_home_chart(outlook):
     def x_at(time):
         return f"{200 * (time - start) / (end - start):.2f}"
 
+    # Position local clock hours on the elapsed-time axis, including DST changes.
+    ticks = []
+    day = timezone.localdate(start)
+    while day <= timezone.localdate(end):
+        for hour in (0, 6, 18):
+            instant = timezone.make_aware(datetime.combine(day, time(hour)))
+            if start < instant < end:
+                ticks.append((x_at(instant), hour))
+        day += timedelta(days=1)
+
     def y_at(value):
         fraction = (value - minimum) / (maximum - minimum) if maximum != minimum else Decimal("0.5")
         return f"{44 - 40 * fraction:.2f}"
@@ -80,6 +92,7 @@ def _price_home_chart(outlook):
     return {
         "start": start, "end": end, "path": " ".join(path), "has_gaps": outlook["has_gaps"],
         "current": points[0]["value"] if datetime.fromisoformat(points[0]["start"]) == start else None,
+        "ticks": ticks,
         "minimum": minimum, "maximum": maximum, "zero": y_at(0) if minimum < 0 < maximum else None,
     }
 

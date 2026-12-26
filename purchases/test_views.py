@@ -626,6 +626,12 @@ class PurchasesViewTests(TestCase):
             response = self.client.get(reverse("home"))
         self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
         self.assertContains(response, "Ausgaben für Einkäufe bei Netto")
+        overview_url = reverse("purchases:overview")
+        self.assertRegex(
+            response.content.decode(response.charset),
+            rf'<h3\b[^>]*>\s*<a\b[^>]*\bhref="{overview_url}\?monat=2026-12&amp;haendler=netto"',
+        )
+        self.assertNotContains(response, "Details ›")
         self.assertContains(response, "Pfand bezahlt 0,75 € · zurückerhalten 0,25 €")
         self.assertNotContains(response, "4,99 €")
         self.assertNotContains(response, "3,99 €")
