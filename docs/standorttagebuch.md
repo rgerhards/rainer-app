@@ -137,7 +137,7 @@ Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiter
 
 ## Flüge ab 0.7.8
 
-Im Standorttagebuch erkennt die laufende periodische Aufzeichnung einen möglichen Flug anhand zweier zeitlich passender GPS-Punkte. Bei plausiblen 400 bis 1.250 km/h beginnt der nächste Versuch nach 20 Minuten. Das Ziel sind höchstens 200 m gemeldete Unsicherheit. Bei fehlendem Empfang sind zwei weitere Versuche im Abstand von jeweils zwei Minuten vorgesehen. Eine erkannte Landung oder ausbleibende Bestätigung führt zum normalen Takt zurück.
+Im Standorttagebuch erkennt die laufende periodische Aufzeichnung einen möglichen Flug anhand zweier zeitlich passender GPS-Punkte. Bei plausiblen 400 bis 1.250 km/h beginnt der nächste Versuch nach 20 Minuten. Das Ziel sind höchstens 200 m gemeldete Unsicherheit. Bei fehlendem Empfang sind zwei weitere Versuche im Abstand von jeweils zwei Minuten vorgesehen. Bleibt der Empfang aus, folgen weitere Versuche alle 20 Minuten. Eine erkannte Landung führt zum normalen Takt zurück.
 
 Unter „Standort & Akku“ stoppt „Flugpause für Standortscans“ die Standortabfragen der App bis zum manuellen Ausschalten. Die Einstellung bleibt nach einem Neustart erhalten. Sie ist vom Android-Flugmodus unabhängig.
 

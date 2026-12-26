@@ -829,10 +829,6 @@ public final class Tracking extends Service {
         boolean resumed = updateIdle();
         boolean wake = !idle.pausesGps() && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
-        if (flight.flying()) {
-            flight.expire(elapsed);
-            if (!flight.flying()) lastFlightFix = null;
-        }
         long lastFix = settings(this).getLong("fix", 0L);
         boolean stale = lastFix == 0L || System.currentTimeMillis() - lastFix >= WAKE_MIN_AGE;
         boolean paused = resting();

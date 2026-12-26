@@ -49,15 +49,9 @@ final class FlightSampling {
 
     void missed(long now) {
         if (!flying) return;
-        if (++failures > RETRIES || now - lastAccepted > MAX_EVIDENCE_MS) {
-            reset();
-        } else {
-            retryAt = now + RETRY_MS;
-        }
-    }
-
-    void expire(long now) {
-        if (flying && now - lastAccepted > MAX_EVIDENCE_MS) reset();
+        // Loss of satellite reception is not landing evidence.
+        retryAt = now + (++failures <= RETRIES && now - lastAccepted <= MAX_EVIDENCE_MS
+                ? RETRY_MS : INTERVAL_MS);
     }
 
     void reset() {

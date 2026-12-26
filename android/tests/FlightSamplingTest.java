@@ -7,7 +7,7 @@ public final class FlightSamplingTest {
     public static void main(String[] args) {
         detectsTwoTimelyPlausibleFixes();
         anchorsAttemptsToTheLastAcceptedFix();
-        fallsBackAfterBoundedRetriesOrProlongedLoss();
+        keepsSparseScheduleAfterBoundedRetries();
         returnsToGroundWhenLandingIsObserved();
     }
 
@@ -53,17 +53,17 @@ public final class FlightSamplingTest {
         assert flight.nextDue() == accepted + 20 * MINUTE;
     }
 
-    private static void fallsBackAfterBoundedRetriesOrProlongedLoss() {
+    private static void keepsSparseScheduleAfterBoundedRetries() {
         FlightSampling flight = detected();
         flight.missed(23 * MINUTE);
         assert flight.nextDue() == 25 * MINUTE;
         flight.missed(25 * MINUTE);
         assert flight.nextDue() == 27 * MINUTE;
         flight.missed(27 * MINUTE);
-        assert !flight.flying();
-
-        flight = detected();
-        flight.expire(34 * MINUTE);
+        assert flight.flying() && flight.nextDue() == 47 * MINUTE;
+        flight.missed(47 * MINUTE);
+        assert flight.flying() && flight.nextDue() == 67 * MINUTE;
+        assert flight.accept(67 * MINUTE, 100, 500_000, 5);
         assert !flight.flying();
     }
 
