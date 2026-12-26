@@ -15,6 +15,10 @@ from .models import Notification, Task
 
 class TaskViewsTests(TestCase):
     def setUp(self):
+        # Keep session creation and requests on the same clock, including after
+        # tests temporarily advance the time to check task status transitions.
+        noon = timezone.make_aware(datetime.combine(timezone.localdate(), time(12)))
+        self.enterContext(patch("django.utils.timezone.now", return_value=noon))
         self.owner = get_user_model().objects.create_user("person")
         self.other = get_user_model().objects.create_user("andere")
         account = Account.objects.create(user=self.owner)
