@@ -134,3 +134,9 @@ Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car
 ## WLAN-Aufenthalt nach Mitternacht ab 0.7.6
 
 Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als WLAN-Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
+
+## Wiederaufnahme ab 0.7.7
+
+Bei einem Prozessneustart oder App-Update bleibt ein offener WLAN-Aufenthalt mit eindeutigem Bereich zunächst lokal vorgemerkt. Erst die nächste reguläre Standortbestimmung darf ihn bestätigen. Dafür müssen das verbundene WLAN, der gespeicherte Ort und der geografische Bereich weiterhin übereinstimmen. Dann bleiben Beginn, Aufenthalts-ID und ursprüngliche App-Version erhalten. Während der Prüfung ist die WLAN-Pause noch nicht aktiv. Es wird kein zusätzlicher Wecktermin gesetzt.
+
+Die App hält die SSID zum Entwurf getrennt im verschlüsselten lokalen Speicher. Bei älteren Entwürfen fehlt diese Angabe. Dann muss sich über die gespeicherten Bereiche genau eine passende SSID ermitteln lassen. Ein geänderter Bereich oder ein abweichender Ort führt zu einem getrennten Aufenthalt. Bewusstes Beenden schließt die Aufzeichnung weiterhin ab. Bereits abgeschlossene Unterbrechungen werden nicht rückwirkend zusammengeführt.

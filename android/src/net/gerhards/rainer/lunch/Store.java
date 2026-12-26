@@ -542,13 +542,23 @@ final class Store {
         }
     }
 
+    String restNetwork() {
+        synchronized (LOCK) { return state.optString("restNetwork",null); }
+    }
+
     void saveRest(JSONObject draft, boolean complete) throws Exception {
+        saveRest(draft,complete,null);
+    }
+
+    void saveRest(JSONObject draft, boolean complete,String network) throws Exception {
         synchronized (LOCK) {
             // A retry after a process interruption is safe: the server deduplicates by ID.
             if (complete) DiaryQueue.get(context).addRest(key(),draft);
             JSONObject next=copy(state);
             String sensor=draft.getString("sensor");
             String field=("doze".equals(sensor) || sensor.endsWith("_doze"))?"dozeDraft":"restDraft";
+            // Local encrypted metadata only, never included in the wire payload.
+            if (field.equals("restDraft")) next.put("restNetwork",complete?null:network);
             if (complete) next.remove(field);
             else next.put(field,draft);
             commit(next);
@@ -643,15 +653,20 @@ final class Store {
         JSONObject row=restDraft();
         long now=System.currentTimeMillis();
         String receipt=overnightReceipt(row,now);
-        if (receipt==null || !WifiStay.stillAt(context,row.optString("poi_id"))) return;
+        if (receipt==null || !RestMonitor.confirmed(row.getString("id")) || !WifiStay.stillAt(context,row.optString("poi_id"))) return;
         String id=row.getString("id");
         row.put("end",now).put("reason","ongoing")
             .put("battery_end",JSONObject.NULL).put("plugged_end",JSONObject.NULL);
         try {
             JSONArray ids=trackingRequest(quick,"ruhephasen",
                 new JSONObject().put("rests",new JSONArray().put(row)),token).getJSONArray("rest_ids");
-            if (ids.length()==1 && id.equals(ids.optString(0)))
-                Diary.prefs(context).edit().putString("overnight_receipt",receipt).apply();
+            if (ids.length()==1 && id.equals(ids.optString(0))) {
+                android.content.SharedPreferences prefs=Diary.prefs(context);
+                android.content.SharedPreferences.Editor edit=prefs.edit().putString("overnight_receipt",receipt);
+                if (RestMonitor.confirmed(id) && id.equals(prefs.getString("wifi_confirmed_id","")))
+                    edit.putLong("wifi_confirmed_time",Math.max(now,prefs.getLong("wifi_confirmed_time",0)));
+                edit.apply();
+            }
         } catch (ApiError error) {
             // Older servers only understand completed stays. Keep normal uploads working.
             if (error.code!=400) throw error;
