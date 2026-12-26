@@ -28,7 +28,7 @@ public final class Photo {
     private static final String AUTHORITY_SUFFIX = ".capture";
     private static final int MAX_SIDE = 2048;
     private static final int MAX_JPEG = 600_000;
-    private static final int MAX_WATER_JPEG = 2_000_000;
+    private static final int MAX_WATER_JPEG = 8 * 1024 * 1024;
 
     private Photo() {}
 
@@ -75,7 +75,23 @@ public final class Photo {
         if (capture == null || !capture.isFile() || capture.length() == 0) {
             throw new IOException("Kein Kamerafoto verfügbar.");
         }
+        // Preserve the camera JPEG (including orientation) whenever it fits.
+        if (capture.length() <= MAX_WATER_JPEG) return java.nio.file.Files.readAllBytes(capture.toPath());
         return fromSource(() -> new FileInputStream(capture), MAX_WATER_JPEG);
+    }
+
+    static Bitmap waterPreview(byte[] jpeg) throws IOException {
+        BitmapFactory.Options options=new BitmapFactory.Options();
+        options.inJustDecodeBounds=true;
+        BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
+        options.inSampleSize=1;
+        while (Math.max(options.outWidth,options.outHeight)/options.inSampleSize>2048) options.inSampleSize*=2;
+        options.inJustDecodeBounds=false;
+        Bitmap bitmap=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,options);
+        if (bitmap==null) throw new IOException("Ungültiges Foto.");
+        try (InputStream input=new java.io.ByteArrayInputStream(jpeg)) {
+            return orient(bitmap,new ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION,1));
+        } catch (IOException ignored) { return bitmap; }
     }
 
     static String fromDocument(Context context, Uri uri) throws IOException {
@@ -222,7 +238,7 @@ public final class Photo {
                 .appendPath(name).build();
     }
 
-    private static File captureFile(Context context, String name) {
+    static File captureFile(Context context, String name) {
         if (name == null || !name.matches("[a-f0-9-]{36}\\.jpg")) return null;
         return new File(context.getCacheDir(), name);
     }

@@ -771,7 +771,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if (code==702) {
+            if (grants.length>0 && grants[0]==0) takePhoto();
+            else tell("Bitte erlaube den Kamerazugriff oder wähle ein vorhandenes Foto.");
+        }
+    }
+
     private void takePhoto() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA)!=0) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},702);
+            return;
+        }
         captureName = Photo.captureName();
         try {
             startActivityForResult(Photo.cameraIntent(this, captureName), TAKE_PHOTO);

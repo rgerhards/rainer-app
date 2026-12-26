@@ -72,3 +72,20 @@ class Reading(models.Model):
             models.UniqueConstraint(fields=["owner", "measured_at"], name="water_reading_owner_measured_at"),
             models.CheckConstraint(condition=Q(value__gte=0), name="water_reading_not_negative"),
         ]
+
+
+class WaterPhoto(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="water_photos")
+    meter = models.ForeignKey(WaterMeter, null=True, blank=True, on_delete=models.SET_NULL, related_name="captures")
+    measured_at = models.DateTimeField()
+    image = models.BinaryField()
+    detected_value = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    reading = models.OneToOneField(Reading, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="water_photo")
+    capture_id = models.UUIDField()
+
+    class Meta:
+        ordering = ["-measured_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "capture_id"], name="water_photo_owner_capture"),
+        ]

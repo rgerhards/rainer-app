@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, F, Q
 from django.http import Http404, HttpResponse
@@ -10,10 +11,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
-from .forms import PeriodForm, ReadingForm, format_value
-from .models import Reading, WaterMeter
+from .forms import PeriodForm, PhotoReadingForm, ReadingForm, format_value
+from .models import Reading, WaterMeter, WaterPhoto
 from .stats import daily_use, default_period
 
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
@@ -36,6 +38,71 @@ def photo(request, pk):
         raise Http404
     return HttpResponse(bytes(record.photo), content_type="image/jpeg",
                         headers={"Cache-Control": "private, no-store"})
+
+
+@login_required
+@never_cache
+@require_safe
+def photo_archive(request):
+    photos = WaterPhoto.objects.filter(owner=request.user).defer("image").select_related(
+        "meter", "reading",
+    ).defer("meter__photo").order_by("-measured_at", "-pk")
+    page = Paginator(photos, 20).get_page(request.GET.get("seite"))
+    return render(request, "water/photo_archive.html", {"page": page})
+
+
+@login_required
+@never_cache
+@require_safe
+def reading_photo_image(request, pk):
+    photo = get_object_or_404(WaterPhoto.objects.only("image"), owner=request.user, pk=pk)
+    return HttpResponse(bytes(photo.image), content_type="image/jpeg",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def reading_photo(request, pk):
+    photo = get_object_or_404(
+        WaterPhoto.objects.defer("image", "meter__photo").select_related("meter", "reading"),
+        owner=request.user, pk=pk,
+    )
+    form = PhotoReadingForm(
+        request.POST if request.method == "POST" else None,
+        initial={"value": photo.detected_value},
+    )
+    if request.method == "POST" and photo.reading_id:
+        return redirect("water:edit", pk=photo.reading_id)
+    if form.is_valid():
+        from .mobile import store_photo_reading
+
+        try:
+            store_photo_reading(photo, form.cleaned_data["value"])
+        except ValidationError as error:
+            errors = {
+                "invalid_value": "Bitte den Zählerstand prüfen.",
+                "invalid_ticket": "Der Wasserzähler für diesen Aufnahmezeitpunkt ist nicht verfügbar.",
+                "value_conflict": "Der Wert passt nicht zu den benachbarten Ablesungen. Bitte prüfe ihn erneut.",
+                "reading_conflict": "Für diesen Zeitpunkt gibt es bereits eine Ablesung. Öffne sie im Wasserverbrauch.",
+            }
+            form.add_error("value", errors.get(error.code, "Die Ablesung konnte nicht gespeichert werden."))
+        else:
+            messages.success(request, "Ablesung gespeichert.")
+            return redirect("water:reading_photo", pk=photo.pk)
+    return render(request, "water/reading_photo.html", {"photo": photo, "form": form})
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def delete_reading_photo(request, pk):
+    photo = get_object_or_404(WaterPhoto.objects.defer("image"), owner=request.user, pk=pk)
+    if request.method == "POST":
+        photo.delete()
+        messages.success(request, "Foto gelöscht.")
+        return redirect("water:photo_archive")
+    return render(request, "water/delete_reading_photo.html", {"photo": photo})
 
 
 def _chart_data(days, use, readings, start, end):
@@ -134,7 +201,9 @@ def _form_page(request, reading, title, success):
         form.save()
         messages.success(request, success)
         return redirect("water:overview")
-    return render(request, "water/form.html", {"form": form, "title": title, "reading": reading})
+    photo = (WaterPhoto.objects.filter(owner=request.user, reading=reading).only("pk").first()
+             if reading.pk else None)
+    return render(request, "water/form.html", {"form": form, "title": title, "reading": reading, "photo": photo})
 
 
 @login_required

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Ablesefotos · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'water/water.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'water:overview' %}">Wasserverbrauch</a>
+<header class="page-heading"><h1>Ablesefotos</h1></header>
+{% if page.object_list %}
+<ul class="water-photo-list card" role="list">
+  {% for photo in page %}
+  <li>
+    <a href="{% url 'water:reading_photo' photo.pk %}" class="water-photo-row">
+      <span>
+        <strong>{{ photo.measured_at|date:"d.m.Y, H:i:s" }} Uhr</strong>
+        <span class="water-photo-meta">{% if photo.meter_id %}Zähler {{ photo.meter.number }}{% else %}Kein Zähler zugeordnet{% endif %}</span>
+      </span>
+      <span class="water-photo-meta">
+        {% if photo.reading_id %}Gespeichert · {{ photo.reading.value|floatformat:"3g" }} m³
+        {% elif photo.detected_value is not None %}Zu prüfen · {{ photo.detected_value|floatformat:"3g" }} m³
+        {% else %}Zählerstand offen{% endif %}
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if page.has_other_pages %}
+<nav class="water-pages" aria-label="Seiten der Ablesefotos">
+  {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number|unlocalize }}">Neuere Fotos</a>{% endif %}
+  <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number|unlocalize }}">Ältere Fotos</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="card empty">Hier findest du die mit der Android-App hochgeladenen Ablesefotos.</p>
+{% endif %}
+{% endblock %}

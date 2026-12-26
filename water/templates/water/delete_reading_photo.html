@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Ablesefoto löschen · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'water/water.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'water:reading_photo' photo.pk %}">Ablesefoto</a>
+<header class="page-heading"><h1>Ablesefoto löschen</h1></header>
+<form method="post" class="card water-form">
+  {% csrf_token %}
+  <p>Foto vom {{ photo.measured_at|date:"d.m.Y, H:i:s" }} Uhr endgültig löschen?</p>
+  {% if photo.reading_id %}<p>Die zugehörige Ablesung bleibt erhalten.</p>{% endif %}
+  <div class="page-actions">
+    <button class="button primary" type="submit">Foto löschen</button>
+    <a class="button secondary" href="{% url 'water:reading_photo' photo.pk %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

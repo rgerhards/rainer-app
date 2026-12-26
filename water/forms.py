@@ -60,6 +60,13 @@ class ReadingForm(forms.ModelForm):
         return data
 
 
+class PhotoReadingForm(forms.Form):
+    value = forms.DecimalField(
+        label="Zählerstand in m³", min_value=0, max_digits=10, decimal_places=3,
+        localize=True, widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"}),
+    )
+
+
 def format_value(value):
     return f"{value.normalize():f}".replace(".", ",")
 
