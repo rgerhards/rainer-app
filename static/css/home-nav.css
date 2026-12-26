@@ -125,7 +125,7 @@
     display: grid;
     place-content: center;
     justify-items: center;
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
     min-height: 44px;
     gap: 3px;
