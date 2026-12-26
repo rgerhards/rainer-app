@@ -29,7 +29,8 @@ public final class WaterActivity extends Activity {
     private static final int TAKE_PHOTO = 1;
     private static final String FRAMING = "Den ganzen Zähler aus etwa 50 cm gerade fotografieren. Die Anzeige sollte gut lesbar sein. Auch Fotos ohne erkannten Stand werden im Web gespeichert.";
     private boolean external;
-    private EditText input;
+    private EditText input, note;
+    private CheckBox pool, cistern, watering;
 
     private AppStyle ui;
     private TextView status;
@@ -58,7 +59,7 @@ public final class WaterActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putString("capture", captureName);
-        if (input!=null) session.draft=input.getText().toString();
+        rememberReview();
         super.onSaveInstanceState(saved);
     }
 
@@ -85,7 +86,17 @@ public final class WaterActivity extends Activity {
         }
     }
 
+    private void rememberReview() {
+        if (input == null) return;
+        session.draft = input.getText().toString();
+        session.pool = pool.isChecked();
+        session.cistern = cistern.isChecked();
+        session.watering = watering.isChecked();
+        session.note = note.getText().toString();
+    }
+
     private void takePhoto() {
+        rememberReview();
         if (checkSelfPermission(android.Manifest.permission.CAMERA)!=0) {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA},701);
             return;
@@ -122,7 +133,8 @@ public final class WaterActivity extends Activity {
     }
 
     private void render() {
-        input=null;
+        input = note = null;
+        pool = cistern = watering = null;
         details.removeAllViews();
         if (!session.client.available() && session.phase != Phase.SAVED) {
             status.setText("Für die Fotoablesung muss das Gerät auf der Startseite gekoppelt sein.");
@@ -186,11 +198,37 @@ public final class WaterActivity extends Activity {
                 input.setText(session.draft);
                 input.setSelectAllOnFocus(true);
                 ui.add(details,input,0);
+                ui.add(details, ui.text("Zusatzverbraucher", 16, AppStyle.INK, true), 16);
+                ui.add(details, ui.text("Am Tag der Ablesung oder am Vortag", 14, AppStyle.MUTED, false), 2);
+                pool = extra("Pool", session.pool);
+                cistern = extra("Zisterne", session.cistern);
+                watering = extra("Gießen", session.watering);
+                note = new EditText(this);
+                note.setId(View.generateViewId());
+                TextView noteLabel = ui.text("Bemerkung (optional)", 16, AppStyle.INK, true);
+                noteLabel.setLabelFor(note.getId());
+                ui.add(details, noteLabel, 10);
+                note.setTextColor(AppStyle.INK);
+                note.setTextSize(16);
+                note.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                        | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+                note.setMinHeight(ui.dp(48));
+                note.setMaxLines(5);
+                note.setText(session.note);
+                ui.add(details, note, 0);
                 ui.add(details,ui.button("Zählerstand speichern",true,v->{
                     String raw=input.getText().toString().trim().replace(',','.');
                     if (!raw.matches("[0-9]{1,7}([.][0-9]{1,3})?")) {
                         input.setError("Bitte einen Stand mit bis zu drei Nachkommastellen eingeben.");
                         input.requestFocus();
+                        return;
+                    }
+                    rememberReview();
+                    session.note = session.note.trim();
+                    if (session.note.codePointCount(0, session.note.length()) > 2000) {
+                        note.setError("Die Bemerkung darf höchstens 2.000 Zeichen enthalten.");
+                        note.requestFocus();
                         return;
                     }
                     session.draft=raw.replace('.',',');
@@ -215,6 +253,17 @@ public final class WaterActivity extends Activity {
                 ui.add(details, ui.button("Fertig", true, v -> finish()), 12);
                 break;
         }
+    }
+
+    private CheckBox extra(String label, boolean checked) {
+        CheckBox option = new CheckBox(this);
+        option.setText(label);
+        option.setTextColor(AppStyle.INK);
+        option.setTextSize(16);
+        option.setMinHeight(ui.dp(48));
+        option.setChecked(checked);
+        ui.add(details, option, 0);
+        return option;
     }
 
     private void enlarge() {
@@ -270,6 +319,8 @@ public final class WaterActivity extends Activity {
         private BigDecimal value;
         private String ticket, captureId;
         private String draft="";
+        private boolean pool, cistern, watering;
+        private String note = "";
 
         Session(Context context) {
             this.context = context;
@@ -370,7 +421,7 @@ public final class WaterActivity extends Activity {
             show(Phase.SAVING, "");
             worker.execute(() -> {
                 try {
-                    BigDecimal saved = readValue(client.confirm(confirmation,number));
+                    BigDecimal saved = readValue(client.confirm(confirmation, number, pool, cistern, watering, note));
                     deliver(() -> {
                         clearPhoto();
                         value = saved;

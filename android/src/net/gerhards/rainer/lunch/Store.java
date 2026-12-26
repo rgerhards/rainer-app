@@ -323,8 +323,11 @@ final class Store {
             return send("water-photo", new JSONObject().put("capture",capture), jpeg);
         }
 
-        JSONObject confirm(String ticket, String value) throws Exception {
-            return send("water-confirm", new JSONObject().put("ticket", ticket).put("value", value), null);
+        JSONObject confirm(String ticket, String value, boolean pool, boolean cistern,
+                           boolean watering, String note) throws Exception {
+            return send("water-confirm", new JSONObject().put("ticket", ticket).put("value", value)
+                    .put("pool", pool).put("cistern", cistern).put("watering", watering)
+                    .put("note", note), null);
         }
 
         private JSONObject send(String endpoint, JSONObject body, byte[] jpeg) throws Exception {
