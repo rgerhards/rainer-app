@@ -1,8 +1,9 @@
 .home-week {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   min-width: 0;
-  padding: clamp(8px, 1.4vw, 16px);
+  padding: clamp(8px, 1.2vw, 14px);
   scroll-margin-block-start: 5rem;
 }
 
@@ -60,7 +61,7 @@
 
 .home-week__days {
   display: grid;
-  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
   margin: 0;
   padding: 4px;
@@ -108,7 +109,7 @@ a.home-week__day:hover {
 .home-week__bar {
   display: block;
   width: 18px;
-  height: 40px;
+  height: 34px;
   margin-top: 4px;
 }
 

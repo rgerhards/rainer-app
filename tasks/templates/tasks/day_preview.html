@@ -6,4 +6,4 @@
 {% empty %}
   <p>Keine Aufgaben für diesen Tag.</p>
 {% endfor %}
-<a class="day-link" href="{{ details_url }}">{% if has_more %}Weitere Aufgaben{% else %}Aufgaben öffnen{% endif %} <span aria-hidden="true">→</span></a>
+{% if details_url %}<a class="day-link" href="{{ details_url }}">Weitere Aufgaben <span aria-hidden="true">→</span></a>{% endif %}

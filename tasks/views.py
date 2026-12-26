@@ -94,7 +94,11 @@ def _day_tasks(owner, day, now):
             *(When(rule, then=Value(key)) for key, rule in rules.items()),
             default=Value("today"),
         ),
-        preview_time=Case(When(revisit=day, then="revisit_time"), default="due_time"),
+        preview_time=Case(
+            When(revisit=day, due=day, due_time__isnull=False, then="due_time"),
+            When(revisit=day, then="revisit_time"),
+            default="due_time",
+        ),
     ).order_by(
         F("completed_at").asc(nulls_first=True), F("due").asc(nulls_last=True),
         F("preview_time").asc(nulls_last=True), "pk",
@@ -114,8 +118,10 @@ def _preview_row(task, day, today):
     clock = task.revisit_time if revisit else task.due_time if deadline else None
     if task.section == "overdue" and day <= today:
         status = "Überfällig"
+    elif revisit:
+        status = "Wiedervorlage"
     else:
-        status = "Wiedervorlage" if revisit else "Fällig"
+        status = "Fällig" if deadline else "Offen"
     return {
         "title": task.title,
         "url": f"{reverse('tasks:edit', args=[task.pk])}?liste={task.section}",
@@ -133,13 +139,9 @@ def day_preview(request):
     day = selected_date(request, today)
     tasks = list(_day_tasks(request.user, day, now)[:4])
     rows = [_preview_row(task, day, today) for task in tasks[:3]]
-    section = "today"
-    if day > today:
-        section = "upcoming"
-    elif day < today:
-        section = tasks[0].section if tasks else "completed"
+    details_url = _list_url(tasks[3].section) if len(tasks) > 3 else None
     response = render(request, "tasks/day_preview.html", {
-        "rows": rows, "has_more": len(tasks) > 3, "details_url": _list_url(section),
+        "rows": rows, "details_url": details_url,
     })
     response.headers["X-Rainer-Task-Preview"] = "1"
     return response

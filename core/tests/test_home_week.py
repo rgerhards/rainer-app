@@ -67,6 +67,8 @@ class HomeWeekDistanceTests(TestCase):
         hike = Hike.objects.create(owner=user, standard_track=walked, name="Waldweg")
         another = Hike.objects.create(owner=user, standard_track=rejected, name="Rundweg")
         HikeVisit.objects.create(hike=hike, track=walked, confirmed=True)
+        partial = track(user, "partial", 0.9, 2, 1800)
+        HikeVisit.objects.create(hike=hike, track=partial, confirmed=True)
         HikeVisit.objects.create(hike=another, track=walked, confirmed=True)
         HikeVisit.objects.create(hike=hike, track=rejected, confirmed=False)
         HikeVisit.objects.create(hike=hike, track=private_track, confirmed=True)

@@ -92,7 +92,7 @@
       {% endif %}
       {% block content %}{% endblock %}
     </main>
-    {% if request.user.is_authenticated and not request.account.emergency %}
+    {% if request.user.is_authenticated and not request.account.emergency and not compact %}
       <nav class="mobile-navigation" aria-label="Schnellnavigation" hidden>
         {% for link in mobile_navigation %}
           <a href="{% url link.url_name %}"{% if link.current %} aria-current="{% if request.resolver_match.view_name == link.url_name %}page{% else %}true{% endif %}"{% endif %}>

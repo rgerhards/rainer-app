@@ -42,3 +42,13 @@
   .home-layout:not(.home-compact) .home-trip img { height: 100%; }
   .home-stat { gap: .35rem; }
 }
+.home-layout :is(.day-row, .home-trip, .home-stat) { text-decoration: none; }
+.home-week__distance h3 { flex-basis: 100%; }
+.home-week__controls, .home-week__date-picker, .home-week__distance dl { min-width: 0; }
+.home-day:not(:has(.home-agenda > *)) .home-agenda { display: none; }
+.home-day:not(:has(.home-agenda > *, .home-trip)) { display: none; }
+.home-compact .home-tasks .day-row:first-child { font-weight: 650; }
+@media (max-width: 420px) {
+  .home-week__day { font-size: min(1rem, 6vw); }
+  .home-week__weekday { font-size: min(.8125rem, 4.8vw); }
+}

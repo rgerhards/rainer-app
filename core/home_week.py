@@ -47,7 +47,7 @@ def _hike_distances(owner, first, last, totals):
     tracks = Track.objects.filter(owner=owner, started_at__lt=end_time).filter(
         Q(started_at__gte=first_time) | Q(ended_at__gt=first_time),
         Exists(visits.filter(track_id=OuterRef("pk"))),
-    ).order_by("started_at", "-distance_m", "pk").values_list("started_at", "ended_at", "distance_m")
+    ).order_by("-distance_m", "started_at", "pk").values_list("started_at", "ended_at", "distance_m")
     without_distance = set(visits.filter(timeline_day__range=(first, last)).values_list("timeline_day", flat=True))
     intervals, without_end = [], []
     for started, ended, distance in tracks:

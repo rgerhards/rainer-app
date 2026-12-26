@@ -42,7 +42,7 @@ class NavigationTests(TestCase):
 
     def test_emergency_account_has_no_personal_navigation(self):
         self.sign_in(self.emergency)
-        response = self.client.get(reverse("accounts:security"))
+        response = self.client.get(reverse("accounts:security"), secure=True)
         self.assertContains(response, 'aria-label="Hauptnavigation"')
         self.assertNotContains(response, 'aria-label="Schnellnavigation"')
         for module in enabled_modules():

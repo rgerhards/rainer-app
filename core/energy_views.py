@@ -79,6 +79,7 @@ def _price_home_chart(outlook):
 
     return {
         "start": start, "end": end, "path": " ".join(path), "has_gaps": outlook["has_gaps"],
+        "current": points[0]["value"] if datetime.fromisoformat(points[0]["start"]) == start else None,
         "minimum": minimum, "maximum": maximum, "zero": y_at(0) if minimum < 0 < maximum else None,
     }
 

@@ -91,9 +91,10 @@
       <p class="home-week__note">
         {% if not week.past_days %}Diese Woche liegt in der Zukunft.{% endif %}
         {% if week.recorded_days %}Die Balkenhöhe zeigt die Gesamtstrecke. Die ausgefüllte Fläche zeigt den Anteil zu Fuß.{% endif %}
-        {% if week.timeline %}Das Standorttagebuch liefert Schätzwerte. Die Gesamtstrecke enthält auch Fahrten und Abschnitte mit unklarer Fortbewegungsart.{% endif %}
+        {% if week.timeline %}Das Standorttagebuch liefert Schätzwerte mit möglichen Erfassungslücken. Die Gesamtstrecke enthält auch Fahrten und Abschnitte mit unklarer Fortbewegungsart.{% endif %}
         {% if week.timeline and week.tracks %}Bei zeitlichen Überschneidungen hat die bestätigte Wanderstrecke Vorrang. Überlappende Tagebuchabschnitte entfallen.{% endif %}
         {% if week.tracks and not week.timeline %}Die Summe beruht auf bestätigten Wanderungen mit Track.{% endif %}
+        {% if week.tracks %}Eine Wanderung zählt an ihrem Startdatum. Bei überlappenden Wandertracks mit Zeitangaben hat der längere Vorrang.{% endif %}
         {% if week.hike_missing %}Für einzelne bestätigte Begehungen fehlt eine separat auswertbare Strecke.{% endif %}
       </p>
     </details>

@@ -2,6 +2,7 @@ from datetime import date
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -47,7 +48,9 @@ def _day_context(request, selected, today, keys):
     if "vacations" in keys:
         from vacations.models import Vacation
         trips = Vacation.objects.filter(source__owner=request.user).exclude(status=Vacation.Status.DUPLICATE)
-        trip = trips.filter(start_date__lte=selected, end_date__gte=selected).order_by("-start_date").first()
+        trip = trips.filter(
+            Q(start_date=selected) | Q(start_date__lte=selected, end_date__gte=selected)
+        ).order_by("-start_date", "-pk").first()
         title = "Reise an diesem Tag"
         if not trip and selected == today:
             trip = trips.filter(pk=request.session.get("home_trip")).first()
@@ -85,7 +88,7 @@ def dashboard(request):
                and option["key"] in selected_options and option["key"].split(".")[0] in active]
     actions.sort(key=lambda action: action["key"] != "tasks.new")
     return render(request, "dashboard.html", {
-        "compact": compact, "active": active, "selected": selected,
+        "compact": compact, "active": active, "selected": selected, "installed": keys,
         "week": None if compact else home_week(request, today, selected, keys),
         **_day_context(request, selected, today, active),
         "pinned_modules": [module for module in modules if module.key in pinned_keys],

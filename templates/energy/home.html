@@ -33,7 +33,7 @@
       <small>€/MWh</small>
     </p>
     <figure class="home-energy-chart">
-      <figcaption class="home-energy-note">Day-ahead · Nächste 24 Stunden</figcaption>
+      <figcaption class="home-energy-note">Day-ahead · Nächste 24 Stunden{% if data.price_chart.current != None %} · Jetzt {{ data.price_chart.current|floatformat:2 }} €/MWh{% endif %}</figcaption>
       <svg viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-labelledby="home-power-chart-label">
         <title id="home-power-chart-label">Verlauf der veröffentlichten Preise in den nächsten 24 Stunden. {% if data.price_chart.zero %}Die gestrichelte Linie markiert 0 €/MWh. {% endif %}{% if data.price_chart.has_gaps %}Fehlende Preise erscheinen als Lücken.{% endif %}</title>
         {% if data.price_chart.zero %}<path class="home-energy-gridline" d="M0 {{ data.price_chart.zero }} H200" />{% endif %}

@@ -124,7 +124,7 @@
         {% for option in options %}
           <label class="checkbox"><input type="checkbox" name="options" value="{{ option.key }}"{% if option.key in selected_options %} checked{% endif %}> {{ option.title }}</label>
         {% endfor %}
-        {% if "energy" in pinned_keys or "energy" in active or compact %}
+        {% if "energy" in installed %}
           <label class="checkbox"><input type="checkbox" name="energy"{% if "home.hide_energy" not in selected_options %} checked{% endif %}> Gasspeicher und Börsenstrom</label>
         {% endif %}
       </fieldset>
