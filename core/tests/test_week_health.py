@@ -47,7 +47,7 @@ class WeekHealthTests(TestCase):
             encrypted_payload=ArchivePoint(key, self.day, payload).encrypt(self.cipher),
         )
 
-    def route(self, measurement, points):
+    def route(self, measurement, points, *, padding=0):
         from health.models import ExerciseRoute
 
         trackpoints = []
@@ -58,9 +58,10 @@ class WeekHealthTests(TestCase):
                 f"<LatitudeDegrees>{latitude}</LatitudeDegrees><LongitudeDegrees>9</LongitudeDegrees>"
                 "</Position></Trackpoint>"
             )
-        tcx = ("<TrainingCenterDatabase><Activities><Activity><Lap><Track>"
+        comment = f"<!--{' ' * padding}-->" if padding else ""
+        tcx = (f"<TrainingCenterDatabase>{comment}<Activities><Activity><Lap><Track>"
                + "".join(trackpoints) + "</Track></Lap></Activity></Activities></TrainingCenterDatabase>")
-        ExerciseRoute.objects.create(
+        return ExerciseRoute.objects.create(
             measurement=measurement, encrypted_identifier=b"", revision="test", file_revision="test",
             encrypted_tcx=self.cipher.encrypt(tcx.encode()), pending=False,
         )
@@ -128,6 +129,38 @@ class WeekHealthTests(TestCase):
         self.stream.connection.save(update_fields=["archive_authorized"])
         self.assertEqual(health_intervals(self.user, self.day, self.day), ([], False))
 
+    def test_six_large_route_files_are_normalized_across_the_week(self):
+        first = self.day
+        encrypted_bytes = 0
+        for offset in range(6):
+            self.start = WeekHealthTests.start + timedelta(days=offset)
+            self.day = self.start.date()
+            record = self.measurement(str(offset), displayName="Wandern", hasGps=True)
+            route = self.route(record, [(0, 49), (60, 49.0007)], padding=9 * 1024 * 1024 // 4)
+            encrypted_bytes += len(route.encrypted_tcx)
+        self.assertGreater(encrypted_bytes, 16 * 1024 * 1024)
+
+        intervals, limited = health_intervals(self.user, first, first + timedelta(days=6))
+        self.assertFalse(limited)
+        self.assertEqual(len(intervals), 6)
+        self.assertEqual({(interval.mode, interval.source) for interval in intervals}, {("hike", "health_gps")})
+        self.assertEqual(
+            {datetime.fromtimestamp(interval.start / 1000, tz=timezone.utc).date() for interval in intervals},
+            {first + timedelta(days=offset) for offset in range(6)},
+        )
+
+    def test_individual_and_total_route_limits_still_apply(self):
+        for offset in range(2):
+            self.start = WeekHealthTests.start + timedelta(days=offset)
+            self.day = self.start.date()
+            record = self.measurement(str(offset), displayName="Wandern", hasGps=True)
+            route = self.route(record, [(0, 49), (60, 49.0007)])
+        with patch("core.week_health.MAX_ROUTE_FILE_BYTES", 1):
+            self.assertEqual(health_intervals(self.user, WeekHealthTests.day, self.day), ([], True))
+        with patch("core.week_health.MAX_ROUTE_BYTES", len(route.encrypted_tcx)):
+            intervals, limited = health_intervals(self.user, WeekHealthTests.day, self.day)
+            self.assertTrue(limited)
+            self.assertEqual(len(intervals), 1)
 
     def test_six_days_private_preview_and_no_health_in_home_shell(self):
         from datetime import date

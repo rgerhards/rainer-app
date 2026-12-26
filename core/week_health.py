@@ -20,7 +20,10 @@ DAY = timedelta(days=1)
 MAX_DAYS = 7
 MAX_RECORDS = 192
 MAX_ROUTE_FILES = 16
-MAX_ROUTE_BYTES = 16 * 1024 * 1024
+# A single TCX can approach 16 MiB after Fernet encoding. Keep individual
+# reads bounded while allowing a full week of multi-megabyte recordings.
+MAX_ROUTE_FILE_BYTES = 16 * 1024 * 1024 + 1024
+MAX_ROUTE_BYTES = 7 * 6 * 1024 * 1024
 MAX_SUMMARY_BYTES = 64 * 1024
 MAX_ROUTE_POINTS = 50_000
 MATCH_POINTS = 48
@@ -255,11 +258,12 @@ def health_intervals(owner, first, last):
             continue
         activity_id = f"health:{pk}"
         route_size = sizes[pk]
-        if route_size and route_count < MAX_ROUTE_FILES and route_size <= remaining_bytes:
+        read_limit = min(remaining_bytes, MAX_ROUTE_FILE_BYTES)
+        if route_size and route_count < MAX_ROUTE_FILES and route_size <= read_limit:
             route_count += 1
             route = ExerciseRoute.objects.filter(measurement__in=measurements.filter(pk=pk)).annotate(
                 route_size=Length("encrypted_tcx"),
-            ).filter(route_size__lte=remaining_bytes).values_list("encrypted_tcx", flat=True).first()
+            ).filter(route_size__lte=read_limit).values_list("encrypted_tcx", flat=True).first()
             if route:
                 remaining_bytes -= len(route)
                 try:
