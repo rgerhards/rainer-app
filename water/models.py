@@ -83,6 +83,7 @@ class WaterPhoto(models.Model):
     reading = models.OneToOneField(Reading, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name="water_photo")
     capture_id = models.UUIDField()
+    pinned = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         ordering = ["-measured_at", "-pk"]

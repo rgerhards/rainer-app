@@ -88,3 +88,27 @@ Vor der Umstellung einen frischen Dump ziehen und die Zeilenzahl mit
 
 Bei explizitem `APP_MODULES` die Liste um `water` ergänzen und die Migration
 `water.0001_initial` anwenden.
+
+## Fotos und Zusatzverbrauch ab 0.7.10
+
+Vor dem Speichern lassen sich Pool, Zisterne und Gießen gemeinsam markieren und
+eine Bemerkung mit bis zu 2000 Zeichen eintragen. Markierungen erklären die
+Abweichung, lassen Verbrauch und Belegschutz jedoch unverändert.
+
+Der bestehende Dienst `refresh_energy --watch` prüft am ersten Durchlauf jedes
+Ortsdatums und bei Neustart die Fotos. Vorschau ohne Löschung über
+`python manage.py cleanup_water_photos`, manuell anwenden mit `--apply`.
+Die Regeln gelten je Konto und nutzen das lokale Aufnahmedatum.
+
+- Offene Aufnahmen 30 Tage, bestätigte 90 Tage.
+- Letztes bestätigtes Foto je Monat und Zähler sowie auffällige Tage fünf Jahre.
+  Ab sieben Vergleichstagen gilt mindestens das Dreifache des Medians der
+  vorherigen 30 Kalendertage und mindestens 500 Liter darüber als auffällig.
+- Bestätigte Fotos am Ein- oder Ausbautag und geschützte Beweisfotos bleiben.
+  Unter Ablesefotos lässt sich der Schutz setzen oder aufheben.
+- Bis zu 100 weitere Originale dienen höchstens zwei Jahre als lokaler
+  Trainingscache. Die Auswahl bevorzugt verschiedene Tage, Korrekturen und
+  fehlgeschlagene Erkennungen. Unbestätigte Vorschläge sind keine Zielwerte.
+  Kein Export, keine Bildkopien und kein automatisches Anlernen.
+- Ablesungen und Zählerstammdaten bleiben erhalten. Frühere Sicherungen
+  folgen ihrem eigenen Aufbewahrungszyklus.
