@@ -872,8 +872,13 @@ public final class Tracking extends Service {
         if (nextWindow != 0L) transition = Math.min(transition, nextWindow);
         long delay = Math.max(0L, transition - now);
         long elapsed = SystemClock.elapsedRealtime();
-        long sampleDelay = listener == null && !resting()
-                ? Math.max(0L, nextSample() - elapsed) : Long.MAX_VALUE;
+        long sampleDelay = Long.MAX_VALUE;
+        if (listener == null && !resting()) {
+            sampleDelay = Math.max(0L, nextSample() - elapsed);
+        } else if (listener != null && flight.flying()) {
+            // Handler time stops during suspend, including when a flight attempt gets no provider callback.
+            sampleDelay = Math.max(0L, sampleExpiry - elapsed);
+        }
         boolean boundary = delay <= sampleDelay;
         delay = Math.min(delay, sampleDelay);
         handler.removeCallbacks(tick);

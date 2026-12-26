@@ -208,8 +208,7 @@ final class WifiStay {
     private static void message(String text) {
         Toast.makeText(app,text,Toast.LENGTH_LONG).show();
     }
-}
-
     static void cancelVerification() {
         if (closeVerification != null) closeVerification.run();
     }
+}
