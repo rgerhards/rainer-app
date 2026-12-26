@@ -1,15 +1,16 @@
 <section class="card home-energy-card home-gas-card" aria-labelledby="home-gas-title">
   <h3 id="home-gas-title" class="home-energy-title">
-    {% include "icon.html" with name="gas" only %} Gasspeicher Deutschland
+    <a href="{% url 'energy:overview' %}#gas-storage-title">{% include "icon.html" with name="gas" only %} Gasspeicher Deutschland</a>
   </h3>
   {% if data.gas_chart %}
     <p class="home-energy-value">{{ data.gas.latest.value|floatformat:2 }}&nbsp;<small>%</small></p>
     <figure class="home-energy-chart">
-      <figcaption class="home-energy-note">7 Tage bis zum Messstand</figcaption>
       <svg viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-labelledby="home-gas-chart-label">
         <title id="home-gas-chart-label">Die Füllstände im gezeigten Zeitraum liegen zwischen {{ data.gas_chart.minimum|floatformat:2 }} und {{ data.gas_chart.maximum|floatformat:2 }} Prozent.</title>
         <path class="home-energy-series" d="{{ data.gas_chart.path }}" />
-        {% for x, y in data.gas_chart.markers %}<circle class="home-energy-point" cx="{{ x }}" cy="{{ y }}" r="2" />{% endfor %}
+        {% for x, y, day, value in data.gas_chart.markers %}
+          <circle class="home-energy-point" cx="{{ x }}" cy="{{ y }}" r="1.8"><title>{{ day|date:"d.m." }} · {{ value|floatformat:2 }} %</title></circle>
+        {% endfor %}
       </svg>
       <div class="home-energy-axis">
         <time datetime="{{ data.gas_chart.start|date:'Y-m-d' }}">{{ data.gas_chart.start|date:'d.m.' }}</time>
@@ -20,22 +21,24 @@
   {% else %}
     <p class="home-energy-note">Der Füllstand ist derzeit nicht verfügbar.</p>
   {% endif %}
-  <a class="home-energy-link" href="{% url 'energy:overview' %}">Zum Gasspeicherverlauf <span aria-hidden="true">→</span></a>
 </section>
 
 <section class="card home-energy-card home-power-card" aria-labelledby="home-power-title">
   <h3 id="home-power-title" class="home-energy-title">
-    {% include "icon.html" with name="energy" only %} Börsenstrompreis DE–LU
+    <a href="{% url 'energy:price_history' %}">{% include "icon.html" with name="energy" only %} Börsenstrompreis DE–LU</a>
   </h3>
   {% if data.price_chart %}
-    <p class="home-energy-value">
-      {{ data.price_chart.minimum|floatformat:2 }}{% if data.price_chart.minimum != data.price_chart.maximum %} – {{ data.price_chart.maximum|floatformat:2 }}{% endif %}
-      <small>€/MWh</small>
+    <p class="home-energy-value home-price-row">
+      <span>{{ data.price_chart.minimum|floatformat:2 }}{% if data.price_chart.minimum != data.price_chart.maximum %} – {{ data.price_chart.maximum|floatformat:2 }}{% endif %}&nbsp;<small>€/MWh</small></span>
+      {% if data.price_chart.current != None %}<small>Jetzt {{ data.price_chart.current|floatformat:2 }}&nbsp;€/MWh</small>{% endif %}
     </p>
     <figure class="home-energy-chart">
-      <figcaption class="home-energy-note">Day-ahead · Nächste 24 Stunden{% if data.price_chart.current != None %} · Jetzt {{ data.price_chart.current|floatformat:2 }} €/MWh{% endif %}</figcaption>
+      <figcaption class="visually-hidden">Day-ahead · Nächste 24 Stunden</figcaption>
       <svg viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-labelledby="home-power-chart-label">
         <title id="home-power-chart-label">Verlauf der veröffentlichten Preise in den nächsten 24 Stunden. {% if data.price_chart.zero %}Die gestrichelte Linie markiert 0 €/MWh. {% endif %}{% if data.price_chart.has_gaps %}Fehlende Preise erscheinen als Lücken.{% endif %}</title>
+        {% for x, hour in data.price_chart.ticks %}
+          <path class="home-energy-tick{% if hour == 0 %} midnight{% endif %}" d="M{{ x }} 0 V48" />
+        {% endfor %}
         {% if data.price_chart.zero %}<path class="home-energy-gridline" d="M0 {{ data.price_chart.zero }} H200" />{% endif %}
         <path class="home-energy-series" d="{{ data.price_chart.path }}" />
       </svg>
@@ -50,5 +53,4 @@
   {% else %}
     <p class="home-energy-note">Für den Datenabruf ist ein ENTSO-E-Zugang erforderlich.</p>
   {% endif %}
-  <a class="home-energy-link" href="{% url 'energy:price_history' %}">Zum Börsenpreisverlauf <span aria-hidden="true">→</span></a>
 </section>

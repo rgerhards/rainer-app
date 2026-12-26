@@ -143,18 +143,32 @@ class ElectricitySnapshotTests(TestCase):
             self.assertTemplateUsed(overview, "energy/overview.html")
             self.assertContains(overview, f'href="{overview_url}" aria-current="true"')
             self.assertContains(overview, f'href="{price_url}"')
+            self.assertContains(overview, 'id="gas-storage-title"')
             self.assertContains(overview, 'id="electricity-price-chart" data-window-start=')
             self.assertTemplateUsed(self.client.get(price_url, secure=True), "electricity/price_history.html")
             home = self.client.get(reverse("home"), secure=True)
             self.assertTemplateUsed(home, "dashboard.html")
             self.assertTemplateUsed(home, "energy/home.html")
             self.assertIn("energy", home.context["pinned_keys"])
-            self.assertContains(home, f'href="{overview_url}"')
-            self.assertContains(home, f'href="{price_url}"')
+            html = home.content.decode(home.charset)
+            self.assertRegex(
+                html,
+                r'(?s)<h3\b[^>]*\bid="home-gas-title"[^>]*>\s*(?:<svg\b.*?</svg>\s*)?'
+                rf'<a\b[^>]*\bhref="{overview_url}#gas-storage-title"',
+            )
+            self.assertRegex(
+                html,
+                r'(?s)<h3\b[^>]*\bid="home-power-title"[^>]*>\s*(?:<svg\b.*?</svg>\s*)?'
+                rf'<a\b[^>]*\bhref="{price_url}"',
+            )
+            self.assertNotContains(home, "Zum Gasspeicherverlauf")
+            self.assertNotContains(home, "Zum Börsenpreisverlauf")
             self.assertContains(home, 'aria-labelledby="home-gas-chart-label"')
             self.assertContains(home, 'aria-labelledby="home-power-chart-label"')
             self.assertContains(home, "60,25")
             self.assertContains(home, "-2,25 – 42,50")
+            self.assertContains(home, "Jetzt 42,50")
+            self.assertNotContains(home, "7 Tage bis zum Messstand")
             self.assertContains(home, "Preise nur für einen Teil des Zeitraums verfügbar.")
         electricity.assert_not_called()
         gas.assert_not_called()
@@ -180,6 +194,7 @@ class ElectricitySnapshotTests(TestCase):
         chart = _price_home_chart(outlook)
         self.assertEqual(chart["path"], "M0.00 44.00 H1.39 M191.67 4.00 H200.00")
         self.assertIsNotNone(chart["zero"])
+        self.assertEqual(chart["ticks"], [("40.97", 6), ("140.97", 18), ("190.97", 0)])
 
     def test_dashboard_does_not_fetch_on_missing_snapshot_or_database_error(self):
         with patch("core.electricity._fetch_dataset") as fetch:

@@ -62,7 +62,15 @@
       <section>
         <h2>{{ trip_title }}</h2>
         <a class="card home-trip" href="{% url 'vacations:detail' trip.pk %}">
-          <img alt="" src="{% if cover %}{% url 'vacations:photo' trip.pk cover %}{% else %}{% static 'landscape.svg' %}{% endif %}">
+          {% if cover %}
+            {% url 'vacations:photo' trip.pk cover as photo_url %}
+            <div class="trip-frame">
+              <img alt="" class="trip-backdrop" src="{{ photo_url }}">
+              <img alt="" class="trip-photo" src="{{ photo_url }}">
+            </div>
+          {% else %}
+            <img class="trip-placeholder" alt="" src="{% static 'landscape.svg' %}">
+          {% endif %}
           <span><strong>{{ trip.destination|default:"Reise öffnen" }}</strong>
           {% if trip.start_date %}{{ trip.start_date|date:"j. F Y" }}{% if trip.end_date %} – {{ trip.end_date|date:"j. F Y" }}{% endif %}{% else %}{{ trip.period }}{% endif %}</span>
         </a>
@@ -78,11 +86,10 @@
         </div>
         <div class="home-metrics">
           {% for card in cards %}
-            <a class="card home-stat" href="{{ card.url }}">
-              <h3>{{ card.title }}</h3><strong>{{ card.value }}</strong>
+            <section class="card home-stat">
+              <h3><a href="{{ card.url }}">{{ card.title }}</a></h3><strong>{{ card.value }}</strong>
               {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
-              <span>Details ›</span>
-            </a>
+            </section>
           {% endfor %}
           {% for section in sections %}
             {% if section.template == "energy/home.html" %}{% include section.template with data=section.data only %}{% endif %}
