@@ -6,6 +6,7 @@ from . import agent, mobile, views
 app_name = "tasks"
 urlpatterns = [
     path("", views.index, name="index"),
+    path("tagesvorschau/", views.day_preview, name="day_preview"),
     path("aufgabe/<int:pk>/", views.edit, name="edit"),
     path("aufgabe/<int:pk>/aktion/", views.task_action, name="task_action"),
     path("posteingang/", views.inbox, name="inbox"),

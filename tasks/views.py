@@ -9,8 +9,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from core.dashboard import selected_date
 
 from . import services
 from .forms import WebTaskForm
@@ -75,6 +77,72 @@ def _tasks_for_section(owner, section, now):
 def _section_for_request(request):
     section = request.GET.get("liste")
     return section if section in LISTS else "today"
+
+
+def _day_tasks(owner, day, now):
+    rules = _section_rules(now)
+    if day == now.date():
+        on_day = Q(completed_at__isnull=True) & (rules["today"] | rules["overdue"])
+    elif day < now.date():
+        on_day = Q(due=day) | Q(completed_at__date=day)
+    else:
+        on_day = Q(completed_at__isnull=True) & (Q(due=day) | Q(revisit=day))
+
+    return Task.objects.filter(on_day, owner=owner).annotate(
+        section=Case(
+            When(completed_at__isnull=False, then=Value("completed")),
+            *(When(rule, then=Value(key)) for key, rule in rules.items()),
+            default=Value("today"),
+        ),
+        preview_time=Case(When(revisit=day, then="revisit_time"), default="due_time"),
+    ).order_by(
+        F("completed_at").asc(nulls_first=True), F("due").asc(nulls_last=True),
+        F("preview_time").asc(nulls_last=True), "pk",
+    )
+
+
+def _preview_row(task, day, today):
+    if task.completed_at:
+        completed = timezone.localtime(task.completed_at)
+        return {
+            "title": task.title, "url": _list_url("completed"), "status": "Erledigt",
+            "clock": completed.time() if completed.date() == day else None,
+        }
+
+    deadline = task.due == day
+    revisit = task.revisit == day and (not deadline or task.due_time is None)
+    clock = task.revisit_time if revisit else task.due_time if deadline else None
+    if task.section == "overdue" and day <= today:
+        status = "Überfällig"
+    else:
+        status = "Wiedervorlage" if revisit else "Fällig"
+    return {
+        "title": task.title,
+        "url": f"{reverse('tasks:edit', args=[task.pk])}?liste={task.section}",
+        "status": status, "clock": clock,
+    }
+
+
+@never_cache
+@login_required
+@require_safe
+@sensitive_variables("tasks", "rows")
+def day_preview(request):
+    now = timezone.localtime()
+    today = now.date()
+    day = selected_date(request, today)
+    tasks = list(_day_tasks(request.user, day, now)[:4])
+    rows = [_preview_row(task, day, today) for task in tasks[:3]]
+    section = "today"
+    if day > today:
+        section = "upcoming"
+    elif day < today:
+        section = tasks[0].section if tasks else "completed"
+    response = render(request, "tasks/day_preview.html", {
+        "rows": rows, "has_more": len(tasks) > 3, "details_url": _list_url(section),
+    })
+    response.headers["X-Rainer-Task-Preview"] = "1"
+    return response
 
 
 @login_required

@@ -1,0 +1,178 @@
+.home-week {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: clamp(8px, 1.4vw, 16px);
+  scroll-margin-block-start: 5rem;
+}
+
+.home-week__header,
+.home-week__controls,
+.home-week__navigation,
+.home-week__jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-week__header {
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.home-week__period,
+.home-week__note {
+  font-size: .875rem;
+}
+
+.home-week__arrow.button {
+  padding-inline: 8px;
+  font-size: 1.4rem;
+}
+
+.home-week__controls summary,
+.home-week__source summary {
+  width: fit-content;
+  min-width: 44px;
+  color: var(--green-deep);
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.home-week__date-picker {
+  padding-inline: 8px;
+}
+
+.home-week__date-picker[open] {
+  flex-basis: 100%;
+}
+
+.home-week__jump input {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.home-week__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  gap: 2px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+}
+
+.home-week__day {
+  display: grid;
+  justify-items: center;
+  min-height: 44px;
+  padding: 3px 1px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  line-height: 1.12;
+  text-decoration: none;
+}
+
+a.home-week__day:hover {
+  background: var(--hover-tint);
+}
+
+.home-week__day[aria-current] {
+  border-color: var(--green);
+  background: var(--mint);
+  color: var(--green-deep);
+}
+
+.home-week__weekday {
+  font-size: .8125rem;
+}
+
+.home-week__number {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-week__day--today .home-week__number {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.home-week__bar {
+  display: block;
+  width: 18px;
+  height: 40px;
+  margin-top: 4px;
+}
+
+.home-week__bar-total {
+  fill: var(--surface);
+  stroke: var(--green);
+  stroke-width: 1.5px;
+}
+
+.home-week__bar-foot {
+  fill: var(--green);
+}
+
+.home-week__bar-empty {
+  stroke: var(--muted);
+  stroke-linecap: round;
+  stroke-width: 1.5px;
+}
+
+.home-week__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 6px 12px;
+}
+
+.home-week__distance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  background: var(--inset);
+}
+
+.home-week__distance h3 {
+  font-size: .875rem;
+}
+
+.home-week__distance dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.home-week__distance dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  font-size: .8125rem;
+}
+
+.home-week__distance dt {
+  color: var(--muted);
+}
+
+.home-week__distance dd {
+  margin: 0;
+  color: var(--green-deep);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-week__source p {
+  padding-block-end: 4px;
+}

@@ -18,6 +18,8 @@ from core.electricity import (
     parse_market_document,
     refresh_electricity,
 )
+from core.energy_views import _price_home_chart
+from core.gas_storage import SNAPSHOT as GAS_SNAPSHOT
 from core.models import EnergySnapshot
 
 
@@ -129,20 +131,31 @@ class ElectricitySnapshotTests(TestCase):
         now = timezone.now()
         EnergySnapshot.objects.create(source="entsoe:price", data=[
             ("", now - timedelta(minutes=5), now + timedelta(minutes=10), Decimal("42.50")),
+            ("", now + timedelta(minutes=15), now + timedelta(minutes=30), Decimal("-2.25")),
         ])
+        gas_day = timezone.localdate(now) - timedelta(days=1)
+        EnergySnapshot.objects.create(source=GAS_SNAPSHOT, data={
+            "latest": {"date": gas_day, "value": 60.25},
+            "series": [{"date": gas_day, "value": 60.25}],
+        })
         with patch("core.electricity._fetch_dataset") as electricity, patch("core.gas_storage.urlopen") as gas:
             overview = self.client.get(overview_url, secure=True)
             self.assertTemplateUsed(overview, "energy/overview.html")
             self.assertContains(overview, f'href="{overview_url}" aria-current="true"')
             self.assertContains(overview, f'href="{price_url}"')
+            self.assertContains(overview, 'id="electricity-price-chart" data-window-start=')
             self.assertTemplateUsed(self.client.get(price_url, secure=True), "electricity/price_history.html")
             home = self.client.get(reverse("home"), secure=True)
             self.assertTemplateUsed(home, "dashboard.html")
+            self.assertTemplateUsed(home, "energy/home.html")
             self.assertIn("energy", home.context["pinned_keys"])
             self.assertContains(home, f'href="{overview_url}"')
             self.assertContains(home, f'href="{price_url}"')
-            self.assertContains(home, 'id="electricity-price-chart" data-window-start=')
-            self.assertContains(home, "Für die Lücken im 24-Stunden-Zeitraum sind keine Preise verfügbar.")
+            self.assertContains(home, 'aria-labelledby="home-gas-chart-label"')
+            self.assertContains(home, 'aria-labelledby="home-power-chart-label"')
+            self.assertContains(home, "60,25")
+            self.assertContains(home, "-2,25 – 42,50")
+            self.assertContains(home, "Preise nur für einen Teil des Zeitraums verfügbar.")
         electricity.assert_not_called()
         gas.assert_not_called()
 
@@ -164,6 +177,9 @@ class ElectricitySnapshotTests(TestCase):
             {"start": last_start.isoformat(), "end": day_end.isoformat(), "value": 55.50},
         ])
         self.assertTrue(outlook["has_gaps"])
+        chart = _price_home_chart(outlook)
+        self.assertEqual(chart["path"], "M0.00 44.00 H1.39 M191.67 4.00 H200.00")
+        self.assertIsNotNone(chart["zero"])
 
     def test_dashboard_does_not_fetch_on_missing_snapshot_or_database_error(self):
         with patch("core.electricity._fetch_dataset") as fetch:

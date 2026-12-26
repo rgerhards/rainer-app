@@ -1,0 +1,9 @@
+{% for row in rows %}
+  <a class="day-row" href="{{ row.url }}">
+    <span>{{ row.title }}</span>
+    <strong>{{ row.status }}{% if row.clock %} · {{ row.clock|time:'H:i' }}{% endif %}</strong>
+  </a>
+{% empty %}
+  <p>Keine Aufgaben für diesen Tag.</p>
+{% endfor %}
+<a class="day-link" href="{{ details_url }}">{% if has_more %}Weitere Aufgaben{% else %}Aufgaben öffnen{% endif %} <span aria-hidden="true">→</span></a>

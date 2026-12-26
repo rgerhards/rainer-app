@@ -13,14 +13,15 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Rainer">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
-  {% if request.user.is_authenticated %}<script src="{% static 'js/navigation.js' %}" defer></script>
+  {% if request.user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/home-nav.css' %}">
+  <script src="{% static 'js/navigation.js' %}" defer></script>
   <script src="{% static 'js/pwa.js' %}" defer></script>{% endif %}
   {% block extra_head %}{% endblock %}
 </head>
 <body>
   {% if request.user.is_authenticated %}<span id="pwa-config" hidden data-worker="{% url 'pwa_worker' %}"></span>{% endif %}
   <a class="skip-link" href="#main">Zum Inhalt</a>
-  <div class="shell{% if not request.user.is_authenticated %} shell-public{% endif %}">
+  <div class="shell{% if not request.user.is_authenticated %} shell-public{% elif not request.account.emergency %} shell-tabbed{% if compact %} shell-compact{% endif %}{% endif %}">
     <aside class="sidebar">
       <a class="brand" href="{% url 'home' %}">
         <svg class="brand-mark" aria-hidden="true" viewBox="0 0 44 44" width="44" height="44">
@@ -42,33 +43,36 @@
               {% include "icon.html" with name="security" only %} Notfallverwaltung
             </a>
           {% else %}
-            <a href="{% url 'home' %}"{% if request.resolver_match.url_name == 'home' %} aria-current="page"{% endif %}>
-              {% include "icon.html" with name="home" only %} Startseite
-            </a>
-            {% if app_modules %}<p class="nav-section" aria-hidden="true">Module</p>{% endif %}
-            {% for module in app_modules %}
-              <a href="{% url module.url_name %}"{% if request.resolver_match.namespace == module.key and request.resolver_match.url_name != "mobile_manage" %} aria-current="true"{% endif %}>
-                {% include "icon.html" with name=module.key only %} {{ module.title }}
-              </a>
+            {% for label, links in navigation_groups %}
+              <div class="navigation-group"{% if label %} role="group" aria-labelledby="nav-group-{{ forloop.counter }}"{% endif %}>
+                {% if label %}<p class="nav-section" id="nav-group-{{ forloop.counter }}">{{ label }}</p>{% endif %}
+                {% for link in links %}
+                  <a href="{% url link.url_name %}"{% if link.current %} aria-current="{% if link.key == 'home' or link.key == 'inbox' %}page{% else %}true{% endif %}"{% endif %}>
+                    {% include "icon.html" with name=link.key only %} {{ link.title }}
+                  </a>
+                {% endfor %}
+              </div>
             {% endfor %}
           {% endif %}
-          <p class="nav-section" aria-hidden="true">Konto</p>
-          <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
-            {% include "icon.html" with name="security" only %} Kontosicherheit
-          </a>
-          <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% endif %}>
-            {% include "icon.html" with name="customize" only %} Einstellungen
-          </a>
-          {% if android_app_url and not request.account.emergency %}
-          <a href="{{ android_app_url }}"{% if request.resolver_match.url_name == 'mobile_manage' %} aria-current="page"{% endif %}>
-            {% include "icon.html" with name="phone" only %} Android-App
-          </a>
-          {% endif %}
-          {% if agent_access_available %}
-          <a href="{% url 'agent_tokens' %}"{% if request.resolver_match.url_name == 'agent_tokens' %} aria-current="page"{% endif %}>
-            {% include "icon.html" with name="agent" only %} Agent-Zugänge
-          </a>
-          {% endif %}
+          <div class="navigation-group" role="group" aria-labelledby="nav-account">
+            <p class="nav-section" id="nav-account">Konto</p>
+            <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
+              {% include "icon.html" with name="security" only %} Kontosicherheit
+            </a>
+            <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% endif %}>
+              {% include "icon.html" with name="customize" only %} Einstellungen
+            </a>
+            {% if android_app_url and not request.account.emergency %}
+              <a href="{{ android_app_url }}"{% if request.resolver_match.url_name == 'mobile_manage' %} aria-current="page"{% endif %}>
+                {% include "icon.html" with name="phone" only %} Android-App
+              </a>
+            {% endif %}
+            {% if agent_access_available %}
+              <a href="{% url 'agent_tokens' %}"{% if request.resolver_match.url_name == 'agent_tokens' %} aria-current="page"{% endif %}>
+                {% include "icon.html" with name="agent" only %} Agent-Zugänge
+              </a>
+            {% endif %}
+          </div>
         </nav>
         <div class="sidebar-account">
           <span class="avatar" aria-hidden="true">{{ request.user.get_username|first|upper }}</span>
@@ -88,6 +92,18 @@
       {% endif %}
       {% block content %}{% endblock %}
     </main>
+    {% if request.user.is_authenticated and not request.account.emergency %}
+      <nav class="mobile-navigation" aria-label="Schnellnavigation" hidden>
+        {% for link in mobile_navigation %}
+          <a href="{% url link.url_name %}"{% if link.current %} aria-current="{% if request.resolver_match.view_name == link.url_name %}page{% else %}true{% endif %}"{% endif %}>
+            {% include "icon.html" with name=link.key only %} <span>{{ link.title }}</span>
+          </a>
+        {% endfor %}
+        <button type="button" class="mobile-menu-toggle" aria-controls="navigation" aria-expanded="false">
+          {% include "icon.html" with name="more" only %} <span>Mehr</span>
+        </button>
+      </nav>
+    {% endif %}
   </div>
 </body>
 </html>

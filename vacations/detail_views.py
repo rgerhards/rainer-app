@@ -102,6 +102,8 @@ def _save_hotel(vacation, owner, data):
 @never_cache
 def detail(request, pk):
     vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
+    if request.method == "GET" and request.session.get("home_trip") != pk:
+        request.session["home_trip"] = pk
     comment = None
     comment_form = VacationCommentForm(vacation)
     if request.method != "POST" and (comment_id := request.GET.get("kommentar")):

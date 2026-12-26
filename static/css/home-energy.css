@@ -1,0 +1,77 @@
+.home-energy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 8px;
+  min-width: 0;
+}
+
+.home-gas-card { --home-energy-accent: var(--gas-icon); }
+.home-power-card { --home-energy-accent: var(--power-icon); }
+
+.home-energy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+}
+
+.home-energy-title .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--home-energy-accent);
+}
+
+.home-energy-value {
+  font-size: 1.38rem;
+  line-height: 1.2;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.home-energy-value small, .home-energy-note, .home-energy-axis {
+  color: var(--muted);
+  font-size: .8125rem;
+}
+
+.home-energy-chart svg {
+  display: block;
+  width: 100%;
+  height: 2.5rem;
+  border-block-end: 1px solid var(--chart-grid);
+}
+
+.home-energy-gridline, .home-energy-series {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.home-energy-gridline { stroke: var(--chart-zero); stroke-dasharray: 3 3; }
+.home-energy-series { stroke: var(--home-energy-accent); stroke-width: 2; stroke-linejoin: round; }
+.home-energy-point { fill: var(--home-energy-accent); }
+
+.home-energy-axis {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-energy-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  min-height: 44px;
+  min-width: 44px;
+  margin-top: auto;
+  color: var(--green);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.home-energy-link:hover { color: var(--green-hover); }

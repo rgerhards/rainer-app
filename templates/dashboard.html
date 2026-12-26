@@ -2,80 +2,134 @@
 {% load static %}
 {% block title %}Startseite · Rainer{% endblock %}
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/home.css' %}">
+<link rel="stylesheet" href="{% static 'css/home-week.css' %}">
+<link rel="stylesheet" href="{% static 'css/home-energy.css' %}">
 <script src="{% static 'js/fragment-details.js' %}" defer></script>
-<script src="{% static 'js/gas-storage-chart.js' %}" defer></script>
-<script src="{% static 'js/electricity-price-chart.js' %}" defer></script>
+{% if "tasks" in active %}<script src="{% static 'js/home.js' %}" defer></script>{% endif %}
 {% endblock %}
 {% block content %}
-<header class="welcome">
-  <p class="eyebrow"><time datetime="{{ today|date:'Y-m-d' }}">{{ today|date:"l, j. F Y" }}</time></p>
-  <h1>Startseite</h1>
-  <div class="page-actions">
-    {% for action in actions %}
-      <a class="button primary" href="{{ action.url }}" title="{{ action.description }}">
-        {% include "icon.html" with name=action.art only %} {{ action.title }}
+<div class="home-layout{% if compact %} home-compact{% endif %}">
+  <header class="home-heading">
+    <div>
+      <h1>Hallo, {{ request.user.first_name|default:request.user.username }}</h1>
+      <time datetime="{{ selected|date:'Y-m-d' }}">{{ selected|date:"l, j. F Y" }}</time>
+    </div>
+    <div class="page-actions">
+      {% for action in actions %}
+        <a class="button {% if forloop.first %}primary{% else %}secondary{% endif %}" href="{{ action.url }}">
+          {% include "icon.html" with name=action.art only %} {{ action.title }}
+        </a>
+      {% endfor %}
+      <a class="button secondary" href="#startseite-anpassen" aria-label="Startseite anpassen" title="Startseite anpassen">
+        {% include "icon.html" with name="customize" only %}
       </a>
-    {% endfor %}
-    <a class="button secondary" href="#startseite-anpassen" aria-label="Startseite anpassen">
-      {% include "icon.html" with name="customize" only %} <span>Anpassen</span>
-    </a>
-  </div>
-</header>
-
-<section class="dashboard-section" aria-labelledby="modules-title">
-  <h2 id="modules-title">Angeheftete Module</h2>
-  <div class="module-grid">
-    {% for module in pinned_modules %}
-      <a class="module-card card" href="{% url module.url_name %}">
-        <span class="icon-tile tile-{{ module.key }}">{% include "icon.html" with name=module.key only %}</span>
-        {{ module.title }}
-      </a>
-    {% empty %}
-      <p class="card empty">Du hast keine Module angeheftet.</p>
-    {% endfor %}
-  </div>
-  {% if cards %}
-  <div class="card-grid">
-    {% for card in cards %}
-      <a class="summary-card card" href="{{ card.url }}">
-        <span class="icon-tile" aria-hidden="true">{{ card.symbol }}</span>
-        <div>
-          <p>{{ card.title }}</p>
-          <h3>{{ card.value }}</h3>
-          {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
-        </div>
-        <span class="forward" aria-hidden="true">→</span>
-      </a>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
-
-{% for section in sections %}
-  {% include section.template with data=section.data only %}
-{% endfor %}
-
-<details class="card settings-card" id="startseite-anpassen">
-  <summary>Startseite anpassen</summary>
-  <form method="post" action="{% url 'dashboard_settings' %}" class="settings-form">
-    {% csrf_token %}
-    {% if app_modules %}
-      <fieldset>
-        <legend>Angeheftete Module</legend>
-        {% for module in app_modules %}
-          <label class="checkbox"><input type="checkbox" name="modules" value="{{ module.key }}"{% if module.key in pinned_keys %} checked{% endif %}> {{ module.title }}</label>
-        {% endfor %}
-      </fieldset>
+    </div>
+  </header>
+  {% if week %}{% include "core/home_week.html" %}{% endif %}
+  {% if compact %}{% include "core/home_tiles.html" %}{% endif %}
+  <div class="home-day">
+    <div class="home-agenda">
+      {% if "tasks" in active %}
+        <section>
+          <div class="home-heading">
+            <h2>{% if selected == today %}Heute fällig und überfällig{% else %}Aufgaben am {{ selected|date:"j. F" }}{% endif %}</h2>
+            <a class="text-link" href="{% url 'tasks:index' %}">Alle Aufgaben ›</a>
+          </div>
+          <div class="card home-tasks" data-task-preview="{% url 'tasks:day_preview' %}?tag={{ selected|date:'Y-m-d' }}">
+            <a href="{% url 'tasks:index' %}">Aufgaben öffnen</a>
+          </div>
+        </section>
+      {% endif %}
+      {% if "timeline" in active and selected <= today %}
+        <a class="day-row home-timeline" href="{% url 'timeline:overview' %}?tag={{ selected|date:'Y-m-d' }}">
+          {% include "icon.html" with name="timeline" only %}
+          <span>Zeitachse · {{ selected|date:"j. F" }}</span><strong>›</strong>
+        </a>
+      {% endif %}
+      {% if meal or receipts %}
+        <section class="card home-log">
+          {% if meal %}<a class="day-row" href="{% url 'lunch:edit' meal.pk %}"><span>Mittagessen · {{ meal.meal|truncatechars:90 }}</span><strong>›</strong></a>{% endif %}
+          {% for receipt in receipts %}
+            <a class="day-row" href="{% url 'purchases:detail' receipt.pk %}#beleg">
+              <span>{{ receipt.get_merchant_display|default:"Einkauf" }}</span><strong>{{ receipt.total|floatformat:2 }} €</strong>
+            </a>
+          {% endfor %}
+        </section>
+      {% endif %}
+    </div>
+    {% if trip %}
+      <section>
+        <h2>{{ trip_title }}</h2>
+        <a class="card home-trip" href="{% url 'vacations:detail' trip.pk %}">
+          <img alt="" src="{% if cover %}{% url 'vacations:photo' trip.pk cover %}{% else %}{% static 'landscape.svg' %}{% endif %}">
+          <span><strong>{{ trip.destination|default:"Reise öffnen" }}</strong>
+          {% if trip.start_date %}{{ trip.start_date|date:"j. F Y" }}{% if trip.end_date %} – {{ trip.end_date|date:"j. F Y" }}{% endif %}{% else %}{{ trip.period }}{% endif %}</span>
+        </a>
+      </section>
     {% endif %}
-    {% if options %}
+  </div>
+  {% if not compact %}
+    {% if cards or sections %}
+      <section>
+        <div class="home-heading">
+          <h2>Mein Überblick{% if today != selected %} · aktuell{% endif %}</h2>
+          <a class="text-link" href="#startseite-anpassen">Anpassen</a>
+        </div>
+        <div class="home-metrics">
+          {% for card in cards %}
+            <a class="card home-stat" href="{{ card.url }}">
+              <h3>{{ card.title }}</h3><strong>{{ card.value }}</strong>
+              {% if card.detail %}<p>{{ card.detail }}</p>{% endif %}
+              <span>Details ›</span>
+            </a>
+          {% endfor %}
+          {% for section in sections %}
+            {% if section.template == "energy/home.html" %}{% include section.template with data=section.data only %}{% endif %}
+          {% endfor %}
+        </div>
+        {% for section in sections %}
+          {% if section.template != "energy/home.html" %}
+            <details class="card home-fold"><summary>Ausgaben für Einkäufe bei Netto im Verlauf</summary>
+              {% include section.template with data=section.data only %}
+            </details>
+          {% endif %}
+        {% endfor %}
+      </section>
+    {% endif %}
+    {% if pinned_modules %}<details class="card home-fold"><summary>Meine Bereiche</summary>{% include "core/home_tiles.html" %}</details>
+    {% elif not app_modules %}<p>Du hast keine Module angeheftet.</p>{% endif %}
+  {% endif %}
+  <details class="card settings-card" id="startseite-anpassen">
+    <summary>Startseite anpassen</summary>
+    <form method="post" action="{% url 'dashboard_settings' %}" class="settings-form">
+      {% csrf_token %}
+      <fieldset>
+        <legend>Ansicht</legend>
+        <label class="checkbox"><input type="radio" name="layout" value="full"{% if not compact %} checked{% endif %}> Persönlich mit Wochenübersicht</label>
+        <label class="checkbox"><input type="radio" name="layout" value="compact"{% if compact %} checked{% endif %}> Kompakt mit ausgewählten Bereichen</label>
+        <p>Die Auswahl ändert nur die Startseite. Alle verfügbaren Bereiche bleiben im Menü erreichbar.</p>
+      </fieldset>
+      {% if app_modules %}
+        <fieldset>
+          <legend>Meine Bereiche</legend>
+          {% for module in app_modules %}
+            <label class="checkbox"><input type="checkbox" name="modules" value="{{ module.key }}"{% if module.key in pinned_keys %} checked{% endif %}> {{ module.title }}</label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
       <fieldset>
         <legend>Schnellaktionen und Karten</legend>
+        <p>Karten erscheinen nur in der persönlichen Ansicht.</p>
         {% for option in options %}
           <label class="checkbox"><input type="checkbox" name="options" value="{{ option.key }}"{% if option.key in selected_options %} checked{% endif %}> {{ option.title }}</label>
         {% endfor %}
+        {% if "energy" in pinned_keys or "energy" in active or compact %}
+          <label class="checkbox"><input type="checkbox" name="energy"{% if "home.hide_energy" not in selected_options %} checked{% endif %}> Gasspeicher und Börsenstrom</label>
+        {% endif %}
       </fieldset>
-    {% endif %}
-    <button class="button primary" type="submit">Speichern</button>
-  </form>
-</details>
+      <button class="button primary" type="submit">Speichern</button>
+    </form>
+  </details>
+</div>
 {% endblock %}

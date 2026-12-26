@@ -1,0 +1,101 @@
+<section class="home-week card" id="bewegung" aria-labelledby="home-week-title">
+  <div class="home-week__header">
+    <div>
+      <h2 id="home-week-title">Bewegung</h2>
+      <p class="home-week__period">
+        <time datetime="{{ week.first|date:'Y-m-d' }}">{{ week.first|date:"j. F Y" }}</time>
+        <span aria-hidden="true"> – </span><span class="visually-hidden"> bis </span>
+        <time datetime="{{ week.last|date:'Y-m-d' }}">{{ week.last|date:"j. F Y" }}</time>
+      </p>
+    </div>
+    <div class="home-week__controls">
+      <nav class="home-week__navigation" aria-label="Woche wechseln">
+        {% if week.previous %}
+          <a class="button secondary home-week__arrow" href="?tag={{ week.previous|date:'Y-m-d' }}" aria-label="Vorherige Woche"><span aria-hidden="true">‹</span></a>
+        {% endif %}
+        <a class="button secondary" href="{% url 'home' %}">Heute</a>
+        {% if week.next %}
+          <a class="button secondary home-week__arrow" href="?tag={{ week.next|date:'Y-m-d' }}" aria-label="Nächste Woche"><span aria-hidden="true">›</span></a>
+        {% endif %}
+      </nav>
+      <details class="home-week__date-picker">
+        <summary>Datum</summary>
+        <form class="home-week__jump" method="get" action="{% url 'home' %}">
+          <label class="visually-hidden" for="home-week-date">Datum</label>
+          <input id="home-week-date" type="date" name="tag" value="{{ week.selected|date:'Y-m-d' }}"
+                 min="{{ week.min_date|date:'Y-m-d' }}" max="{{ week.max_date|date:'Y-m-d' }}" required>
+          <button class="button secondary" type="submit">Öffnen</button>
+        </form>
+      </details>
+    </div>
+  </div>
+
+  <nav aria-label="Tag in dieser Woche auswählen">
+    <ul class="home-week__days">
+      {% for day in week.days %}
+        <li>
+          {% if day.available %}
+            <a class="home-week__day{% if day.today %} home-week__day--today{% endif %}"
+               href="?tag={{ day.iso }}"
+               {% if day.selected %}aria-current="date"{% endif %}
+               aria-label="{% if day.today %}Heute, {% endif %}{{ day.date|date:'l, j. F Y' }}{% if day.total != None %}, {{ day.total|floatformat:'1g' }} Kilometer insgesamt{% elif not day.future %}, keine Streckendaten{% endif %}{% if day.walk != None %}, davon {{ day.walk|floatformat:'1g' }} Kilometer zu Fuß{% endif %}">
+          {% else %}
+            <span class="home-week__day">
+          {% endif %}
+              <span class="home-week__weekday" aria-hidden="true">{{ day.date|date:"D" }}</span>
+              <time class="home-week__number" datetime="{{ day.iso }}" aria-hidden="true">{{ day.date|date:"j" }}</time>
+              {% if week.recorded_days %}<svg class="home-week__bar" width="18" height="56" viewBox="0 0 18 56" aria-hidden="true" focusable="false">
+                {% if day.height %}
+                  <rect class="home-week__bar-total" x="1" y="{{ day.offset }}" width="16" height="{{ day.height }}" rx="5"/>
+                  {% if day.foot_height %}
+                    <rect class="home-week__bar-foot" x="1" y="{{ day.foot_offset }}" width="16" height="{{ day.foot_height }}" rx="5"/>
+                  {% endif %}
+                {% elif day.total != None %}
+                  <circle class="home-week__bar-foot" cx="9" cy="53" r="2"/>
+                {% elif not day.future %}
+                  <line class="home-week__bar-empty" x1="5" x2="13" y1="53" y2="53"/>
+                {% endif %}
+              </svg>{% endif %}
+          {% if day.available %}</a>{% else %}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </nav>
+
+  {% if week.timeline or week.tracks %}
+    <div class="home-week__summary">
+      {% for summary in week.summaries %}
+        <section class="home-week__distance">
+          <h3>{{ summary.label }}</h3>
+          <dl>
+            <div>
+              <dt>Gesamtstrecke</dt>
+              <dd>{% if summary.total != None %}{{ summary.total|floatformat:"1g" }} km{% else %}—{% endif %}</dd>
+            </div>
+            <div>
+              <dt>Zu Fuß</dt>
+              <dd>{% if summary.walk != None %}{{ summary.walk|floatformat:"1g" }} km{% else %}—{% endif %}</dd>
+            </div>
+            {% if week.tracks %}
+              <div>
+                <dt>Davon Wanderungen</dt>
+                <dd>{% if summary.hike != None %}{{ summary.hike|floatformat:"1g" }} km{% else %}—{% endif %}</dd>
+              </div>
+            {% endif %}
+          </dl>
+        </section>
+      {% endfor %}
+    </div>
+    <details class="home-week__source">
+      <summary>Datenbasis{% if week.past_days %} · {{ week.recorded_days }} von {{ week.past_days }} Tagen{% endif %}</summary>
+      <p class="home-week__note">
+        {% if not week.past_days %}Diese Woche liegt in der Zukunft.{% endif %}
+        {% if week.recorded_days %}Die Balkenhöhe zeigt die Gesamtstrecke. Die ausgefüllte Fläche zeigt den Anteil zu Fuß.{% endif %}
+        {% if week.timeline %}Das Standorttagebuch liefert Schätzwerte. Die Gesamtstrecke enthält auch Fahrten und Abschnitte mit unklarer Fortbewegungsart.{% endif %}
+        {% if week.timeline and week.tracks %}Bei zeitlichen Überschneidungen hat die bestätigte Wanderstrecke Vorrang. Überlappende Tagebuchabschnitte entfallen.{% endif %}
+        {% if week.tracks and not week.timeline %}Die Summe beruht auf bestätigten Wanderungen mit Track.{% endif %}
+        {% if week.hike_missing %}Für einzelne bestätigte Begehungen fehlt eine separat auswertbare Strecke.{% endif %}
+      </p>
+    </details>
+  {% endif %}
+</section>

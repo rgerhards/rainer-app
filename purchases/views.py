@@ -190,7 +190,7 @@ def dashboard_cards(request):
     def month_card():
         month = timezone.localdate().replace(day=1)
         receipts = for_merchant(Receipt.objects.filter(owner=request.user), MerchantFilter.NETTO)
-        snapshot = _snapshot(receipts.filter(purchase_date__range=(month, month_end(month))))
+        snapshot = _snapshot(receipts.filter(purchase_date__range=(month, timezone.localdate())))
         count = snapshot["count"]
         receipt_label = "bestätigter Beleg" if count == 1 else "bestätigte Belege"
         detail = f"{count} {receipt_label}" if count else ""
@@ -201,7 +201,7 @@ def dashboard_cards(request):
             "title": f"Netto ohne Pfand · {month_label(month)}",
             "value": _money(snapshot["amount"]) if count else "Keine erfassten Belege",
             "detail": detail,
-            "url": period_url("purchases:overview", PurchasePeriod.month(month)),
+            "url": period_url("purchases:overview", PurchasePeriod.month(month)) + "&haendler=netto",
             "symbol": "€",
         }
 
