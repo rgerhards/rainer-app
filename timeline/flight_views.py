@@ -163,11 +163,13 @@ def flight_edit(request, pk):
     day_url = _day_url(flight.day)
     if submitted and form.is_valid():
         fields = ["number"]
-        if "vacation" in form.cleaned_data:
+        if "vacation" in form.cleaned_data and "vacation" in request.POST:
             vacation = form.cleaned_data["vacation"]
-            if vacation is not None and not form.fields["vacation"].queryset.select_for_update(of=("self",)).filter(
-                pk=vacation.pk,
-            ).exists():
+            if vacation is not None:
+                vacation = form.fields["vacation"].queryset.select_for_update(of=("self",)).filter(
+                    pk=vacation.pk,
+                ).only("pk").first()
+            if form.cleaned_data["vacation"] is not None and vacation is None:
                 form.add_error("vacation", "Wähle einen bestätigten Urlaub aus der Liste.")
             else:
                 flight.vacation = vacation
