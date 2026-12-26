@@ -47,6 +47,19 @@
           <span>Zeitachse · {{ selected|date:"j. F" }}</span><strong>›</strong>
         </a>
       {% endif %}
+      {% if restaurant_visits %}
+        <section>
+          <h2>Restaurantbesuche</h2>
+          <div class="card home-log">
+            {% for visit in restaurant_visits %}
+              <a class="day-row" href="{{ visit.url }}">
+                <span>{{ visit.name }}{% if visit.start %} · {{ visit.start|time:"H:i" }}{% endif %}</span>
+                <strong>{% if visit.receipt %}Rechnung{% if visit.receipt.total != None %} · {{ visit.receipt.total|floatformat:2 }} €{% endif %}{% else %}Ohne Rechnung{% endif %}</strong>
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
       {% if meal or receipts %}
         <section class="card home-log">
           {% if meal %}<a class="day-row" href="{% url 'lunch:edit' meal.pk %}"><span>Mittagessen · {{ meal.meal|truncatechars:90 }}</span><strong>›</strong></a>{% endif %}

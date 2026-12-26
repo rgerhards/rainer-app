@@ -86,14 +86,64 @@ class VacationDetailTests(TestCase):
         response = self.client.get(self.detail_url)
         self.assertContains(response, "Testlokal")
         self.assertNotContains(response, "Fremdes Lokal")
-        self.assertContains(response, "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+        self.assertContains(response, "Diesem Urlaub sind keine Einkäufe zugeordnet.")
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_and_home_list_restaurant_visits_separately_from_purchases(self):
+        from purchases.models import Receipt, Restaurant, RestaurantVisit
+
+        day = date(2025, 6, 12)
+        linked = Restaurant.objects.create(owner=self.owner.user, name="Gasthaus am Markt")
+        manual = Restaurant.objects.create(owner=self.owner.user, name="Café am Hafen")
+        foreign = Restaurant.objects.create(owner=self.other.user, name="Fremdes Lokal")
+        visit = RestaurantVisit.objects.create(restaurant=manual, vacation=self.vacation, day=day)
+        RestaurantVisit.objects.create(restaurant=foreign, vacation=self.vacation, day=day)
+        RestaurantVisit.objects.create(restaurant=manual, day=day + timedelta(days=1))
+
+        def receipt(owner, digest, merchant, restaurant=None):
+            return Receipt.objects.create(
+                owner=owner, vacation=self.vacation, purchase_date=day, status=Receipt.Status.CONFIRMED,
+                merchant=merchant, restaurant=restaurant, content_hash=digest * 64, pdf=b"",
+            )
+
+        linked_receipt = receipt(self.owner.user, "a", "", linked)
+        dorfwirt_receipt = receipt(self.owner.user, "b", Receipt.Merchant.DORFWIRT)
+        purchase = receipt(self.owner.user, "c", Receipt.Merchant.EDEKA)
+        foreign_receipt = receipt(self.other.user, "d", Receipt.Merchant.COLOSSEO, foreign)
+        linked_url = reverse("purchases:detail", args=[linked_receipt.pk])
+        dorfwirt_url = reverse("purchases:detail", args=[dorfwirt_receipt.pk])
+        manual_url = reverse("purchases:restaurant_edit", args=[manual.pk])
+        purchase_url = reverse("purchases:detail", args=[purchase.pk])
+        foreign_url = reverse("purchases:detail", args=[foreign_receipt.pk])
+
+        self.login(self.owner)
+        trip = self.client.get(self.detail_url)
+        self.assertContains(trip, 'id="restaurantbesuche"')
+        home = self.client.get(reverse("home"), {"tag": day.isoformat()})
+        for page, response in (("trip", trip), ("home", home)):
+            with self.subTest(page=page):
+                self.assertContains(response, "Restaurantbesuche")
+                names = ["Gasthaus am Markt", "Café am Hafen", "Gasthof Dorfwirt"]
+                self.assertCountEqual([row["name"] for row in response.context["restaurant_visits"]], names)
+                self.assertEqual(list(response.context["receipts"]), [purchase])
+                for name in (*names, "EDEKA"):
+                    self.assertContains(response, name)
+                for detail in (linked_url, dorfwirt_url, purchase_url):
+                    self.assertContains(response, f'href="{detail}#beleg"', count=1)
+                self.assertContains(response, f'href="{manual_url}#visit-{visit.pk}"')
+                self.assertNotContains(response, "Fremdes Lokal")
+                self.assertNotContains(response, f'href="{foreign_url}#beleg"')
+
+        for url in (linked_url, dorfwirt_url):
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), f'href="{self.detail_url}#restaurantbesuche"')
 
     @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
     def test_trip_shows_only_owned_linked_receipts_and_opens_receipt_outside_merchant_filter(self):
         from purchases.models import Receipt
 
         self.login(self.owner)
-        self.assertContains(self.client.get(self.detail_url), "Für diesen Urlaub sind noch keine Kassenbons zugeordnet.")
+        self.assertContains(self.client.get(self.detail_url), "Diesem Urlaub sind keine Einkäufe zugeordnet.")
         receipt = Receipt.objects.create(
             owner=self.owner.user, vacation=self.vacation, purchase_date=date(2025, 6, 12),
             merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"", is_warranty=True,

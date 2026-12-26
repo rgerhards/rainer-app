@@ -165,7 +165,7 @@
           <p class="receipt-comment"><strong>Kommentar</strong><br>{{ selected.comment }}</p>
         {% endif %}
         {% if linked_vacation %}
-          <p>Urlaub · <a class="text-link" href="{% url 'vacations:detail' linked_vacation.pk %}#einkaeufe">{{ linked_vacation.destination|default:"Reise ohne Titel" }}</a></p>
+          <p>Urlaub · <a class="text-link" href="{% url 'vacations:detail' linked_vacation.pk %}#{% if selected.is_restaurant %}restaurantbesuche{% else %}einkaeufe{% endif %}">{{ linked_vacation.destination|default:"Reise ohne Titel" }}</a></p>
         {% endif %}
         <details{% if notes_form.errors %} open{% endif %}>
           <summary>Belegangaben bearbeiten</summary>

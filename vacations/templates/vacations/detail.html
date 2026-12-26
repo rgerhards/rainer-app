@@ -95,16 +95,18 @@
   {% if purchases_enabled %}
     {% if restaurant_visits %}
       <section class="card import-card vacation-detail-section" id="restaurantbesuche" aria-labelledby="visits-heading">
-        <h2 id="visits-heading">Restaurantbesuche ohne Rechnung</h2>
+        <h2 id="visits-heading">Restaurantbesuche</h2>
         <ul class="vacation-entries">
           {% for visit in restaurant_visits %}
             <li>
-              <a class="vacation-entry" href="{% url 'purchases:restaurant_edit' visit.restaurant_id %}#visit-{{ visit.pk }}">
+              <a class="vacation-entry" href="{{ visit.url }}">
                 <span>
-                  <strong>{{ visit.restaurant.name }}</strong>
-                  <small>{{ visit.day|date:"d.m.Y" }}{% if visit.start_time %} · ab {{ visit.start_time|time:"H:i" }}{% endif %}{% if visit.end_time %} bis {{ visit.end_time|time:"H:i" }}{% endif %}</small>
+                  <strong>{{ visit.name }}</strong>
+                  <small>{{ visit.day|date:"d.m.Y"|default:"Ohne Datum" }}{% if visit.start %} · {{ visit.start|time:"H:i" }}{% endif %}{% if visit.end %} bis {{ visit.end|time:"H:i" }}{% endif %}</small>
+                  <small>{% if visit.receipt %}Rechnung{% if visit.receipt.receipt_number %} {{ visit.receipt.receipt_number }}{% endif %}{% else %}Ohne Rechnung{% endif %}</small>
                   {% if visit.note %}<small>{{ visit.note|truncatechars:120 }}</small>{% endif %}
                 </span>
+                {% if visit.receipt and visit.receipt.total != None %}<strong>{{ visit.receipt.total|floatformat:2 }} €</strong>{% endif %}
               </a>
             </li>
           {% endfor %}
@@ -129,7 +131,7 @@
           {% endfor %}
         </ul>
       {% else %}
-        <p>Für diesen Urlaub sind noch keine Kassenbons zugeordnet.</p>
+        <p>Diesem Urlaub sind keine Einkäufe zugeordnet.</p>
       {% endif %}
     </section>
   {% endif %}

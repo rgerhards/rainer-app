@@ -229,12 +229,10 @@ def detail(request, pk):
             "inferred": False,
         } for hotel in hotel_options if hotel.latitude is not None and hotel.longitude is not None)
     purchases_enabled = "purchases" in settings.APP_MODULES
-    visits = vacation.restaurant_visits.filter(restaurant__owner=request.user).select_related(
-        "restaurant",
-    ) if purchases_enabled else []
-    receipts = vacation.receipts.filter(owner=request.user).only(
-        "merchant", "receipt_number", "purchase_date", "total", "is_warranty",
-    ).order_by(F("purchase_date").desc(nulls_last=True), "-pk") if purchases_enabled else []
+    history = {}
+    if purchases_enabled:
+        from purchases.visit_history import visit_history
+        history = visit_history(request.user, vacation=vacation)
     flights = vacation.flights.filter(owner=request.user).only(
         "vacation_id", "day", "number", "origin", "destination",
     ).order_by("day", "started_at", "pk") if "timeline" in settings.APP_MODULES else []
@@ -242,8 +240,7 @@ def detail(request, pk):
         "vacation": vacation,
         "stays": stays,
         "purchases_enabled": purchases_enabled,
-        "restaurant_visits": visits,
-        "receipts": receipts,
+        **history,
         "flights": flights,
         "base": base,
         "hotel_options": hotel_options,
