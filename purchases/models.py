@@ -111,6 +111,12 @@ class Receipt(models.Model):
         ]
 
     @property
+    def is_restaurant(self):
+        return self.merchant in {self.Merchant.COLOSSEO, self.Merchant.FISCHERWIRT, self.Merchant.DORFWIRT} or (
+            self.restaurant_id is not None and self.restaurant.owner_id == self.owner_id
+        )
+
+    @property
     def reconciled(self):
         return (
             self.status == self.Status.CONFIRMED

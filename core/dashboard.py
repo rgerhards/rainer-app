@@ -41,10 +41,8 @@ def _day_context(request, selected, today, keys):
         from lunch.models import LunchEntry
         result["meal"] = LunchEntry.objects.filter(owner=request.user, date=selected).only("meal").first()
     if "purchases" in keys:
-        from purchases.models import Receipt
-        result["receipts"] = Receipt.objects.filter(
-            owner=request.user, purchase_date=selected, status=Receipt.Status.CONFIRMED,
-        ).only("merchant", "total").order_by("receipt_time", "pk")
+        from purchases.visit_history import visit_history
+        result.update(visit_history(request.user, day=selected))
     if "vacations" in keys:
         from vacations.models import Vacation
         trips = Vacation.objects.filter(source__owner=request.user).exclude(status=Vacation.Status.DUPLICATE)
