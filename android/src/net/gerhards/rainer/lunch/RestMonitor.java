@@ -37,14 +37,57 @@ final class RestMonitor {
     private long qualifyAt, started;
     private JSONObject draft, dozeDraft;
     private String wifi="";
+    private JSONObject waiting;
+    private static volatile String confirmedId;
+
+    static boolean confirmed(String id) { return id.equals(confirmedId); }
+
+    private boolean resume(WifiPlaces.Place place) {
+        if (waiting==null) return false;
+        try {
+            Store store=new Store(context);
+            String network=store.restNetwork();
+            WifiResume prior=new WifiResume(waiting.optString("poi_id"),waiting.optString("poi_area"),
+                waiting.optDouble("poi_lat"),waiting.optDouble("poi_lon"),waiting.optInt("poi_radius"),network);
+            if (network==null) {
+                for (WifiPlaces.Place p:WifiPlaces.list(context))
+                    prior.legacy(p.poi,p.area,p.lat,p.lon,p.radius,p.ssid);
+            }
+            if (waiting.getLong("start")<=System.currentTimeMillis() &&
+                    prior.accepts(WifiStay.exactArea(),place.poi,place.area,place.lat,place.lon,place.radius,place.ssid)) {
+                store.saveRest(waiting,false,place.ssid);
+                draft=waiting;
+                waiting=null;
+                started=draft.getLong("start");
+                return true;
+            }
+        } catch (Exception failure) { failedWrite(context); }
+        return false;
+    }
+
+    void interruptPending() {
+        if (waiting==null) return;
+        recover(context,false);
+        waiting=null;
+        settingsChanged();
+    }
 
     static String wifiLabel() { return current==null?"":current.wifi; }
 
     void arrive(WifiPlaces.Place place) {
         if (!place.pause || liveScreen || started!=0) return;
         disarm();
-        startRest(place);
-        if (started!=0) wifi=WifiStay.exactArea()?place.label():place.name;
+        if (!resume(place)) {
+            interruptPending();
+            disarm();
+            startRest(place);
+        }
+        if (started!=0) {
+            wifi=WifiStay.exactArea()?place.label():place.name;
+            confirmedId=draft.optString("id");
+            Diary.prefs(context).edit().putString("wifi_confirmed_id",confirmedId)
+                .putLong("wifi_confirmed_time",System.currentTimeMillis()).apply();
+        }
     }
 
     boolean leave(boolean edited) {
@@ -60,6 +103,14 @@ final class RestMonitor {
         sensors=context.getSystemService(SensorManager.class);
         this.tick=tick;
         fallback=usesAlternative(context);
+        confirmedId=null;
+        recover(context,true);
+        try {
+            JSONObject prior=new Store(context).restDraft();
+            if (prior!=null && !prior.has("end") && "wifi".equals(prior.optString("sensor"))
+                    && prior.has("poi_lat") && prior.has("poi_lon")) waiting=prior;
+            else recover(context,false);
+        } catch (Exception failure) { failedWrite(context); }
         current=this;
         settingsChanged();
     }
@@ -119,6 +170,12 @@ final class RestMonitor {
     }
 
     void settingsChanged() {
+        // Keep sampling normally until a fresh fix proves the location.
+        if (waiting!=null) {
+            if (!liveScreen && !WifiStay.testingHome()) return;
+            recover(context,false);
+            waiting=null;
+        }
         if (!wifi.isEmpty() && !liveScreen) return;
         if (liveScreen || WifiStay.testingHome() || !Diary.prefs(context).getBoolean("rest_enabled",true)) {
             disarm();
@@ -131,7 +188,7 @@ final class RestMonitor {
 
     // Only persisted fixes count. Never start GPS just to qualify for a pause.
     void observe(Location fix) {
-        if (!fallback || liveScreen || WifiStay.testingHome() || started!=0 || Tracking.dozing()
+        if (waiting!=null || !fallback || liveScreen || WifiStay.testingHome() || started!=0 || Tracking.dozing()
                 || !Diary.prefs(context).getBoolean("rest_enabled",true)) return;
         if (probe!=null) disarm();
         if (fix==null || !fix.hasAccuracy()) {
@@ -328,7 +385,7 @@ final class RestMonitor {
             if (prior!=null && prior.has("end")) store.saveRest(prior,true);
             JSONObject row=newPhase(place==null?"stationary_motion":"wifi");
             if (place!=null) place.describeVisit(row,WifiStay.exactArea());
-            store.saveRest(row,false);
+            store.saveRest(row,false,place==null?null:place.ssid);
             draft=row;
             started=row.getLong("start");
         } catch (Exception failure) {
@@ -349,6 +406,7 @@ final class RestMonitor {
             power(context,draft,"end");
             new Store(context).saveRest(draft,!"motion".equals(reason) && !"disconnected".equals(reason));
         } catch (Exception failure) { failedWrite(context); }
+        confirmedId=null;
         if (!wifi.isEmpty()) WifiStay.cancelGrace();
         started=0;
         wifi="";
@@ -364,11 +422,6 @@ final class RestMonitor {
         } catch (Exception failure) { failedWrite(c); }
     }
 
-    static void recover(Context c) {
-        recover(c,false);
-        recover(c,true);
-    }
-
     private static void recover(Context c, boolean doze) {
         try {
             Store store=new Store(c);
@@ -376,18 +429,27 @@ final class RestMonitor {
             if (pending==null) return;
             if (!pending.has("end")) {
                 // There is no evidence for how long the device remained still after a crash.
-                pending.put("end",pending.getLong("start")).put("reason","interrupted")
+                long end=pending.getLong("start");
+                if ("wifi".equals(pending.optString("sensor"))) {
+                    SharedPreferences prefs=Diary.prefs(c);
+                    if (pending.getString("id").equals(prefs.getString("wifi_confirmed_id","")))
+                        end=Math.max(end,prefs.getLong("wifi_confirmed_time",end));
+                }
+                pending.put("end",end).put("reason","interrupted")
                     .put("battery_end",JSONObject.NULL).put("plugged_end",JSONObject.NULL);
             }
             store.saveRest(pending,true);
         } catch (Exception failure) { failedWrite(c); }
     }
 
-    void close() {
+    void close(boolean restarting) {
         disarm();
-        finish("stop");
+        confirmedId=null;
+        boolean preserve=restarting && (waiting!=null || !wifi.isEmpty());
+        if (!preserve) finish("stop");
         doze(SampleSchedule.Idle.ACTIVE,"stop");
-        recover(context);
+        if (!preserve) recover(context,false);
+        recover(context,true);
         current=null;
     }
 }

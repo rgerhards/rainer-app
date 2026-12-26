@@ -931,7 +931,10 @@ public final class Tracking extends Service {
             if (testing!=WifiStay.testingHome()) rest.settingsChanged();
             if (WifiStay.testingHome()) return;
             if (place!=null && place.pause) rest.arrive(place);
-            else rest.observe(fix);
+            else {
+                rest.interruptPending();
+                rest.observe(fix);
+            }
         } else if (rest!=null) rest.observe(null);
     }
 
@@ -955,12 +958,12 @@ public final class Tracking extends Service {
     }
 
     private void endTracking() {
-        cleanUp();
+        cleanUp(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
     }
 
-    private void cleanUp() {
+    private void cleanUp(boolean restarting) {
         if (!running) return;
         running = false;
         if (adaptive!=null) {
@@ -977,7 +980,7 @@ public final class Tracking extends Service {
         getSystemService(AlarmManager.class).cancel(broadcast(this, WAKE_SERVICE));
         if (listener != null) completeSample("cancelled", null);
         if (rest != null) {
-            rest.close();
+            rest.close(restarting);
             rest = null;
         }
         ActivitySamples.stop(this);
@@ -993,7 +996,7 @@ public final class Tracking extends Service {
     }
 
     @Override public void onDestroy() {
-        cleanUp();
+        cleanUp(ready(this) && deadline(this)>System.currentTimeMillis());
         super.onDestroy();
     }
 

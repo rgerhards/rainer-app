@@ -73,7 +73,6 @@ final class Diary {
 
     static void begin(Context c) {
         if (new Store(c).paired()) SyncJob.watch(c);
-        RestMonitor.recover(c);
         anchor = null;
         prefs(c).edit().putLong("session",System.currentTimeMillis())
             .remove("last_point").putString("recording",java.util.UUID.randomUUID().toString())
