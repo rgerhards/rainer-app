@@ -36,6 +36,51 @@ def agent_scopes():
     return tuple(scope for module in enabled_modules() for scope in module.agent_scopes)
 
 
+@dataclass(frozen=True)
+class NavigationLink:
+    key: str
+    title: str
+    url_name: str
+    current: bool
+
+
+NAVIGATION_GROUPS = (
+    ("Unterwegs", (("vacations", "Reisen"), ("timeline", ""), ("tracks", "Touren und Tracks"))),
+    ("Alltag", (("purchases", ""), ("lunch", ""), ("health", ""))),
+    ("Haushalt und Geld", (("investments", ""), ("energy", ""), ("water", ""))),
+)
+
+
 def navigation(request):
-    return {"app_modules": enabled_modules(), "agent_access_available": bool(agent_scopes())}
+    modules = enabled_modules()
+    remaining = {module.key: module for module in modules}
+    match = request.resolver_match
+    view_name = match.view_name if match else ""
+    namespace = match.namespace if match else ""
+
+    def module_link(module, title=""):
+        current = namespace == module.key and view_name not in {"tasks:inbox", "lunch:mobile_manage"}
+        return NavigationLink(module.key, title or module.title, module.url_name, current)
+
+    today = NavigationLink("home", "Heute", "home", view_name == "home")
+    primary = [today]
+    mobile = [today]
+    if "tasks" in remaining:
+        tasks = module_link(remaining.pop("tasks"))
+        primary.extend((tasks, NavigationLink("inbox", "Hinweise", "tasks:inbox", view_name == "tasks:inbox")))
+        mobile.append(tasks)
+    groups = [("", primary)]
+    for label, definitions in NAVIGATION_GROUPS:
+        links = [module_link(remaining.pop(key), title) for key, title in definitions if key in remaining]
+        if links:
+            groups.append((label, links))
+            mobile.extend(link for link in links if link.key in {"vacations", "timeline"})
+    if remaining:
+        groups.append(("Weitere Module", [module_link(module) for module in remaining.values()]))
+    return {
+        "app_modules": modules,
+        "agent_access_available": any(module.agent_scopes for module in modules),
+        "navigation_groups": groups,
+        "mobile_navigation": mobile,
+    }
 

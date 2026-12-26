@@ -72,10 +72,10 @@ Upstream-Commit `244c446`; ein Update war nicht nötig.
   Primärschaltfläche hell 6,8:1 und dunkel 5,6:1. Feldränder (`--control-line`)
   sind Bedienelementgrenzen und liegen mit 3,3:1 bzw. 4,2:1 über 3:1.
   Erhöhter Kontrast hat für beide Erscheinungsbilder eigene Werte.
-- **Navigation.** Die Seitenleiste gliedert sich in Startseite, „Module“ und
-  „Konto“. Auf schmalen Bildschirmen bleibt der Kopf mit Menü beim Scrollen
-  sichtbar (durchscheinend, bei `prefers-reduced-transparency` deckend);
-  Sprungziele werden nicht verdeckt.
+- **Navigation.** Die persönliche Ansicht gruppiert die Seitenleiste nach
+  Themen. Auf schmalen Bildschirmen führt die untere Leiste direkt zu Heute,
+  Aufgaben, Reisen und Zeitachse. „Mehr“ öffnet alle Ziele. Auf der kompakten
+  Startseite führen Kacheln zu den gewählten Bereichen und „Menü“ zu allen Zielen.
 - **Zurück-Links** sind einheitlich: Klasse `back-link`, Ziel als Text ohne
   Pfeilzeichen, das Chevron kommt aus CSS. Zeitachse und Tracks nutzen jetzt
   dasselbe Muster.

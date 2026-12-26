@@ -617,7 +617,7 @@ class PurchasesViewTests(TestCase):
         self.client.get(reverse("purchases:overview"), {"haendler": "andere"})
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
             response = self.client.get(reverse("home"))
-            self.assertEqual(response.context["cards"], [])
+            self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
             self.assertContains(response, "Ausgaben für Einkäufe")
             self.assertContains(response, "1,99 €")
             self.client.post(reverse("dashboard_settings"), {

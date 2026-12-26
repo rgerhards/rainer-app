@@ -7,7 +7,7 @@
     {% include "tasks/navigation.html" %}
   </header>
 
-  <form method="post" class="card task-form" aria-label="Aufgabe hinzufügen">
+  <form id="neue-aufgabe" method="post" class="card task-form" aria-label="Aufgabe hinzufügen">
     {% csrf_token %}
     {{ form.non_field_errors }}
     <div class="task-quick-entry">
