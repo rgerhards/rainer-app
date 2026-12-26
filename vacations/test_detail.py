@@ -158,7 +158,7 @@ class VacationDetailTests(TestCase):
     @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
     def test_journey_requires_login_and_owner_and_is_not_cacheable(self):
         url = reverse("vacations:journey", args=[self.vacation.pk])
-        self.assertRedirects(self.client.get(url), f"{reverse('accounts:login')}?next={url}", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get(url), reverse("accounts:login"), fetch_redirect_response=False)
 
         self.login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
@@ -518,6 +518,11 @@ class VacationDetailTests(TestCase):
         self.login(self.owner)
         response = self.client.get(self.detail_url)
         self.assertNotContains(response, "sind ausgeblendet")
+        self.assertContains(response, 'id="vacation-map-journey"')
+        extra = self.client.get(reverse("vacations:journey", args=[self.vacation.pk])).json()
+        self.assertEqual([item["url"] for item in extra["timeline"]], [
+            reverse("timeline:detail", args=[records["k"].pk]),
+        ])
         urls = [entry["url"] for entry in self.markers(response, "vacation-map-timeline")]
         self.assertEqual(urls, [reverse("timeline:detail", args=[records["l"].pk])])
 

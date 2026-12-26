@@ -116,7 +116,7 @@ def _journey_points(record, points, window):
 def timeline_places(vacation, owner, *, journey=False):
     """Return destination records or the complementary travel legs."""
     if not (vacation.start_date and vacation.end_date and apps.is_installed("timeline")):
-        return [], False, False, False
+        return [], False, False, False, False
 
     from timeline.forms import KIND_LABELS
     from timeline.maps import map_segments
@@ -181,7 +181,7 @@ def timeline_places(vacation, owner, *, journey=False):
                 "url": reverse("timeline:detail", args=[record.pk]),
             })
     entries.sort(key=lambda entry: entry["start"])
-    return entries, limited, boundary_paths, hidden
+    return entries, limited, boundary_paths, window is not None, hidden
 
 
 def journey_flights(vacation, owner):

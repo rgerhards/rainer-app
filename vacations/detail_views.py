@@ -25,7 +25,7 @@ def journey(request, pk):
     if "timeline" not in settings.APP_MODULES:
         raise Http404
     vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
-    timeline, limited, boundary, _ = timeline_places(vacation, request.user, journey=True)
+    timeline, limited, boundary, _, _ = timeline_places(vacation, request.user, journey=True)
     flights, truncated = journey_flights(vacation, request.user)
     return JsonResponse({
         "timeline": timeline, "flights": flights,
@@ -196,7 +196,9 @@ def detail(request, pk):
     cover_photo_id = next((item.pk for item in photos if item.is_cover), photos[0].pk if photos else None)
     stops = list(vacation.stops.all())
     inferred = track_places(vacation, request.user)
-    timeline, timeline_limited, timeline_boundary_paths, journey_hidden = timeline_places(vacation, request.user)
+    timeline, timeline_limited, timeline_boundary_paths, journey_hidden, extra_paths = timeline_places(
+        vacation, request.user,
+    )
     markers = [
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
         for stop in stops
@@ -262,7 +264,7 @@ def detail(request, pk):
         "timeline_limited": timeline_limited,
         "timeline_boundary_paths": timeline_boundary_paths,
         "journey_hidden": journey_hidden,
-        "journey_available": journey_hidden or bool(flights),
+        "journey_available": extra_paths or bool(flights),
         "home_name": settings.VACATION_HOME["name"],
     })
 
