@@ -82,7 +82,7 @@ class FlightVacationTests(TestCase):
         self.assertIsNone(flight.vacation_id)
 
     def test_edit_number_and_vacation_then_unlink_without_reimport_relinking(self):
-        trip = self.vacation()
+        self.vacation()
         flight, _ = self.imported()
         other_trip = self.vacation(last=None)
         response = self.client.get(self.edit_url(flight))
@@ -115,6 +115,18 @@ class FlightVacationTests(TestCase):
         flight.refresh_from_db()
         self.assertIsNone(flight.vacation_id)
         self.assertEqual(len(flight.samples), 2)
+
+    def test_number_correction_preserves_link_if_trip_reopened(self):
+        trip = self.vacation()
+        flight, _ = self.imported()
+        trip.status = Vacation.Status.PENDING
+        trip.save(update_fields=["status"])
+        self.assertRedirects(self.client.post(self.edit_url(flight), {
+            "number": "XX789", "vacation": trip.pk,
+        }), self.archive_url)
+        flight.refresh_from_db()
+        self.assertEqual(flight.number, "XX789")
+        self.assertEqual(flight.vacation_id, trip.pk)
 
     def test_edit_rejects_foreign_flights_and_unavailable_vacations(self):
         flight, _ = self.imported()

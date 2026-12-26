@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -98,7 +99,9 @@ class FlightEditForm(forms.Form):
             self.fields["vacation"] = VacationChoiceField(
                 label="Urlaub (optional)", required=False, empty_label="Kein Urlaub zugeordnet",
                 initial=flight.vacation_id,
-                queryset=Vacation.objects.filter(source__owner=owner, status=Vacation.Status.CONFIRMED),
+                queryset=Vacation.objects.filter(
+                    Q(status=Vacation.Status.CONFIRMED) | Q(pk=flight.vacation_id), source__owner=owner,
+                ),
                 error_messages={"invalid_choice": "Wähle einen bestätigten Urlaub aus der Liste."},
             )
 
