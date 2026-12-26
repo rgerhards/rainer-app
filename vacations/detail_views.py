@@ -217,7 +217,7 @@ def detail(request, pk):
         "merchant", "receipt_number", "purchase_date", "total", "is_warranty",
     ).order_by(F("purchase_date").desc(nulls_last=True), "-pk") if purchases_enabled else []
     flights = vacation.flights.filter(owner=request.user).only(
-        "day", "number", "origin", "destination",
+        "vacation_id", "day", "number", "origin", "destination",
     ).order_by("day", "started_at", "pk") if "timeline" in settings.APP_MODULES else []
     return render(request, "vacations/detail.html", {
         "vacation": vacation,
