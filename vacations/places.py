@@ -10,6 +10,7 @@ from django.urls import reverse
 TRACK_PLACE_RADIUS_M = 20_000
 TIMELINE_RECORDS_PER_KIND = 40
 TIMELINE_POINTS_PER_RECORD = 160
+JOURNEY_FLIGHT_POINT_LIMIT = 50000
 # A Google visit this long away from home marks arrival at (or departure from) the destination.
 MIN_STAY = timedelta(hours=4)
 
@@ -188,19 +189,35 @@ def journey_flights(vacation, owner):
     from timeline.flight_geometry import split_samples
 
     flights = vacation.flights.filter(owner=owner).only(
-        "vacation_id", "number", "origin", "destination", "day", "samples",
-    ).order_by("day", "started_at", "pk")
+        "vacation_id", "number", "origin", "destination", "day", "started_at", "ended_at", "samples",
+    ).order_by("started_at", "pk")
     result = []
-    remaining = 50000
+    pair = []
+    remaining = JOURNEY_FLIGHT_POINT_LIMIT
     for flight in flights.iterator(chunk_size=1):
         remaining -= len(flight.samples)
         if remaining < 0:
             return result, True
+        if len(pair) < 2:
+            pair.append((
+                flight.origin.strip().upper(), flight.destination.strip().upper(), flight.started_at, flight.ended_at,
+            ))
         parts = [[p[1:3] for p in part] for part in split_samples(flight.samples)]
         result.append({
             "label": f"{flight.number} · {flight.origin} → {flight.destination}",
             "url": reverse("timeline:overview") + f"?tag={flight.day.isoformat()}#flight-archive",
             "segments": parts,
             "gaps": [[a[-1], b[0]] for a, b in zip(parts, parts[1:])],
+            "direction": "",
         })
+    if len(result) == 2:
+        origin, destination, _, outbound_end = pair[0]
+        return_origin, return_destination, return_start, _ = pair[1]
+        if (
+            origin and destination and origin != destination
+            and (return_origin, return_destination) == (destination, origin)
+            and outbound_end <= return_start
+        ):
+            result[0]["direction"] = "outbound"
+            result[1]["direction"] = "return"
     return result, False
