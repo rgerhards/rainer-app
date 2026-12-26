@@ -23,6 +23,7 @@ REASONS = {
     "disabled": "Ruhemodus ausgeschaltet",
     "interrupted": "Aufzeichnung unterbrochen",
     "disconnected": "WLAN verlassen",
+    "ongoing": "WLAN-Aufenthalt bis zum letzten Abgleich bestätigt",
     "changed": "WLAN-Ort geändert",
     "awake": "Android hat Doze beendet",
     "transition": "Android hat die Doze-Stufe gewechselt",
@@ -157,6 +158,15 @@ def day_rests(owner, day):
     day_seconds = (day_end - day_start).total_seconds()
     phases = []
     rests = list(_overlapping_rests(owner, day_start, day_end))
+    overnight = [r.pk for r in rests if r.sensor == "wifi" and r.started_at < day_start]
+    midnight_points = {}
+    if overnight:
+        midnight_points = {
+            point.stay_id: [point.latitude, point.longitude]
+            for point in apps.get_model("lunch", "WifiMidnightPoint").objects.filter(
+                stay_id__in=overnight, recorded_at=day_start,
+            )
+        }
     departures = _departure_points(rests, owner)
     other_periods = _rest_periods_without_doze(rests)
     for rest in rests:
@@ -178,7 +188,7 @@ def day_rests(owner, day):
             "place": rest.place,
             "poi_area": rest.poi_area if wifi and rest.poi_id else "",
             "poi_coordinates": (
-                [rest.poi_lat, rest.poi_lon]
+                midnight_points.get(rest.pk, [rest.poi_lat, rest.poi_lon])
                 if wifi and rest.poi_id and rest.poi_lat is not None and rest.poi_lon is not None else None
             ),
             "starts_here": start == rest.started_at,

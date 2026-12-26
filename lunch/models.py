@@ -411,3 +411,17 @@ class PowerEvent(models.Model):
         indexes = [
             models.Index(fields=["account", "recorded_at"], name="lunch_power_event_account_time"),
         ]
+
+
+class WifiMidnightPoint(models.Model):
+    """Confirmed place at local midnight, separate from GPS measurements."""
+    stay = models.ForeignKey(LocationRest, on_delete=models.CASCADE)
+    recorded_at = models.DateTimeField()
+    confirmed_at = models.DateTimeField()
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["stay", "recorded_at"], name="lunch_wifi_midnight"),
+        ]
