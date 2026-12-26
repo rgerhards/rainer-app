@@ -319,12 +319,12 @@ final class Store {
             }
         }
 
-        JSONObject recognize(byte[] jpeg) throws Exception {
-            return send("water-photo", null, jpeg);
+        JSONObject recognize(byte[] jpeg, String capture) throws Exception {
+            return send("water-photo", new JSONObject().put("capture",capture), jpeg);
         }
 
-        JSONObject confirm(String ticket) throws Exception {
-            return send("water-confirm", new JSONObject().put("ticket", ticket), null);
+        JSONObject confirm(String ticket, String value) throws Exception {
+            return send("water-confirm", new JSONObject().put("ticket", ticket).put("value", value), null);
         }
 
         private JSONObject send(String endpoint, JSONObject body, byte[] jpeg) throws Exception {
@@ -829,6 +829,7 @@ final class Store {
                 http.setRequestMethod("POST");
                 http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","image/jpeg");
+                http.setRequestProperty("X-Water-Capture",body.getString("capture"));
                 http.setFixedLengthStreamingMode(jpeg.length);
                 try (OutputStream out=http.getOutputStream()) {
                     out.write(jpeg);

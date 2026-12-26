@@ -83,15 +83,94 @@ def _recognize(gray):
     return answers.pop() if len(answers) == 1 else None
 
 
+def _display_candidates(gray):
+    """Find a small number of plausible LCD outlines in a downscaled image."""
+    import cv2 as cv
+    import numpy as np
+
+    source_height, source_width = gray.shape
+    scale = min(1.0, 1200 / max(gray.shape))
+    size = (round(source_width * scale), round(source_height * scale))
+    if min(size) < 14:
+        return
+    preview = cv.resize(gray, size, interpolation=cv.INTER_AREA)
+    edges = cv.Canny(cv.GaussianBlur(preview, (5, 5), 0), 30, 90)
+    edges = cv.morphologyEx(edges, cv.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    contours, _ = cv.findContours(edges, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE)
+    candidates = []
+    for contour in contours:
+        area = cv.contourArea(contour)
+        if not 900 <= area <= .70 * preview.size:
+            continue
+        polygon = cv.approxPolyDP(contour, .025 * cv.arcLength(contour, True), True)
+        if len(polygon) != 4 or not cv.isContourConvex(polygon):
+            continue
+        left_top, left_bottom, right_top, right_bottom = _ordered_corners(polygon.reshape(4, 2))
+        corners = np.float32((left_top, right_top, right_bottom, left_bottom))
+        top = np.linalg.norm(right_top - left_top)
+        bottom = np.linalg.norm(right_bottom - left_bottom)
+        left = np.linalg.norm(left_bottom - left_top)
+        right = np.linalg.norm(right_bottom - right_top)
+        width = (top + bottom) / 2
+        height = (left + right) / 2
+        if not (min(top, bottom) >= 55 and min(left, right) >= 14 and 1.8 <= width / height <= 8):
+            continue
+        if min(top, bottom) < .55 * max(top, bottom) or min(left, right) < .55 * max(left, right):
+            continue
+        candidates.append((area, corners, width / height))
+
+    selected = []
+    for _, corners, aspect in sorted(candidates, key=lambda row: row[0], reverse=True):
+        # Canny often produces both an inner and an outer contour of the same bezel.
+        if any(np.linalg.norm(corners - prior, axis=1).max() < 12 for prior in selected):
+            continue
+        selected.append(corners)
+        source = corners * np.float32((source_width / preview.shape[1], source_height / preview.shape[0]))
+        width, height = 760, round(760 / aspect)
+        target = np.float32(((0, 0), (width - 1, 0), (width - 1, height - 1), (0, height - 1)))
+        mapping = cv.getPerspectiveTransform(source, target)
+        yield cv.warpPerspective(gray, mapping, (width, height), flags=cv.INTER_CUBIC)
+        if len(selected) == 5:
+            break
+
+
+def _ordered_corners(points):
+    left_top, left_bottom, right_top, right_bottom = sorted(points, key=lambda point: point[0])
+    if left_top[1] > left_bottom[1]:
+        left_top, left_bottom = left_bottom, left_top
+    if right_top[1] > right_bottom[1]:
+        right_top, right_bottom = right_bottom, right_top
+    return left_top, left_bottom, right_top, right_bottom
+
+
+def _recognize_full_meter(gray):
+    import cv2 as cv
+
+    contrast = cv.createCLAHE(clipLimit=2.0, tileGridSize=(8, 4))
+    answers = set()
+    for display in _display_candidates(gray):
+        for candidate in (display, contrast.apply(display)):
+            value = _recognize(candidate)
+            if value is not None:
+                answers.add(value)
+            if len(answers) > 1:
+                return None
+    return next(iter(answers), None)
+
+
 def read_meter(data):
     import numpy as np
 
     try:
         with Image.open(BytesIO(data), formats=["JPEG"]) as image:
-            if image.width * image.height > 16_000_000:
+            if image.width * image.height > 16_000_000 or min(image.size) < 24:
                 return None
-            image = ImageOps.exif_transpose(image).convert("L")
-            image.thumbnail((1600, 1600))
-            return _recognize(np.asarray(image))
+            source = ImageOps.exif_transpose(image).convert("L")
+            preview = source.copy()
+            preview.thumbnail((1600, 1600))
+            value = _recognize(np.asarray(preview))
+            if value is not None:
+                return value
+            return _recognize_full_meter(np.asarray(source))
     except (OSError, ValueError, Image.DecompressionBombError):
         return None

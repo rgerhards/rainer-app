@@ -20,13 +20,31 @@ Die Kappung begrenzt nur die Grafik auf das Doppelte des
 unteren Medians positiver Balken, auf volle Liter aufgerundet. Ein Dreieck
 kennzeichnet gekappte Balken. Die Detailanzeige behält den vollen Wert.
 
-Die gekoppelte Android-App sendet ein Foto per HTTPS an die eigene App.
-Die experimentelle Erkennung erwartet ein waagerechtes iPERL-Display mit
-sechs großen und drei kleinen Stellen und drei führenden Nullen. Bei
-Spiegelungen oder unsicherer Erkennung erneut fotografieren. Die App zeigt
-den Vorschlag zur Prüfung. Erst die Bestätigung innerhalb von fünf Minuten
-speichert den Stand mit dem Zeitpunkt der Erkennung. Das Ablesefoto wird
-serverseitig nur im Arbeitsspeicher verarbeitet.
+## Ablesefotos ab Android 0.7.9
+
+Zuerst den Server mit der Migration `water.0003_waterphoto` aktualisieren.
+Unter **Wasserzähler ablesen → Einstellungen** lässt sich das Fotolicht
+voreinstellen. Die Einstellung gilt nur auf diesem Gerät und ist zunächst
+aus. In der Vorschau lässt sich das Licht auch für einzelne Aufnahmen
+umschalten. Die Systemkamera dient bei Kamerafehlern als Ersatz.
+
+Den ganzen Zähler möglichst gerade aus etwa 50 cm fotografieren. Die App
+sendet das JPEG über Heimnetz oder VPN an den eigenen Server. Bis 8 MiB
+bleibt das Kamerabild unverändert, größere Dateien werden verkleinert.
+Nach einem Übertragungsfehler die Ansicht offen lassen und erneut senden.
+Die Aufnahme-ID verhindert doppelte Ablage bei wiederholtem Senden.
+
+Die Erkennung sucht ein iPERL-Display mit sechs großen und drei kleinen
+Stellen und drei führenden Nullen. Die App zeigt einen Vorschlag oder
+ein leeres Eingabefeld. Den Stand in m³ prüfen, bei Bedarf korrigieren
+und ausdrücklich speichern. Die Bestätigung in der App gilt 24 Stunden.
+Als Zeitpunkt zählt der erste Eingang des Fotos auf dem Server.
+
+Unter **Wasserverbrauch → Ablesefotos** sind auch nicht erkannte Aufnahmen
+abrufbar. Die Eingabe lässt sich dort später abschließen. Fotos bleiben
+bis zur Löschung in der Datenbank und gehen in die Datensicherung ein.
+Das Löschen eines Fotos erhält die Ablesung. Das Löschen einer Ablesung
+lässt ihr Foto wieder offen.
 
 Ablesungen des Wasserzählers je Konto und Tagesverbrauch.
 Ersetzt die Tabelle `rainerdb.wasser` und die Auswertung `tools/wasser.php`.

@@ -78,3 +78,27 @@
 @media (prefers-color-scheme: dark) {
   .water-chart { --water-use: #5b9be0; --water-meter: #b877b5; }
 }
+
+.water-photo-list { padding: 0; list-style: none; }
+.water-photo-list li + li { border-top: 1px solid var(--line); }
+.water-photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-height: 44px;
+  padding: 12px 20px;
+  overflow-wrap: anywhere;
+}
+.water-photo-row strong, .water-photo-meta { display: block; }
+.water-photo-meta { color: var(--muted); font-size: .9rem; }
+.water-photo-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.water-photo-frame { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 18px 20px; }
+.water-photo-frame img { display: block; width: 100%; max-height: 45rem; object-fit: contain; }
+.water-photo-link { justify-self: start; }

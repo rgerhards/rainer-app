@@ -8,6 +8,7 @@
 <form method="post" class="card water-form" novalidate>
   {% csrf_token %}
   {{ form.non_field_errors }}
+  {% if photo %}<a class="button secondary water-photo-link" href="{% url 'water:reading_photo' photo.pk %}">Ablesefoto ansehen</a>{% endif %}
   {% include "water/field.html" with field=form.value only %}
   {% if form.needs_confirmation %}<label class="checkbox">{{ form.meter_changed }} {{ form.meter_changed.label }}</label>{% endif %}
   {% include "water/field.html" with field=form.measured_at only %}

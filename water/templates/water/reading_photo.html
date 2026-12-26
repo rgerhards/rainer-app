@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Ablesefoto · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'water/water.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'water:photo_archive' %}">Ablesefotos</a>
+<header class="page-heading">
+  <h1>Ablesefoto</h1>
+</header>
+<div class="water-photo-detail">
+  <figure class="card water-photo-frame">
+    {% url 'water:reading_photo_image' photo.pk as image_url %}
+    <img src="{{ image_url }}" alt="Wasserzähler bei der Ablesung" decoding="async">
+    <figcaption class="water-photo-meta">
+      {{ photo.measured_at|date:"d.m.Y, H:i:s" }} Uhr{% if photo.meter_id %} · Zähler {{ photo.meter.number }}{% endif %}
+    </figcaption>
+    <a class="button secondary water-photo-link" href="{{ image_url }}">Foto in Originalgröße öffnen</a>
+  </figure>
+  {% if photo.reading_id %}
+  <section class="card water-form" aria-labelledby="water-photo-value">
+    <h2 id="water-photo-value">Zählerstand</h2>
+    <p class="stat-value">{{ photo.reading.value|floatformat:"3g" }} m³</p>
+    <div class="page-actions">
+      <a class="button primary" href="{% url 'water:edit' photo.reading_id %}">Ablesung bearbeiten</a>
+      <a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>
+    </div>
+  </section>
+  {% else %}
+  <form method="post" class="card water-form" aria-labelledby="water-photo-value" novalidate>
+    {% csrf_token %}
+    <h2 id="water-photo-value">Zählerstand erfassen</h2>
+    {% if photo.detected_value is not None %}<p>Prüfe den erkannten Wert am Foto und korrigiere ihn bei Bedarf.</p>{% endif %}
+    {{ form.non_field_errors }}
+    {% include "water/field.html" with field=form.value only %}
+    <div class="page-actions">
+      <button class="button primary" type="submit">Zählerstand speichern</button>
+      <a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
