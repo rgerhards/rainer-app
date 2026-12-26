@@ -25,6 +25,13 @@ public final class DriveActivity extends Activity implements LocationListener {
     private double progress=Double.NaN;
     private long last;
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private final SharedPreferences.OnSharedPreferenceChangeListener pauseChanges=(prefs,key)->{
+        if (!Tracking.FLIGHT_PAUSED.equals(key) || !driving) return;
+        if (Tracking.flightPaused(this)) {
+            unlisten();
+            unavailable("Standortmessungen pausiert");
+        } else listen();
+    };
     private final Runnable stale=()->{
         if (driving) unavailable("Warte auf einen aktuellen Standort.");
     };
@@ -267,6 +274,10 @@ public final class DriveActivity extends Activity implements LocationListener {
 
     private void listen() {
         if(!visible || !driving || listening) return;
+        if (Tracking.flightPaused(this)) {
+            unavailable("Standortmessungen pausiert");
+            return;
+        }
         unavailable("Warte auf GPS …");
         try {
             if(!gps.isProviderEnabled(LocationManager.GPS_PROVIDER)) throw new IllegalStateException();
@@ -299,12 +310,18 @@ public final class DriveActivity extends Activity implements LocationListener {
     @Override protected void onStart() {
         super.onStart();
         visible=true;
+        Diary.prefs(this).registerOnSharedPreferenceChangeListener(pauseChanges);
         if(route!=null && !new Store(this).cacheAllowed()) {
             clearLibrary();
         }
         listen();
     }
-    @Override protected void onStop() { visible=false; unlisten(); super.onStop(); }
+    @Override protected void onStop() {
+        visible=false;
+        Diary.prefs(this).unregisterOnSharedPreferenceChangeListener(pauseChanges);
+        unlisten();
+        super.onStop();
+    }
     @Override public void onProviderDisabled(String provider) { unavailable("GPS ausgeschaltet"); }
     @Override public void onProviderEnabled(String provider) {}
     @Override public void onStatusChanged(String provider,int value,Bundle extras) {}
@@ -321,7 +338,7 @@ public final class DriveActivity extends Activity implements LocationListener {
     }
 
     @Override public void onLocationChanged(Location fix) {
-        if(!listening || !driving) return;
+        if(!listening || !driving || Tracking.flightPaused(this)) return;
         long now=SystemClock.elapsedRealtime();
         if(!fix.hasAccuracy() || fix.getAccuracy()>60 || now-fix.getElapsedRealtimeNanos()/1000000L>15000) return;
         double bearing=fix.hasBearing() && fix.getSpeed()>2?fix.getBearing():Double.NaN;

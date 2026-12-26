@@ -3,6 +3,7 @@ package net.gerhards.rainer.lunch;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -42,6 +43,13 @@ public final class GpsActivity extends Activity {
     private static final int GREEN = AppStyle.GREEN;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SharedPreferences.OnSharedPreferenceChangeListener pauseChanges = (prefs, key) -> {
+        if (Tracking.FLIGHT_PAUSED.equals(key)) {
+            refreshListening();
+            renderPosition();
+            render();
+        }
+    };
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!resumed) return;
@@ -51,7 +59,7 @@ public final class GpsActivity extends Activity {
     };
     private final LocationListener listener = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
-            if (!listening) return;
+            if (!listening || Tracking.flightPaused(GpsActivity.this)) return;
             if (record) {
                 long now = SystemClock.elapsedRealtime();
                 long durationMs = now - lastLiveCallback;
@@ -103,6 +111,7 @@ public final class GpsActivity extends Activity {
     private LocationManager locations;
     private Location fix;
     private boolean record;
+    private boolean recordingScreen;
     private boolean resumed;
     private boolean listening;
     private boolean monitoringSatellites;
@@ -138,16 +147,34 @@ public final class GpsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (record) Diary.screen(this,true);
         resumed = true;
-        startListening();
+        Diary.prefs(this).registerOnSharedPreferenceChangeListener(pauseChanges);
+        refreshListening();
         renderPosition();
         tick.run();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        Diary.prefs(this).unregisterOnSharedPreferenceChangeListener(pauseChanges);
         handler.removeCallbacks(tick);
+        stopListening();
+        super.onPause();
+    }
+
+    private void refreshListening() {
+        if (Tracking.flightPaused(this)) {
+            stopListening();
+            return;
+        }
+        if (record && !recordingScreen) {
+            Diary.screen(this, true);
+            recordingScreen = true;
+        }
+        startListening();
+    }
+
+    private void stopListening() {
         if (monitoringSatellites) locations.unregisterGnssStatusCallback(gnss);
         if (listening) {
             long endedAt = SystemClock.elapsedRealtime();
@@ -160,8 +187,10 @@ public final class GpsActivity extends Activity {
         lastHeightFix = null;
         fix = null;
         satellitesAt = 0L;
-        if (record) Diary.screen(this,false);
-        super.onPause();
+        if (recordingScreen) {
+            Diary.screen(this, false);
+            recordingScreen = false;
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
@@ -181,7 +210,7 @@ public final class GpsActivity extends Activity {
     }
 
     private void startListening() {
-        if (listening || !hasPermission() || !hasGps()) return;
+        if (listening || Tracking.flightPaused(this) || !hasPermission() || !hasGps()) return;
         try {
             if (record) {
                 lastLiveCallback = SystemClock.elapsedRealtime();
@@ -213,7 +242,9 @@ public final class GpsActivity extends Activity {
 
     private void render() {
         action.setVisibility(View.GONE);
-        if (!hasGps()) {
+        if (Tracking.flightPaused(this)) {
+            status.setText("Standortmessungen pausiert");
+        } else if (!hasGps()) {
             status.setText("Dieses Gerät stellt kein GPS zur Verfügung.");
         } else if (!hasPermission()) {
             status.setText("Für die GPS-Anzeige ist der genaue Standort erforderlich.");

@@ -59,9 +59,22 @@
     editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
     map.fitBounds(visible, {padding: [24, 24], maxZoom: 16});
   };
-  fitPoints();
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  const flightColors = {google: "#30439f", diary: "#a2324f"};
+  const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
+  for (const source of sources) {
+    const color = flightColors[source.key];
+    if (!color) continue;
+    for (const [from, to] of source.flightGaps ?? []) {
+      const start = [from[0], wrapLongitude(from[1], referenceLongitude)];
+      const end = [to[0], wrapLongitude(to[1], start[1])];
+      bounds.extend(start).extend(end);
+      L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}).addTo(map);
+      L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}).addTo(map);
+    }
+  }
+  fitPoints();
   const styles = {
     tracks: {color: "#12735b"},
     health: {color: "#7145a0", dashArray: "7 7"},
@@ -131,7 +144,7 @@
     if (source.key === "diary") {
       // Bridges are display-only. Never add interpolated fixes to the time cursor.
       source.gaps.forEach((gap, i) => {
-        if (!gap.connected) return;
+        if (!gap.connected || gap.flight) return;
         const before = group[i][group[i].length - 1];
         const after = group[i + 1][0];
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);

@@ -29,6 +29,7 @@ public final class DiaryActivity extends Activity {
     private CheckBox samples;
     private TextView activityStatus, sampleStatus;
     private TextView trackStatus, trackHint, rentalHint;
+    private Switch flightPause;
     private Button trackStart, trackStop;
     private CheckBox autoEnd;
     private LinearLayout gpsCard;
@@ -79,6 +80,22 @@ public final class DiaryActivity extends Activity {
             Tracking.stop(this);
             refresh();
         });
+        flightPause = new Switch(this);
+        flightPause.setText("Flugpause für Standortscans");
+        flightPause.setTextColor(INK);
+        flightPause.setTextSize(15);
+        flightPause.setMinHeight(dp(48));
+        flightPause.setSwitchPadding(dp(10));
+        flightPause.setChecked(Tracking.flightPaused(this));
+        flightPause.setOnCheckedChangeListener((view, paused) -> {
+            if (Tracking.flightPaused(this) == paused) return;
+            Tracking.setFlightPaused(this, paused);
+            refresh();
+        });
+        ui.add(body, flightPause, 8);
+        label("Schalte die Flugpause nach der Landung aus, um Standortscans wieder zu erlauben. Sie wirkt unabhängig vom Android-Flugmodus. "
+            + "Ohne Pause erkennt die App einen wahrscheinlichen Flug nach zwei passenden Messungen. Im Flug versucht sie etwa alle 20 Minuten "
+            + "eine Messung mit 200 m Zielgenauigkeit. Am Boden gilt der normale Messtakt.", 14);
         body=ui.card(page,"Trackmodus");
         trackStatus=label("",16);
         trackStart=ui.button("Track starten",true,v -> trackDuration());
@@ -134,7 +151,8 @@ public final class DiaryActivity extends Activity {
         action("WLAN-Orte einrichten", this::chooseWifiPlace);
         label("Eingerichtete Orte werden mit WLAN-Namen im Web unter Zeitachse → WLAN-Orte abgeglichen. Die Standortpause braucht WLAN und Position. Für weitere Räume einen Ort öffnen und „Bereich hinzufügen“ wählen. Bei Überschneidungen bleibt der Raum offen.",14);
         verifyHome = action("WLAN-Ort prüfen", () -> {
-            if (allowWifiLocation()) WifiStay.verify(this);
+            if (Tracking.flightPaused(this)) toast("Schalte für GPS-Messungen die Flugpause aus.");
+            else if (allowWifiLocation()) WifiStay.verify(this);
         });
         CheckBox hourly = new CheckBox(this);
         hourly.setText("Etwa stündlich synchronisieren");
@@ -442,7 +460,9 @@ public final class DiaryActivity extends Activity {
             if (placeCapture == request) placeCapture = null;
         });
         capture.setOnClickListener(v -> {
-            if (allowWifiLocation()) {
+            if (Tracking.flightPaused(this)) {
+                gpsStatus.setText("Schalte für GPS-Messungen die Flugpause aus.");
+            } else if (allowWifiLocation()) {
                 placeCapture = request;
                 request.start();
             }
@@ -547,7 +567,9 @@ public final class DiaryActivity extends Activity {
             if (best.getAccuracy() <= 30) finish();
         }
 
-        @Override public void onProviderDisabled(String provider) { finish(); }
+        @Override public void onProviderDisabled(String provider) {
+            if (started != 0) finish();
+        }
         @Override public void onProviderEnabled(String provider) {}
         @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
 
@@ -561,6 +583,12 @@ public final class DiaryActivity extends Activity {
             lat.setText(Double.toString(location.getLatitude()));
             lon.setText(Double.toString(location.getLongitude()));
             message.setText("GPS-Position übernommen · ±" + Math.round(location.getAccuracy()) + " m");
+        }
+
+        void pauseForFlight() {
+            if (started == 0) return;
+            stop();
+            message.setText("GPS-Messung wegen Flugpause beendet.");
         }
 
         void stop() {
@@ -696,8 +724,13 @@ public final class DiaryActivity extends Activity {
     }
     private String hm(int m) { return String.format(Locale.GERMANY,"%02d:%02d",m/60,m%60); }
 
+    private static String flightStatus(Context context) {
+        if (Tracking.flightPaused(context)) return "\nFlugpause aktiv · Standortscans pausiert";
+        return Tracking.flying(context) ? "\nWahrscheinlicher Flug · Messintervall etwa 20 Minuten" : "";
+    }
+
     static String recordingStatus(Context context) {
-        if (Tracking.trackActive(context)) return Tracking.trackInfo(context);
+        if (Tracking.trackActive(context)) return Tracking.trackInfo(context) + flightStatus(context);
         long now = System.currentTimeMillis();
         long manual = Tracking.manualUntil(context);
         long automatic = Tracking.automaticUntil(context);
@@ -710,17 +743,19 @@ public final class DiaryActivity extends Activity {
             text.append("Aufzeichnung aktiv · lautlos");
             if (manual > now) text.append("\nManuell bis ").append(clock(manual));
             if (automatic > now) text.append("\nAutomatisch bis ").append(clock(automatic));
-            long resting = RestMonitor.since(context);
-            long nextFix = Tracking.nextFix(context);
-            String place = WifiStay.label();
-            if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
-            if (Tracking.lightIdle()) text.append("\nLight Doze · normales Messintervall");
-            if (Tracking.dozing()) text.append("\n").append(Tracking.deepStatus());
-            else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
-            else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
-            else if (nextFix > 0) text.append("\nNächste Messung · ")
-                    .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
-            else text.append("\nKeine weitere Messung bis zum Ende vorgesehen");
+            if (!Tracking.flightPaused(context)) {
+                long resting = RestMonitor.since(context);
+                long nextFix = Tracking.nextFix(context);
+                String place = WifiStay.label();
+                if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
+                if (Tracking.lightIdle()) text.append(Tracking.flying(context) ? "\nLight Doze" : "\nLight Doze · normales Messintervall");
+                if (Tracking.dozing()) text.append("\n").append(Tracking.deepStatus());
+                else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
+                else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
+                else if (nextFix > 0) text.append("\nNächste Messung · ")
+                        .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
+                else text.append("\nKeine weitere Messung bis zum Ende vorgesehen");
+            }
         } else if (nextStart > 0) {
             text.append("Aufzeichnung geplant");
         } else if (!blocked) {
@@ -731,7 +766,7 @@ public final class DiaryActivity extends Activity {
             text.append("Automatik blockiert · Berechtigungen prüfen");
         }
         if (nextStart > 0) text.append("\nNächster automatischer Start · ").append(clock(nextStart));
-        return text.toString();
+        return text.append(flightStatus(context)).toString();
     }
 
     private void refresh() {
@@ -745,7 +780,11 @@ public final class DiaryActivity extends Activity {
         sampleStatus.setText(ActivitySamples.status(this));
         long end = Tracking.until(this);
         boolean tracking=Tracking.trackActive(this);
-        recording.setText(tracking ? "Tagebuch · Einzelmessungen pausieren während des Tracks" : recordingStatus(this));
+        boolean paused = Tracking.flightPaused(this);
+        flightPause.setChecked(paused);
+        if (paused && placeCapture != null) placeCapture.pauseForFlight();
+        recording.setText(tracking ? "Tagebuch · Einzelmessungen pausieren während des Tracks" + flightStatus(this)
+            : recordingStatus(this));
         start.setVisibility(tracking ? View.GONE : View.VISIBLE);
         gpsCard.setVisibility(tracking ? View.GONE : View.VISIBLE);
         int pending=TrackStore.pending(this);

@@ -40,6 +40,15 @@
   border-block-start-color: light-dark(#3158ab, #527bd3);
 }
 
+.timeline-source-flight-google { --flight-swatch: light-dark(#30439f, #8b9bee); }
+.timeline-source-flight-diary { --flight-swatch: light-dark(#a2324f, #f295ad); }
+.timeline-source-flight-google::before,
+.timeline-source-flight-diary::before {
+  height: 4px;
+  background: linear-gradient(to right, var(--flight-swatch) 0 56%, transparent 56% 70%,
+    var(--flight-swatch) 70% 83%, transparent 83%);
+}
+
 .timeline-source-diary::before {
   height: 0.625rem;
   background:
