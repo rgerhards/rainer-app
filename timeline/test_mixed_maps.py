@@ -30,6 +30,45 @@ class MixedDayMapTests(TestCase):
                 latitude=40 + ordinal, longitude=9,
             )
 
+    def flight(self):
+        record = TimelineRecord.objects.create(
+            owner=self.owner, kind="activity", sha256="f" * 64, local_start=DAY, local_end=DAY,
+            started_at=_time(0), ended_at=_time(50),
+            payload={"activity": {"topCandidate": {"type": "FLYING"}}},
+        )
+        for ordinal, minute in enumerate((0, 50)):
+            TimelinePoint.objects.create(
+                record=record, ordinal=ordinal, observed_at=_time(minute),
+                latitude=39 + 6 * ordinal, longitude=9,
+            )
+        return record
+
+    def test_estimates_only_within_flight_and_separate_from_geometry(self):
+        self.flight()
+        self.google_path([2, 6, 34, 36], [0, 1, 2, 4])
+        self.assertNotIn("flightGaps", mixed_day_map(self.owner, DAY, flights_enabled=False)[2][0])
+        segments, limited, legend = mixed_day_map(self.owner, DAY)
+        self.assertFalse(limited)
+        self.assertIn([[40, 9], [41, 9]], segments)
+        self.assertIn([[42, 9]], segments)
+        self.assertEqual(legend[0]["flightGaps"], [
+            [[39, 9], [40, 9]], [[41, 9], [42, 9]],
+            [[42, 9], [44, 9]], [[44, 9], [45, 9]],
+        ])
+
+    def test_endpoint_only_and_suppression(self):
+        flight = self.flight()
+        self.assertEqual(mixed_day_map(self.owner, DAY)[2][0]["flightGaps"], [[[39, 9], [45, 9]]])
+        with patch("timeline.maps.DAY_POINT_LIMIT", 1):
+            self.assertNotIn("flightGaps", mixed_day_map(self.owner, DAY)[2][0])
+        with patch("timeline.maps.timed_track_segments", return_value=(
+            [[(_time(10), [50, 9]), (_time(25), [51, 9])]], False,
+        )):
+            self.assertNotIn("flightGaps", mixed_day_map(self.owner, DAY)[2][0])
+        flight.payload = {"activity": {"topCandidate": {"type": "IN_TRAIN"}}}
+        flight.save()
+        self.assertNotIn("flightGaps", mixed_day_map(self.owner, DAY)[2][0])
+
     @patch("timeline.maps.timed_track_segments")
     @patch("timeline.maps.timed_health_segments")
     def test_timed_sources_replace_google_only_over_their_union(self, health, tracks):

@@ -44,6 +44,14 @@
       <button class="button secondary" type="submit">Monat öffnen</button>
     </form>
   </div>
+  <form method="post" action="?tag={{ day|date:'Y-m-d' }}#flight-mode" id="flight-mode">
+    {% csrf_token %}
+    <button class="button secondary" type="submit" name="flight_mode"
+            value="{{ flights_enabled|yesno:'off,on' }}" role="switch"
+            aria-checked="{{ flights_enabled|yesno:'true,false' }}" aria-label="Flugmodus"
+            aria-describedby="flight-help">Flugmodus · {{ flights_enabled|yesno:'An,Aus' }}</button>
+    <small id="flight-help">Flüge erkennen und Lücken gestrichelt verbinden. Die GPS-Aufzeichnung bleibt unverändert.</small>
+  </form>
   {% if has_measurements_page %}
     <div class="page-actions">
       <a class="button secondary" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a>
@@ -60,8 +68,16 @@
     <div class="timeline-map-toolbar">
       <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
     </div>
-    <ul class="timeline-map-legend" aria-label="Quellen der Tageskarte">
-      {% for source in map_sources %}{% if source.segments %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endif %}{% endfor %}
+    <ul class="timeline-map-legend" aria-label="Legende der Tageskarte">
+      {% for source in map_sources %}
+        {% if source.segments %}
+          <li class="timeline-source-{{ source.key }}">{{ source.label }}{% if source.key == "diary" %} · Messpunkte{% if source.flightDetected %} (Hinweis auf einen Flug){% endif %}{% endif %}</li>
+        {% endif %}
+        {% if source.flightGaps %}
+          {% if source.key == "google" %}<li class="timeline-source-flight-google">Geschätzte Flugverbindung (Google)</li>
+          {% elif source.key == "diary" %}<li class="timeline-source-flight-diary">Vermuteter Flug über Messlücke (GPS)</li>{% endif %}
+        {% endif %}
+      {% endfor %}
       {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
       {% if diary %}<li id="timeline-source-road" class="timeline-source-road" hidden>Geschätzte Autofahrt</li>{% endif %}
       {% if wifi_visits %}
@@ -121,12 +137,13 @@
     {% if diary.gaps %}
       <details>
         <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
-        <p>Gestrichelte Linien überbrücken Messlücken bei laufender Aufzeichnung. Der tatsächliche Weg ist unbekannt.{% if has_pause_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
+        <p>Gestrichelte Linien zeigen geschätzte Verbindungen über Messlücken. Der tatsächliche Weg ist unbekannt.{% if has_pause_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
         <ul>
           {% for gap in diary.gaps %}
             <li>
               {{ gap.start }} – {{ gap.end }}
-              {% if gap.doze_bridge %} · <a href="#ruhephasen">Doze-Pause</a> · geschätzte Verbindung <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% if gap.flight %} · vermuteter Flug
+              {% elif gap.doze_bridge %} · <a href="#ruhephasen">Doze-Pause</a> · geschätzte Verbindung <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
               {% elif gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
               {% elif gap.connected %} · überbrückt <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
               {% endif %}

@@ -1,5 +1,5 @@
 from datetime import datetime, time, timedelta
-from itertools import pairwise
+from itertools import chain, pairwise
 
 from django.apps import apps
 from django.utils import timezone
@@ -17,6 +17,12 @@ MAX_ACCURACY_M = 100
 # A stationary sample is due every 15 minutes. Allow for fix and wake-up delays.
 MAX_GAP = timedelta(minutes=20)
 MAX_SPEED_M_S = 300 / 3.6
+MIN_FLIGHT_SPEED_M_S = 400 / 3.6
+MAX_FLIGHT_SPEED_M_S = 1250 / 3.6
+MIN_FLIGHT_DURATION = timedelta(minutes=2)
+MAX_FLIGHT_GAP = timedelta(hours=1)
+MIN_FLIGHT_DISTANCE_M = 20_000
+MIN_FLIGHT_DIRECTNESS = 0.85
 MIN_DOZE_DISTANCE_M = 150
 STAY_RADIUS_M = 60
 MIN_STAY_DURATION = timedelta(minutes=10)
@@ -56,11 +62,12 @@ def _plausible_link(before, after):
     )
 
 
-def _outliers(points, intersects_rest):
+def _outliers(points, intersects_rest, flight_links):
     for index in range(1, len(points) - 1):
         before, point, after = points[index - 1:index + 2]
         if (
-            before.session_id == point.session_id == after.session_id
+            (before.pk, point.pk) not in flight_links and (point.pk, after.pk) not in flight_links
+            and before.session_id == point.session_id == after.session_id
             and not intersects_rest(before, after)
             and _plausible_link(before, after)
             and not _plausible_link(before, point)
@@ -69,7 +76,7 @@ def _outliers(points, intersects_rest):
             yield index
 
 
-def _segments(points, intersects_rest):
+def _usable_points(points):
     usable = []
     skipped = False
     for point in points:
@@ -79,7 +86,71 @@ def _segments(points, intersects_rest):
         point.after_exclusion = skipped
         skipped = False
         usable.append(point)
-    rejected = set(_outliers(usable, intersects_rest))
+    return usable
+
+
+def _flight_candidates(points, intersects_rest):
+    for before, after in pairwise(points):
+        elapsed = after.recorded_at - before.recorded_at
+        if (
+            not before.session_id or before.session_id != after.session_id or before.account_id != after.account_id
+            or not timedelta(0) < elapsed <= MAX_FLIGHT_GAP
+        ):
+            yield None
+            continue
+        distance = _distance(before, after)
+        uncertainty = before.accuracy + after.accuracy
+        seconds = elapsed.total_seconds()
+        if (
+            distance - uncertainty < MIN_FLIGHT_SPEED_M_S * seconds
+            or distance + uncertainty > MAX_FLIGHT_SPEED_M_S * seconds
+            or intersects_rest(before, after)
+        ):
+            yield None
+            continue
+        missing = after.missed or after.after_exclusion or elapsed > MAX_GAP
+        yield before, after, distance, missing
+
+
+def _confirmed_flight(run):
+    # One fast edge can be a GPS jump. A round trip to a bad fix adds distance but makes little progress.
+    if len(run) < 2:
+        return False
+    before, after = run[0][0], run[-1][1]
+    displacement = _distance(before, after)
+    return (
+        after.recorded_at - before.recorded_at >= MIN_FLIGHT_DURATION
+        and displacement >= MIN_FLIGHT_DISTANCE_M
+        and displacement >= MIN_FLIGHT_DIRECTNESS * sum(distance for _, _, distance, _ in run)
+    )
+
+
+def _flights(points, intersects_rest):
+    links = set()
+    gaps = []
+    run = []
+    for candidate in chain(_flight_candidates(points, intersects_rest), (None,)):
+        if candidate and not candidate[3]:
+            run.append(candidate)
+            continue
+        if _confirmed_flight(run):
+            links.update((before.pk, after.pk) for before, after, _, _ in run)
+        run.clear()
+        if candidate:
+            gaps.append(candidate[:2])
+
+    # A missing fix is never flight evidence of its own. Both ends need measured airborne support.
+    arrivals = {after for _, after in links}
+    departures = {before for before, _ in links}
+    bridges = {
+        (before.pk, after.pk): [[before.latitude, before.longitude], [after.latitude, after.longitude]]
+        for before, after in gaps if before.pk in arrivals and after.pk in departures
+    }
+    return links, bridges
+
+
+def _partition(usable, intersects_rest, flight_links=()):
+    rejected = set(_outliers(usable, intersects_rest, flight_links))
     segments = []
     previous = None
     for index, point in enumerate(usable):
@@ -88,12 +159,21 @@ def _segments(points, intersects_rest):
             continue
         if (
             previous is None or point.missed or point.after_exclusion
-            or not _plausible_link(previous, point) or intersects_rest(previous, point)
+            or (
+                (previous.pk, point.pk) not in flight_links
+                and (not _plausible_link(previous, point) or intersects_rest(previous, point))
+            )
         ):
             segments.append([])
         segments[-1].append(point)
         previous = point
-    return segments, len(points) - len(usable) + len(rejected)
+    return segments, len(rejected)
+
+
+def _segments(points, intersects_rest):
+    usable = _usable_points(points)
+    segments, rejected = _partition(usable, intersects_rest)
+    return segments, len(points) - len(usable) + rejected
 
 
 def _stays(segment):
@@ -117,11 +197,17 @@ def _clock(point):
     return timezone.localtime(point.recorded_at).strftime("%H:%M:%S %Z")
 
 
-def _gaps(owner, day, segments, intersects_rest):
+def _gaps(owner, day, segments, intersects_rest, flight_bridges):
     gaps = []
     waypoints = None
     for before, after in pairwise(segments):
         a, b = before[-1], after[0]
+        if (a.pk, b.pk) in flight_bridges:
+            gaps.append({
+                "start": _clock(a), "end": _clock(b), "rest": False, "wifi": False,
+                "connected": False, "doze_bridge": False, "flight": True,
+            })
+            continue
         rest = intersects_rest(a, b)
         connected = bool(not rest and a.session_id and a.session_id == b.session_id and _plausible_speed(a, b))
         gap = {"start": _clock(a), "end": _clock(b), "rest": bool(rest), "wifi": rest == "wifi", "connected": connected}
@@ -149,7 +235,7 @@ def _map_sample(point, departures):
 
 
 @sensitive_variables()
-def diary_map(owner, day):
+def diary_map(owner, day, *, flights_enabled=True):
     owned = _owned_points(owner)
     if owned is None:
         return [], False, None
@@ -163,7 +249,10 @@ def diary_map(owner, day):
         return [], False, None
 
     intersects_rest, departures = rest_intersections(owner, day)
-    segments, excluded = _segments(points[:POINT_LIMIT], intersects_rest)
+    plotted_points = points[:POINT_LIMIT]
+    usable = _usable_points(plotted_points)
+    flight_links, flight_bridges = _flights(usable, intersects_rest) if flights_enabled else (set(), {})
+    segments, rejected = _partition(usable, intersects_rest, flight_links)
     from .modes import map_movement
 
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
@@ -171,13 +260,15 @@ def diary_map(owner, day):
         "key": "diary",
         "label": "Android · Standorttagebuch",
         "segments": len(segments),
-        "excluded": excluded,
+        "excluded": len(plotted_points) - len(usable) + rejected,
         "points": [
             [_map_sample(point, departures) for point in segment]
             for segment in segments
         ],
         "stays": [stay for segment in segments for stay in _stays(segment)],
-        "gaps": _gaps(owner, day, segments, intersects_rest),
+        "gaps": _gaps(owner, day, segments, intersects_rest, flight_bridges),
+        "flightDetected": bool(flight_links),
+        "flightGaps": list(flight_bridges.values()),
         "movement": map_movement(owner, day, segments),
     }
     return geometry, len(points) > POINT_LIMIT, summary

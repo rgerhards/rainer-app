@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
 from django.http import Http404, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
@@ -28,7 +28,7 @@ MAP_POINT_LIMIT = 2000
 
 
 @sensitive_variables()
-def _default_day(owner, today):
+def _default_day(owner, today, flights_enabled=True):
     google_day = latest_map_day(owner)
     fallback_days = [latest_track_day(owner), latest_diary_day(owner), latest_rest_day(owner)]
     if apps.is_installed("health"):
@@ -37,7 +37,7 @@ def _default_day(owner, today):
     if not google_day or not FIRST_MAP_DAY <= google_day <= LAST_MAP_DAY or (fallback_day and fallback_day > google_day):
         return fallback_day or today, None
 
-    segments, limited, legend = mixed_day_map(owner, google_day)
+    segments, limited, legend = mixed_day_map(owner, google_day, flights_enabled=flights_enabled)
     if segments or limited:
         return google_day, (segments, limited, legend)
 
@@ -53,8 +53,12 @@ def _default_day(owner, today):
 @sensitive_variables()
 def overview(request):
     if request.method == "POST":
+        if request.POST.get("flight_mode") in ("on", "off"):
+            request.session["timeline_flights"] = request.POST["flight_mode"] == "on"
+            return redirect(request.get_full_path())
         return _records(request)
 
+    flights_enabled = request.session.get("timeline_flights", True)
     today = timezone.localdate()
     day_form = TimelineDay(request.GET if "tag" in request.GET else None)
     month_submitted = "monat" in request.GET or "jahr" in request.GET
@@ -66,8 +70,10 @@ def overview(request):
         day = date(month_form.cleaned_data["jahr"], month_form.cleaned_data["monat"], 1)
     selected_geometry = None
     if day is None:
-        day, selected_geometry = _default_day(request.user, today)
-    segments, limited, source_legend = selected_geometry or mixed_day_map(request.user, day)
+        day, selected_geometry = _default_day(request.user, today, flights_enabled)
+    segments, limited, source_legend = selected_geometry or mixed_day_map(
+        request.user, day, flights_enabled=flights_enabled,
+    )
     if not day_form.is_bound:
         day_form = TimelineDay(initial={"tag": day})
     if not month_form.is_bound:
@@ -84,6 +90,7 @@ def overview(request):
         "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
+        "flights_enabled": flights_enabled,
         "rest_phases": rest_phases,
         "wifi_visits": wifi_visits,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
