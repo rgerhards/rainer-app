@@ -18,7 +18,7 @@ from core.electricity import (
     parse_market_document,
     refresh_electricity,
 )
-from core.energy_views import _price_home_chart
+from core.energy_views import _gas_home_chart, _price_home_chart
 from core.gas_storage import SNAPSHOT as GAS_SNAPSHOT
 from core.models import EnergySnapshot
 
@@ -172,6 +172,16 @@ class ElectricitySnapshotTests(TestCase):
             self.assertContains(home, "Preise nur für einen Teil des Zeitraums verfügbar.")
         electricity.assert_not_called()
         gas.assert_not_called()
+
+    def test_gas_home_chart_shows_small_changes_and_breaks_at_missing_days(self):
+        day = timezone.localdate()
+        chart = _gas_home_chart({
+            "latest": {"date": day, "value": 45.05},
+            "series": [{"date": (day - timedelta(days=offset)).isoformat(), "value": value}
+                       for offset, value in [(7, 85), (6, 45.55), (5, 45.35)]],
+        })
+        self.assertEqual(chart["path"], "M3.00 4.00 L35.33 20.00 M197.00 44.00")
+        self.assertEqual(len(chart["markers"]), 3)
 
     def test_price_outlook_clips_intervals_and_keeps_unpublished_time_visible(self):
         now = datetime.fromisoformat("2026-10-25T00:05Z")

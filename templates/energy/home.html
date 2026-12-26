@@ -30,7 +30,7 @@
   {% if data.price_chart %}
     <p class="home-energy-value home-price-row">
       <span>{{ data.price_chart.minimum|floatformat:2 }}{% if data.price_chart.minimum != data.price_chart.maximum %} – {{ data.price_chart.maximum|floatformat:2 }}{% endif %}&nbsp;<small>€/MWh</small></span>
-      {% if data.price_chart.current != None %}<small>Jetzt {{ data.price_chart.current|floatformat:2 }}&nbsp;€/MWh</small>{% endif %}
+      {% if data.price_chart.current != None %}<small>Jetzt {{ data.price_chart.current|floatformat:2 }}<span class="visually-hidden"> €/MWh</span></small>{% endif %}
     </p>
     <figure class="home-energy-chart">
       <figcaption class="visually-hidden">Day-ahead · Nächste 24 Stunden</figcaption>

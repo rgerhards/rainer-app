@@ -63,11 +63,13 @@
 
 .home-price-row {
   display: flex;
+  justify-content: space-between;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 .65rem;
+  gap: 0 .45rem;
+  font-size: 1.25rem;
 }
 
-.home-price-row > small { color: var(--ink); font-size: .9rem; font-weight: 600; }
+.home-price-row > small { color: var(--ink); font-size: .85rem; font-weight: 600; }
 .home-energy-tick { vector-effect: non-scaling-stroke; stroke: var(--chart-zero); stroke-opacity: .55; }
 .home-energy-tick.midnight { stroke-width: 1.5; stroke-opacity: 1; }
