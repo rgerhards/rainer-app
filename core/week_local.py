@@ -65,7 +65,7 @@ def _track_intervals(owner, first, last):
                 continue
         start, end = _milliseconds(started), _milliseconds(ended)
         if start < end and (distance or confirmed):
-            intervals.append(Interval(start, end, distance, "hike", "track", _coordinates(points)))
+            intervals.append(Interval(start, end, distance, "hike" if confirmed else "walk", "track", _coordinates(points)))
     return intervals, limited
 
 

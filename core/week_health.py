@@ -113,7 +113,7 @@ def _parking_bound(edges, cursor, step):
         if local_seconds >= 8 and distance_between(local_anchor, endpoint) > 3 + MAX_PARKING_SPEED * local_seconds:
             return local_cursor
         meters = distance_between(anchor, endpoint)
-        if seconds > MAX_STOP_SECONDS or meters > min(MAX_PARKING_METERS, 3 + MAX_PARKING_SPEED * seconds):
+        if seconds > MAX_STOP_SECONDS or meters > MAX_PARKING_METERS:
             break
         cursor += step
     return cursor

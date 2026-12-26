@@ -105,8 +105,7 @@ def google_intervals(owner, first, last):
     end_time = datetime.combine(last + timedelta(days=1), time.min, tzinfo=tz)
     records = list(TimelineRecord.objects.filter(
         owner=owner, kind="activity", started_at__lt=end_time, ended_at__gt=first_time,
-        ended_at__gt=F("started_at"),
-    ).order_by("started_at", "-pk").values_list("started_at", "ended_at", "payload")[:ACTIVITY_LIMIT + 1])
+    ).filter(ended_at__gt=F("started_at")).order_by("started_at", "-pk").values_list("started_at", "ended_at", "payload")[:ACTIVITY_LIMIT + 1])
     activities = [
         (started, ended, details)
         for started, ended, payload in records[:ACTIVITY_LIMIT]

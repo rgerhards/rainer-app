@@ -43,3 +43,10 @@ class WeekIntervalTests(SimpleTestCase):
         self.assertEqual(duplicates, 1)
         self.assertTrue(uncertain)
         self.assertAlmostEqual(accepted[1].meters, 660)
+
+
+    def test_incompatible_modes_need_spatial_evidence(self):
+        car = replace(self.hike, source="diary", mode="car")
+        self.assertEqual(reconcile([self.hike, car]), ([self.hike], 0, True))
+        car = replace(car, points=())
+        self.assertEqual(reconcile([self.hike, car]), ([self.hike, car], 0, False))

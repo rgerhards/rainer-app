@@ -48,7 +48,7 @@ class LocalWeekTests(TestCase):
         intervals, limited = local_intervals(self.owner, DAY, DAY, {"tracks"})
         self.assertTrue(limited)
         self.assertCountEqual(intervals, [
-            Interval(START_MS, END_MS, distance, "hike", "track", POINTS) for distance in (5000, 4000, 3000)
+            Interval(START_MS, END_MS, distance, "hike" if distance == 5000 else "walk", "track", POINTS) for distance in (5000, 4000, 3000)
         ])
 
     @skipUnless(apps.is_installed("timeline") and apps.is_installed("lunch"), "Standorttagebuch ist deaktiviert.")

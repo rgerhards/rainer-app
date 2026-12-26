@@ -90,9 +90,10 @@ def _coverage(item, reference):
     shift = max(abs(item.start - reference.start), abs(item.end - reference.end))
     if overlap < .5 * shorter and shift > MAX_SHIFT:
         return None
+    conflict = "car" in (item.mode, reference.mode) and bool({"walk", "hike"} & {item.mode, reference.mode})
     if min(len(item.points), len(reference.points)) < 2:
         # Keep a time-only estimate separate from confirmed spatial matches.
-        if overlap < .8 * shorter:
+        if conflict or overlap < .8 * shorter:
             return None
         return (start - item.start) / item.duration, (end - item.start) / item.duration, True
 
@@ -106,10 +107,10 @@ def _coverage(item, reference):
     if part.meters >= .8 * route.meters:
         if not sparse and not _aligned(route, part):
             return None
-        return 0, 1, sparse
+        return 0, 1, sparse or conflict
     if part is item:
         return 0, 1, sparse
-    return *span, sparse
+    return *span, sparse or conflict
 
 
 def _covered(spans):
