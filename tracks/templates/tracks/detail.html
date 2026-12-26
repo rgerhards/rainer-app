@@ -18,7 +18,13 @@
     {% for hike in hikes %}<a class="button secondary" href="{% url 'tracks:hike' hike.pk %}">{{ hike.name }}</a>{% endfor %}
     {% if not hikes %}<a class="button secondary" href="{% url 'tracks:hike_new' track.pk %}">Einer Wanderung zuordnen</a>{% endif %}
     <a class="button secondary" href="{% url 'tracks:vacation-link' track.pk %}">Urlaubszuordnung prüfen</a>
-    <a class="button secondary" href="{% url 'tracks:original' track.pk %}">Original-GPX</a>
+    <details class="section-tools">
+      <summary>Aufzeichnung</summary>
+      <div>
+        <a href="{% url 'tracks:original' track.pk %}">Original-GPX</a>
+        {% if marker or editor_data and has_point_times %}<a href="#track-end">Track-Ende prüfen</a>{% endif %}
+      </div>
+    </details>
   </div>
 </header>
 

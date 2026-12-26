@@ -22,6 +22,59 @@
   });
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
+  const eventData = document.getElementById("timeline-events-data");
+  if (eventData) {
+    const events = JSON.parse(eventData.textContent);
+    const selection = document.getElementById("timeline-selection");
+    const selectionTitle = document.getElementById("timeline-selection-title");
+    const selectionLink = document.getElementById("timeline-selection-link");
+    const buttons = new Map();
+    const markers = new Map();
+    let active = null;
+    function selectEvent(index, fromMap, initial = false) {
+      if (active !== null) {
+        buttons.get(active).setAttribute("aria-pressed", "false");
+        markers.get(active).getElement().classList.remove("is-selected");
+        markers.get(active).setZIndexOffset(0);
+      }
+      active = index;
+      const marker = markers.get(index);
+      const button = buttons.get(index);
+      button.setAttribute("aria-pressed", "true");
+      marker.getElement().classList.add("is-selected");
+      marker.setZIndexOffset(1000);
+      const {title, url} = events[index];
+      selectionTitle.textContent = title;
+      selectionLink.hidden = !url;
+      if (url) selectionLink.href = url;
+      else selectionLink.removeAttribute("href");
+      selection.hidden = false;
+      if (fromMap) {
+        button.scrollIntoView({block: "nearest"});
+        button.focus({preventScroll: true});
+      } else if (!initial) {
+        map.panTo(marker.getLatLng(), {animate: false});
+      }
+    }
+    document.querySelectorAll("[data-timeline-event]").forEach((button) => {
+      buttons.set(Number(button.dataset.timelineEvent), button);
+    });
+    events.forEach(({point, title}, index) => {
+      const button = buttons.get(index);
+      if (!button || !point) return;
+      const marker = L.marker([point[0], wrapLongitude(point[1], referenceLongitude)], {
+        icon: L.divIcon({className: "timeline-event-marker", html: String(index + 1), iconSize: [28, 28]}),
+        title, alt: title,
+      }).addTo(map);
+      markers.set(index, marker);
+      marker.on("click", () => selectEvent(index, true));
+      button.addEventListener("click", () => selectEvent(index, false));
+      button.hidden = false;
+    });
+    if (markers.size) {
+      map.whenReady(() => selectEvent(markers.keys().next().value, false, true));
+    }
+  }
   const roadLegend = document.getElementById("timeline-source-road");
   if (roadLegend) {
     const roadLayers = new Set();

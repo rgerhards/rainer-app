@@ -1,41 +1,63 @@
 .vacation-trip-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .25rem;
-  width: fit-content;
-  max-width: 100%;
-  margin-block: 0 1.25rem;
-  padding: .25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-secondary);
+  display:flex;
+  flex-wrap:wrap;
+  gap:.25rem clamp(.75rem,2vw,1.5rem);
+  margin:0 0 1.25rem;
+  border-bottom:1px solid var(--line);
+  scroll-margin-top:5rem;
 }
-
 .vacation-trip-tabs a {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  min-width: 44px;
-  max-width: 100%;
-  padding: .375rem .875rem;
-  border: 1px solid transparent;
-  border-radius: calc(var(--radius-control) - 3px);
-  color: var(--ink);
-  text-align: center;
-  text-decoration: none;
-  overflow-wrap: anywhere;
+  display:grid;
+  place-items:center;
+  min-height:44px;
+  min-width:44px;
+  color:var(--muted);
+  font-weight:600;
+  text-decoration:none;
+  border-bottom:3px solid transparent;
 }
-
-.vacation-trip-tabs a:hover {
-  background: var(--hover);
+.vacation-trip-tabs a:hover, .vacation-trip-tabs a[aria-selected="true"] {
+  color:var(--green);
+  border-color:currentColor;
 }
-
-.vacation-trip-tabs a[aria-selected="true"] {
-  border-color: var(--line);
-  background: var(--segment-selected);
-  font-weight: 650;
+#reiseuebersicht:not([hidden]) {
+  display:grid;
+  grid-template-columns:minmax(0,1.5fr) minmax(19rem,1fr);
+  gap:1.25rem;
+  align-items:start;
 }
-
+.trip-story, .trip-facts { min-width:0; display:grid; gap:1rem; grid-template-columns:minmax(0,1fr) }
+.trip-story .card, .trip-facts .card { margin:0; overflow-wrap:anywhere }
+.trip-cover { display:block; text-decoration:none; padding:0; overflow:hidden; color:var(--green) }
+.trip-cover img { width:100%; display:block; height:clamp(11rem,23vw,21rem); object-fit:contain; background:var(--inset) }
+.trip-cover span { display:block; padding:.8rem 1rem; font-weight:600 }
+.trip-days { padding:0; scroll-margin-top:5rem }
+.trip-days :is(.page-actions,p), .trip-days > .button { margin:.875rem }
+.trip-days .card-heading, .trip-note .card-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem; align-items:center }
+.trip-days .card-heading { padding:.625rem 1rem }
+.trip-days :is(h2,.text-link), .trip-note h2 { margin:0 }
+.trip-days .text-link, .vacation-stays-heading .text-link { display:inline-flex; min-height:44px; align-items:center }
+.trip-days input { max-width:100%; min-width:0 }
+.trip-day { color:var(--ink); text-decoration:none; display:flex; align-items:center; gap:1rem; border-top:1px solid var(--line); padding:.75rem 1rem }
+.trip-day time { flex:none; text-align:center; font-weight:650; color:var(--green) }
+.trip-day small { font-weight:400; color:var(--muted); display:block }
+.trip-day span:last-child { margin-left:auto; color:var(--green) }
+.trip-day:hover, .trip-day[aria-current] { background:var(--hover-tint) }
+.trip-day[aria-current] { box-shadow:inset 4px 0 var(--green) }
+.trip-group { padding:0; scroll-margin-top:5rem }
+.trip-group summary { color:var(--green); cursor:pointer; padding:1rem; font-weight:650 }
+.trip-group p { padding:0 1rem 1rem }
+.trip-group ul { margin:0 }
+.trip-group .vacation-entry { flex-wrap:wrap; min-width:0 }
+.trip-note { padding:1rem }
+.trip-note p { white-space:pre-line }
+@media(max-width: 65rem) {
+  #reiseuebersicht:not([hidden]) { grid-template-columns:minmax(0,1fr); gap:1rem }
+}
+@media(max-width: 26rem) {
+  .vacation-trip-tabs { font-size:.875rem; gap:.45rem }
+  .trip-day { padding:.75rem; gap:.75rem }
+}
 .vacation-trip-panel,
 #reiseort-bearbeiten {
   scroll-margin-block-start: 1rem;

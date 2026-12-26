@@ -18,6 +18,9 @@
   padding: .8rem 1rem;
 }
 
+.track-description { flex: 1 1 10rem; overflow-wrap: anywhere; }
+.track-preview { color: var(--green); background: var(--hover-tint); border-radius: .6rem; }
+
 .track-group summary {
   cursor: pointer;
   padding: .8rem 1rem;

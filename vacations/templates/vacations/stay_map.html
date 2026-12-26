@@ -1,0 +1,40 @@
+<section class="card import-card lodging-tour-card" aria-labelledby="stay-tour-title"{% if health_tours_url %} data-health-tours-url="{{ health_tours_url }}"{% endif %}>
+  <div class="page-heading">
+    <h2 id="stay-tour-title">Touren vor Ort</h2>
+    {% if journey_url %}
+      <label id="stay-journey-control" class="checkbox" hidden>
+        <input id="stay-journey-switch" data-url="{{ journey_url }}" type="checkbox" role="switch" aria-controls="stay-journey">
+        An- und Abreise
+      </label>
+    {% endif %}
+  </div>
+  {% if journey_url %}
+    <section id="stay-journey" class="lodging-journey" hidden>
+      <h3>An- und Abreise</h3>
+      <p id="stay-journey-status" role="status"></p>
+      <div id="stay-journey-map" class="vacation-map lodging-map" role="region" aria-label="Karte der An- und Abreise" hidden></div>
+      {% include "map_background.html" with control_id="stay-journey-tiles" name="vacation-stay-journey-background" describedby="stay-journey-privacy" only %}
+      <p id="stay-journey-privacy" class="lodging-map-note" hidden>Optionale Kartenkacheln übertragen deine IP-Adresse und das sichtbare Kartengebiet an den Anbieter.</p>
+      <p id="stay-journey-map-status" role="status" hidden></p>
+    </section>
+  {% endif %}
+  <div id="stay-local-map" class="vacation-map lodging-map" role="region" aria-label="Karte der Touren vor Ort" hidden></div>
+  {% if map_data.point or map_data.tours or health_tours_url %}
+    <div id="stay-map-background" hidden>
+      {% include "map_background.html" with control_id="stay-map-tiles" name="vacation-stay-map-background" describedby="stay-map-privacy" only %}
+      <p id="stay-map-privacy" class="lodging-map-note">Optionale Kartenkacheln übertragen deine IP-Adresse und das sichtbare Kartengebiet an den Anbieter.</p>
+      <p id="stay-map-status" role="status" hidden></p>
+    </div>
+  {% endif %}
+  <p id="stay-local-tour-summary" class="lodging-map-note" {% if not map_data.tours %}hidden{% endif %}>{% if map_data.tours %}{{ map_data.tours|length }} {% if map_data.tours|length == 1 %}Tour{% else %}Touren{% endif %} · {{ map_data.distance|floatformat:1 }} km{% endif %}</p>
+  <div id="stay-local-tour-list" class="lodging-list">
+    {% for tour in map_data.tours %}
+      <a class="lodging-row" href="{{ tour.url }}"><strong>{{ tour.title }}</strong><span>{{ tour.distance|floatformat:1 }} km</span></a>
+    {% empty %}<p>Für diesen Aufenthalt sind keine Touren mit Strecke verfügbar.</p>{% endfor %}
+  </div>
+  <p id="stay-local-tour-limited" class="lodging-map-note" {% if not map_data.limited %}hidden{% endif %}>Die Karte zeigt eine begrenzte Auswahl der Aufzeichnungen für diesen Aufenthalt.</p>
+  <p id="stay-local-tour-status" class="lodging-map-note" role="status" hidden></p>
+  <a id="stay-local-tour-more" class="button subtle" hidden>Weitere Tage im Trainingsarchiv</a>
+  {% csrf_token %}
+  {{ map_data|json_script:"stay-tour-data" }}
+</section>

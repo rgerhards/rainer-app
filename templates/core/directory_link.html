@@ -1,0 +1,7 @@
+<a class="directory-link" href="{{ item.url }}">
+  <span>{% include "icon.html" with name=item.icon only %}</span>
+  <span><strong>{{ item.name }}</strong>
+    <small>{{ item.description }}{% if item.date %} · {{ item.date|date:"j. M Y" }}{% endif %}</small>
+  </span>
+  <span aria-hidden="true">›</span>
+</a>

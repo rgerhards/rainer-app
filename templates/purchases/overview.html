@@ -10,10 +10,15 @@
 <header class="page-heading">
   <h1>Einkäufe</h1>
   <div class="page-actions">
-    <a class="button primary" href="#import">{% include "icon.html" with name="receipt" only %} Bon importieren</a>
     <a class="button secondary" href="#belege">Kassenbons</a>
     <a class="button secondary" href="{{ prices_url }}">Produktpreise</a>
-    <a class="button secondary" href="{% url 'purchases:restaurants' %}">Restaurants</a>
+    <details class="section-tools">
+      <summary>Weitere Aktionen</summary>
+      <div>
+        <a href="#import">Bon importieren</a>
+        <a href="{% url 'purchases:restaurants' %}">Restaurants und Besuche</a>
+      </div>
+    </details>
   </div>
 </header>
 

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ house.name }} · Unterkunft{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}"><link rel="stylesheet" href="{% static 'vacations/accommodations.css' %}">{% endblock %}
+{% block content %}
+{% if back_stay %}<a class="back-link" href="{% url 'vacations:stay' back_stay.pk %}">Zum Aufenthalt</a>
+{% else %}<a class="back-link" href="{% url 'vacations:accommodations' %}">Unterkünfte</a>{% endif %}
+<header class="page-heading">
+  <div><h1>{{ house.name }}</h1>{% if house.location %}<p>{{ house.location }}</p>{% endif %}</div>
+  <div class="page-actions">
+    {% if back_stay %}<a class="button subtle" href="{% url 'vacations:accommodations' %}">Alle Unterkünfte</a>{% endif %}
+    <a class="button secondary" href="{% url 'vacations:accommodation_edit' house.pk %}{% if back_stay %}?aufenthalt={{ back_stay.pk }}{% endif %}">Profil bearbeiten</a>
+    <a class="button primary" href="{% url 'vacations:accommodation_assign' house.pk %}">Einer Reise zuordnen</a>
+  </div>
+</header>
+<div class="lodging-grid">
+  <section class="card import-card">
+    {% if house.has_photo %}<img class="lodging-profile-photo" src="{% url 'vacations:accommodation_image' house.pk %}" alt="Foto von {{ house.name }}">{% endif %}
+    <h2>Kontakt und Lage</h2>
+    {% include "vacations/house_contact.html" %}
+    {% if house.latitude != None %}<p>{{ house.latitude|floatformat:6 }}° / {{ house.longitude|floatformat:6 }}°</p>{% endif %}
+    <a class="button secondary" href="{% url 'vacations:accommodation_location' house.pk %}{% if back_stay %}?aufenthalt={{ back_stay.pk }}{% endif %}">Lage auf der Karte</a>
+    {% if house.notes %}<h3>Notizen zur Unterkunft</h3><div>{{ house.notes|linebreaksbr }}</div>{% endif %}
+  </section>
+  <section class="card import-card">
+    <h2>Bisherige Aufenthalte</h2>
+    <div class="lodging-list">
+      {% for stay in stays %}
+        <a class="lodging-row" href="{% url 'vacations:stay' stay.pk %}">
+          <strong>{{ stay.vacation.destination|default:"Reise" }}{% if stay.vacation.start_date %} · {{ stay.vacation.start_date|date:"d.m.Y" }}{% endif %}</strong>
+          <span>{% if stay.apartment %}{{ stay.apartment }} · {% endif %}{{ stay.invoice_count }} {% if stay.invoice_count == 1 %}Rechnung{% else %}Rechnungen{% endif %}</span>
+        </a>
+      {% empty %}<p>Diese Unterkunft ist noch keiner Reise zugeordnet.</p>{% endfor %}
+    </div>
+    {% if not stays %}<a class="button secondary" href="{% url 'vacations:accommodation_delete' house.pk %}">Unterkunft löschen</a>{% endif %}
+  </section>
+</div>
+{% endblock %}

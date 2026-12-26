@@ -85,6 +85,20 @@ class RouteGroupTests(TestCase):
             analysis_version=1,
         )
 
+    def test_preview_and_trip_links_respect_ownership(self):
+        if not apps.is_installed("vacations"):
+            self.skipTest("Reisen deaktiviert")
+        from vacations.models import Vacation, VacationSource
+
+        for owner in (self.owner, self.other):
+            source = VacationSource.objects.create(owner=owner.user, checksum=str(owner.pk))
+            trip = Vacation.objects.create(source=source, first_line=1, last_line=1, destination=owner.user.username)
+            TrackVacationAssignment.objects.create(track=self.track(owner.pk, "Runde"), vacation=trip)
+        response = self.client.get(reverse("tracks:overview"))
+        self.assertContains(response, 'class="track-preview"', count=2)
+        self.assertContains(response, '>route-owner</a>')
+        self.assertNotContains(response, "other-route-owner")
+
     def test_group_spans_pages_and_keeps_each_recording_newest_first(self):
         old = self.track(1, "Alter Spaziergang", backwards=True)
         for index in range(30):

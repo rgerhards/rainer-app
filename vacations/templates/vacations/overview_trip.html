@@ -1,0 +1,16 @@
+<a class="vacation-entry" href="{% url 'vacations:detail' vacation.pk %}">
+  {% if vacation.cover_photo_id %}
+    <img class="vacation-cover" src="{% url 'vacations:photo' vacation.pk vacation.cover_photo_id %}"
+         width="120" height="90" loading="lazy" alt="">
+  {% endif %}
+  <span>
+    <strong>{{ vacation.destination|default:"Quellabschnitt ohne Titel" }}</strong>
+    {% if vacation.start_date or vacation.period %}
+      <small>{% include "vacations/overview_dates.html" with trip=vacation only %}</small>
+      {% if vacation.start_date and not vacation.end_date and vacation.period %}<small>{{ vacation.period }}</small>{% endif %}
+    {% endif %}
+    {% if vacation.hotel %}<small>{{ vacation.hotel }}</small>{% endif %}
+    {% if vacation.track_count %}<small>{{ vacation.track_count }} {% if vacation.track_count == 1 %}Track{% else %}Tracks{% endif %}</small>{% endif %}
+  </span>
+  <span class="tag">{{ vacation.get_status_display }}</span>
+</a>

@@ -1,92 +1,133 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Urlaubshistorie · Rainer{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block title %}Reisen · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/overview.css' %}">
+<script src="{% static 'vacations/world-map.js' %}" defer></script>
+{% endblock %}
 {% block content %}
-<header class="page-heading">
-  <h1>Urlaubshistorie</h1>
+<header class="page-heading" id="reisen">
+  <h1>Reisen</h1>
   <div class="page-actions">
-    {% if has_entries or sources %}
-    <nav class="segmented" aria-label="Urlaubshistorie sortieren">
-      {% for value, label in sort_options %}
-        <a
-           href="{% url 'vacations:overview' %}?sort={{ value }}{% if active_filter != 'all' %}&amp;status={{ active_filter }}{% endif %}"
-           {% if value == active_sort %}aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
-    {% endif %}
     <a class="button primary" href="{% url 'vacations:create' %}">Reise anlegen</a>
+    {% if has_entries or sources %}<a class="button" href="#reisearchiv">Reisearchiv</a>{% endif %}
   </div>
 </header>
 
+<div class="travel-overview-top">
+  {% include "vacations/world_map.html" %}
+  <section class="card travel-latest" aria-labelledby="latest-trip-heading">
+    <div class="travel-panel-heading">
+      <h2 id="latest-trip-heading">Letzte Reise</h2>
+      {% if latest_trip %}<a class="text-link" href="{% url 'vacations:detail' latest_trip.pk %}">Öffnen</a>{% endif %}
+    </div>
+    {% if latest_trip %}
+      <a class="travel-latest-trip" href="{% url 'vacations:detail' latest_trip.pk %}">
+        {% if latest_trip.cover_photo_id %}
+          <img src="{% url 'vacations:photo' latest_trip.pk latest_trip.cover_photo_id %}" width="360" height="160" alt="">
+        {% endif %}
+        <span><strong>{{ latest_trip.destination|default:"Reise ohne Titel" }}</strong>
+        <small>{% include "vacations/overview_dates.html" with trip=latest_trip only %}</small></span>
+      </a>
+    {% else %}
+      <p class="travel-empty">Es ist noch keine Reise mit Beginn gespeichert.</p>
+    {% endif %}
+  </section>
+</div>
+
 {% if has_entries or sources %}
-  <nav class="segmented vacation-filters" aria-label="Nach Prüfstatus filtern">
-    {% for value, label, count in filters %}
-      <a
-         href="{% url 'vacations:overview' %}?sort={{ active_sort }}{% if value != 'all' %}&amp;status={{ value }}{% endif %}"
-         {% if value == active_filter %}aria-current="page"{% endif %}>{{ label }} ({{ count }})</a>
+<form class="travel-search" method="get" action="{% url 'vacations:overview' %}#reisearchiv">
+  <label for="travel-query" class="visually-hidden">Reisen suchen</label>
+  <input id="travel-query" name="q" type="search" maxlength="250" value="{{ search }}" placeholder="Ziel oder Unterkunft suchen">
+  <label for="travel-year" class="visually-hidden">Jahr</label>
+  <select id="travel-year" name="year">
+    <option value="">Alle Jahre</option>
+    {% for value, label in year_options %}
+      <option value="{{ value }}"{% if active_year == value %} selected{% endif %}>{{ label }}</option>
     {% endfor %}
-  </nav>
+  </select>
+  {% if active_filter != 'all' %}<input type="hidden" name="status" value="{{ active_filter }}">{% endif %}
+  {% if active_sort != 'newest' %}<input type="hidden" name="sort" value="{{ active_sort }}">{% endif %}
+  <button class="button" type="submit">Suchen</button>
+</form>
+{% endif %}
 
-  <div class="vacation-overview{% if world_map.trip_count %} vacation-overview-with-map{% endif %}">
-    {% include "vacations/world_map.html" %}
-    <div class="vacation-trip-list">
-      {% regroup entries by year as years %}
-      {% for group in years %}
-        <section class="card vacation-year" aria-labelledby="year-{{ group.grouper|default_if_none:'unbekannt' }}">
-          <div class="card-heading">
-            <h2 id="year-{{ group.grouper|default_if_none:'unbekannt' }}">{{ group.grouper|default_if_none:"Ohne Jahr" }}</h2>
-          </div>
-          <ul class="vacation-entries">
-            {% for vacation in group.list %}
-              <li id="reise-{{ vacation.pk }}">
-                <a class="vacation-entry" href="{% url 'vacations:detail' vacation.pk %}">
-                  {% if vacation.cover_photo_id %}
-                    <img class="vacation-cover" src="{% url 'vacations:photo' vacation.pk vacation.cover_photo_id %}"
-                         width="120" height="90" loading="lazy" alt="">
-                  {% endif %}
-                  <span>
-                    <strong>{{ vacation.destination|default:"Quellabschnitt ohne Titel" }}</strong>
-                    {% if vacation.start_date and vacation.end_date %}
-                      <small>
-                        <time datetime="{{ vacation.start_date|date:'Y-m-d' }}">{{ vacation.start_date|date:"d.m.Y" }}</time>
-                        –
-                        <time datetime="{{ vacation.end_date|date:'Y-m-d' }}">{{ vacation.end_date|date:"d.m.Y" }}</time>
-                      </small>
-                    {% elif vacation.start_date %}
-                      <small>Beginn <time datetime="{{ vacation.start_date|date:'Y-m-d' }}">{{ vacation.start_date|date:"d.m.Y" }}</time> · Ende unbekannt</small>
-                      {% if vacation.period %}<small>{{ vacation.period }}</small>{% endif %}
-                    {% elif vacation.period %}
-                      <small>{{ vacation.period }}</small>
-                    {% endif %}
-                    {% if vacation.hotel %}<small>{{ vacation.hotel }}</small>{% endif %}
-                    {% if vacation.track_count %}
-                      <small>{{ vacation.track_count }} {% if vacation.track_count == 1 %}Track{% else %}Tracks{% endif %}</small>
-                    {% endif %}
-                  </span>
-                  <span class="tag">{{ vacation.get_status_display }}</span>
-                </a>
-              </li>
-            {% endfor %}
-          </ul>
-        </section>
-      {% empty %}
-        <p>Für diesen Status sind keine Einträge vorhanden.</p>
-      {% endfor %}
-
-      {% if sources %}
-      <details class="card settings-card vacation-sources">
-        <summary>Importierte Quellen</summary>
-        <ul>
-          {% for source in sources %}
-            <li><a class="text-link" href="{% url 'vacations:original' source.pk %}">{{ source.title }} als Originaltext herunterladen</a></li>
+<div class="travel-overview-bottom">
+  <section id="reisearchiv" class="card travel-archive" aria-labelledby="travel-archive-heading">
+    <div class="travel-panel-heading">
+      <h2 id="travel-archive-heading">Reisearchiv</h2>
+      {% if has_entries or sources %}
+      <details class="travel-archive-options"{% if active_filter != 'all' or active_sort != 'newest' %} open{% endif %}>
+        <summary>Sortieren und filtern</summary>
+        <nav class="segmented" aria-label="Reisen sortieren">
+          {% for value, label, url in sort_options %}
+            <a href="{{ url }}"{% if value == active_sort %} aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
-        </ul>
+        </nav>
+        <nav class="segmented vacation-filters" aria-label="Nach Prüfstatus filtern">
+          {% for value, label, count, url in filters %}
+            <a href="{{ url }}"{% if value == active_filter %} aria-current="page"{% endif %}>{{ label }} ({{ count }})</a>
+          {% endfor %}
+        </nav>
       </details>
       {% endif %}
     </div>
+
+    {% regroup entries by year as years %}
+    {% for group in years %}
+      <section class="travel-archive-year" aria-labelledby="year-{{ group.grouper|default_if_none:'unbekannt' }}">
+        <h3 id="year-{{ group.grouper|default_if_none:'unbekannt' }}">{{ group.grouper|default_if_none:"Ohne Jahr" }}</h3>
+        <ul class="vacation-entries">
+          {% for vacation in group.list %}
+            <li id="reise-{{ vacation.pk }}">{% include "vacations/overview_trip.html" %}</li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% empty %}
+      <p class="travel-empty">
+        {% if not has_entries %}Es sind noch keine Reisen gespeichert.
+        {% elif search or active_year %}Keine Reisen gefunden.
+        {% else %}Für diesen Status sind keine Einträge vorhanden.{% endif %}
+      </p>
+    {% endfor %}
+  </section>
+
+  <div class="travel-overview-links">
+    <section class="card" aria-labelledby="travel-places-heading">
+      <h2 id="travel-places-heading">Wiederfinden</h2>
+      {% url 'vacations:accommodations' as accommodations_url %}
+      {% url 'purchases:restaurants' as restaurants_url %}
+      {% if accommodations_url %}
+        <a class="travel-link" href="{{ accommodations_url }}">
+          {% include "icon.html" with name="vacations" only %}<span><strong>Unterkünfte</strong><small>Hotels und Ferienwohnungen</small></span>
+        </a>
+      {% endif %}
+      {% if restaurants_url %}
+        <a class="travel-link" href="{{ restaurants_url }}">
+          {% include "icon.html" with name="lunch" only %}<span><strong>Restaurants</strong><small>Besuchte Lokale</small></span>
+        </a>
+      {% endif %}
+    </section>
+    {% if review_count %}
+    <section class="card" aria-labelledby="travel-review-heading">
+      <h2 id="travel-review-heading">Offen</h2>
+      <a class="travel-link" href="{{ review_url }}">
+        {% include "icon.html" with name="receipt" only %}
+        <span><strong>{{ review_count }} {% if review_count == 1 %}Reise prüfen{% else %}Reisen prüfen{% endif %}</strong><small>Fehlende Angaben ergänzen</small></span>
+      </a>
+    </section>
+    {% endif %}
+    {% if sources %}
+    <details class="card settings-card vacation-sources">
+      <summary>Importierte Quellen</summary>
+      <ul>
+        {% for source in sources %}
+          <li><a class="text-link" href="{% url 'vacations:original' source.pk %}">{{ source.title }} als Originaltext herunterladen</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
   </div>
-{% else %}
-  <p>Es sind noch keine Reisen gespeichert.</p>
-{% endif %}
+</div>
 {% endblock %}

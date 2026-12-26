@@ -186,6 +186,7 @@ def day_rests(owner, day):
             "doze_label": DOZE_LABELS.get(rest.sensor),
             "light_doze": rest.sensor == LIGHT_DOZE_SENSOR,
             "place": rest.place,
+            "poi_id": str(rest.poi_id) if wifi and rest.poi_id else "",
             "poi_area": rest.poi_area if wifi and rest.poi_id else "",
             "poi_coordinates": (
                 midnight_points.get(rest.pk, [rest.poi_lat, rest.poi_lon])

@@ -8,11 +8,16 @@ from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_safe
 
+from core.home_week import FIRST_HOME_DAY, LAST_HOME_DAY, home_week
+from core.modules import enabled_modules
+
+from .day_events import day_events
 from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
 from .health_fallback import latest_health_day
 from .inspect_google import SEGMENT_KINDS
@@ -50,6 +55,22 @@ def _default_day(owner, today, flights_enabled=True):
     return fallback_day or today, None
 
 
+def _day_trip(owner, day, requested):
+    if "vacations" not in settings.APP_MODULES:
+        return None, False
+    from vacations.models import Vacation
+
+    trips = Vacation.objects.filter(source__owner=owner).exclude(status__in=(Vacation.Status.DUPLICATE, Vacation.Status.NOTE))
+    trips = trips.only("destination", "start_date", "end_date").filter(start_date__lte=day).filter(
+        Q(end_date__gte=day) | Q(start_date=day, end_date__isnull=True),
+    )
+    if requested and requested.isascii() and requested.isdecimal() and len(requested) <= 18:
+        trip = trips.filter(pk=int(requested)).first()
+        if trip is not None:
+            return trip, True
+    return trips.order_by("-start_date", "-pk").first(), False
+
+
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
@@ -58,7 +79,7 @@ def overview(request):
     if request.method == "POST":
         if request.POST.get("flight_mode") in ("on", "off"):
             request.session["timeline_flights"] = request.POST["flight_mode"] == "on"
-            return redirect(request.get_full_path())
+            return redirect(request.get_full_path() + "#flight-mode")
         return _records(request)
 
     flights_enabled = request.session.get("timeline_flights", True)
@@ -82,6 +103,13 @@ def overview(request):
     if not month_form.is_bound:
         month_form = TimelineMonth(initial={"jahr": day.year, "monat": day.month})
     rest_phases = day_rests(request.user, day)
+    if "lunch" in settings.APP_MODULES and any(phase["poi_id"] for phase in rest_phases):
+        from lunch.wifi_places import read_places
+
+        known = {str(place["poi"]) for place in read_places(request.account)[1]}
+        for phase in rest_phases:
+            if phase["poi_id"] in known:
+                phase["place_url"] = reverse("timeline:wifi_place_edit", args=[phase["poi_id"]])
     wifi_visits = [
         {"point": phase["poi_coordinates"], "name": phase["place"], "area": phase["poi_area"],
          "start": phase["start"].strftime("%H:%M:%S %Z"), "end": phase["end"].strftime("%H:%M:%S %Z")}
@@ -91,10 +119,26 @@ def overview(request):
     flights = Flight.objects.filter(owner=request.user, day=day).defer("samples").order_by("started_at", "pk")
     if flight_vacations_enabled:
         flights = flights.select_related("vacation__source").defer("vacation__source__text")
-    return render(request, "timeline/day.html", {
+    trip, from_trip = _day_trip(request.user, day, request.GET.get("reise"))
+    trip_url = f"{reverse('vacations:detail', args=[trip.pk])}?tag={day.isoformat()}#reisetage" if trip else ""
+    events, events_limited = day_events(request.user, day, segments, source_legend, rest_phases, flights)
+    monday = day - timedelta(days=day.weekday())
+    week = [monday + timedelta(days=index) for index in range(7)]
+    keys = {module.key for module in enabled_modules()}
+    distances = home_week(request, today, day, keys, day_only=True) if (
+        FIRST_HOME_DAY <= day <= LAST_HOME_DAY
+    ) else None
+    response = render(request, "timeline/day.html", {
         "day": day, "today": today, "day_form": day_form, "month_form": month_form,
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
         "next_day": day + timedelta(days=1) if day < LAST_MAP_DAY else None,
+        "week_days": [(value, FIRST_MAP_DAY <= value <= LAST_MAP_DAY) for value in week],
+        "previous_week": max(FIRST_MAP_DAY, day - timedelta(days=7)) if monday > FIRST_MAP_DAY else None,
+        "next_week": min(LAST_MAP_DAY, day + timedelta(days=7)) if week[-1] < LAST_MAP_DAY else None,
+        "distance_summary": distances["summaries"][1] if distances else None,
+        "distance_limited": distances and distances["hike_missing"],
+        "events": events, "events_limited": events_limited,
+        "trip": trip, "trip_url": trip_url, "from_trip": from_trip,
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
         "flights_enabled": flights_enabled,
@@ -109,6 +153,9 @@ def overview(request):
         "has_measurements_page": apps.is_installed("lunch"),
         "diary": next((source for source in source_legend if source["key"] == "diary"), None),
     })
+    if "health" in keys:
+        response["X-Rainer-Private"] = "1"
+    return response
 
 
 @login_required

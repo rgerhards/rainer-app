@@ -91,8 +91,8 @@ class MixedDayMapTests(TestCase):
         self.assertEqual([(source["key"], source["segments"]) for source in legend], [
             ("google", 3), ("tracks", 1), ("health", 2),
         ])
-        for source in (tracks, health):
-            source.assert_called_once_with(self.owner, DAY)
+        tracks.assert_called_once_with(self.owner, DAY, events=[])
+        health.assert_called_once_with(self.owner, DAY)
 
     @patch("timeline.maps.timed_track_segments", return_value=([], False))
     @patch("timeline.maps.timed_health_segments")

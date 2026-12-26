@@ -5,7 +5,7 @@
     {% if not flights_enabled %}<p>{% include "timeline/flight_attribution.html" %}</p>{% endif %}
     <ul class="receipt-items" role="list">
       {% for flight in flights %}
-        <li>
+        <li id="flug-{{ flight.pk }}">
           <h3>{{ flight.number }} · {{ flight.origin }} → {{ flight.destination }}</h3>
           <p>Aufgezeichnet
             <time datetime="{{ flight.started_at|utc|date:'c' }}">{{ flight.started_at|utc|date:"d.m.Y H:i" }}</time>

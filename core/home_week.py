@@ -28,27 +28,28 @@ def _add_distance(totals, distance, *, walking=False, hike=False):
 
 
 @sensitive_variables()
-def home_week(request, today, selected, keys, *, pending=False):
+def home_week(request, today, selected, keys, *, pending=False, day_only=False):
     from .week_intervals import reconcile
     from .week_local import local_intervals
 
     monday = selected - timedelta(days=selected.weekday())
     sunday = monday + timedelta(days=6)
-    last = min(today, sunday)
+    first = selected if day_only else monday
+    last = min(today, selected if day_only else sunday)
     totals = defaultdict(dict)
     limited = False
     sources = set()
     duplicates = 0
-    if not pending and monday <= last and keys.intersection({"tracks", "timeline", "health"}):
-        observations, limited = local_intervals(request.user, monday, last, keys)
+    if not pending and first <= last and keys.intersection({"tracks", "timeline", "health"}):
+        observations, limited = local_intervals(request.user, first, last, keys)
         if "timeline" in keys:
             from .week_google import google_intervals
-            google, partial = google_intervals(request.user, monday, last)
+            google, partial = google_intervals(request.user, first, last)
             observations.extend(google)
             limited |= partial
         if "health" in keys:
             from .week_health import health_intervals
-            health, partial = health_intervals(request.user, monday, last)
+            health, partial = health_intervals(request.user, first, last)
             observations.extend(health)
             limited |= partial
         sources = {item.source for item in observations}
@@ -57,7 +58,7 @@ def home_week(request, today, selected, keys, *, pending=False):
         zone = timezone.get_current_timezone()
         for item in accepted:
             day = datetime.fromtimestamp(item.start / 1000, zone).date()
-            if monday <= day <= last:
+            if first <= day <= last:
                 _add_distance(totals[day], item.meters, walking=item.mode == "walk" or item.is_tour,
                               hike=item.is_tour)
 

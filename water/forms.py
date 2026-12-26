@@ -1,9 +1,77 @@
 from datetime import timedelta
 
 from django import forms
+from django.db.models import Max, Min, Q
 from django.utils import timezone
 
-from .models import Reading, WaterMeter
+from .models import Reading, WaterMeter, WaterPhoto
+
+
+class MeterForm(forms.ModelForm):
+    class Meta:
+        model = WaterMeter
+        fields = ("number", "manufacturer", "model", "installed_at", "removed_at",
+                  "initial_value", "final_value", "source", "note")
+        localized_fields = ("initial_value", "final_value")
+        widgets = {
+            "installed_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M:%S", attrs={"type": "datetime-local", "step": "1"}),
+            "removed_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M:%S", attrs={"type": "datetime-local", "step": "1"}),
+            "initial_value": forms.TextInput(attrs={"inputmode": "decimal"}),
+            "final_value": forms.TextInput(attrs={"inputmode": "decimal"}),
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def clean_number(self):
+        number = self.cleaned_data["number"]
+        if WaterMeter.objects.filter(owner=self.instance.owner, number=number).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Diese Zählernummer ist bereits vorhanden.")
+        return number
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get("installed_at"), data.get("removed_at")
+        initial, final = data.get("initial_value"), data.get("final_value")
+        if start is not None and end is not None and start >= end:
+            self.add_error("removed_at", "Der Ausbau muss nach dem Einbau liegen.")
+        if initial is not None and final is not None and final < initial:
+            self.add_error("final_value", "Der Endstand muss mindestens dem Anfangsstand entsprechen.")
+        if self.errors:
+            return data
+
+        if not self.instance.pk or {"installed_at", "removed_at"}.intersection(self.changed_data):
+            self._check_period(start, end)
+        if self.instance.pk and {"initial_value", "final_value"}.intersection(self.changed_data):
+            limits = Reading.objects.filter(meter=self.instance).aggregate(minimum=Min("value"), maximum=Max("value"))
+            if initial is not None and limits["minimum"] is not None and initial > limits["minimum"]:
+                self.add_error("initial_value", "Der Anfangsstand liegt über einer vorhandenen Ablesung.")
+            if final is not None and limits["maximum"] is not None and final < limits["maximum"]:
+                self.add_error("final_value", "Der Endstand liegt unter einer vorhandenen Ablesung.")
+        return data
+
+    def _check_period(self, start, end):
+        owner = self.instance.owner
+        other_meters = WaterMeter.objects.filter(owner=owner).exclude(pk=self.instance.pk)
+        period = Q()
+        if start is not None:
+            other_meters = other_meters.filter(Q(removed_at__isnull=True) | Q(removed_at__gt=start))
+            period &= Q(measured_at__gte=start)
+        if end is not None:
+            other_meters = other_meters.filter(Q(installed_at__isnull=True) | Q(installed_at__lt=end))
+            period &= Q(measured_at__lt=end)
+        if other_meters.exists():
+            self.add_error(None, "Der Zeitraum überschneidet sich mit einem anderen Wasserzähler.")
+            return
+
+        for records in (Reading.objects.filter(owner=owner), WaterPhoto.objects.filter(owner=owner)):
+            if self.instance.pk:
+                attached = records.filter(meter=self.instance)
+                if period and attached.exclude(period).exists():
+                    self.add_error(None, "Eine zugeordnete Ablesung oder ein Foto liegt außerhalb des neuen Zeitraums.")
+                    return
+                records = records.exclude(meter=self.instance)
+            if records.filter(period).exists():
+                self.add_error(None, "Der Zeitraum umfasst bereits Ablesungen oder Fotos ohne diesen Zähler.")
+                return
 
 
 class ReadingForm(forms.ModelForm):

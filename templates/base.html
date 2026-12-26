@@ -37,7 +37,6 @@
           {% include "icon.html" with name="menu" only %} Menü
         </button>
         <nav id="navigation" class="navigation" aria-label="Hauptnavigation">
-          {% url 'lunch:mobile_manage' as android_app_url %}
           {% if request.account.emergency %}
             <a href="{% url 'accounts:emergency' %}"{% if request.resolver_match.url_name == 'emergency' %} aria-current="page"{% endif %}>
               {% include "icon.html" with name="security" only %} Notfallverwaltung
@@ -53,25 +52,23 @@
                 {% endfor %}
               </div>
             {% endfor %}
+            {% if has_directory %}
+              <div class="navigation-group" role="group" aria-labelledby="nav-directory">
+                <p class="nav-section" id="nav-directory">Verwalten</p>
+                <a href="{% url 'master_data' %}"{% if request.resolver_match.url_name == 'master_data' %} aria-current="page"{% endif %}>
+                  {% include "icon.html" with name="book" only %} Stammdaten
+                </a>
+              </div>
+            {% endif %}
           {% endif %}
           <div class="navigation-group" role="group" aria-labelledby="nav-account">
             <p class="nav-section" id="nav-account">Konto</p>
-            <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% endif %}>
+            <a href="{% url 'accounts:security' %}"{% if request.resolver_match.url_name == 'security' %} aria-current="page"{% elif request.resolver_match.view_name == 'agent_tokens' %} aria-current="true"{% endif %}>
               {% include "icon.html" with name="security" only %} Kontosicherheit
             </a>
-            <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% endif %}>
+            <a href="{% url 'app_settings' %}"{% if request.resolver_match.url_name == 'app_settings' %} aria-current="page"{% elif request.resolver_match.view_name == 'lunch:mobile_manage' %} aria-current="true"{% endif %}>
               {% include "icon.html" with name="customize" only %} Einstellungen
             </a>
-            {% if android_app_url and not request.account.emergency %}
-              <a href="{{ android_app_url }}"{% if request.resolver_match.url_name == 'mobile_manage' %} aria-current="page"{% endif %}>
-                {% include "icon.html" with name="phone" only %} Android-App
-              </a>
-            {% endif %}
-            {% if agent_access_available %}
-              <a href="{% url 'agent_tokens' %}"{% if request.resolver_match.url_name == 'agent_tokens' %} aria-current="page"{% endif %}>
-                {% include "icon.html" with name="agent" only %} Agent-Zugänge
-              </a>
-            {% endif %}
           </div>
         </nav>
         <div class="sidebar-account">

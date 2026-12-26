@@ -2,11 +2,12 @@ from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,7 +16,9 @@ from django.utils.formats import date_format
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forms import PeriodForm, PhotoReadingForm, ReadingForm, format_value
+from accounts.models import Account
+
+from .forms import MeterForm, PeriodForm, PhotoReadingForm, ReadingForm, format_value
 from .models import Reading, WaterMeter, WaterPhoto
 from .retention import plan
 from .stats import daily_use, default_period
@@ -28,8 +31,51 @@ PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
 def meters(request):
     records = WaterMeter.objects.filter(owner=request.user).defer("photo").annotate(
         reading_count=Count("readings"), has_photo=Q(photo__isnull=False),
+        has_captures=Exists(WaterPhoto.objects.filter(meter_id=OuterRef("pk"))),
     ).order_by(F("installed_at").desc(nulls_last=True))
-    return render(request, "water/meters.html", {"meters": records})
+    return render(request, "water/meters.html", {"meters": records, "now": timezone.now()})
+
+
+def _lock_water_owner(owner):
+    # Zählerimport und mobile Aufnahmen verwenden jeweils eine dieser Zeilensperren.
+    get_user_model().objects.select_for_update(no_key=True).get(pk=owner.pk)
+    Account.objects.select_for_update().get(user_id=owner.pk)
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+@transaction.atomic
+def meter_edit(request, pk=None):
+    records = WaterMeter.objects.filter(owner=request.user).defer("photo")
+    if request.method == "POST":
+        _lock_water_owner(request.user)
+        records = records.select_for_update()
+    meter = get_object_or_404(records, pk=pk) if pk is not None else WaterMeter(owner=request.user)
+    form = MeterForm(request.POST if request.method == "POST" else None, instance=meter)
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Wasserzähler gespeichert.")
+        return redirect("water:meters")
+    return render(request, "water/meter_form.html", {"meter": meter, "form": form})
+
+
+@login_required
+@require_http_methods(["GET", "HEAD", "POST"])
+@transaction.atomic
+def meter_delete(request, pk):
+    records = WaterMeter.objects.filter(owner=request.user).defer("photo")
+    if request.method == "POST":
+        _lock_water_owner(request.user)
+        records = records.select_for_update()
+    meter = get_object_or_404(records, pk=pk)
+    if meter.readings.exists() or meter.captures.exists():
+        messages.warning(request, "Der Wasserzähler ist mit Ablesungen oder Fotos verknüpft.")
+        return redirect("water:meters")
+    if request.method == "POST":
+        meter.delete()
+        messages.success(request, "Wasserzähler gelöscht.")
+        return redirect("water:meters")
+    return render(request, "water/meter_delete.html", {"meter": meter})
 
 
 @login_required
@@ -187,7 +233,9 @@ def overview(request):
     shown = [reading for reading in ordered if start <= timezone.localdate(reading.measured_at) <= end]
     known = [(day, use[day].litres) for day in days if day in use]
     total = sum(litres for _, litres in known)
-    page = Paginator(readings.select_related("meter").defer("meter__photo"), 30).get_page(request.GET.get("seite"))
+    photo_id = WaterPhoto.objects.filter(owner=request.user, reading_id=OuterRef("pk")).values("pk")
+    rows = readings.select_related("meter").defer("meter__photo").annotate(photo_id=Subquery(photo_id[:1]))
+    page = Paginator(rows, 30).get_page(request.GET.get("seite"))
     _add_changes(page.object_list, readings)
     selection = {"von": start.isoformat(), "bis": end.isoformat()}
     presets = [(label, max(first_day, last_day - timedelta(days=length - 1))) for length, label in PERIODS]
@@ -239,14 +287,20 @@ def _form_page(request, reading, title, success):
 
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+@transaction.atomic
 def create(request):
+    if request.method == "POST":
+        _lock_water_owner(request.user)
     now = timezone.now().replace(second=0, microsecond=0)
     return _form_page(request, Reading(owner=request.user, measured_at=now), "Ablesung erfassen", "Ablesung gespeichert.")
 
 
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+@transaction.atomic
 def edit(request, pk):
+    if request.method == "POST":
+        _lock_water_owner(request.user)
     reading = get_object_or_404(Reading, owner=request.user, pk=pk)
     return _form_page(request, reading, "Ablesung bearbeiten", "Ablesung geändert.")
 

@@ -4,12 +4,14 @@ from core import agent_views, pwa
 from core.app_settings import app_settings
 from core.dashboard import dashboard, dashboard_settings, week_preview
 from core.esri import esri_tile_usage
+from core.master_data import master_data
 from core.modules import enabled_modules
 
 urlpatterns = [
     path("", dashboard, name="home"),
     path("startseite/bewegung/", week_preview, name="week_preview"),
     path("startseite/anpassen/", dashboard_settings, name="dashboard_settings"),
+    path("stammdaten/", master_data, name="master_data"),
     path("einstellungen/", app_settings, name="app_settings"),
     path("einstellungen/esri-kacheln/", esri_tile_usage, name="esri_tile_usage"),
     path("manifest.webmanifest", pwa.manifest, name="pwa_manifest"),

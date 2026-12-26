@@ -7,6 +7,9 @@ from . import views
 app_name = "water"
 urlpatterns = [
     path("zaehler/", views.meters, name="meters"),
+    path("zaehler/neu/", views.meter_edit, name="meter_create"),
+    path("zaehler/<int:pk>/bearbeiten/", views.meter_edit, name="meter_edit"),
+    path("zaehler/<int:pk>/loeschen/", views.meter_delete, name="meter_delete"),
     path("zaehler/<int:pk>/foto/", views.photo, name="photo"),
     path("", views.overview, name="overview"),
     path("fotos/", views.photo_archive, name="photo_archive"),

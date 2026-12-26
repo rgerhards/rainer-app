@@ -157,3 +157,32 @@
     outline-offset: -3px;
   }
 }
+
+
+/* Native disclosures for infrequent actions, usable without script. */
+.section-tools { position:relative; max-width:100%; min-width:0 }
+.section-tools summary {
+  display:list-item; list-style-position:inside; padding:.65rem .85rem;
+  color:var(--green); background:var(--surface); font-weight:600; cursor:pointer;
+  border:1px solid var(--control-line); border-radius:var(--radius-control);
+  min-height:44px; overflow-wrap:anywhere;
+}
+.section-tools[open] summary { background:var(--mint) }
+.section-tools > div {
+  position:absolute; z-index:1100; inset-inline-end:0; margin-top:.4rem;
+  min-width:100%; width:max-content; max-width:min(23rem,85vw);
+  background:var(--surface); border-radius:var(--radius-control);
+  padding:.375rem; border:1px solid var(--line); box-shadow:0 6px 24px #102e3822;
+}
+.section-tools > div :is(a,button) {
+  display:flex; align-items:center; min-height:44px; width:100%;
+  color:var(--ink); background:transparent; padding:.5rem .75rem; border:0;
+  font:inherit; text-align:start; text-decoration:none; overflow-wrap:anywhere;
+}
+.section-tools > div :is(a,button):hover { background:var(--mint); color:var(--green-deep) }
+@media (max-width: 62rem) {
+  .section-tools[open] { flex-basis:100% }
+  .section-tools > div { position:static; width:100%; max-width:none; box-shadow:none }
+}
+/* Keep Leaflet's panes and controls below the mobile navigation. */
+.leaflet-container { isolation: isolate; }

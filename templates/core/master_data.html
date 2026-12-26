@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Stammdaten · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/directory.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Stammdaten</h1></header>
+<form class="directory-search" role="search" method="post">
+  {% csrf_token %}
+  <input type="search" name="suche" maxlength="100" placeholder="Name, Ort oder Nummer" aria-label="Stammdaten durchsuchen" value="{{ term }}">
+  <button class="button primary">Suchen</button>
+  {% if term %}<a class="button secondary" href="{% url 'master_data' %}">Zurücksetzen</a>{% endif %}
+</form>
+<div class="directory-grid">
+  {% if results or term %}
+    <section class="card directory-results{% if term %} directory-matches{% endif %}">
+      <h2>{% if term %}Suchergebnisse{% else %}Zuletzt besucht{% endif %}</h2>
+      {% for item in results %}{% include "core/directory_link.html" %}
+      {% empty %}<p>Keine passenden Einträge gefunden.</p>{% endfor %}
+      {% if limited %}<p>Die ersten 30 Treffer werden angezeigt. Bitte grenze die Suche weiter ein.</p>{% endif %}
+    </section>
+  {% endif %}
+  <div class="directory-categories">
+    {% for heading, items in groups %}{% if items %}
+      <section class="card">
+        <h2>{{ heading }}</h2>
+        {% for item in items %}{% include "core/directory_link.html" %}{% endfor %}
+      </section>
+    {% endif %}{% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,82 @@
+.lodging-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.lodging-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+
+.lodging-search input {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1 1 15rem;
+  padding: 8px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.lodging-list {
+  display: grid;
+}
+
+.lodging-row {
+  display: grid;
+  align-content: center;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.lodging-row span, .lodging-map-note {
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.lodging-row:hover {
+  background: var(--hover-tint);
+}
+
+.lodging-profile-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 13rem;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+
+.lodging-map.vacation-map {
+  height: clamp(10rem, 22vw, 15rem);
+  min-height: 0;
+}
+
+.lodging-tour-row strong::before {
+  display: inline-block;
+  width: .66em;
+  height: .66em;
+  margin-inline-end: .5em;
+  border-radius: 50%;
+  background: var(--tour-color);
+  content: "";
+}
+
+.lodging-tour-row--0 { --tour-color: #17634d; }
+.lodging-tour-row--1 { --tour-color: #225fa0; }
+.lodging-tour-row--2 { --tour-color: #814699; }
+.lodging-tour-row--3 { --tour-color: #a45717; }
+.lodging-tour-row--4 { --tour-color: #9d3f52; }
+
+.lodging-journey {
+  display: grid;
+  gap: 6px;
+  padding-block-end: 8px;
+}

@@ -41,3 +41,18 @@
     matchMedia("(max-width: 900px)").addEventListener("change", () => setMenuOpen(false));
   }
 }
+
+
+document.addEventListener("click", event => {
+  for (const menu of document.querySelectorAll("details.section-tools[open]")) {
+    if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
+  }
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  const menu = document.querySelector("details.section-tools[open]");
+  if (menu) {
+    menu.open = false;
+    menu.querySelector("summary").focus();
+  }
+});

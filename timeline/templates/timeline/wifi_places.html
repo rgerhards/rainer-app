@@ -1,6 +1,8 @@
 {% extends "timeline/wifi_base.html" %}
 {% block wifi_content %}
 <a class="back-link" href="{% url 'timeline:overview' %}">Zur Zeitachse</a>
+{% url 'master_data' as master_data_url %}
+{% if master_data_url %}<a class="back-link" href="{{ master_data_url }}">Zu den Stammdaten</a>{% endif %}
 <header class="page-heading">
   <div>
     <h1>WLAN-Orte</h1>

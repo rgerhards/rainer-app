@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from .bases import accommodation_bases
 from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
 from .models import Accommodation, Vacation, VacationPhoto
+from .trip_days import trip_days
 from .places import journey_flights, linked_tracks, timeline_places, track_places
 
 
@@ -73,7 +74,7 @@ def _save_hotel(vacation, owner, data):
     if accommodation_id:
         if not accommodation_id.isascii() or not accommodation_id.isdecimal() or len(accommodation_id) > 18:
             return "Wähle eine Unterkunft dieser Reise aus."
-        accommodation = linked.filter(pk=accommodation_id).first()
+        accommodation = linked.select_for_update(of=("self",)).filter(pk=accommodation_id).first()
         if accommodation is None:
             return "Wähle eine Unterkunft dieser Reise aus."
         accommodation.latitude = coordinates["latitude"]
@@ -236,7 +237,11 @@ def detail(request, pk):
     flights = vacation.flights.filter(owner=request.user).only(
         "vacation_id", "day", "number", "origin", "destination",
     ).order_by("day", "started_at", "pk") if "timeline" in settings.APP_MODULES else []
+    comments = list(vacation.comments.order_by(F("day").asc(nulls_first=True), "pk"))
+    assignments = linked_tracks(vacation, request.user)
     return render(request, "vacations/detail.html", {
+        **trip_days(vacation, request.GET, comments, assignments, flights, history),
+        "trip_note": next((item.text for item in comments if item.day is None), ""),
         "vacation": vacation,
         "stays": stays,
         "purchases_enabled": purchases_enabled,
@@ -248,7 +253,7 @@ def detail(request, pk):
         "hotel_data": hotel_data,
         "comment_form": comment_form,
         "edit_comment": comment,
-        "comments": vacation.comments.order_by(F("day").asc(nulls_first=True), "pk"),
+        "comments": comments,
         "photo_form": photo_form,
         "photos": photos,
         "cover_photo_id": cover_photo_id,
@@ -258,7 +263,7 @@ def detail(request, pk):
         "stops": stops,
         "inferred": inferred,
         "markers": markers,
-        "track_assignments": linked_tracks(vacation, request.user),
+        "track_assignments": assignments,
         "timeline": timeline,
         "timeline_limited": timeline_limited,
         "timeline_boundary_paths": timeline_boundary_paths,

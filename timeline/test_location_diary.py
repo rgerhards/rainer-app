@@ -39,16 +39,59 @@ class LocationDiaryMapTests(TestCase):
         session["account_epoch"] = self.account.epoch
         session.save()
 
-    def test_empty_day_links_to_android_app_from_the_page_header(self):
+    def test_empty_day_links_to_android_app_from_the_tools(self):
         self.sign_in()
 
         response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
 
         self.assertFalse(response.context["map_segments"])
         android_app_url = reverse("lunch:mobile_manage")
+        self.assertContains(response, '<details class="card timeline-tools" id="werkzeuge">')
         self.assertContains(
-            response, f'<a class="button secondary" href="{android_app_url}">Android-App</a>', html=True,
+            response, f'<a class="text-link" href="{android_app_url}">Android-App</a>', html=True,
         )
+
+    def test_daily_events_order_map_waypoints_by_actual_time(self):
+        self.sample("2026-03-29T11:00:00+02:00", latitude=49)
+        began = datetime.fromisoformat("2026-03-29T10:00:00+02:00")
+        record = TimelineRecord.objects.create(
+            owner=self.owner, kind="visit", local_start=DAY, local_end=DAY, sha256="e" * 64,
+            started_at=began, ended_at=began,
+        )
+        TimelinePoint.objects.create(record=record, ordinal=0, latitude=40, longitude=7, observed_at=began)
+        self.sign_in()
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual([(event["title"], event["point"]) for event in response.context["events"]], [
+            ("Aufenthalt", [40, 7]), ("Standortspur", [49, 9]),
+        ])
+        self.assertContains(response, 'data-timeline-event="0"')
+        self.assertContains(response, 'data-timeline-event="1"')
+        self.assertContains(response, 'aria-current="date"', count=1)
+        self.assertContains(response, 'id="timeline-events-data"')
+        if apps.is_installed("health"):
+            self.assertEqual(response.headers["X-Rainer-Private"], "1")
+
+    @skipUnless(apps.is_installed("vacations"), "Reisen sind deaktiviert.")
+    def test_day_navigation_retains_owned_trip_context_only(self):
+        from vacations.models import Vacation, VacationSource
+
+        def trip(owner, name):
+            source = VacationSource.objects.create(owner=owner, title=name, checksum="a" * 64)
+            return Vacation.objects.create(source=source, first_line=1, last_line=1, destination=name, start_date=DAY)
+
+        owned = trip(self.owner, "Eigene Reise")
+        foreign = trip(self.other.user, "Fremde Reise")
+        self.sign_in()
+        url = reverse("timeline:overview")
+        response = self.client.get(url, {"tag": DAY.isoformat(), "reise": owned.pk})
+        return_url = reverse("vacations:detail", args=[owned.pk])
+        self.assertContains(response, f'href="{return_url}?tag={DAY.isoformat()}#reisetage"')
+        self.assertContains(response, f'href="?tag=2026-03-30&amp;reise={owned.pk}" rel="next"')
+
+        response = self.client.get(url, {"tag": DAY.isoformat(), "reise": foreign.pk})
+        self.assertFalse(response.context["from_trip"])
+        self.assertNotContains(response, "Fremde Reise")
+        self.assertNotContains(response, f"reise={foreign.pk}")
 
     def test_map_splits_route_and_keeps_saved_samples(self):
         self.sample("2026-03-29T10:00:00+02:00", accuracy=5)
