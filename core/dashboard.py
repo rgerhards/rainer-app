@@ -89,7 +89,7 @@ def dashboard(request):
     actions.sort(key=lambda action: action["key"] != "tasks.new")
     return render(request, "dashboard.html", {
         "compact": compact, "active": active, "selected": selected, "installed": keys,
-        "week": None if compact else home_week(request, today, selected, keys),
+        "week": None if compact else home_week(request, today, selected, keys, pending="health" in keys),
         **_day_context(request, selected, today, active),
         "pinned_modules": [module for module in modules if module.key in pinned_keys],
         "pinned_keys": pinned_keys,
@@ -130,3 +130,16 @@ def dashboard_settings(request):
     })
     messages.success(request, "Startseite gespeichert.")
     return redirect("home")
+
+
+@login_required
+@never_cache
+@require_safe
+def week_preview(request):
+    # The offline home page must never contain data from the private health archive.
+    today = timezone.localdate()
+    keys = {module.key for module in enabled_modules()}
+    week = home_week(request, today, selected_date(request, today), keys)
+    response = render(request, "core/home_week.html", {"week": week})
+    response["X-Rainer-Week-Preview"] = "1"
+    return response

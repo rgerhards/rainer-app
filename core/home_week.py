@@ -1,7 +1,6 @@
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
-from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -28,83 +27,39 @@ def _add_distance(totals, distance, *, walking=False, hike=False):
         totals["hike"] = totals.get("hike", 0) + distance
 
 
-def _midnight(day):
-    return datetime.combine(day, time.min, tzinfo=timezone.get_current_timezone())
-
-
-def _overlaps(start, end, intervals):
-    return any(start < other_end and end > other_start for other_start, other_end in intervals)
-
-
 @sensitive_variables()
-def _hike_distances(owner, first, last, totals):
-    from tracks.models import HikeVisit, Track
+def home_week(request, today, selected, keys, *, pending=False):
+    from .week_intervals import reconcile
+    from .week_local import local_intervals
 
-    visits = HikeVisit.objects.filter(
-        hike__owner=owner, hike__standard_track__owner=owner, confirmed=True,
-    )
-    first_time, end_time = _midnight(first), _midnight(last + ONE_DAY)
-    tracks = Track.objects.filter(owner=owner, started_at__lt=end_time).filter(
-        Q(started_at__gte=first_time) | Q(ended_at__gt=first_time),
-        Exists(visits.filter(track_id=OuterRef("pk"))),
-    ).order_by("-distance_m", "started_at", "pk").values_list("started_at", "ended_at", "distance_m")
-    without_distance = set(visits.filter(timeline_day__range=(first, last)).values_list("timeline_day", flat=True))
-    intervals, without_end = [], []
-    for started, ended, distance in tracks:
-        day = timezone.localdate(started)
-        if not ended or ended <= started:
-            without_end.append((day, distance))
-            continue
-        start, end = round(started.timestamp() * 1000), round(ended.timestamp() * 1000)
-        if _overlaps(start, end, intervals):
-            without_distance.add(day)
-            continue
-        intervals.append((start, end))
-        if first <= day <= last:
-            _add_distance(totals[day], distance, walking=True, hike=True)
-    # A track with an incomplete interval can cover any part of its start day.
-    # Reserve the whole day if we use it, so that its distance is only counted once.
-    for day, distance in without_end:
-        start = round(_midnight(day).timestamp() * 1000)
-        end = round(_midnight(day + ONE_DAY).timestamp() * 1000)
-        if _overlaps(start, end, intervals):
-            without_distance.add(day)
-            continue
-        intervals.append((start, end))
-        _add_distance(totals[day], distance, walking=True, hike=True)
-    return intervals, any(first <= day <= last for day in without_distance)
-
-
-@sensitive_variables()
-def _diary_distances(owner, first, last, totals, hike_intervals):
-    from timeline.mode_models import MovementDay
-
-    days = MovementDay.objects.filter(owner=owner, day__range=(first, last)).values_list("day", "segments")
-    for day, sections in days.iterator():
-        for section in sections:
-            start, end, distance = (section.get(field) for field in ("start", "end", "distance_m"))
-            if not all(isinstance(value, int) for value in (start, end, distance)) or start >= end or distance < 0:
-                continue
-            if not _overlaps(start, end, hike_intervals):
-                matched = section.get("matched_distance_m")
-                if section.get("map_uncertain") is False and isinstance(matched, int) and matched >= 0:
-                    distance = matched
-                _add_distance(totals[day], distance, walking=section.get("mode") == "foot")
-
-
-@sensitive_variables()
-def home_week(request, today, selected, keys):
     monday = selected - timedelta(days=selected.weekday())
     sunday = monday + timedelta(days=6)
-    last_recorded_day = min(today, sunday)
+    last = min(today, sunday)
     totals = defaultdict(dict)
-    hike_missing = False
-    if monday <= last_recorded_day:
-        hike_intervals = []
-        if "tracks" in keys:
-            hike_intervals, hike_missing = _hike_distances(request.user, monday, last_recorded_day, totals)
+    limited = False
+    sources = set()
+    duplicates = 0
+    if not pending and monday <= last and keys.intersection({"tracks", "timeline", "health"}):
+        observations, limited = local_intervals(request.user, monday, last, keys)
         if "timeline" in keys:
-            _diary_distances(request.user, monday, last_recorded_day, totals, hike_intervals)
+            from .week_google import google_intervals
+            google, partial = google_intervals(request.user, monday, last)
+            observations.extend(google)
+            limited |= partial
+        if "health" in keys:
+            from .week_health import health_intervals
+            health, partial = health_intervals(request.user, monday, last)
+            observations.extend(health)
+            limited |= partial
+        sources = {item.source for item in observations}
+        accepted, duplicates, uncertain = reconcile(observations)
+        limited |= uncertain
+        zone = timezone.get_current_timezone()
+        for item in accepted:
+            day = datetime.fromtimestamp(item.start / 1000, zone).date()
+            if monday <= day <= last:
+                _add_distance(totals[day], item.meters, walking=item.mode in ("walk", "hike"),
+                              hike=item.mode == "hike")
 
     largest = max((value["total"] for value in totals.values()), default=0) or 1
     days = []
@@ -143,9 +98,12 @@ def home_week(request, today, selected, keys):
             _summary("Woche", totals.values()),
             _summary("Ausgewählter Tag", [totals.get(selected, {})]),
         ],
-        "tracks": "tracks" in keys,
+        "tracks": bool(keys.intersection({"tracks", "health", "timeline"})),
+        "pending": pending,
+        "sources": sources,
+        "duplicates": duplicates,
         "timeline": "timeline" in keys,
-        "hike_missing": hike_missing,
+        "hike_missing": limited,
         "past_days": sum(day["date"] <= today and day["available"] for day in days),
         "recorded_days": sum(day["total"] is not None for day in days),
     }

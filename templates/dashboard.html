@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="{% static 'css/home-week.css' %}">
 <link rel="stylesheet" href="{% static 'css/home-energy.css' %}">
 <script src="{% static 'js/fragment-details.js' %}" defer></script>
-{% if "tasks" in active %}<script src="{% static 'js/home.js' %}" defer></script>{% endif %}
+{% if "tasks" in active or week.pending %}<script src="{% static 'js/home.js' %}" defer></script>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="home-layout{% if compact %} home-compact{% endif %}">
