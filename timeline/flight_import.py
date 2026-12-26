@@ -6,6 +6,7 @@ import zlib
 from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
@@ -108,6 +109,17 @@ def _normalized_samples(samples):
     return [by_timestamp[stamp] for stamp in sorted(by_timestamp)]
 
 
+def _matching_vacation(owner, day):
+    if "vacations" not in settings.APP_MODULES:
+        return None
+    from vacations.models import Vacation
+
+    matches = list(Vacation.objects.filter(
+        source__owner=owner, status=Vacation.Status.CONFIRMED, start_date__lte=day, end_date__gte=day,
+    ).order_by().values_list("pk", flat=True)[:2])
+    return matches[0] if len(matches) == 1 else None
+
+
 def import_flight(owner, *, day, origin, destination, number, callsign, registration, aircraft_type,
                   icao, provider, source_url, samples):
     """Persist a provider-neutral, already selected trace in the owner's archive."""
@@ -151,6 +163,7 @@ def import_flight(owner, *, day, origin, destination, number, callsign, registra
                 raise ValueError("Die überlappende Flugspur enthält neue oder abweichende Positionspunkte.")
             return existing, False
         return Flight.objects.create(
+            vacation_id=_matching_vacation(owner, day),
             owner=owner, day=day, origin=origin, destination=destination, number=number, callsign=callsign,
             registration=registration, aircraft_type=aircraft_type, icao=icao, provider=provider,
             source_url=source_url, samples=samples, started_at=started_at, ended_at=ended_at,

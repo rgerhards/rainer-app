@@ -30,8 +30,8 @@ INSTALLED_APPS = [
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",
     *APP_MODULES,
 ]
-# Receipt has a nullable foreign key even when vacation pages are disabled.
-if "purchases" in APP_MODULES and "vacations" not in APP_MODULES:
+# Receipts and flights can reference vacations even when vacation pages are disabled.
+if {"purchases", "timeline"}.intersection(APP_MODULES) and "vacations" not in APP_MODULES:
     INSTALLED_APPS.append("vacations.apps.VacationModelsConfig")
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "core.middleware.BrowserPolicy",

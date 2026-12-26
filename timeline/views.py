@@ -2,6 +2,7 @@ from datetime import date, timedelta
 import json
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
@@ -86,6 +87,10 @@ def overview(request):
          "start": phase["start"].strftime("%H:%M:%S %Z"), "end": phase["end"].strftime("%H:%M:%S %Z")}
         for phase in rest_phases if phase["poi_coordinates"] is not None
     ]
+    flight_vacations_enabled = "vacations" in settings.APP_MODULES
+    flights = Flight.objects.filter(owner=request.user, day=day).defer("samples").order_by("started_at", "pk")
+    if flight_vacations_enabled:
+        flights = flights.select_related("vacation__source").defer("vacation__source__text")
     return render(request, "timeline/day.html", {
         "day": day, "today": today, "day_form": day_form, "month_form": month_form,
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
@@ -93,7 +98,8 @@ def overview(request):
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
         "flights_enabled": flights_enabled,
-        "flights": Flight.objects.filter(owner=request.user, day=day).order_by("started_at", "pk"),
+        "flights": flights,
+        "flight_vacations_enabled": flight_vacations_enabled,
         "rest_phases": rest_phases,
         "wifi_visits": wifi_visits,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),
