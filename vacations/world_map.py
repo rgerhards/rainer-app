@@ -9,6 +9,7 @@ from pathlib import Path
 
 from django.apps import apps
 from django.db import connection, transaction
+from django.urls import reverse
 from PIL import Image, ImageDraw
 
 from .bases import accommodation_bases
@@ -60,11 +61,17 @@ def _track_points(owner, periods, manual):
     return points
 
 
-def _map_data(owner):
+def _map_locations(owner):
     trips = Vacation.objects.filter(
         source__owner=owner, status__in=(Vacation.Status.PENDING, Vacation.Status.CONFIRMED),
     )
-    periods = {pk: (start, end) for pk, start, end in trips.order_by().values_list("pk", "start_date", "end_date")}
+    details = {
+        pk: (start, end, destination, year)
+        for pk, start, end, destination, year in trips.order_by().values_list(
+            "pk", "start_date", "end_date", "destination", "year",
+        )
+    }
+    periods = {pk: (start, end) for pk, (start, end, _, _) in details.items()}
     manual = defaultdict(set)
     stops = VacationStop.objects.filter(vacation__in=trips).order_by()
     for trip_id, lat, lon in stops.values_list("vacation_id", "latitude", "longitude"):
@@ -74,15 +81,39 @@ def _map_data(owner):
     ).exclude(vacation_id__in=manual).select_related("accommodation").only(
         "vacation_id", "accommodation__latitude", "accommodation__longitude",
     )
-    bases = accommodation_bases(stays.iterator())
+    bases = {
+        pk: {(float(base.latitude), float(base.longitude))}
+        for pk, base in accommodation_bases(stays.iterator()).items()
+    }
     located = manual.keys() | bases.keys()
     track = _track_points(owner, periods, located) if periods and apps.is_installed("tracks") else {}
-    return (
-        len(periods), len(located), len(track),
-        sorted({point for points in manual.values() for point in points}),
-        sorted({(float(base.latitude), float(base.longitude)) for base in bases.values()}),
-        sorted({point for points in track.values() for point in points}),
-    )
+    return details, manual, bases, track
+
+
+def _snapshot_data(details, manual, bases, track):
+    coordinates = [
+        sorted({point for points in locations.values() for point in points})
+        for locations in (manual, bases, track)
+    ]
+    return len(details), len(manual) + len(bases), len(track), *coordinates
+
+
+def _map_data(owner):
+    return _snapshot_data(*_map_locations(owner))
+
+
+def overview_map(owner):
+    details, manual, bases, track = _map_locations(owner)
+    places = []
+    for kind, locations in (("manual", manual), ("base", bases), ("track", track)):
+        for pk, points in sorted(locations.items()):
+            start, _, destination, year = details[pk]
+            url = reverse("vacations:detail", args=[pk])
+            places.extend({
+                "id": pk, "title": destination or "Reise ohne Titel", "year": year or (start.year if start else None),
+                "lat": lat, "lon": lon, "url": url, "kind": kind,
+            } for lat, lon in sorted(points))
+    return map_for_owner(owner, data=_snapshot_data(details, manual, bases, track)), places
 
 
 class _View:
@@ -158,6 +189,14 @@ def _land():
     return json.loads(LAND_FILE.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def land_outline():
+    return "".join(
+        "M" + "L".join(f"{180 + lon:.2f},{90 - lat:.2f}" for lon, lat in ring) + "Z"
+        for polygon in _land() for ring in polygon
+    )
+
+
 def _render(manual, track, bases=()):
     view = _view([*manual, *track, *bases])
     image = _base_map(view)
@@ -182,8 +221,9 @@ def _revision(data):
     return sha256(json.dumps((RENDER_VERSION, data), separators=(",", ":")).encode()).hexdigest()
 
 
-def map_for_owner(owner):
-    data = _map_data(owner)
+def map_for_owner(owner, *, data=None):
+    if data is None:
+        data = _map_data(owner)
     revision = _revision(data)
     current = VacationWorldMap.objects.filter(owner=owner).only(*SUMMARY_FIELDS).first()
     if current is None and not data[0]:

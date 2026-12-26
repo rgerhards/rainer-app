@@ -56,6 +56,22 @@ class VacationDetailTests(TestCase):
     def upload(self, photo):
         return self.client.post(self.detail_url, {"action": "upload-photo", "photo": photo})
 
+    def test_long_trip_restores_selected_day_and_week(self):
+        self.login(self.owner)
+        self.vacation.start_date = date(2026, 1, 1)
+        self.vacation.end_date = date(2026, 1, 18)
+        self.vacation.save()
+        response = self.client.get(self.detail_url, {"tag": "2026-01-16"})
+        self.assertEqual(response.context["trip_page"], 3)
+        self.assertEqual(len(response.context["trip_days"]), 4)
+        if "timeline" in settings.APP_MODULES:
+            self.assertContains(response, f'?tag=2026-01-16&amp;reise={self.vacation.pk}')
+            day = self.client.get(reverse("timeline:overview"), {"tag": "2026-01-16", "reise": self.vacation.pk})
+            self.assertContains(day, self.detail_url + "?tag=2026-01-16#reisetage")
+            other = self.client.get(reverse("timeline:overview"), {"tag": "2026-01-20", "reise": self.vacation.pk})
+            self.assertIsNone(other.context["trip"])
+        self.assertEqual(self.client.get(self.detail_url, {"woche": "9" * 5000}).context["trip_page"], 1)
+
     def test_trip_sections_keep_legacy_links_and_show_stay_as_a_row(self):
         from .models import Accommodation, Stay
 

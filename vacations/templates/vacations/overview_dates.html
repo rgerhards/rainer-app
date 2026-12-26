@@ -1,0 +1,9 @@
+{% if trip.start_date and trip.end_date %}
+  <time datetime="{{ trip.start_date|date:'Y-m-d' }}">{{ trip.start_date|date:"d.m.Y" }}</time>
+  –
+  <time datetime="{{ trip.end_date|date:'Y-m-d' }}">{{ trip.end_date|date:"d.m.Y" }}</time>
+{% elif trip.start_date %}
+  <time datetime="{{ trip.start_date|date:'Y-m-d' }}">{{ trip.start_date|date:"d.m.Y" }}</time> · Ende unbekannt
+{% elif trip.period %}
+  {{ trip.period }}
+{% endif %}

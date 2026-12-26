@@ -156,7 +156,7 @@ class VacationImportTests(TestCase):
         self.assertEqual(entry.year, 2005)
         self.assertEqual(entry.status, Vacation.Status.CONFIRMED)
         self.assertContains(self.client.get(f"{overview}?status=confirmed"), "Korrigierter Titel")
-        self.assertNotContains(self.client.get(f"{overview}?status=pending"), "Korrigierter Titel")
+        self.assertNotIn(entry, self.client.get(f"{overview}?status=pending").context["entries"])
         self.assertEqual(b"".join(self.client.get(original).streaming_content), raw)
 
     def test_additional_trip_retains_source_excerpt_and_survives_retry(self):

@@ -3,14 +3,16 @@ import json
 from datetime import datetime
 from io import StringIO
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Account
-from water.models import Reading, WaterMeter
+from water.models import Reading, WaterMeter, WaterPhoto
 
 
 class WaterMeterTests(TestCase):
@@ -108,3 +110,97 @@ class WaterMeterTimeTests(TestCase):
         self.assertEqual(WaterMeter.for_time(user, start).pk, meter.pk)
         self.assertIsNone(WaterMeter.for_time(user, end))
         self.assertIn("photo", WaterMeter.for_time(user, start).get_deferred_fields())
+
+
+class WaterMeterWebTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.owner = Account.objects.create(user=create(username="owner"))
+        cls.other = Account.objects.create(user=create(username="other"))
+
+    def setUp(self):
+        self.client.force_login(self.owner.user)
+        session = self.client.session
+        session["account_epoch"] = self.owner.epoch
+        session.save()
+
+    def at(self, value):
+        return timezone.make_aware(datetime.fromisoformat(value))
+
+    def test_create_edit_and_delete_unlinked_meter_in_adjacent_period(self):
+        existing = WaterMeter.objects.create(
+            owner=self.owner.user, number="alt", removed_at=self.at("2025-01-02T10:00"),
+        )
+        index = reverse("water:meters")
+        create = reverse("water:meter_create")
+        self.assertContains(self.client.get(index), reverse("master_data"))
+        self.assertContains(self.client.get(index), create)
+        self.assertContains(self.client.post(create, {
+            "number": "neu", "installed_at": "2025-01-02T09:00", "initial_value": "0,125",
+        }), "überschneidet sich")
+        data = {"number": "neu", "installed_at": "2025-01-02T10:00", "initial_value": "0,125"}
+        self.assertRedirects(self.client.post(create, data), index)
+        meter = WaterMeter.objects.get(owner=self.owner.user, number="neu")
+        self.assertEqual(str(meter.initial_value), "0.125")
+        self.assertEqual(WaterMeter.for_time(self.owner.user, existing.removed_at), meter)
+        self.assertRedirects(self.client.post(reverse("water:meter_edit", args=[meter.pk]), {
+            **data, "manufacturer": "Messgeräte",
+        }), index)
+        meter.refresh_from_db()
+        self.assertEqual(meter.manufacturer, "Messgeräte")
+        delete = reverse("water:meter_delete", args=[meter.pk])
+        self.assertContains(self.client.get(delete), "endgültig löschen")
+        self.assertRedirects(self.client.post(delete), index)
+        self.assertFalse(WaterMeter.objects.filter(pk=meter.pk).exists())
+
+    def test_rejects_reassigning_legacy_readings(self):
+        reading = Reading.objects.create(
+            owner=self.owner.user, measured_at=self.at("2025-01-02T10:00"), value="10",
+        )
+        create = reverse("water:meter_create")
+        self.assertContains(self.client.post(create, {"number": "neu"}), "bereits Ablesungen oder Fotos")
+        self.assertRedirects(self.client.post(create, {
+            "number": "neu", "installed_at": "2025-01-03T10:00",
+        }), reverse("water:meters"))
+        reading.refresh_from_db()
+        self.assertIsNone(reading.meter_id)
+        self.assertEqual(reading.value, 10)
+
+    def test_protects_assigned_readings_photos_limits_and_owner(self):
+        meter = WaterMeter.objects.create(owner=self.owner.user, number="alt", photo=b"Zaehlerfoto")
+        foreign = WaterMeter.objects.create(owner=self.other.user, number="fremd")
+        reading = Reading.objects.create(
+            owner=self.owner.user, meter=meter, measured_at=self.at("2025-01-02T10:00"), value="10",
+        )
+        photo = WaterPhoto.objects.create(
+            owner=self.owner.user, meter=meter, measured_at=reading.measured_at,
+            capture_id=uuid4(), image=b"Ablesefoto", reading=reading,
+        )
+        edit = reverse("water:meter_edit", args=[meter.pk])
+        self.assertContains(self.client.post(edit, {
+            "number": "alt", "removed_at": "2025-01-02T10:00",
+        }), "außerhalb des neuen Zeitraums")
+        self.assertContains(self.client.post(edit, {"number": "alt", "initial_value": "11"}), "über einer vorhandenen Ablesung")
+        self.assertContains(self.client.post(edit, {"number": "alt", "final_value": "9"}), "unter einer vorhandenen Ablesung")
+        self.assertRedirects(self.client.post(edit, {"number": "alt", "note": "Geprüft"}), reverse("water:meters"))
+        meter.refresh_from_db()
+        self.assertEqual((meter.note, bytes(meter.photo)), ("Geprüft", b"Zaehlerfoto"))
+        delete = reverse("water:meter_delete", args=[meter.pk])
+        self.assertRedirects(self.client.post(delete), reverse("water:meters"))
+        self.assertTrue(WaterMeter.objects.filter(pk=meter.pk).exists())
+        reading.delete()
+        self.assertRedirects(self.client.post(delete), reverse("water:meters"))
+        photo.refresh_from_db()
+        self.assertEqual(photo.meter_id, meter.pk)
+        for action in ("meter_edit", "meter_delete"):
+            self.assertEqual(self.client.post(reverse(f"water:{action}", args=[foreign.pk]), {"number": "neu"}).status_code, 404)
+
+    def test_overview_links_safe_photo_ids(self):
+        reading = Reading.objects.create(owner=self.owner.user, measured_at=self.at("2025-01-02T10:00"), value="10")
+        photo = WaterPhoto.objects.create(
+            owner=self.owner.user, measured_at=reading.measured_at, reading=reading, capture_id=uuid4(), image=b"photo",
+        )
+        response = self.client.get(reverse("water:overview"))
+        self.assertContains(response, "<summary>Verwalten</summary>", html=True)
+        self.assertContains(response, reverse("water:reading_photo", args=[photo.pk]), count=2)

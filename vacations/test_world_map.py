@@ -15,7 +15,7 @@ from accounts.models import Account
 if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
 
-from .models import Vacation, VacationSource
+from .models import Accommodation, Stay, Vacation, VacationSource
 from .world_map import HEIGHT, WIDTH, WORLD, _map_data, _render, _view, map_for_owner
 
 
@@ -35,6 +35,44 @@ class VacationWorldMapTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+
+    def test_map_spans_all_years_and_only_contains_owned_travel_places(self):
+        self.trip.destination = "Alter Reiseort"
+        self.trip.save(update_fields=["destination"])
+        self.trip.stops.create(name="Alter Reiseort", latitude=50, longitude=10)
+        recent = Vacation.objects.create(
+            source=self.trip.source, first_line=2, last_line=2, year=2025,
+            start_date=date(2025, 6, 2), destination="Neuere Reise",
+        )
+        accommodation = Accommodation.objects.create(
+            owner=self.owner.user, name="Hotel Suchname", latitude=51, longitude=11,
+        )
+        Stay.objects.create(vacation=recent, accommodation=accommodation)
+        hidden_source = VacationSource.objects.create(owner=self.other.user, title="Andere", checksum="f" * 64)
+        hidden = Vacation.objects.create(source=hidden_source, first_line=1, last_line=1, destination="Privater Ort")
+        hidden.stops.create(name="Privater Ort", latitude=48, longitude=8)
+        duplicate = Vacation.objects.create(
+            source=self.trip.source, first_line=3, last_line=3, destination="Dublette",
+            status=Vacation.Status.DUPLICATE,
+        )
+        duplicate.stops.create(name="Dublette", latitude=49, longitude=9)
+
+        self.login(self.owner)
+        page = self.client.get(self.overview, {"q": "Suchname", "year": 2025})
+        self.assertEqual(page.context["entries"], [recent])
+        self.assertEqual(page.context["latest_trip"], recent)
+        self.assertCountEqual(
+            [(place["id"], place["year"], place["kind"]) for place in page.context["world_map_places"]],
+            [(self.trip.pk, 1980, "manual"), (recent.pk, 2025, "base")],
+        )
+        self.assertContains(page, 'id="travel-world-places"')
+        self.assertContains(page, "Karte vergrößern")
+        self.assertNotContains(page, "Privater Ort")
+        self.assertIn("no-store", page.headers["Cache-Control"])
+
+        self.login(self.other)
+        page = self.client.get(self.overview)
+        self.assertEqual([place["id"] for place in page.context["world_map_places"]], [hidden.pk])
 
     def test_private_image_refreshes_for_added_edited_and_removed_manual_locations(self):
         self.login(self.owner)

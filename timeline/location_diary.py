@@ -196,7 +196,7 @@ def _stays(segment):
             center = min(candidate, key=lambda point: point.accuracy)
             yield {
                 "coordinates": [center.latitude, center.longitude],
-                "start": _clock(candidate[0]),
+                "start": _clock(candidate[0]), "at": candidate[0].recorded_at.isoformat(),
                 "end": _clock(candidate[-1]),
             }
         start = end
@@ -279,5 +279,6 @@ def diary_map(owner, day, *, flights_enabled=True):
         "flightDetected": bool(flight_links),
         "flightGaps": list(flight_bridges.values()),
         "movement": map_movement(owner, day, segments),
+        "starts": [segment[0].recorded_at.isoformat() for segment in segments],
     }
     return geometry, len(points) > POINT_LIMIT, summary

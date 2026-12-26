@@ -51,9 +51,14 @@ NAVIGATION_GROUPS = (
 )
 
 
+def has_directory(keys):
+    return bool(keys & {"purchases", "vacations", "water"} or {"lunch", "timeline"} <= keys)
+
+
 def navigation(request):
     modules = enabled_modules()
     remaining = {module.key: module for module in modules}
+    directory = has_directory(set(remaining))
     match = request.resolver_match
     view_name = match.view_name if match else ""
     namespace = match.namespace if match else ""
@@ -78,9 +83,9 @@ def navigation(request):
     if remaining:
         groups.append(("Weitere Module", [module_link(module) for module in remaining.values()]))
     return {
+        "has_directory": directory,
         "app_modules": modules,
         "agent_access_available": any(module.agent_scopes for module in modules),
         "navigation_groups": groups,
         "mobile_navigation": mobile,
     }
-

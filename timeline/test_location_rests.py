@@ -164,7 +164,9 @@ class LocationRestDayTests(TestCase):
         self.assertEqual(visit["area"], "Saal <Nord>")
         self.assertContains(response, 'id="timeline-map"')
         self.assertContains(response, 'id="timeline-wifi-visits"')
-        self.assertContains(response, "Rathaus &lt;West&gt;", count=2)
+        visits = [event for event in response.context["events"] if event["detail"] == "WLAN-Aufenthalt"]
+        self.assertEqual([event["title"] for event in visits], ["Rathaus <West>"] * 2)
+        self.assertContains(response, "<strong>Rathaus &lt;West&gt;</strong>", count=2)
         self.assertContains(response, "Saal &lt;Nord&gt;")
         self.assertNotContains(response, "Anderes Rathaus")
         self.assertNotContains(response, "<West>")

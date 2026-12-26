@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Unterkünfte · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}"><link rel="stylesheet" href="{% static 'vacations/accommodations.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:overview' %}">Reisen</a>
+<header class="page-heading">
+  <h1>Unterkünfte</h1>
+  <a class="button primary" href="{% url 'vacations:accommodation_new' %}">Unterkunft anlegen</a>
+</header>
+<form method="get" class="lodging-search">
+  <label class="visually-hidden" for="lodging-query">Name oder Ort</label>
+  <input id="lodging-query" name="suche" type="search" value="{{ query }}" placeholder="Name oder Ort" maxlength="200">
+  <button class="button secondary">Suchen</button>
+  {% if query %}<a class="button subtle" href="{% url 'vacations:accommodations' %}">Suche löschen</a>{% endif %}
+</form>
+<div class="card import-card lodging-list">
+  {% for house in houses %}
+    <a class="lodging-row" href="{% url 'vacations:accommodation' house.pk %}">
+      <strong>{{ house.name }}</strong>
+      <span>{% if house.location %}{{ house.location }} · {% endif %}{{ house.stay_count }} {% if house.stay_count == 1 %}Aufenthalt{% else %}Aufenthalte{% endif %}</span>
+    </a>
+  {% empty %}
+    <p>{% if query %}Keine Unterkunft für diese Suche gefunden.{% else %}Es sind noch keine Unterkünfte gespeichert.{% endif %}</p>
+  {% endfor %}
+</div>
+{% endblock %}

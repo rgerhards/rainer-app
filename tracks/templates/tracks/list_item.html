@@ -1,10 +1,16 @@
 <li class="track-row{% if standalone %} card{% endif %}">
-  <div>
+  {% if track.preview %}
+    <svg viewBox="0 0 72 48" width="72" height="48" aria-hidden="true" class="track-preview">
+      <polyline points="{{ track.preview }}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>
+  {% endif %}
+  <div class="track-description">
     <a href="{% url 'tracks:detail' track.pk %}"><strong>{{ track.title|default:track.source_id }}</strong></a>
     <div class="track-muted">
       {% if track.started_at %}{{ track.started_at|date:"j. F Y" }}{% else %}Datum unbekannt{% endif %}
-      · {{ track.point_count }} GPS-Punkte
+      · {{ track.distance_km|floatformat:1 }} km
       {% if track.end_marker.end_index %}· Ende korrigiert{% endif %}
+      {% if track.trip %}· <a href="{% url 'vacations:detail' track.trip.pk %}">{{ track.trip.destination|default:"Zur Reise" }}</a>{% endif %}
     </div>
   </div>
   {% if track.quality_issues %}<span class="track-review-label">Prüfhinweise</span>{% endif %}

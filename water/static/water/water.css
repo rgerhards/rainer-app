@@ -26,6 +26,7 @@
 
 .water-meter-list { display: grid; gap: 16px; padding: 0; list-style: none; }
 .water-meter-card { padding: 18px 20px; overflow-wrap: anywhere; }
+.water-meter-actions { margin-top: 16px; }
 .water-meter-heading {
   display: flex;
   flex-wrap: wrap;

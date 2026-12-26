@@ -13,15 +13,21 @@
     <a class="button secondary" href="{% url 'health:journal' %}">Gesundheitstagebuch</a>
     <a class="button secondary" href="{% url 'health:vaccinations' %}">Impfungen</a>
     {% if connection %}
-      <form method="post" action="{% url 'health:sync' %}">
-        {% csrf_token %}
-        <button class="button primary" type="submit"{% if running %} disabled{% endif %}>Messwerte abrufen</button>
-      </form>
       {% if connection.archive_authorized %}
         <a class="button secondary" href="{% url 'health:training' %}">Trainings und GPS-Tracks</a>
         <a class="button secondary" href="{% url 'health:archive_charts' %}">Weitere Gesundheitsdiagramme</a>
-        <a class="button secondary" href="{% url 'health:archive' %}">Gesundheitsarchiv</a>
       {% endif %}
+      <details class="section-tools">
+        <summary>Verwalten</summary>
+        <div>
+          <a href="#sync-title">Google Health</a>
+          {% if connection.archive_authorized %}<a href="{% url 'health:archive' %}">Gesundheitsarchiv</a>{% endif %}
+          <form method="post" action="{% url 'health:sync' %}">
+            {% csrf_token %}
+            <button type="submit"{% if running %} disabled{% endif %}>Messwerte abrufen</button>
+          </form>
+        </div>
+      </details>
     {% else %}
       <a class="button primary" href="{% url 'health:disclosure' %}">Google Health verbinden</a>
     {% endif %}

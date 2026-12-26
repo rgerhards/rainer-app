@@ -1,5 +1,7 @@
 from io import BytesIO
+from math import cos, radians
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -15,7 +17,22 @@ from .end_marker_forms import EndTimeForm, point_at_or_before
 from .end_markers import apply_end_marker, set_end_marker
 from .gpx import ISSUE_LABELS, editable_segments
 from .groups import route_groups
-from .models import Hike, Track
+from .models import Hike, Track, TrackVacationAssignment
+
+
+def _route_preview(points):
+    """Fit the existing route sample into a 72 x 48 thumbnail."""
+    if len(points) < 2:
+        return ""
+    lat, lon = points[0]
+    scale = cos(radians(lat))
+    coords = [(((x - lon + 180) % 360 - 180) * scale, lat - y) for y, x in points]
+    xs, ys = zip(*coords)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    ratio = max((max(xs) - min(xs)) / 64, (max(ys) - min(ys)) / 40)
+    if not ratio:
+        return ""
+    return " ".join(f"{36 + (x - cx) / ratio:.1f},{24 + (y - cy) / ratio:.1f}" for x, y in coords)
 
 
 @login_required
@@ -28,6 +45,16 @@ def overview(request):
         "valid_point_count", "geometry_sha256", "route_sample", "distance_m",
     ))
     page = Paginator(route_groups(tracks), 30).get_page(request.GET.get("seite"))
+    visible = {track.pk: track for group in page for track in group}
+    for track in visible.values():
+        track.distance_km = track.distance_m / 1000
+        track.preview = _route_preview(track.route_sample)
+    if "vacations" in settings.APP_MODULES:
+        assignments = TrackVacationAssignment.objects.filter(
+            track_id__in=visible.keys(), vacation__source__owner=request.user,
+        ).select_related("vacation").only("track_id", "vacation__destination")
+        for assignment in assignments:
+            visible[assignment.track_id].trip = assignment.vacation
     return render(request, "tracks/overview.html", {"page": page, "track_count": len(tracks)})
 
 

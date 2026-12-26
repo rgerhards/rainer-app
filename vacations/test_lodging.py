@@ -1,5 +1,7 @@
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest import SkipTest
+from unittest.mock import patch
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
@@ -40,6 +42,145 @@ class LodgingTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+
+    def test_house_directory_profile_assignment_and_safe_delete(self):
+        create = reverse("vacations:accommodation_new")
+        directory = reverse("vacations:accommodations")
+        self.assertEqual(self.client.post(create, {"name": "Haus am Hafen", "location": "Lindau"}).status_code, 302)
+        house = Accommodation.objects.get(name="Haus am Hafen")
+        profile = reverse("vacations:accommodation", args=[house.pk])
+        edit = reverse("vacations:accommodation_edit", args=[house.pk])
+        assign = reverse("vacations:accommodation_assign", args=[house.pk])
+        delete = reverse("vacations:accommodation_delete", args=[house.pk])
+        self.assertContains(self.client.get(directory, {"suche": "Lindau"}), "Haus am Hafen")
+        self.assertNotContains(self.client.get(directory, {"suche": "Lindau"}), self.stay.accommodation.name)
+        self.assertRedirects(self.client.post(edit, {"name": "Hafenhaus", "location": "Lindau"}), profile)
+        self.assertEqual(self.client.post(create, {"name": "Hafenhaus", "location": "Lindau"}).status_code, 200)
+
+        self.assertEqual(self.client.post(assign, {"vacation": self.trip.pk, "apartment": "Zimmer 3"}).status_code, 302)
+        stay = house.stays.get()
+        lodging = reverse("vacations:stay", args=[stay.pk])
+        self.assertContains(self.client.get(profile + f"?aufenthalt={stay.pk}"), lodging)
+        self.assertRedirects(self.client.post(
+            reverse("vacations:stay_edit", args=[stay.pk]), {"apartment": "Zimmer 6"},
+        ), lodging)
+        stay.refresh_from_db()
+        self.assertEqual(stay.apartment, "Zimmer 6")
+        self.assertRedirects(self.client.post(delete), profile)
+        self.assertTrue(Accommodation.objects.filter(pk=house.pk).exists())
+        self.login(self.other)
+        self.assertNotContains(self.client.get(directory), "Hafenhaus")
+        self.assertEqual(self.client.get(profile).status_code, 404)
+        self.assertEqual(self.client.post(assign, {"vacation": self.trip.pk}).status_code, 404)
+        self.assertEqual(self.client.post(delete).status_code, 404)
+        self.login(self.owner)
+        self.client.post(lodging)
+        self.assertRedirects(self.client.post(delete), directory)
+        self.assertFalse(Accommodation.objects.filter(pk=house.pk).exists())
+
+    def test_stay_map_uses_owned_local_track_segments(self):
+        if not apps.is_installed("tracks"):
+            self.skipTest("Tracks deaktiviert")
+        from tracks.models import Track, TrackVacationAssignment
+
+        house = self.stay.accommodation
+        house.latitude, house.longitude = Decimal("49"), Decimal("9")
+        house.save(update_fields=["latitude", "longitude"])
+        local = [[[49, 9], [49.01, 9]], [[49.02, 9], [49.03, 9]]]
+        for index, (owner, geometry) in enumerate((
+            (self.owner.user, local),
+            (self.other.user, local),
+            (self.owner.user, [[[49, 9], [47, 11]]]),
+        )):
+            track = Track.objects.create(
+                owner=owner, source_id=str(index), source_sha256="b" * 64, original_gpx=b"",
+                title=f"Tour {index}", segments=geometry, distance_m=1200,
+                quality_issues={}, point_count=4, valid_point_count=4, analysis_version=1,
+            )
+            TrackVacationAssignment.objects.create(track=track, vacation=self.trip)
+        response = self.client.get(reverse("vacations:stay", args=[self.stay.pk]))
+        data = response.context["map_data"]
+        self.assertEqual(data["point"], [49, 9])
+        self.assertEqual([(tour["title"], tour["segments"]) for tour in data["tours"]], [("Tour 0", local)])
+        if apps.is_installed("timeline"):
+            self.assertContains(response, "An- und Abreise")
+
+    def test_health_tours_private_bounded_and_reconciled(self):
+        if not (apps.is_installed("health") and apps.is_installed("tracks")):
+            self.skipTest("Google Health und Tracks erforderlich")
+        from core.week_intervals import Interval
+        from tracks.models import Track, TrackVacationAssignment
+
+        self.trip.start_date, self.trip.end_date = date(2026, 9, 1), date(2026, 9, 19)
+        self.trip.save(update_fields=["start_date", "end_date"])
+        begin = datetime(2026, 9, 3, 10, tzinfo=timezone.utc)
+        end = begin + timedelta(minutes=20)
+        geometry = [(49, 9), (49.004, 9), (49.01, 9)]
+        track = Track.objects.create(
+            owner=self.owner.user, source_id="linked", source_sha256="b" * 64, original_gpx=b"",
+            title="Importierter Waldweg", segments=[geometry], distance_m=1112, started_at=begin, ended_at=end,
+            quality_issues={}, point_count=3, valid_point_count=3, analysis_version=1,
+        )
+        TrackVacationAssignment.objects.create(track=track, vacation=self.trip)
+        activity = Interval(
+            int(begin.timestamp() * 1000), int(end.timestamp() * 1000), 1112, "hike", "health_gps",
+            tuple(geometry), "health:1",
+        )
+        url = reverse("vacations:stay_tours", args=[self.stay.pk])
+        shell_url = reverse("vacations:stay", args=[self.stay.pk])
+        with patch("core.week_health.health_intervals", side_effect=[([activity], False), ([], False), ([], False)]) as archive:
+            shell = self.client.get(shell_url)
+            self.assertContains(shell, "Importierter Waldweg")
+            self.assertNotContains(shell, "Wanderung · 03.09.2026")
+            archive.assert_not_called()
+            response = self.client.get(url)
+            self.assertEqual(archive.call_count, 3)
+            archive.assert_any_call(self.owner.user, date(2026, 9, 1), date(2026, 9, 7))
+            archive.assert_called_with(self.owner.user, date(2026, 9, 15), date(2026, 9, 19))
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(response["Content-Type"], "application/json")
+            self.assertNotIn("more_url", response.json())
+            self.assertEqual([tour["title"] for tour in response.json()["tours"]], ["Wanderung · 03.09.2026"])
+            self.assertAlmostEqual(response.json()["distance"], 1.112)
+            self.login(self.other)
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_lodging_dates_and_markers_disambiguate_multiple_stays(self):
+        if not apps.is_installed("health"):
+            self.skipTest("Google Health erforderlich")
+        from core.week_intervals import Interval
+
+        self.trip.start_date, self.trip.end_date = date(2026, 9, 1), date(2026, 9, 8)
+        self.trip.save(update_fields=["start_date", "end_date"])
+        other_house = Accommodation.objects.create(owner=self.owner.user, name="Andere Unterkunft", latitude=48, longitude=9)
+        self.trip.stays.create(accommodation=other_house)
+        stay_url = reverse("vacations:stay", args=[self.stay.pk])
+        self.assertContains(self.client.get(stay_url), "Buchungszeitraum offen")
+        endpoint = reverse("vacations:stay_tours", args=[self.stay.pk])
+        begin = datetime(2026, 9, 5, 10, tzinfo=timezone.utc)
+        items = [
+            Interval(int(begin.timestamp() * 1000), int((begin + timedelta(minutes=15)).timestamp() * 1000),
+                     800, "walk", "health_gps", ((lat, 9), (lat + .007, 9)), f"health:{lat}")
+            for lat in (49, 48)
+        ]
+        with patch("core.week_health.health_intervals", return_value=(items, False)) as archive:
+            self.assertEqual(self.client.get(endpoint).json()["tours"], [])
+            archive.assert_not_called()
+            house = self.stay.accommodation
+            house.latitude, house.longitude = 49, 9
+            house.save(update_fields=["latitude", "longitude"])
+            available = self.client.get(endpoint).json()
+            self.assertEqual(len(available["tours"]), 1)
+            self.assertEqual(available["tours"][0]["segments"][0][0], [49, 9])
+            self.assertTrue(available["limited"])
+            LodgingInvoice.objects.create(
+                stay=self.stay, arrival=date(2026, 9, 4), departure=date(2026, 9, 6), total=100,
+                scan=b"test", filename="test.pdf", checksum="fake", currency="EUR",
+            )
+            archive.reset_mock()
+            self.assertEqual(self.client.get(stay_url).context["nights"], 2)
+            self.client.get(endpoint)
+            archive.assert_called_once_with(self.owner.user, date(2026, 9, 4), date(2026, 9, 6))
 
     def test_accommodation_coordinates_are_reused_without_overwriting_trip_stops(self):
         accommodation = self.stay.accommodation

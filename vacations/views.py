@@ -2,22 +2,24 @@ from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 import json
+from urllib.parse import urlencode
 
 from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, F, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import VacationCreateForm, VacationReviewForm
-from .models import Vacation, VacationPhoto, VacationSource, VacationWorldMap
+from .models import Stay, Vacation, VacationPhoto, VacationSource, VacationWorldMap
 from .places import linked_tracks
-from .world_map import map_for_owner
+from .world_map import land_outline, overview_map
 
 
 @login_required
@@ -27,15 +29,35 @@ def overview(request):
     active_filter = request.GET.get("status", "all")
     if active_filter not in Vacation.Status.values:
         active_filter = "all"
-    if active_filter != "all":
-        counts = Counter(dict(
-            trips.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total")
-        ))
-        visible = trips.filter(status=active_filter)
+    active_sort = "oldest" if request.GET.get("sort") == "oldest" else "newest"
+    years = list(trips.order_by(F("year").desc(nulls_last=True)).values_list("year", flat=True).distinct())
+    year_options = [(str(year), year) if year is not None else ("unknown", "Ohne Jahr") for year in years]
+    archive = trips
+    active_year = request.GET.get("year", "")
+    if active_year == "unknown":
+        archive = archive.filter(year__isnull=True)
+    elif active_year in {value for value, _ in year_options}:
+        archive = archive.filter(year=int(active_year))
     else:
-        visible = trips
+        active_year = ""
+    search = request.GET.get("q", "").strip()[:250]
+    if search:
+        accommodations = Stay.objects.filter(
+            vacation_id=OuterRef("pk"), accommodation__owner=request.user,
+        ).filter(Q(accommodation__name__icontains=search) | Q(accommodation__location__icontains=search))
+        archive = archive.filter(Q(destination__icontains=search) | Q(hotel__icontains=search) | Exists(accommodations))
+    counts = Counter(dict(
+        archive.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total")
+    ))
+    visible = archive.filter(status=active_filter) if active_filter != "all" else archive
 
     cover = VacationPhoto.objects.filter(vacation_id=OuterRef("pk")).order_by("-is_cover", "slot")
+    latest_trip = trips.filter(
+        status__in=(Vacation.Status.CONFIRMED, Vacation.Status.PENDING),
+        start_date__lte=timezone.localdate(),
+    ).only("start_date", "end_date", "destination").annotate(
+        cover_photo_id=Subquery(cover.values("pk")[:1]),
+    ).order_by("-start_date", "-pk").first()
     visible = visible.only("year", "start_date", "end_date", "period", "destination", "hotel", "status").annotate(
         cover_photo_id=Subquery(cover.values("pk")[:1]),
     )
@@ -43,30 +65,46 @@ def overview(request):
         visible = visible.annotate(
             track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),
         )
-    sort_options = [("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst")]
-    active_sort = "oldest" if request.GET.get("sort") == "oldest" else "newest"
     year, start_date = F("year"), F("start_date")
     if active_sort == "oldest":
         order = (year.asc(nulls_last=True), start_date.asc(nulls_last=True))
     else:
         order = (year.desc(nulls_last=True), start_date.desc(nulls_last=True))
     entries = list(visible.order_by(*order, "source_id", "first_line", "pk"))
-    if active_filter == "all":
-        counts = Counter(entry.status for entry in entries)
-    total = sum(counts.values())
-    filters = [
-        ("all", "Alle", total),
-        *((status.value, status.label, counts[status]) for status in Vacation.Status),
-    ]
+    def archive_url(sort, status, *, query=search, selected_year=active_year):
+        parameters = [("sort", sort)]
+        if status != "all":
+            parameters.append(("status", status))
+        if query:
+            parameters.append(("q", query))
+        if selected_year:
+            parameters.append(("year", selected_year))
+        return f"{reverse('vacations:overview')}?{urlencode(parameters)}"
+
+    filters = [("all", "Alle", sum(counts.values()), archive_url(active_sort, "all"))]
+    filters.extend((status.value, status.label, counts[status], archive_url(active_sort, status))
+                   for status in Vacation.Status)
+    world_map, world_map_places = overview_map(request.user)
     return render(request, "vacations/overview.html", {
         "entries": entries,
-        "world_map": map_for_owner(request.user),
+        "latest_trip": latest_trip,
+        "world_map": world_map,
+        "world_map_places": world_map_places,
+        "land_outline": land_outline(),
         "sources": VacationSource.objects.filter(owner=request.user, manual=False).only("title").order_by("imported_at"),
-        "has_entries": bool(total),
+        "has_entries": bool(years),
         "filters": filters,
         "active_filter": active_filter,
-        "sort_options": sort_options,
+        "sort_options": [
+            (value, label, archive_url(value, active_filter))
+            for value, label in (("newest", "Neueste zuerst"), ("oldest", "Älteste zuerst"))
+        ],
         "active_sort": active_sort,
+        "year_options": year_options,
+        "active_year": active_year,
+        "search": search,
+        "review_count": trips.filter(status=Vacation.Status.PENDING).count(),
+        "review_url": archive_url(active_sort, Vacation.Status.PENDING, query="", selected_year=""),
     })
 
 

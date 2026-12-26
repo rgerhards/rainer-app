@@ -1,0 +1,40 @@
+{% if cover_photo_id %}
+  <a class="trip-cover card" href="#reisebilder">
+    <img src="{% url 'vacations:photo' vacation.pk cover_photo_id %}" alt="Titelbild der Reise">
+    <span>{{ photos|length }} Bild{{ photos|length|pluralize:"er" }} ansehen ›</span>
+  </a>
+{% endif %}
+<section class="card trip-days" id="reisetage" aria-labelledby="trip-days-heading">
+  <div class="card-heading">
+    <h2 id="trip-days-heading">Reisetage</h2>
+    <a class="text-link" href="#reisetagebuch">Tagebuch ›</a>
+  </div>
+  {% if trip_days %}
+    {% if not vacation.end_date %}<p>Das Ende der Reise ist noch offen. <a href="{% url 'vacations:review' vacation.pk %}">Datum ergänzen</a></p>{% endif %}
+    {% for day in trip_days %}
+      {% if trip_timeline %}<a class="trip-day" {% if day.selected %}aria-current="date" {% endif %}href="{% url 'timeline:overview' %}?tag={{ day.date|date:'Y-m-d' }}&amp;reise={{ vacation.pk }}">
+      {% else %}<a class="trip-day" href="#reisetagebuch">{% endif %}
+        <time datetime="{{ day.date|date:'Y-m-d' }}"><small>{{ day.date|date:"D" }}</small>{{ day.date|date:"d.m." }}</time>
+        <span><strong>{{ day.heading|truncatechars:76 }}</strong>
+          <small>{% if day.info %}{{ day.info|truncatechars:90 }}{% elif trip_timeline %}In der Zeitachse öffnen{% else %}Zum Reisetagebuch{% endif %}</small>
+        </span>
+        <span aria-hidden="true">›</span>
+      </a>
+    {% endfor %}
+    {% if trip_pages > 1 %}
+      <nav class="page-actions" aria-label="Reisetage wechseln">
+        {% if trip_page > 1 %}<a class="button secondary" href="?woche={{ trip_page|add:'-1' }}#reisetage">‹ Zurück</a>{% endif %}
+        <span>Woche {{ trip_page }} von {{ trip_pages }}</span>
+        {% if trip_page < trip_pages %}<a class="button secondary" href="?woche={{ trip_page|add:'1' }}#reisetage">Weiter ›</a>{% endif %}
+      </nav>
+      <form class="page-actions" action="#reisetage" method="get">
+        <label for="trip-date">Reisetag</label>
+        <input id="trip-date" name="tag" type="date" required min="{{ vacation.start_date|date:'Y-m-d' }}" max="{{ vacation.end_date|date:'Y-m-d' }}">
+        <button class="button secondary">Öffnen</button>
+      </form>
+    {% endif %}
+  {% else %}
+    <p>Für die Tagesübersicht fehlt noch das Reisedatum.</p>
+    <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Datum ergänzen</a>
+  {% endif %}
+</section>

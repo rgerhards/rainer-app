@@ -1,9 +1,14 @@
 {% extends "timeline/wifi_base.html" %}
 {% block wifi_content %}
 <a class="back-link" href="{% url 'timeline:overview' %}">Zur Zeitachse</a>
+{% url 'master_data' as master_data_url %}
+{% if master_data_url %}<a class="back-link" href="{{ master_data_url }}">Zu den Stammdaten</a>{% endif %}
 <header class="page-heading">
   <h1>{{ title }}</h1>
-  <a class="button primary" href="{% url 'timeline:vehicle_new' %}">Fahrzeug anlegen</a>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'timeline:ev' %}">Ladeplanung</a>
+    <a class="button primary" href="{% url 'timeline:vehicle_new' %}">Fahrzeug anlegen</a>
+  </div>
 </header>
 <p class="wifi-sync">Wähle deine Fahrzeuge in der Android-App aus den gekoppelten Bluetooth-Geräten aus. Die App gleicht die Bezeichnungen und Bluetooth-Kennungen dieser Fahrzeuge mit deinem Konto ab.</p>
 {% for vehicle in vehicles %}

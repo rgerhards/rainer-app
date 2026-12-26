@@ -4,6 +4,23 @@
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/app-settings.css' %}">{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>Einstellungen</h1></header>
+{% if not request.account.emergency %}
+  {% url 'lunch:mobile_manage' as android_url %}
+  {% url 'timeline:records' as records_url %}
+  {% url 'investments:import' as portfolio_url %}
+  {% url 'purchases:overview' as purchases_url %}
+  {% if android_url or records_url or portfolio_url or purchases_url %}
+  <section class="card" aria-labelledby="settings-data">
+    <h2 id="settings-data">Geräte und Daten</h2>
+    <div class="page-actions">
+      {% if android_url %}<a class="button secondary" href="{{ android_url }}">Android-App</a>{% endif %}
+      {% if records_url %}<a class="button secondary" href="{{ records_url }}">Zeitachse · Einträge und Exporte</a>{% endif %}
+      {% if portfolio_url %}<a class="button secondary" href="{{ portfolio_url }}">Geldanlagen importieren</a>{% endif %}
+      {% if purchases_url %}<a class="button secondary" href="{{ purchases_url }}#import">Bon importieren</a>{% endif %}
+    </div>
+  </section>
+  {% endif %}
+{% endif %}
 {% if usage %}
 <section class="card esri-usage" aria-labelledby="esri-usage-heading">
   <h2 id="esri-usage-heading">Esri-Nutzung</h2>

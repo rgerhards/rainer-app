@@ -1,0 +1,7 @@
+{% if house.contact %}<p>{{ house.contact }}</p>{% endif %}
+<div class="page-actions">
+  {% if house.website %}<a class="button secondary" href="{{ house.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}
+  {% if house.email %}<a class="button secondary" href="mailto:{{ house.email|urlencode }}">E-Mail</a>{% endif %}
+  {% if house.phone %}<a class="button secondary" href="tel:{{ house.dial_number }}">{{ house.phone }}</a>{% endif %}
+  {% if house.whatsapp %}<a class="button secondary" href="https://wa.me/{{ house.whatsapp|slice:'1:' }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{% endif %}
+</div>

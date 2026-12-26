@@ -3,6 +3,9 @@
 {% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
 {% block content %}
 <h1>Kontosicherheit</h1>
+{% if agent_access_available and not request.account.emergency %}
+  <a class="button secondary" href="{% url 'agent_tokens' %}">{% include "icon.html" with name="agent" only %} Agent-Zugänge</a>
+{% endif %}
 <section>
   {% if request.account.emergency %}
   <h2>Sicherheitsschlüssel</h2>
