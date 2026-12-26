@@ -28,7 +28,7 @@ from . import vehicles, wifi_places
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
 from .models import (
-    LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
+    LocationDiaryPoint, LocationMeasurement, LocationRest, WifiMidnightPoint, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
 )
 
 
@@ -421,6 +421,22 @@ def _rest_poi(phase, sensor, place):
     return poi
 
 
+ONGOING_WIFI_REST = "ongoing"
+REST_IDENTITY_FIELDS = (
+    "sensor", "session_id", "started_at", "before_id", "place",
+    "poi_id", "poi_lat", "poi_lon", "poi_radius", "poi_area",
+)
+REST_PROGRESS_FIELDS = ("ended_at", "reason", "after_id", "battery_end", "plugged_end")
+
+
+def _rest_continues(previous, incoming):
+    return (
+        previous.reason == ONGOING_WIFI_REST
+        and all(getattr(previous, field) == getattr(incoming, field) for field in REST_IDENTITY_FIELDS)
+        and (incoming.reason != ONGOING_WIFI_REST or incoming.ended_at > previous.ended_at)
+    )
+
+
 def _rest_phases(request, account_id):
     keys = {
         "id", "session", "start", "end", "before", "after", "battery_start", "battery_end",
@@ -436,7 +452,7 @@ def _rest_phases(request, account_id):
         },
         sensor_type.WIFI: {
             end_reason.DISCONNECTED, end_reason.CHANGED, end_reason.STOP,
-            end_reason.DISABLED, end_reason.INTERRUPTED,
+            end_reason.DISABLED, end_reason.INTERRUPTED, ONGOING_WIFI_REST,
         },
         sensor_type.DOZE: doze_reasons,
         sensor_type.LIGHT_DOZE: doze_state_reasons,
@@ -464,11 +480,13 @@ def _rest_phases(request, account_id):
             raise ValueError
         if reason not in reasons_by_sensor.get(sensor, ()):
             raise ValueError
+        if reason == ONGOING_WIFI_REST and after is not None:
+            raise ValueError
         if sensor != sensor_type.WIFI and "place" in phase:
             raise ValueError
         place = _rest_label(phase.get("place", ""), 80)
         rest_id = _uuid(phase["id"])
-        by_id.setdefault(rest_id, LocationRest(
+        incoming = LocationRest(
             account_id=account_id,
             app_version=_app_version(phase),
             rest_id=rest_id,
@@ -486,8 +504,46 @@ def _rest_phases(request, account_id):
             place=place,
             interval_s=_bounded_int(phase["interval_s"], 1, 2**31 - 1),
             **_rest_poi(phase, sensor, place),
-        ))
+        )
+        previous = by_id.get(rest_id)
+        if previous is None or _rest_continues(previous, incoming):
+            by_id[rest_id] = incoming
     return by_id
+
+
+def _save_rest_phases(account_id, batch):
+    if not batch:
+        return
+    LocationRest.objects.bulk_create(batch.values(), ignore_conflicts=True)
+    wifi_ids = [key for key, row in batch.items() if row.sensor == "wifi"]
+    if not wifi_ids:
+        return
+    stays = LocationRest.objects.filter(account_id=account_id, rest_id__in=wifi_ids, sensor="wifi")
+    updates, points = [], []
+    zone = timezone.get_default_timezone()
+    for previous in stays:
+        incoming = batch[previous.rest_id]
+        if _rest_continues(previous, incoming):
+            for field in REST_PROGRESS_FIELDS:
+                setattr(previous, field, getattr(incoming, field))
+            updates.append(previous)
+        if previous.poi_lat is None or previous.poi_lon is None:
+            continue
+        # The stored visit is authoritative even when a client replays a stale packet.
+        first = previous.started_at.astimezone(zone).date()
+        last = previous.ended_at.astimezone(zone).date()
+        # Bound work for malformed dates. Normal recording sessions are much shorter.
+        if (last - first).days > 366:
+            continue
+        for offset in range(1, (last - first).days + 1):
+            midnight = datetime.combine(first + timedelta(days=offset), datetime.min.time(), zone)
+            if midnight < previous.ended_at:
+                points.append(WifiMidnightPoint(
+                    stay=previous, recorded_at=midnight, confirmed_at=previous.ended_at,
+                    latitude=previous.poi_lat, longitude=previous.poi_lon,
+                ))
+    LocationRest.objects.bulk_update(updates, REST_PROGRESS_FIELDS)
+    WifiMidnightPoint.objects.bulk_create(points, ignore_conflicts=True, batch_size=500)
 
 
 def _power_events(request, account_id):
@@ -563,7 +619,7 @@ def _power_events(request, account_id):
     return by_id
 
 
-def _store_location_batch(request, model, parse, response_key):
+def _store_location_batch(request, model, parse, response_key, save=None):
     device = _device(request)
     if device is None:
         return _error("unauthorized", 401)
@@ -574,7 +630,10 @@ def _store_location_batch(request, model, parse, response_key):
     with transaction.atomic():
         if _lock_device_account(device) is None:
             return _error("unauthorized", 401)
-        model.objects.bulk_create(batch.values(), ignore_conflicts=True)
+        if save is None:
+            model.objects.bulk_create(batch.values(), ignore_conflicts=True)
+        else:
+            save(device.account_id, batch)
     return JsonResponse({response_key: [str(item_id) for item_id in batch]})
 
 
@@ -596,7 +655,7 @@ def measurements(request):
 @never_cache
 @require_POST
 def rests(request):
-    return _store_location_batch(request, LocationRest, _rest_phases, "rest_ids")
+    return _store_location_batch(request, LocationRest, _rest_phases, "rest_ids", save=_save_rest_phases)
 
 
 @csrf_exempt

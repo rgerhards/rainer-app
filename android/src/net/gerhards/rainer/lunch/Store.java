@@ -622,11 +622,39 @@ final class Store {
 
     void syncDiaryIfDue() throws Exception {
         synchronized (NETWORK) {
-            if (!paired() || (queued()==0 && rests()==0 && measurements()==0 && events()==0)
+            if (!paired() || (queued()==0 && rests()==0 && measurements()==0 && events()==0
+                    && overnightReceipt(restDraft(),System.currentTimeMillis())==null)
                     || !DiaryUpload.begin(context)) return;
             String token;
             synchronized (LOCK) { token=state.getString("token"); }
             uploadTracking(token,true);
+        }
+    }
+
+    private String overnightReceipt(JSONObject row,long now) throws JSONException {
+        if (row==null || row.has("end") || !"wifi".equals(row.optString("sensor"))
+                || !row.has("poi_lat") || !row.has("poi_lon")) return null;
+        return OvernightStay.due(row.getString("id"),row.getLong("start"),now,
+            Diary.prefs(context).getString("overnight_receipt",""));
+    }
+
+    // Send a copy only. The original draft remains open until the real departure.
+    private void uploadOvernightStay(String token, boolean quick) throws Exception {
+        JSONObject row=restDraft();
+        long now=System.currentTimeMillis();
+        String receipt=overnightReceipt(row,now);
+        if (receipt==null || !WifiStay.stillAt(context,row.optString("poi_id"))) return;
+        String id=row.getString("id");
+        row.put("end",now).put("reason","ongoing")
+            .put("battery_end",JSONObject.NULL).put("plugged_end",JSONObject.NULL);
+        try {
+            JSONArray ids=trackingRequest(quick,"ruhephasen",
+                new JSONObject().put("rests",new JSONArray().put(row)),token).getJSONArray("rest_ids");
+            if (ids.length()==1 && id.equals(ids.optString(0)))
+                Diary.prefs(context).edit().putString("overnight_receipt",receipt).apply();
+        } catch (ApiError error) {
+            // Older servers only understand completed stays. Keep normal uploads working.
+            if (error.code!=400) throw error;
         }
     }
 
@@ -639,6 +667,7 @@ final class Store {
         });
         queue.drain(key(),"rests", rows -> trackingRequest(quick,"ruhephasen",
             new JSONObject().put("rests",rows),token).getJSONArray("rest_ids"));
+        uploadOvernightStay(token,quick);
         queue.drain(key(),"measurements", rows -> trackingRequest(quick,"messungen",
             new JSONObject().put("measurements",rows),token).getJSONArray("measurement_ids"));
         try {

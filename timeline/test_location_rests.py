@@ -169,6 +169,25 @@ class LocationRestDayTests(TestCase):
         self.assertNotContains(response, "Anderes Rathaus")
         self.assertNotContains(response, "<West>")
 
+    def test_ongoing_wifi_stay_shows_next_day_from_midnight_without_gps(self):
+        self.rest(
+            "2026-03-28T22:30:00+00:00", "2026-03-29T04:30:00+00:00",
+            sensor="wifi", reason="ongoing", place="Zuhause",
+            poi_id=uuid4(), poi_lat=49, poi_lon=9, poi_radius=25,
+        )
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+        response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual(response.context["map_segments"], [])
+        visit, = response.context["wifi_visits"]
+        self.assertEqual(visit["point"], [49, 9])
+        self.assertEqual(visit["start"].split()[0], "00:00:00")
+        self.assertEqual(visit["end"].split()[0], "06:30:00")
+        self.assertContains(response, "WLAN-Aufenthalt bis zum letzten Abgleich bestätigt")
+
     def test_wifi_stay_has_a_map_link_to_the_departure_fix_and_no_interpolated_route(self):
         session = uuid4()
         point_model = apps.get_model("lunch", "LocationDiaryPoint")

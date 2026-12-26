@@ -29,6 +29,12 @@ final class WifiStay {
 
     static final String HOME_TEST = "measure_at_home";
 
+    static boolean stillAt(Context context,String poi) {
+        WifiPlaces.Place place=proof;
+        return place!=null && place.poi.equals(poi) && network!=null
+            && place.ssid.equals(ssid) && place.ssid.equals(SyncJob.wifi(context));
+    }
+
     static boolean confirmedHome() {
         return proof != null && proof.home;
     }

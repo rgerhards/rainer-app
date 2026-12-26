@@ -590,6 +590,62 @@ class MobileLunchTests(TestCase):
             "diary_ids": [before["id"], after["id"]],
         })
 
+    def test_wifi_progress_extends_then_finalizes_the_same_rest(self):
+        token = self._pair()
+        progress = self._rest(sensor="wifi", reason="ongoing", place="Zuhause", after=None)
+        later = {**progress, "end": progress["end"] + 60_000, "battery_end": 97}
+        bad_identity = {**later, "end": later["end"] + 60_000, "session": str(uuid4())}
+        final = {**progress, "end": progress["end"] + 30_000, "reason": "disconnected", "after": str(uuid4())}
+
+        for rows in ([progress, later], [bad_identity], [progress]):
+            response = self._post("rests", {"rests": rows}, token)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"rest_ids": [progress["id"]]})
+        saved = LocationRest.objects.get(account=self.owner)
+        self.assertEqual(saved.reason, "ongoing")
+        self.assertEqual(saved.ended_at - saved.started_at, timedelta(minutes=3))
+        self.assertEqual(saved.battery_end, 97)
+
+        later = {**later, "end": later["end"] + 60_000}
+        self.assertEqual(self._post("rests", {"rests": [later]}, token).status_code, 200)
+        saved.refresh_from_db()
+        self.assertEqual(saved.ended_at - saved.started_at, timedelta(minutes=4))
+
+        for rows in ([final], [later], [progress, later]):
+            self.assertEqual(self._post("rests", {"rests": rows}, token).status_code, 200)
+        saved.refresh_from_db()
+        self.assertEqual(saved.ended_at - saved.started_at, timedelta(seconds=150))
+        self.assertEqual(saved.reason, "disconnected")
+        self.assertEqual(saved.after_id, UUID(final["after"]))
+        self.assertEqual(LocationRest.objects.count(), 1)
+
+    def test_wifi_midnight_point_survives_departure_and_retries(self):
+        from .models import WifiMidnightPoint
+
+        token = self._pair()
+        midnight = 1_767_225_600_000 - 3_600_000
+        row = self._rest(sensor="wifi", reason="ongoing", place="Home", after=None,
+                         poi_id=str(uuid4()), poi_lat=49, poi_lon=9, poi_radius=150,
+                         start=midnight-60_000, end=midnight+30_000)
+        final = {**row, "reason": "disconnected", "after": str(uuid4()), "end": midnight+120_000}
+        for phase in (row, row, final, row):
+            self.assertEqual(self._post("rests", {"rests": [phase]}, token).status_code, 200)
+            point = WifiMidnightPoint.objects.get(stay__account=self.owner)
+            self.assertEqual(point.recorded_at.timestamp()*1000, midnight)
+            self.assertEqual(point.confirmed_at.timestamp()*1000, row["end"])
+            self.assertEqual((point.latitude, point.longitude), (49, 9))
+        self.assertEqual(point.stay.reason, "disconnected")
+        self.assertFalse(LocationDiaryPoint.objects.exists())
+
+    def test_ongoing_requires_wifi_without_a_departure_point(self):
+        token = self._pair()
+        for phase in (
+            self._rest(reason="ongoing", after=None),
+            self._rest(sensor="wifi", reason="ongoing"),
+        ):
+            self.assertEqual(self._post("rests", {"rests": [phase]}, token).status_code, 400)
+        self.assertFalse(LocationRest.objects.exists())
+
     def test_rests_accept_a_full_batch_of_phases_with_unavailable_telemetry(self):
         token = self._pair()
         phases = [

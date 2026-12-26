@@ -130,3 +130,7 @@ Bei gemeldeter Fahrzeugaktivität müssen mindestens drei Minuten, 1,5 km Entfer
 Bei Verdacht erscheint eine Benachrichtigung für 60 Sekunden. Antippen, Wegwischen oder **Weiter aufzeichnen** setzt diese Erkennung für den restlichen Track aus. **Jetzt beenden** bestätigt die Fahrt sofort. Ohne Reaktion endet der Track nur bei weiter vorliegenden Fahrtindizien und noch aktiver Benachrichtigung. Ab dem ermittelten Fahrtbeginn gehen die Punkte ins Tagebuch.
 
 Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car` akzeptiert.
+
+## WLAN-Aufenthalt nach Mitternacht ab 0.7.6
+
+Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als WLAN-Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
