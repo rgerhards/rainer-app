@@ -16,35 +16,40 @@
     const timeline = JSON.parse(document.getElementById("vacation-map-timeline").textContent);
     const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true});
     map.attributionControl.setPrefix(false);
-    const bounds = L.latLngBounds([]);
     const referenceLongitude = places[0]?.point[1] ?? timeline[0]?.segments[0]?.[0]?.[1] ?? 0;
     const projectPoint = ([latitude, longitude], adjacentLongitude = referenceLongitude) => {
       const adjusted = longitude + 360 * Math.round((adjacentLongitude - longitude) / 360);
-      const point = [latitude, adjusted];
-      bounds.extend(point);
-      return point;
+      return [latitude, adjusted];
     };
+    const projectLine = (segment, adjacentLongitude = referenceLongitude) => segment.map((coordinate) => {
+      const point = projectPoint(coordinate, adjacentLongitude);
+      adjacentLongitude = point[1];
+      return point;
+    });
     const timelineLayer = L.featureGroup();
     const placesLayer = L.featureGroup();
     const timelineColors = {visit: "#734493", activity: "#4b5368", timelinePath: "#235ba8"};
-    timeline.forEach(({kind, label, url, segments}) => {
-      const color = timelineColors[kind];
-      segments.forEach((segment) => {
-        let adjacentLongitude = referenceLongitude;
-        const points = segment.map((coordinate) => {
-          const point = projectPoint(coordinate, adjacentLongitude);
-          adjacentLongitude = point[1];
-          return point;
-        });
-        const feature = points.length > 1
-          ? L.polyline(points, {color, weight: 4, opacity: 0.8})
-          : L.circleMarker(points[0], {color, radius: 5, fillOpacity: 0.8});
-        const link = document.createElement("a");
-        link.href = url;
-        link.textContent = `${label} · Zeitachse`;
-        feature.bindPopup(link).addTo(timelineLayer);
-      });
-    });
+    const makeLink = (url, text) => {
+      const link = document.createElement("a");
+      link.href = url;
+      link.textContent = text;
+      return link;
+    };
+    function addTimeline(layer, entries) {
+      for (const {kind, label, url, segments} of entries) {
+        const color = timelineColors[kind];
+        for (const segment of segments) {
+          if (!segment.length) continue;
+          const points = projectLine(segment);
+          const feature = points.length > 1
+            ? L.polyline(points, {color, weight: 4, opacity: 0.8})
+            : L.circleMarker(points[0], {color, radius: 5, fillOpacity: 0.8});
+          feature.bindPopup(makeLink(url, `${label} · Zeitachse`)).addTo(layer);
+        }
+      }
+    }
+
+    addTimeline(timelineLayer, timeline);
 
     places.forEach(({label, point: coordinate, inferred, base, hotel}) => {
       const point = projectPoint(coordinate);
@@ -60,7 +65,22 @@
       popup.textContent = inferred ? `${label} (ungefähr)` : label;
       marker.bindPopup(popup);
     });
+    const flightsLayer = L.featureGroup();
+    const reset = document.getElementById("vacation-map-reset");
+    let fitWhenShown = false;
     const fitPlaces = () => {
+      const bounds = L.latLngBounds([]);
+      const visibleLayers = [placesLayer, timelineLayer];
+      if (map.hasLayer(flightsLayer)) visibleLayers.push(flightsLayer);
+      for (const layer of visibleLayers) {
+        const geometry = layer.getBounds();
+        if (geometry.isValid()) bounds.extend(geometry);
+      }
+      reset.hidden = !bounds.isValid();
+      if (panel?.hidden) {
+        fitWhenShown = true;
+        return;
+      }
       if (bounds.isValid()) {
         map.fitBounds(bounds, {padding: [28, 28], maxZoom: 13});
       } else {
@@ -68,16 +88,149 @@
       }
     };
     fitPlaces();
+    panel?.addEventListener("vacation:panel-shown", () => {
+      if (!fitWhenShown) return;
+      fitWhenShown = false;
+      map.invalidateSize();
+      fitPlaces();
+    });
     // Leaflet initializes its renderer bounds with the first view.
-    if (timeline.length) {
-      timelineLayer.addTo(map);
-      L.control.layers({}, {"Google-Maps-Zeitachse": timelineLayer}, {collapsed: false}).addTo(map);
+    const timelineControl = L.control.layers({}, {"Google-Maps-Zeitachse": timelineLayer}, {collapsed: false});
+    let timelineWasAdded = false;
+    function updateTimelineControl() {
+      if (!timelineLayer.getBounds().isValid()) {
+        timelineControl.remove();
+      } else {
+        if (!timelineWasAdded) {
+          timelineLayer.addTo(map);
+          timelineWasAdded = true;
+        }
+        timelineControl.addTo(map);
+      }
     }
+    updateTimelineControl();
     placesLayer.addTo(map);
     L.control.scale({imperial: false}).addTo(map);
-    const reset = document.getElementById("vacation-map-reset");
     reset.addEventListener("click", fitPlaces);
-    reset.hidden = !bounds.isValid();
+
+    const journeyButton = document.getElementById("vacation-map-journey");
+    if (journeyButton) {
+      const journeyTimeline = L.featureGroup();
+      const journeyStatus = document.getElementById("vacation-map-journey-status");
+      const flightLegend = document.getElementById("vacation-journey-flights");
+      const gapLegend = document.getElementById("vacation-journey-flight-gaps");
+      const flightLinks = document.getElementById("vacation-journey-flight-links");
+      const journeyLimited = document.getElementById("vacation-journey-limited");
+      const journeyBoundary = document.getElementById("vacation-journey-boundary");
+      const stayNotes = panel.querySelectorAll("[data-vacation-stay-note]");
+      const color = "#006a80";
+      let payload = null;
+      let request = null;
+      let requested = false;
+
+      function prepareJourney(data) {
+        const extraFlights = L.featureGroup();
+        const links = document.createDocumentFragment();
+        let hasGaps = false;
+        for (const {label, url, segments, gaps} of data.flights) {
+          const positionByCoordinate = new Map();
+          let previousLongitude = referenceLongitude;
+          const paths = segments.filter((segment) => segment.length).map((segment) => {
+            const points = projectLine(segment, previousLongitude);
+            previousLongitude = points.at(-1)[1];
+            segment.forEach((point, index) => positionByCoordinate.set(point.join(","), points[index]));
+            return points;
+          });
+          for (const [from, to] of gaps) {
+            const start = positionByCoordinate.get(from.join(",")) ?? projectPoint(from);
+            const end = projectPoint(to, start[1]);
+            L.polyline([start, end], {color, weight: 4, dashArray: "12 8"})
+              .bindPopup(makeLink(url, `${label} · Geschätzte Verbindung`)).addTo(extraFlights);
+            hasGaps = true;
+          }
+          for (const points of paths) {
+            const feature = points.length > 1
+              ? L.polyline(points, {color, weight: 5})
+              : L.circleMarker(points[0], {color, radius: 6, fillOpacity: 0.9});
+            feature.bindPopup(makeLink(url, `${label} · Zeitachse`)).addTo(extraFlights);
+          }
+          if (paths.length || gaps.length) {
+            const row = document.createElement("li");
+            row.append(makeLink(url, label));
+            links.append(row);
+          }
+        }
+        const extraTimeline = L.featureGroup();
+        addTimeline(extraTimeline, data.timeline);
+        flightsLayer.addLayer(extraFlights);
+        journeyTimeline.addLayer(extraTimeline);
+        flightLinks.replaceChildren(links);
+        return {
+          hasGaps, hasFlights: extraFlights.getBounds().isValid(),
+          limited: data.limited, boundaryPaths: data.boundary_paths,
+        };
+      }
+
+      function setJourney(active) {
+        journeyButton.setAttribute("aria-pressed", String(active));
+        if (active) {
+          timelineLayer.addLayer(journeyTimeline);
+          if (payload.hasFlights) flightsLayer.addTo(map);
+        } else {
+          timelineLayer.removeLayer(journeyTimeline);
+          flightsLayer.remove();
+        }
+        flightLegend.hidden = !(active && payload.hasFlights);
+        gapLegend.hidden = !(active && payload.hasGaps);
+        journeyLimited.hidden = !(active && payload.limited);
+        journeyBoundary.hidden = !(active && payload.boundaryPaths);
+        const empty = document.getElementById("vacation-map-empty");
+        if (empty) empty.hidden = active && (journeyTimeline.getBounds().isValid() || payload.hasFlights);
+        for (const note of stayNotes) note.hidden = active;
+        updateTimelineControl();
+        placesLayer.bringToFront();
+        fitPlaces();
+      }
+
+      function showJourney() {
+        setJourney(true);
+        journeyStatus.textContent = journeyTimeline.getBounds().isValid() || payload.hasFlights
+          ? "An- und Abreise eingeblendet."
+          : "Für diese Reise liegen keine weiteren Reisewege vor.";
+      }
+
+      journeyButton.hidden = false;
+      journeyButton.addEventListener("click", () => {
+        requested = !requested;
+        if (!requested) {
+          if (payload) setJourney(false);
+          journeyButton.setAttribute("aria-pressed", "false");
+          journeyStatus.textContent = "";
+          return;
+        }
+        if (payload) {
+          showJourney();
+          return;
+        }
+        journeyButton.setAttribute("aria-pressed", "true");
+        journeyStatus.textContent = "An- und Abreise wird geladen …";
+        if (request) return;
+        request = fetch(journeyButton.dataset.url, {headers: {Accept: "application/json"}})
+          .then((response) => {
+            if (!response.ok) throw new Error("Journey request failed");
+            return response.json();
+          }).then((data) => {
+            payload = prepareJourney(data);
+            if (requested) showJourney();
+          }).catch(() => {
+            if (!requested) return;
+            requested = false;
+            if (payload) setJourney(false);
+            journeyButton.setAttribute("aria-pressed", "false");
+            journeyStatus.textContent = "An- und Abreise konnte nicht geladen werden. Erneut versuchen.";
+          }).finally(() => { request = null; });
+      });
+    }
 
     const pick = document.getElementById("vacation-map-pick");
     const pickStatus = document.getElementById("vacation-map-pick-status");

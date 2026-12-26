@@ -99,8 +99,22 @@ def _during_stay(points, window):
     ]
 
 
-def timeline_places(vacation, owner):
-    """Map the timeline at the destination, without the journey there and back."""
+def _journey_points(record, points, window):
+    arrival, departure = window
+    if ((record.ended_at and record.ended_at <= arrival)
+            or (record.started_at and record.started_at >= departure)):
+        return points
+    # Keep one shared endpoint at each cut without bridging the stay.
+    outside = {i for i, p in enumerate(points)
+               if p.observed_at and not arrival <= p.observed_at <= departure}
+    return [p for i, p in enumerate(points) if i in outside or (
+        record.kind == "timelinePath" and p.observed_at and
+        (i - 1 in outside or i + 1 in outside)
+    )]
+
+
+def timeline_places(vacation, owner, *, journey=False):
+    """Return destination records or the complementary travel legs."""
     if not (vacation.start_date and vacation.end_date and apps.is_installed("timeline")):
         return [], False, False, False
 
@@ -115,13 +129,20 @@ def timeline_places(vacation, owner):
     records = records.filter(Exists(points.filter(record=OuterRef("pk"))))
     if window is not None:
         arrival, departure = window
-        records = records.filter(
-            Q(ended_at__isnull=True) | Q(ended_at__gt=arrival),
-            Q(started_at__isnull=True) | Q(started_at__lt=departure),
-        )
+        if journey:
+            records = records.exclude(started_at__gte=arrival, ended_at__lte=departure,
+                                      started_at__lt=departure, ended_at__gt=arrival)
+        else:
+            records = records.filter(
+                Q(ended_at__isnull=True) | Q(ended_at__gt=arrival),
+                Q(started_at__isnull=True) | Q(started_at__lt=departure),
+            )
     # Keep the query and browser payload bounded before loading any coordinates.
     bounded_points = Prefetch("points", queryset=points[:TIMELINE_POINTS_PER_RECORD + 1], to_attr="map_points")
-    bounded_records = records.only("kind", "local_start", "local_end").prefetch_related(None).prefetch_related(bounded_points)
+    bounded_records = records.only(
+        "kind", "local_start", "local_end", "started_at", "ended_at",
+    ).prefetch_related(None).prefetch_related(bounded_points)
+    hidden = window is not None
     entries = []
     limited = False
     paths = records.exclude(kind="visit")
@@ -139,8 +160,17 @@ def timeline_places(vacation, owner):
                 continue
             limited |= len(record.map_points) > TIMELINE_POINTS_PER_RECORD
             # Without a recognizable stay, at least leave out what was recorded around home.
-            shown = _during_stay(record.map_points[:TIMELINE_POINTS_PER_RECORD], window)
-            if not shown or (window is None and any(near_home((p.latitude, p.longitude)) for p in shown)):
+            shown = record.map_points[:TIMELINE_POINTS_PER_RECORD]
+            if window is None:
+                home = any(near_home((p.latitude, p.longitude)) for p in shown)
+                hidden |= home
+                if home != journey:
+                    continue
+            elif journey:
+                shown = _journey_points(record, shown, window)
+            else:
+                shown = _during_stay(shown, window)
+            if not shown:
                 continue
             entries.append({
                 "kind": record.kind,
@@ -151,4 +181,26 @@ def timeline_places(vacation, owner):
                 "url": reverse("timeline:detail", args=[record.pk]),
             })
     entries.sort(key=lambda entry: entry["start"])
-    return entries, limited, boundary_paths, window is not None
+    return entries, limited, boundary_paths, hidden
+
+
+def journey_flights(vacation, owner):
+    from timeline.flight_geometry import split_samples
+
+    flights = vacation.flights.filter(owner=owner).only(
+        "vacation_id", "number", "origin", "destination", "day", "samples",
+    ).order_by("day", "started_at", "pk")
+    result = []
+    remaining = 50000
+    for flight in flights.iterator(chunk_size=1):
+        remaining -= len(flight.samples)
+        if remaining < 0:
+            return result, True
+        parts = [[p[1:3] for p in part] for part in split_samples(flight.samples)]
+        result.append({
+            "label": f"{flight.number} · {flight.origin} → {flight.destination}",
+            "url": reverse("timeline:overview") + f"?tag={flight.day.isoformat()}#flight-archive",
+            "segments": parts,
+            "gaps": [[a[-1], b[0]] for a, b in zip(parts, parts[1:])],
+        })
+    return result, False

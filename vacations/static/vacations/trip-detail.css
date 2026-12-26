@@ -121,6 +121,38 @@
   color: var(--muted);
 }
 
+#vacation-map-journey[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--mint);
+  color: var(--green-deep);
+}
+
+.vacation-journey-feedback:has(> #vacation-map-journey-status:empty):not(:has(> [id^="vacation-journey-"]:not([hidden]))) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.vacation-journey-flight-line {
+  display: inline-block;
+  margin-inline-end: 1rem;
+}
+
+.vacation-journey-flight-line::before {
+  display: inline-block;
+  width: 1.5rem;
+  margin-inline-end: .4rem;
+  border-block-start: 4px solid light-dark(#006a80, #65ceda);
+  vertical-align: middle;
+  content: "";
+}
+
+.vacation-journey-flight-gap::before {
+  border-block-start-style: dashed;
+}
+
 .vacation-stays-empty,
 .vacation-stays-note {
   margin-block: 1rem 0;
