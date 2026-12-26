@@ -74,6 +74,24 @@
       {% if stays %}Weitere Unterkunft zuordnen{% else %}Unterkunft zuordnen{% endif %}
     </a>
   </section>
+  {% if flights %}
+    <section class="card import-card vacation-detail-section" id="fluege" aria-labelledby="vacation-flights-heading">
+      <h2 id="vacation-flights-heading">Flüge</h2>
+      <ul class="vacation-entries">
+        {% for flight in flights %}
+          <li class="vacation-entry vacation-track-entry">
+            <span>
+              <a class="text-link" href="{% url 'timeline:overview' %}?tag={{ flight.day|date:'Y-m-d' }}#flight-archive">
+                {{ flight.number }} · {{ flight.origin }} → {{ flight.destination }}
+              </a>
+              <small><time datetime="{{ flight.day|date:'Y-m-d' }}">{{ flight.day|date:"d.m.Y" }}</time></small>
+            </span>
+            <a class="button secondary" href="{% url 'timeline:flight_gpx' flight.pk %}" aria-label="GPX für {{ flight.number }} laden">GPX laden</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
   {% if purchases_enabled %}
     {% if restaurant_visits %}
       <section class="card import-card vacation-detail-section" id="restaurantbesuche" aria-labelledby="visits-heading">

@@ -12,7 +12,11 @@
             bis <time datetime="{{ flight.ended_at|utc|date:'c' }}">{{ flight.ended_at|utc|date:"d.m.Y H:i" }}</time> UTC
           </p>
           <p>Rufzeichen {{ flight.callsign }} · ICAO {{ flight.icao }}{% if flight.registration %} · Kennzeichen {{ flight.registration }}{% endif %}{% if flight.aircraft_type %} · Typ {{ flight.aircraft_type }}{% endif %}</p>
+          {% if flight_vacations_enabled and flight.vacation_id and flight.vacation.source.owner_id == request.user.pk and flight.vacation.status == 'confirmed' %}
+            <p>Urlaub · <a class="text-link" href="{% url 'vacations:detail' flight.vacation_id %}">{{ flight.vacation.destination|default:"Reise ohne Titel" }}</a></p>
+          {% endif %}
           <div class="page-actions">
+            <a class="button secondary" href="{% url 'timeline:flight_edit' flight.pk %}" aria-label="Bearbeiten · {{ flight.number }}">Bearbeiten</a>
             <a class="button secondary" href="{% url 'timeline:flight_gpx' flight.pk %}" aria-label="GPX für {{ flight.number }} laden">GPX laden</a>
             {% if flight.source_url|slice:":8" == "https://" %}
               <a class="button secondary" href="{{ flight.source_url }}" rel="noreferrer" aria-label="Quelle für {{ flight.number }} öffnen">Quelle öffnen</a>

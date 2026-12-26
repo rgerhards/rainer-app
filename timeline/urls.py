@@ -10,6 +10,7 @@ urlpatterns = [
     path("ladeplanung/status/", charging_status.status, name="charging-status"),
     path("", views.overview, name="overview"),
     path("fluege/importieren/", flight_views.flight_import, name="flight_import"),
+    path("fluege/<int:pk>/bearbeiten/", flight_views.flight_edit, name="flight_edit"),
     path("fluege/<int:pk>/gpx/", flight_views.flight_gpx, name="flight_gpx"),
     path("fluege/<int:pk>/loeschen/", flight_views.flight_delete, name="flight_delete"),
     path("messungen/", views.measurements, name="measurements"),

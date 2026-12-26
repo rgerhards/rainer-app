@@ -7,6 +7,9 @@ class Flight(models.Model):
         ADSB_LOL = "adsb.lol", "adsb.lol"
 
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    vacation = models.ForeignKey(
+        "vacations.Vacation", null=True, blank=True, on_delete=models.SET_NULL, related_name="flights",
+    )
     day = models.DateField()
     origin = models.CharField(max_length=3)
     destination = models.CharField(max_length=3)

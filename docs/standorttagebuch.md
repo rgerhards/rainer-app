@@ -141,6 +141,10 @@ Auf der Tageskarte lassen sich Spuren aus dem [Tagesarchiv von adsb.lol](https:/
 
 Die Datenbank speichert die ausgewählten Flugzeugpositionen mit Zeit, verfügbarer barometrischer Höhe in Fuß, Geschwindigkeit über Grund in Knoten und Herkunft. Die übrigen Flüge der Maschine bleiben draußen. Der Kartenmodus lässt sich ausschalten. Die archivierte Spur bleibt dann als GPX abrufbar. Lücken von mehr als 60 Sekunden erscheinen gestrichelt und trennen GPX-Segmente. Der erste und letzte Empfang sagen allein nichts über die genaue Start- und Landezeit aus. Die Android-Aufzeichnung läuft unabhängig davon. Die Daten von adsb.lol stehen unter [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
+### Urlaub und Flugnummer
+
+Beim ersten Import ordnet die App den Flug dem Urlaub zu, wenn der Anzeigetag in genau eine bestätigte Reise deines Kontos fällt. Anreise- und Abreisetag zählen mit. Bei mehreren Treffern oder fehlenden Datumsangaben bleibt die Zuordnung offen. Die Flugnummer und den Urlaub kannst du anschließend bei der Flugspur ändern. Ein erneuter Import derselben Spur lässt die Zuordnung unverändert. Beim Löschen eines Urlaubs bleibt die Flugspur erhalten.
+
 ### Abgleich ohne bekannte Flugnummer
 
 Bei vorhandenen Google-Wegpunkten kann die Verwaltung in einem lokalen Verzeichnis mit Einzelspuren nach Kandidaten suchen. Das folgende Beispiel nutzt synthetische Angaben.

@@ -10,8 +10,9 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
 
@@ -113,6 +114,46 @@ class VacationDetailTests(TestCase):
         detail = self.client.get(receipt_url)
         self.assertEqual(detail.context["selected"], receipt)
         self.assertContains(detail, f'href="{self.detail_url}#einkaeufe"')
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_trip_shows_only_own_linked_flights_without_loading_samples(self):
+        from timeline.models import Flight
+
+        def flight(owner, number, flight_day, vacation=None):
+            start = datetime.combine(flight_day, time(10), tzinfo=timezone.utc)
+            end = datetime.combine(flight_day, time(11), tzinfo=timezone.utc)
+            return Flight.objects.create(
+                owner=owner, vacation=vacation, day=flight_day, origin="FRA", destination="MUC",
+                number=number, callsign="TST123", icao="000abc", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json",
+                samples=[[start.timestamp(), 50, 9, None, None], [end.timestamp(), 48, 11, None, None]],
+                started_at=start, ended_at=end,
+            )
+
+        self.login(self.owner)
+        self.assertNotContains(self.client.get(self.detail_url), 'id="fluege"')
+        later = flight(self.owner.user, "XX456", date(2026, 9, 17), self.vacation)
+        earlier = flight(self.owner.user, "XX123", date(2026, 9, 10), self.vacation)
+        flight(self.other.user, "FREMD", earlier.day, self.vacation)
+        flight(self.owner.user, "OHNEURLAUB", date(2026, 9, 12))
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.detail_url)
+        flight_queries = [query["sql"] for query in queries if f'"{Flight._meta.db_table}"' in query["sql"]]
+        self.assertEqual(len(flight_queries), 1)
+        self.assertNotIn('"samples"', flight_queries[0])
+        self.assertContains(response, 'id="fluege"')
+        self.assertContains(response, "XX123 · FRA → MUC")
+        self.assertContains(response, "10.09.2026")
+        self.assertEqual(list(response.context["flights"]), [earlier, later])
+        timeline_url = reverse("timeline:overview")
+        gpx_url = reverse("timeline:flight_gpx", args=[earlier.pk])
+        self.assertContains(response, f'href="{timeline_url}?tag=2026-09-10#flight-archive"')
+        self.assertContains(response, f'href="{gpx_url}"')
+        self.assertNotContains(response, "FREMD")
+        self.assertNotContains(response, "OHNEURLAUB")
+        with self.settings(APP_MODULES=[module for module in settings.APP_MODULES if module != "timeline"]):
+            self.assertNotContains(self.client.get(self.detail_url), 'id="fluege"')
 
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)
