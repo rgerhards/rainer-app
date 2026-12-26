@@ -56,6 +56,10 @@ class VacationWorldMapTests(TestCase):
             status=Vacation.Status.DUPLICATE,
         )
         duplicate.stops.create(name="Dublette", latitude=49, longitude=9)
+        planned = Vacation.objects.create(
+            source=self.trip.source, first_line=4, last_line=4, destination="Geplant", start_date=date(2099, 1, 1),
+        )
+        planned.stops.create(name="Geplant", latitude=52, longitude=9)
 
         self.login(self.owner)
         page = self.client.get(self.overview, {"q": "Suchname", "year": 2025})

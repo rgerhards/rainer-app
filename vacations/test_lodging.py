@@ -45,6 +45,7 @@ class LodgingTests(TestCase):
 
     def test_house_directory_profile_assignment_and_safe_delete(self):
         create = reverse("vacations:accommodation_new")
+        self.assertNotContains(self.client.get(create), "DatabaseDefault")
         directory = reverse("vacations:accommodations")
         self.assertEqual(self.client.post(create, {"name": "Haus am Hafen", "location": "Lindau"}).status_code, 302)
         house = Accommodation.objects.get(name="Haus am Hafen")

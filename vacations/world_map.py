@@ -10,6 +10,7 @@ from pathlib import Path
 from django.apps import apps
 from django.db import connection, transaction
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image, ImageDraw
 
 from .bases import accommodation_bases
@@ -62,9 +63,10 @@ def _track_points(owner, periods, manual):
 
 
 def _map_locations(owner):
+    today = timezone.localdate()
     trips = Vacation.objects.filter(
         source__owner=owner, status__in=(Vacation.Status.PENDING, Vacation.Status.CONFIRMED),
-    )
+    ).exclude(start_date__gt=today).exclude(start_date__isnull=True, year__gt=today.year)
     details = {
         pk: (start, end, destination, year)
         for pk, start, end, destination, year in trips.order_by().values_list(

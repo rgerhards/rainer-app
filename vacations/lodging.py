@@ -280,7 +280,7 @@ def accommodation(request, pk):
 @require_http_methods(["GET", "HEAD", "POST"])
 def accommodation_edit(request, pk=None):
     house = (get_object_or_404(_owned_houses(request.user), pk=pk) if pk is not None
-             else Accommodation(owner=request.user))
+             else Accommodation(owner=request.user, **{field: "" for field in ProfileForm.Meta.fields}))
     back_stay = _profile_return(request, house) if pk is not None else None
     form = HouseForm(request.POST, request.FILES, instance=house) if request.method == "POST" else HouseForm(instance=house)
     if request.method == "POST" and form.is_valid():
