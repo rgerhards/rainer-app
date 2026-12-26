@@ -61,6 +61,10 @@ class ReadingForm(forms.ModelForm):
 
 
 class PhotoReadingForm(forms.Form):
+    pool = forms.BooleanField(label="Pool", required=False)
+    cistern = forms.BooleanField(label="Zisterne", required=False)
+    watering = forms.BooleanField(label="Gießen", required=False)
+    note = forms.CharField(label="Bemerkung", max_length=2000, required=False, widget=forms.Textarea(attrs={"rows": 2}))
     value = forms.DecimalField(
         label="Zählerstand in m³", min_value=0, max_digits=10, decimal_places=3,
         localize=True, widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"}),

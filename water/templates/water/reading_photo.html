@@ -15,14 +15,25 @@
       {{ photo.measured_at|date:"d.m.Y, H:i:s" }} Uhr{% if photo.meter_id %} · Zähler {{ photo.meter.number }}{% endif %}
     </figcaption>
     <a class="button secondary water-photo-link" href="{{ image_url }}">Foto in Originalgröße öffnen</a>
+    <form method="post" action="{% url 'water:pin_reading_photo' photo.pk %}" class="page-actions">
+      {% csrf_token %}
+      {% if photo.pinned %}
+      <p>Dieses Beweisfoto bleibt dauerhaft erhalten.</p>
+      <button class="button secondary" type="submit" name="pinned" value="0">Schutz aufheben</button>
+      {% else %}
+      <button class="button secondary" type="submit" name="pinned" value="1">Als Beweisfoto behalten</button>
+      {% endif %}
+    </form>
   </figure>
   {% if photo.reading_id %}
   <section class="card water-form" aria-labelledby="water-photo-value">
     <h2 id="water-photo-value">Zählerstand</h2>
     <p class="stat-value">{{ photo.reading.value|floatformat:"3g" }} m³</p>
+    {% if photo.reading.extras %}<p>Zusatzverbrauch durch {{ photo.reading.extras|join:", " }} vermerkt.</p>{% endif %}
+    {% if photo.reading.note %}<p>{{ photo.reading.note|linebreaksbr }}</p>{% endif %}
     <div class="page-actions">
       <a class="button primary" href="{% url 'water:edit' photo.reading_id %}">Ablesung bearbeiten</a>
-      <a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>
+      {% if not photo.pinned %}<a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>{% endif %}
     </div>
   </section>
   {% else %}
@@ -32,9 +43,10 @@
     {% if photo.detected_value is not None %}<p>Prüfe den erkannten Wert am Foto und korrigiere ihn bei Bedarf.</p>{% endif %}
     {{ form.non_field_errors }}
     {% include "water/field.html" with field=form.value only %}
+    {% include "water/extras.html" %}
     <div class="page-actions">
       <button class="button primary" type="submit">Zählerstand speichern</button>
-      <a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>
+      {% if not photo.pinned %}<a class="button subtle" href="{% url 'water:delete_reading_photo' photo.pk %}">Foto löschen …</a>{% endif %}
     </div>
   </form>
   {% endif %}
