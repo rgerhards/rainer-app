@@ -19,7 +19,7 @@ from .location_diary import latest_diary_day
 from .location_measurements import day_measurements
 from .location_rests import day_rests, has_day_rests, latest_rest_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
-from .models import TimelinePoint, TimelineRecord, TimelineSource
+from .models import Flight, TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
 from .track_fallback import latest_track_day
 
@@ -31,6 +31,8 @@ MAP_POINT_LIMIT = 2000
 def _default_day(owner, today, flights_enabled=True):
     google_day = latest_map_day(owner)
     fallback_days = [latest_track_day(owner), latest_diary_day(owner), latest_rest_day(owner)]
+    if flights_enabled:
+        fallback_days.append(Flight.objects.filter(owner=owner).order_by("-day").values_list("day", flat=True).first())
     if apps.is_installed("health"):
         fallback_days.append(latest_health_day(owner))
     fallback_day = max((day for day in fallback_days if day and FIRST_MAP_DAY <= day <= LAST_MAP_DAY), default=None)
@@ -91,6 +93,7 @@ def overview(request):
         "map_segments": segments, "map_is_limited": limited,
         "map_sources": source_legend,
         "flights_enabled": flights_enabled,
+        "flights": Flight.objects.filter(owner=request.user, day=day).order_by("started_at", "pk"),
         "rest_phases": rest_phases,
         "wifi_visits": wifi_visits,
         "has_wifi_stays": any(phase["wifi"] for phase in rest_phases),

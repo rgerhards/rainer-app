@@ -1,0 +1,28 @@
+{% load tz %}
+<section class="card import-card timeline-flight-archive" id="flight-archive" aria-labelledby="flight-archive-heading">
+  <h2 id="flight-archive-heading">Importierte Flugspuren</h2>
+  {% if flights %}
+    {% if not flights_enabled %}<p>{% include "timeline/flight_attribution.html" %}</p>{% endif %}
+    <ul class="receipt-items" role="list">
+      {% for flight in flights %}
+        <li>
+          <h3>{{ flight.number }} · {{ flight.origin }} → {{ flight.destination }}</h3>
+          <p>Aufgezeichnet
+            <time datetime="{{ flight.started_at|utc|date:'c' }}">{{ flight.started_at|utc|date:"d.m.Y H:i" }}</time>
+            bis <time datetime="{{ flight.ended_at|utc|date:'c' }}">{{ flight.ended_at|utc|date:"d.m.Y H:i" }}</time> UTC
+          </p>
+          <p>Rufzeichen {{ flight.callsign }} · ICAO {{ flight.icao }}{% if flight.registration %} · Kennzeichen {{ flight.registration }}{% endif %}{% if flight.aircraft_type %} · Typ {{ flight.aircraft_type }}{% endif %}</p>
+          <div class="page-actions">
+            <a class="button secondary" href="{% url 'timeline:flight_gpx' flight.pk %}" aria-label="GPX für {{ flight.number }} laden">GPX laden</a>
+            {% if flight.source_url|slice:":8" == "https://" %}
+              <a class="button secondary" href="{{ flight.source_url }}" rel="noreferrer" aria-label="Quelle für {{ flight.number }} öffnen">Quelle öffnen</a>
+            {% endif %}
+            <a class="button secondary" href="{% url 'timeline:flight_delete' flight.pk %}" aria-label="Spur für {{ flight.number }} löschen">Löschen …</a>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Für diesen Tag sind noch keine Flugspuren importiert.</p>
+  {% endif %}
+</section>

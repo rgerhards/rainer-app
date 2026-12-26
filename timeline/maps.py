@@ -6,6 +6,7 @@ from django.db.models import Exists, OuterRef
 from django.db.models.functions import Coalesce, Greatest, Least
 from django.views.decorators.debug import sensitive_variables
 
+from .flight_geometry import aircraft_map
 from .health_fallback import timed_health_segments
 from .inspect_google import _field, _local_time, _timestamp
 from .location_diary import diary_map
@@ -175,7 +176,7 @@ def _exclude_covered_points(segments, coverage):
             yield part
 
 
-def _flight_geometry(segments, kinds, coverage):
+def _flight_geometry(segments, kinds, coverage, aircraft_intervals=()):
     """Keep estimated edges separate from measured geometry and source counts."""
     flights = {}
     path = []
@@ -205,7 +206,10 @@ def _flight_geometry(segments, kinds, coverage):
             if continuous and elapsed < timedelta(minutes=10):
                 continue
             if elapsed and (left.latitude, left.longitude) != (right.latitude, right.longitude):
-                gaps.append([left, right])
+                # Avoid drawing an estimated shortcut across a measured aircraft route.
+                if not any(start < right.observed_at.timestamp() and end > left.observed_at.timestamp()
+                           for start, end in aircraft_intervals):
+                    gaps.append([left, right])
                 if continuous:
                     breaks.add(right.pk)
     if not breaks:
@@ -228,13 +232,17 @@ def mixed_day_map(owner, day, *, flights_enabled=True):
     health, health_limited = timed_health_segments(owner, day)
     coverage = _coverage(tracks, health)
     google = list(_exclude_covered_points(google, coverage))
+    aircraft, reception_gaps, intervals, aircraft_limited = (
+        aircraft_map(owner, day) if flights_enabled else ([], [], [], False)
+    )
     gaps = []
     if not google_limited and "activity" in kinds.values():
-        google, gaps = _flight_geometry(google, kinds, coverage)
+        google, gaps = _flight_geometry(google, kinds, coverage, intervals)
     sources = (
         ("google", "Google-Zeitachse", _coordinates(google)),
         ("tracks", "Tracks", [[point for _, point in segment] for segment in tracks]),
         ("health", "Google Health", [[point for _, point in segment] for segment in health]),
+        ("aircraft", "ADS-B · Flugzeug", aircraft),
     )
     segments, legend = [], []
     for key, label, geometry in sources:
@@ -242,12 +250,15 @@ def mixed_day_map(owner, day, *, flights_enabled=True):
             legend.append({"key": key, "label": label, "segments": len(geometry)})
             if key == "google" and gaps:
                 legend[-1]["flightGaps"] = gaps
+            if key == "aircraft" and reception_gaps:
+                legend[-1]["flightGaps"] = reception_gaps
             segments.extend(geometry)
     diary, diary_limited, diary_source = diary_map(owner, day, flights_enabled=flights_enabled)
     if diary_source is not None:
         segments.extend(diary)
         legend.append(diary_source)
-    return segments, google_limited or tracks_limited or health_limited or diary_limited, legend
+    limited = google_limited or tracks_limited or health_limited or diary_limited or aircraft_limited
+    return segments, limited, legend
 
 
 def previous_drawable_day(owner, before):

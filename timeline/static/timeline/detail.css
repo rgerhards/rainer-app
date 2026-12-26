@@ -34,6 +34,7 @@
 .timeline-source-tracks::before { border-block-start: 4px solid var(--route-tracks, #12735b); }
 .timeline-source-health::before { border-block-start: 4px dashed var(--route-health, #7145a0); }
 .timeline-source-gap::before { border-block-start: 3px dashed #b64c19; }
+.timeline-source-aircraft::before { border-block-start: 4px solid light-dark(#006a80, #65ceda); }
 
 .timeline-source-road::before {
   border-block-start: 4px dashed #3158ab;
@@ -42,12 +43,19 @@
 
 .timeline-source-flight-google { --flight-swatch: light-dark(#30439f, #8b9bee); }
 .timeline-source-flight-diary { --flight-swatch: light-dark(#a2324f, #f295ad); }
+.timeline-source-flight-aircraft { --flight-swatch: light-dark(#006a80, #65ceda); }
 .timeline-source-flight-google::before,
-.timeline-source-flight-diary::before {
+.timeline-source-flight-diary::before,
+.timeline-source-flight-aircraft::before {
   height: 4px;
   background: linear-gradient(to right, var(--flight-swatch) 0 56%, transparent 56% 70%,
     var(--flight-swatch) 70% 83%, transparent 83%);
 }
+
+.timeline-flight-attribution { margin: 0.5rem 0 0; font-size: 0.875rem; }
+.timeline-flight-form input { width: 100%; }
+.timeline-flight-archive h3 { margin: 0 0 0.25rem; }
+.timeline-flight-archive .page-actions { margin-top: 0.5rem; }
 
 .timeline-source-diary::before {
   height: 0.625rem;
