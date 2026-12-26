@@ -4,7 +4,13 @@
 {% block extra_head %}<link rel="stylesheet" href="{% static 'water/water.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'water:overview' %}">Wasserverbrauch</a>
-<header class="page-heading"><h1>Ablesefotos</h1></header>
+<header class="page-heading">
+  <h1>Ablesefotos</h1>
+  <nav class="segmented" aria-label="Ablesefotos filtern">
+    <a href="{% url 'water:photo_archive' %}"{% if not pinned_only %} aria-current="page"{% endif %}>Alle Fotos</a>
+    <a href="?belege=1"{% if pinned_only %} aria-current="page"{% endif %}>Nur Beweisfotos</a>
+  </nav>
+</header>
 {% if page.object_list %}
 <ul class="water-photo-list card" role="list">
   {% for photo in page %}
@@ -13,9 +19,15 @@
       <span>
         <strong>{{ photo.measured_at|date:"d.m.Y, H:i:s" }} Uhr</strong>
         <span class="water-photo-meta">{% if photo.meter_id %}Zähler {{ photo.meter.number }}{% else %}Kein Zähler zugeordnet{% endif %}</span>
+        {% if photo.pinned %}<span>Beweisfoto · dauerhaft geschützt</span>
+        {% elif photo.reason == "Mehrverbrauch" and photo.reading.extras %}<span>Mehrverbrauch erklärt</span>
+        {% elif photo.reason == "Abgelaufen" %}<span>Zur Bereinigung vorgesehen</span>
+        {% elif photo.reason and photo.reason != "Standard" %}<span>{{ photo.reason }}</span>{% endif %}
       </span>
       <span class="water-photo-meta">
         {% if photo.reading_id %}Gespeichert · {{ photo.reading.value|floatformat:"3g" }} m³
+          {% if photo.reading.extras %}<span class="water-photo-meta">{{ photo.reading.extras|join:", " }}</span>{% endif %}
+          {% if photo.reading.note %}<span class="water-photo-meta">{{ photo.reading.note|truncatechars:90 }}</span>{% endif %}
         {% elif photo.detected_value is not None %}Zu prüfen · {{ photo.detected_value|floatformat:"3g" }} m³
         {% else %}Zählerstand offen{% endif %}
       </span>
@@ -25,11 +37,13 @@
 </ul>
 {% if page.has_other_pages %}
 <nav class="water-pages" aria-label="Seiten der Ablesefotos">
-  {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number|unlocalize }}">Neuere Fotos</a>{% endif %}
+  {% if page.has_previous %}<a class="button secondary" href="?{% if pinned_only %}belege=1&amp;{% endif %}seite={{ page.previous_page_number|unlocalize }}">Neuere Fotos</a>{% endif %}
   <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
-  {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number|unlocalize }}">Ältere Fotos</a>{% endif %}
+  {% if page.has_next %}<a class="button secondary" href="?{% if pinned_only %}belege=1&amp;{% endif %}seite={{ page.next_page_number|unlocalize }}">Ältere Fotos</a>{% endif %}
 </nav>
 {% endif %}
+{% elif pinned_only %}
+<p class="card empty">Öffne ein Ablesefoto und wähle „Als Beweisfoto behalten“, um es dauerhaft zu schützen.</p>
 {% else %}
 <p class="card empty">Hier findest du die mit der Android-App hochgeladenen Ablesefotos.</p>
 {% endif %}

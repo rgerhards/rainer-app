@@ -20,6 +20,10 @@ from .models import Reading, WaterMeter, WaterPhoto
 
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
 MAX_CAPTURE_BYTES = 8 * 1024 * 1024
+MAX_NOTE_LENGTH = 2000
+# JSON may escape each Unicode code point as a pair of UTF-16 escapes.
+MAX_CONFIRMATION_BYTES = 8192 + 12 * MAX_NOTE_LENGTH
+EXTRA_FLAGS = ("pool", "cistern", "watering")
 TICKET_MAX_AGE = 5 * 60
 TICKET_SALT = "water.mobile.photo-confirm.v1"
 CAPTURE_TICKET_MAX_AGE = 24 * 60 * 60
@@ -171,13 +175,13 @@ def photo(request):
 def _confirmation(request):
     if request.content_type != "application/json":
         raise ValueError
-    raw = request.read(8193)
-    if len(raw) > 8192:
+    raw = request.read(MAX_CONFIRMATION_BYTES + 1)
+    if len(raw) > MAX_CONFIRMATION_BYTES:
         raise ValueError
     payload = json.loads(raw.decode("utf-8"))
-    if not isinstance(payload, dict) or payload.keys() not in ({"ticket"}, {"ticket", "value"}):
+    if not isinstance(payload, dict) or not isinstance(payload.get("ticket"), str):
         raise ValueError
-    if not isinstance(payload["ticket"], str):
+    if payload.keys() - {"ticket", "value", *EXTRA_FLAGS, "note"}:
         raise ValueError
     manual = "value" in payload
     salt = CAPTURE_TICKET_SALT if manual else TICKET_SALT
@@ -197,7 +201,21 @@ def _confirmation(request):
         value = Decimal(ticket["value"])
         if _format_value(value) != ticket["value"]:
             raise ValueError
-    return ticket, at, value
+    return ticket, at, value, {key: val for key, val in payload.items() if key not in ("ticket", "value")}
+
+
+def _validated_extras(payload):
+    if payload.keys() - {*EXTRA_FLAGS, "note"}:
+        raise ValidationError("Unbekannte Zusatzangabe.", code="invalid_extras")
+    extras = {key: payload[key] for key in EXTRA_FLAGS if key in payload}
+    if any(not isinstance(flag, bool) for flag in extras.values()):
+        raise ValidationError("Ungültige Angaben zu Zusatzverbrauchern.", code="invalid_extras")
+    if "note" in payload:
+        note = payload["note"]
+        if not isinstance(note, str) or len(note) > MAX_NOTE_LENGTH or re.search(r"[\x00\ud800-\udfff]", note):
+            raise ValidationError("Ungültige Bemerkung.", code="invalid_extras")
+        extras["note"] = note.strip()
+    return extras
 
 
 def _meter_for_reading(owner_id, at, meter_id):
@@ -213,10 +231,16 @@ def _meter_for_reading(owner_id, at, meter_id):
     return meter
 
 
-def _save_reading(owner_id, meter, at, value):
+def _matches(reading, value, extras):
+    # Older clients omit the optional fields. A retry must never overwrite
+    # details edited in the web app, or silently accept conflicting changes.
+    return reading.value == value and all(getattr(reading, key) == val for key, val in extras.items())
+
+
+def _save_reading(owner_id, meter, at, value, extras):
     existing = Reading.objects.select_for_update().filter(owner_id=owner_id, measured_at=at).first()
     if existing is not None:
-        if existing.meter_id == meter.pk and existing.value == value:
+        if existing.meter_id == meter.pk and _matches(existing, value, extras):
             return existing
         raise ValidationError("Für diesen Zeitpunkt gibt es bereits eine andere Ablesung.", code="reading_conflict")
 
@@ -227,14 +251,14 @@ def _save_reading(owner_id, meter, at, value):
     if (floor is not None and value < floor) or (ceiling is not None and value > ceiling):
         raise ValidationError("Der Zählerstand passt zeitlich nicht zu den vorhandenen Zählerständen.",
                               code="value_conflict")
-    reading = Reading(owner_id=owner_id, meter=meter, measured_at=at, value=value)
+    reading = Reading(owner_id=owner_id, meter=meter, measured_at=at, value=value, **extras)
     try:
         with transaction.atomic():
             reading.full_clean()
             reading.save(force_insert=True)
     except (ValidationError, IntegrityError) as error:
         existing = Reading.objects.filter(owner_id=owner_id, measured_at=at).first()
-        if existing is None or existing.meter_id != meter.pk or existing.value != value:
+        if existing is None or existing.meter_id != meter.pk or not _matches(existing, value, extras):
             raise ValidationError("Für diesen Zeitpunkt gibt es bereits eine andere Ablesung.",
                                   code="reading_conflict") from error
         return existing
@@ -242,9 +266,10 @@ def _save_reading(owner_id, meter, at, value):
 
 
 @transaction.atomic
-def store_photo_reading(photo, value):
+def store_photo_reading(photo, value, *, extras=None):
     """Save a reading for an already owner-scoped photo, or return an identical saved reading."""
     value = _manual_value(value)
+    extras = _validated_extras(extras or {})
     capture = WaterPhoto.objects.select_for_update().defer("image").filter(
         owner_id=photo.owner_id, pk=photo.pk,
     ).first()
@@ -252,12 +277,12 @@ def store_photo_reading(photo, value):
         raise ValidationError("Das Foto ist nicht mehr verfügbar.", code="invalid_ticket")
     if capture.reading_id is not None:
         reading = Reading.objects.select_for_update().get(pk=capture.reading_id, owner_id=capture.owner_id)
-        if reading.value == value and reading.measured_at == capture.measured_at:
+        if reading.measured_at == capture.measured_at and _matches(reading, value, extras):
             return reading
-        raise ValidationError("Zu diesem Foto wurde bereits ein anderer Zählerstand gespeichert.",
+        raise ValidationError("Zu diesem Foto wurde bereits eine abweichende Ablesung gespeichert.",
                               code="reading_conflict")
     meter = _meter_for_reading(capture.owner_id, capture.measured_at, capture.meter_id)
-    reading = _save_reading(capture.owner_id, meter, capture.measured_at, value)
+    reading = _save_reading(capture.owner_id, meter, capture.measured_at, value, extras)
     if WaterPhoto.objects.filter(reading_id=reading.pk).exclude(pk=capture.pk).exists():
         raise ValidationError("Diese Ablesung ist bereits mit einem anderen Foto verbunden.",
                               code="reading_conflict")
@@ -279,7 +304,7 @@ def save_photo(request):
     if device is None:
         return _error("unauthorized", 401)
     try:
-        ticket, at, value = _confirmation(request)
+        ticket, at, value, extras = _confirmation(request)
     except ValidationError as error:
         return _error(error.code, 400)
     except (ValueError, TypeError, InvalidOperation, RecursionError, signing.BadSignature):
@@ -297,13 +322,13 @@ def save_photo(request):
                                                                   measured_at=at).first()
                 if capture is None or (ticket["meter"] is not None and ticket["meter"] != capture.meter_id):
                     return _error("invalid_ticket", 409)
-                reading = store_photo_reading(capture, value)
+                reading = store_photo_reading(capture, value, extras=extras)
             else:
                 # A legacy ticket issued immediately before a server update has no archived photo.
                 meter = _meter_for_reading(account.user_id, at, ticket["meter"])
-                reading = _save_reading(account.user_id, meter, at, value)
+                reading = _save_reading(account.user_id, meter, at, value, _validated_extras(extras))
     except ValidationError as error:
-        return _error(error.code, 400 if error.code == "invalid_value" else 409)
+        return _error(error.code, 400 if error.code in ("invalid_value", "invalid_extras") else 409)
     except DatabaseError:
         return _error("mobile_unavailable", 503)
     return JsonResponse({"ok": True, "value": _format_value(reading.value),

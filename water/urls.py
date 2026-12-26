@@ -12,6 +12,7 @@ urlpatterns = [
     path("fotos/", views.photo_archive, name="photo_archive"),
     path("fotos/<int:pk>/", views.reading_photo, name="reading_photo"),
     path("fotos/<int:pk>/bild/", views.reading_photo_image, name="reading_photo_image"),
+    path("fotos/<int:pk>/schutz/", views.pin_reading_photo, name="pin_reading_photo"),
     path("fotos/<int:pk>/loeschen/", views.delete_reading_photo, name="delete_reading_photo"),
     path("ablesung/", views.create, name="create"),
     path("ablesung/<int:pk>/", views.edit, name="edit"),

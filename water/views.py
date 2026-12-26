@@ -5,17 +5,19 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, F, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import PeriodForm, PhotoReadingForm, ReadingForm, format_value
 from .models import Reading, WaterMeter, WaterPhoto
+from .retention import plan
 from .stats import daily_use, default_period
 
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
@@ -47,8 +49,29 @@ def photo_archive(request):
     photos = WaterPhoto.objects.filter(owner=request.user).defer("image").select_related(
         "meter", "reading",
     ).defer("meter__photo").order_by("-measured_at", "-pk")
+    pinned_only = request.GET.get("belege") == "1"
+    if pinned_only:
+        photos = photos.filter(pinned=True)
     page = Paginator(photos, 20).get_page(request.GET.get("seite"))
-    return render(request, "water/photo_archive.html", {"page": page})
+    if page.object_list:
+        reasons = plan(request.user.pk, timezone.localdate())
+        for photo in page:
+            photo.reason = reasons.get(photo.pk)
+    return render(request, "water/photo_archive.html", {"page": page, "pinned_only": pinned_only})
+
+
+@login_required
+@never_cache
+@require_POST
+def pin_reading_photo(request, pk):
+    value = request.POST.get("pinned")
+    if value not in ("0", "1"):
+        return HttpResponseBadRequest("Bitte die Aufbewahrung erneut auswählen.")
+    pinned = value == "1"
+    if not WaterPhoto.objects.filter(owner=request.user, pk=pk).update(pinned=pinned):
+        raise Http404
+    messages.success(request, "Beweisfoto dauerhaft geschützt." if pinned else "Schutz aufgehoben.")
+    return redirect("water:reading_photo", pk=pk)
 
 
 @login_required
@@ -78,7 +101,8 @@ def reading_photo(request, pk):
         from .mobile import store_photo_reading
 
         try:
-            store_photo_reading(photo, form.cleaned_data["value"])
+            extras = {key: form.cleaned_data[key] for key in ("pool", "cistern", "watering", "note")}
+            store_photo_reading(photo, form.cleaned_data["value"], extras=extras)
         except ValidationError as error:
             errors = {
                 "invalid_value": "Bitte den Zählerstand prüfen.",
@@ -96,8 +120,15 @@ def reading_photo(request, pk):
 @login_required
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
+@transaction.atomic
 def delete_reading_photo(request, pk):
-    photo = get_object_or_404(WaterPhoto.objects.defer("image"), owner=request.user, pk=pk)
+    photos = WaterPhoto.objects.defer("image")
+    if request.method == "POST":
+        photos = photos.select_for_update()
+    photo = get_object_or_404(photos, owner=request.user, pk=pk)
+    if photo.pinned:
+        messages.warning(request, "Hebe zuerst den Schutz des Beweisfotos auf.")
+        return redirect("water:reading_photo", pk=pk)
     if request.method == "POST":
         photo.delete()
         messages.success(request, "Foto gelöscht.")

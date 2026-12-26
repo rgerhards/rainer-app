@@ -1,5 +1,6 @@
 import time
 
+from django.apps import apps
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, close_old_connections
 from django.utils import timezone
@@ -18,6 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         watch = options["watch"]
+        last_cleanup = None
         while True:
             now = timezone.now()
             try:
@@ -33,5 +35,16 @@ class Command(BaseCommand):
                 )
                 if not watch:
                     return
+            if watch and apps.is_installed("water"):
+                today = timezone.localdate()
+                if last_cleanup != today:
+                    from water.retention import cleanup
+                    try:
+                        counts = cleanup(today, apply=True)
+                    except DatabaseError:
+                        self.stderr.write("Water photo cleanup failed. Will retry.")
+                    else:
+                        self.stdout.write(f"Water photo retention {dict(counts)}")
+                        last_cleanup = today
             close_old_connections()
             time.sleep(INTERVAL_SECONDS)

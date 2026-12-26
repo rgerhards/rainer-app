@@ -10,25 +10,28 @@ PATTERNS = ("1111110", "0110000", "1101101", "1111001", "0110011",
             "1011011", "1011111", "1110000", "1111111", "1111011")
 
 
-def _decode(strip):
+def _decode(strip, framed=False):
     import numpy as np
 
     # Coordinates in units of the rectified display (large digit height 54).
     digits = []
     for i, center in enumerate((30, 68, 106, 156, 195, 234, 278, 306, 334)):
+        if framed and i < 3:
+            continue
         small = i >= 6
         x, y = (9, 17) if small else (12, 23)
         regions = [(0, -y), (x, -y/2), (x, y/2), (0, y),
                    (-x, y/2), (-x, -y/2), (0, 0)]
         candidates = []
-        for dx in range(-6, 7, 2):
-            for dy in range(-6, 7, 2):
+        radius = 2 if framed and small else 6
+        for dx in range(-radius, radius+1, 2):
+            for dy in range(-radius, radius+1, 2):
                 samples = []
                 for u, v in regions:
                     col, row = center + dx + u - round(v * .06), 42 + dy + round(v)
                     w, h = (3, 1) if not u else (1, 3)
                     samples.append(strip[row-h:row+h+1, col-w:col+w+1].mean() / 255)
-                candidates.append((samples, (abs(dx) + abs(dy)) * .04))
+                candidates.append((samples, (abs(dx) + abs(dy)) * (.09 if framed and small else .04)))
         samples, penalties = map(np.array, zip(*candidates))
         patterns = np.array([list(pattern) for pattern in PATTERNS], dtype=float)
         costs = np.abs(samples[:, None, :] - patterns).sum(axis=2) + penalties[:, None]
@@ -37,9 +40,24 @@ def _decode(strip):
         if scores[best] > 1.25 or scores[second] - scores[best] < .1:
             return None
         digits.append(str(best))
-    if digits[:3] != ["0"] * 3:
+    if not framed and digits[:3] != ["0"] * 3:
         return None
     return Decimal("".join(digits)).scaleb(-3)
+
+
+def _zero_holes(gray, height, offset):
+    import cv2 as cv
+    import numpy as np
+
+    mask = cv.adaptiveThreshold(gray, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                cv.THRESH_BINARY_INV, int(height * .72) | 1, offset)
+    k = round(height * .13) | 1
+    closed = cv.morphologyEx(mask, cv.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    # The holes of the leading zeroes establish scale, rotation and origin.
+    boxes = cv.connectedComponentsWithStats(255 - closed)[2][1:]
+    holes = [(x + w/2, y + h/2, h) for x, y, w, h, area in boxes
+             if .57 * height < h < height and .30 * h < w < .78 * h and area > .55 * w * h]
+    return mask, holes
 
 
 def _recognize(gray):
@@ -51,14 +69,7 @@ def _recognize(gray):
     for height in (24, 36, 54, 80, 120, 180, 270):
         if height * 5 > gray.shape[1]:
             break
-        mask = cv.adaptiveThreshold(gray, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                    cv.THRESH_BINARY_INV, int(height * .72) | 1, 12)
-        k = round(height * .13) | 1
-        closed = cv.morphologyEx(mask, cv.MORPH_CLOSE, np.ones((k, k), np.uint8))
-        # The holes of the leading zeroes establish scale, rotation and origin.
-        boxes = cv.connectedComponentsWithStats(255 - closed)[2][1:]
-        holes = [(x + w/2, y + h/2, h) for x, y, w, h, area in boxes
-                 if .57 * height < h < height and .30 * h < w < .78 * h and area > .55 * w * h]
+        mask, holes = _zero_holes(gray, height, 12)
         if len(holes) > 60:
             continue
         for x, y, h in holes:
@@ -158,6 +169,71 @@ def _recognize_full_meter(gray):
     return next(iter(answers), None)
 
 
+def _framed(gray, mask, x, y, dx, dy):
+    """Refine the scale from the right-hand bracket around the litres."""
+    import cv2 as cv
+    import numpy as np
+
+    matrix = np.array([[dx, -dy, x], [dy, dx, y]], dtype=float)
+    matrix[:, 2] -= matrix[:, :2] @ [156, 42]
+    flags = cv.INTER_LINEAR | cv.WARP_INVERSE_MAP
+    wide = cv.warpAffine(mask, matrix, (390, 84), flags=flags)
+    template = np.zeros((60, 92), np.uint8)
+    cv.polylines(template, [np.int32([(2, 5), (89, 5), (83, 55), (0, 55)])], False, 255, 4)
+    # Ignore the digits themselves when matching the frame.
+    border = np.full_like(template, 255)
+    border[9:52, :80] = 0
+    scores = cv.matchTemplate(wide[:, 235:], template, cv.TM_CCORR_NORMED, mask=border)
+    _, score, _, (u, v) = cv.minMaxLoc(np.nan_to_num(scores, posinf=0))
+    if score < .75:
+        return None
+    scale = (235 + u + 86 - 156) / 197
+    tilt = (v + 30 - 42) / 197
+    matrix[:, :2] = matrix[:, :2] @ [[scale, -tilt], [tilt, scale]]
+    matrix[:, 2] = [x, y] - matrix[:, :2] @ [156, 42]
+    strip = cv.warpAffine(mask, matrix, (356, 84), flags=flags)
+    # The meter supports a three-zero prefix. Require evidence on both
+    # sides of a possible reflection and reject lit middle segments.
+    for center in (30, 68, 106):
+        if strip[38:46, center-7:center+7].mean() > 65:
+            return None
+        if center != 68 and strip[60:68, center-7:center+7].mean() < 75:
+            return None
+    if strip[60:68, 61:75].mean() < 75:
+        # Only allow a missing baseline where the LCD really is washed out.
+        light = cv.warpAffine(gray, matrix, (356, 84), flags=flags)
+        if light[48:68, 55:81].mean() < 220:
+            return None
+    return _decode(strip, framed=True)
+
+
+def _recover(gray):
+    """Look for separated zeroes when glare breaks the usual three-zero anchor."""
+    answers = set()
+    attempts = 0
+    for height in (36, 54, 80, 120, 180, 270):
+        if height * 5 > gray.shape[1]:
+            break
+        mask, holes = _zero_holes(gray, height, 6 if height <= 54 else 9)
+        if len(holes) > 60:
+            continue
+        for x, y, h in holes:
+            for a, b, other in holes:
+                if x <= a or abs(y-b) > (x-a)*.18 or abs(h-other) > .2*h:
+                    continue
+                for span in (126, 50):
+                    dx, dy = (x-a)/span, (y-b)/span
+                    if not h/47 < dx < h/35:
+                        continue
+                    attempts += 1
+                    if attempts > 32:
+                        return None
+                    result = _framed(gray, mask, x, y, dx, dy)
+                    if result is not None:
+                        answers.add(result)
+    return next(iter(answers)) if len(answers) == 1 else None
+
+
 def read_meter(data):
     import numpy as np
 
@@ -171,6 +247,10 @@ def read_meter(data):
             value = _recognize(np.asarray(preview))
             if value is not None:
                 return value
-            return _recognize_full_meter(np.asarray(source))
+            value = _recognize_full_meter(np.asarray(source))
+            if value is not None:
+                return value
+            preview.thumbnail((1200, 1600))
+            return _recover(np.asarray(preview))
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
