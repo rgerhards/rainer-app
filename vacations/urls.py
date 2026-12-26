@@ -18,6 +18,7 @@ urlpatterns = [
     path("weltkarte/<slug:revision>.png", views.world_map_image, name="world_map_image"),
     path("reisen/<int:pk>/", views.review, name="review"),
     path("reisen/<int:pk>/details/", detail_views.detail, name="detail"),
+    path("reisen/<int:pk>/an-abreise/", detail_views.journey, name="journey"),
     path("reisen/<int:pk>/bilder/<int:photo_pk>/", detail_views.photo, name="photo"),
     path("reisen/<int:pk>/weitere/", views.review, {"additional": True}, name="additional"),
     path("quellen/<int:pk>/original/", views.original, name="original"),

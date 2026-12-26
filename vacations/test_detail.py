@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 from unittest import SkipTest, skipUnless
@@ -154,6 +154,61 @@ class VacationDetailTests(TestCase):
         self.assertNotContains(response, "OHNEURLAUB")
         with self.settings(APP_MODULES=[module for module in settings.APP_MODULES if module != "timeline"]):
             self.assertNotContains(self.client.get(self.detail_url), 'id="fluege"')
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_requires_login_and_owner_and_is_not_cacheable(self):
+        url = reverse("vacations:journey", args=[self.vacation.pk])
+        self.assertRedirects(self.client.get(url), reverse("accounts:login"), fetch_redirect_response=False)
+
+        self.login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.login(self.owner)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"timeline": [], "flights": [], "limited": False, "boundary_paths": False})
+        self.assertEqual(self.client.post(url).status_code, 405)
+        with self.settings(APP_MODULES=[module for module in settings.APP_MODULES if module != "timeline"]):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_includes_only_own_linked_aircraft_samples_and_gaps(self):
+        from timeline.models import Flight
+
+        day = date(2026, 9, 10)
+        start = datetime.combine(day, time(10), tzinfo=timezone.utc)
+        coordinates = [[50, 9], [49.9, 9.1], [49, 10], [48.9, 10.1]]
+        samples = [
+            [start.timestamp() + offset, *point, None, None]
+            for offset, point in zip((0, 30, 120, 150), coordinates)
+        ]
+        other_trip = Vacation.objects.create(source=self.vacation.source, first_line=1, last_line=1)
+        for owner, vacation, icao, number in [
+            (self.owner.user, self.vacation, "000abc", "XX123"),
+            (self.owner.user, None, "000abd", "OHNEURLAUB"),
+            (self.owner.user, other_trip, "000abe", "ANDERERURLAUB"),
+            (self.other.user, self.vacation, "000abc", "FREMD"),
+        ]:
+            Flight.objects.create(
+                owner=owner, vacation=vacation, day=day, origin="FRA", destination="MUC", number=number,
+                icao=icao, callsign="TST123", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json", samples=samples,
+                started_at=start, ended_at=start + timedelta(seconds=150),
+            )
+
+        self.login(self.owner)
+        response = self.client.get(reverse("vacations:journey", args=[self.vacation.pk]))
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertFalse(result["limited"])
+        self.assertEqual(result["timeline"], [])
+        self.assertEqual(len(result["flights"]), 1)
+        flight = result["flights"][0]
+        self.assertEqual(flight["label"], "XX123 · FRA → MUC")
+        self.assertEqual(flight["url"], f"{reverse('timeline:overview')}?tag={day.isoformat()}#flight-archive")
+        self.assertEqual(flight["segments"], [coordinates[:2], coordinates[2:]])
+        self.assertEqual(flight["gaps"], [[coordinates[1], coordinates[2]]])
 
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)
@@ -430,6 +485,18 @@ class VacationDetailTests(TestCase):
         for item in hidden:
             self.assertNotIn(reverse("timeline:detail", args=[item.pk]), by_url)
 
+        journey = self.client.get(reverse("vacations:journey", args=[self.vacation.pk]))
+        self.assertEqual(journey.status_code, 200)
+        journey_by_url = {entry["url"]: entry for entry in journey.json()["timeline"]}
+        for record, coordinates in (
+            (hidden[1], [list(home), [47.5, 11.0]]),
+            (hidden[4], [list(apartment), list(home)]),
+        ):
+            url = reverse("timeline:detail", args=[record.pk])
+            self.assertEqual(journey_by_url[url]["segments"], [coordinates])
+        for record in (local, arrival, departure):
+            self.assertNotIn(reverse("timeline:detail", args=[record.pk]), journey_by_url)
+
     @skipUnless(apps.is_installed("timeline"), "Zeitachse ist in diesem Lauf deaktiviert.")
     def test_timeline_map_without_long_stay_leaves_out_records_near_home(self):
         from timeline.models import TimelinePoint, TimelineRecord
@@ -451,6 +518,11 @@ class VacationDetailTests(TestCase):
         self.login(self.owner)
         response = self.client.get(self.detail_url)
         self.assertNotContains(response, "sind ausgeblendet")
+        self.assertContains(response, 'id="vacation-map-journey"')
+        extra = self.client.get(reverse("vacations:journey", args=[self.vacation.pk])).json()
+        self.assertEqual([item["url"] for item in extra["timeline"]], [
+            reverse("timeline:detail", args=[records["k"].pk]),
+        ])
         urls = [entry["url"] for entry in self.markers(response, "vacation-map-timeline")]
         self.assertEqual(urls, [reverse("timeline:detail", args=[records["l"].pk])])
 

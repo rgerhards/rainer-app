@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Count, F
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -15,7 +15,22 @@ from django.views.decorators.http import require_http_methods, require_safe
 from .bases import accommodation_bases
 from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
 from .models import Accommodation, Vacation, VacationPhoto
-from .places import linked_tracks, timeline_places, track_places
+from .places import journey_flights, linked_tracks, timeline_places, track_places
+
+
+@login_required
+@require_safe
+@never_cache
+def journey(request, pk):
+    if "timeline" not in settings.APP_MODULES:
+        raise Http404
+    vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
+    timeline, limited, boundary, _, _ = timeline_places(vacation, request.user, journey=True)
+    flights, truncated = journey_flights(vacation, request.user)
+    return JsonResponse({
+        "timeline": timeline, "flights": flights,
+        "limited": limited or truncated, "boundary_paths": boundary,
+    })
 
 
 def _detail_section(vacation, section):
@@ -181,7 +196,9 @@ def detail(request, pk):
     cover_photo_id = next((item.pk for item in photos if item.is_cover), photos[0].pk if photos else None)
     stops = list(vacation.stops.all())
     inferred = track_places(vacation, request.user)
-    timeline, timeline_limited, timeline_boundary_paths, journey_hidden = timeline_places(vacation, request.user)
+    timeline, timeline_limited, timeline_boundary_paths, journey_hidden, extra_paths = timeline_places(
+        vacation, request.user,
+    )
     markers = [
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
         for stop in stops
@@ -247,6 +264,7 @@ def detail(request, pk):
         "timeline_limited": timeline_limited,
         "timeline_boundary_paths": timeline_boundary_paths,
         "journey_hidden": journey_hidden,
+        "journey_available": extra_paths or bool(flights),
         "home_name": settings.VACATION_HOME["name"],
     })
 
