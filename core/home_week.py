@@ -58,8 +58,8 @@ def home_week(request, today, selected, keys, *, pending=False):
         for item in accepted:
             day = datetime.fromtimestamp(item.start / 1000, zone).date()
             if monday <= day <= last:
-                _add_distance(totals[day], item.meters, walking=item.mode in ("walk", "hike"),
-                              hike=item.mode == "hike")
+                _add_distance(totals[day], item.meters, walking=item.mode == "walk" or item.is_tour,
+                              hike=item.is_tour)
 
     largest = max((value["total"] for value in totals.values()), default=0) or 1
     days = []

@@ -50,3 +50,18 @@ class WeekIntervalTests(SimpleTestCase):
         self.assertEqual(reconcile([self.hike, car]), ([self.hike], 0, True))
         car = replace(car, points=())
         self.assertEqual(reconcile([self.hike, car]), ([self.hike, car], 0, False))
+
+
+    def test_recorded_stroll_counts_as_tour_but_everyday_walking_does_not(self):
+        diary = replace(self.hike, mode="walk", source="diary")
+        stroll = replace(diary, source="health_gps")
+        self.assertTrue(stroll.is_tour)
+        self.assertFalse(diary.is_tour)
+        self.assertFalse(replace(diary, source="google").is_tour)
+        self.assertFalse(replace(stroll, mode="car").is_tour)
+        summary = replace(stroll, source="health", points=())
+        accepted, _, uncertain = reconcile([summary, diary])
+        self.assertTrue(uncertain)
+        self.assertEqual(len(accepted), 1)
+        self.assertTrue(accepted[0].is_tour)
+        self.assertEqual(accepted[0].meters, diary.meters)

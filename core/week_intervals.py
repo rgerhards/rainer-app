@@ -17,6 +17,13 @@ class Interval:
     activity_id: str = ""
 
     @property
+    def is_tour(self):
+        # A recorded walk is a tour too. Passive everyday walking is not.
+        return self.mode in ("hike", "tour") or (
+            self.mode == "walk" and self.source in {"health_gps", "health", "track"}
+        )
+
+    @property
     def duration(self):
         return self.end - self.start
 
@@ -146,6 +153,12 @@ def reconcile(intervals):
             if coverage is None:
                 continue
             start, end, estimated = coverage
+            # Preserve the exercise label when a passive source supplies the
+            # distance. A short workout cannot turn a whole day into a tour.
+            ref = references[i]
+            overlap = min(item.end, ref.end) - max(item.start, ref.start)
+            if item.is_tour and ref.mode == "walk" and not ref.is_tour and overlap >= .8 * ref.duration:
+                accepted[i] = replace(accepted[i], mode="tour")
             uncertain |= estimated
             matched |= not estimated
             spans.append((start, end))

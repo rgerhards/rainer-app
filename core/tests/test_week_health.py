@@ -137,7 +137,7 @@ class WeekHealthTests(TestCase):
         for offset in range(6):
             self.start = WeekHealthTests.start + timedelta(days=offset)
             self.day = self.start.date()
-            self.measurement(str(offset), displayName="Wandern")
+            self.measurement(str(offset), displayName="Gehen" if offset == 5 else "Wandern")
         url = "/startseite/bewegung/"
         self.assertEqual(self.client.get(url).status_code, 302)
         account = Account.objects.create(user=self.user)
@@ -151,6 +151,8 @@ class WeekHealthTests(TestCase):
             self.assertNotContains(home, "3,0 km")
             response = self.client.get(url)
             self.assertContains(response, "6 von 6 Tagen")
+            self.assertContains(response, "Davon Touren")
+            self.assertEqual(response.context["week"]["summaries"][1]["hike"], .5)
             self.assertEqual(response.context["week"]["summaries"][0]["hike"], 3)
             self.assertIn("no-store", response.headers["Cache-Control"])
             self.assertEqual(response.headers["X-Rainer-Week-Preview"], "1")
