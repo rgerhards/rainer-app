@@ -1,0 +1,131 @@
+<section class="card" id="messungen" aria-labelledby="measurements-heading">
+  <h2 id="measurements-heading"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></h2>
+  {% if measurements.power_events %}
+    <details class="timeline-power-log">
+      <summary>Android-Diagnoseprotokoll ({{ measurements.power_events|length }})</summary>
+      <ol class="timeline-measurement-list" role="list">
+        {% for event in measurements.power_events %}
+          <li>
+            <strong><time datetime="{{ event.recorded_at|date:'c' }}">{{ event.recorded_at|date:"H:i:s T" }}</time></strong>
+            <span>· {{ event.label }}</span>
+            {% if event.app_version %}<span>· APK {{ event.app_version }}</span>{% endif %}
+            {% if event.wifi_status %}
+              <div class="timeline-power-states">
+                {% if event.wifi_tag %}<span>WLAN-Kennung <code>{{ event.wifi_tag }}</code></span>{% endif %}
+                <span>{{ event.wifi_status }}</span>
+              </div>
+            {% endif %}
+            {% if event.bt_tag %}
+              <div class="timeline-power-states">
+                <span>Bluetooth-Kennung <code>{{ event.bt_tag }}</code></span>
+                {% if event.bt_type %}<span>Gerätetyp {{ event.get_bt_type_display }}</span>{% endif %}
+              </div>
+            {% endif %}
+            {% if event.activity_elapsed_ms is not None %}
+              <div class="timeline-power-states">
+                <span>{% if event.kind == "activity_sample" %}Erkennung ca.{% else %}Übergang ca.{% endif %} <time datetime="{{ event.activity_at|date:'c' }}">{{ event.activity_at|date:"j.n. H:i:s T" }}</time></span>
+                <span>Empfangsverzögerung {{ event.activity_delay_s|floatformat:"-3" }} s</span>
+              </div>
+            {% endif %}
+            {% if event.activity_scores %}
+              <div class="timeline-power-states">
+                {% for label, score in event.activity_scores %}
+                  <span>{{ label }} {{ score }} von 100</span>
+                {% endfor %}
+              </div>
+            {% endif %}
+            <div class="timeline-power-states">
+              <span>Doze leicht {{ event.light_idle|yesno:"an,aus,unbekannt" }}</span>
+              <span>Doze tief {{ event.deep_idle|yesno:"an,aus" }}</span>
+              <span>Gerät {{ event.interactive|yesno:"interaktiv,nicht interaktiv" }}</span>
+              <span>{{ event.locked|yesno:"Gesperrt,Entsperrt" }}</span>
+              <span>Energiesparmodus {{ event.power_save|yesno:"an,aus" }}</span>
+              {% if event.battery is not None %}<span>Akku {{ event.battery }} %</span>{% endif %}
+              <span>{{ event.plugged|yesno:"Am Strom,Ohne Stromanschluss,Stromanschluss unbekannt" }}</span>
+              <span>Doze-Test im Heimnetz {{ event.home_test|yesno:"aktiv,inaktiv" }}</span>
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    </details>
+  {% endif %}
+  {% if measurements.summary.count %}
+    {% with stats=measurements.summary page=measurements.page %}
+      <h3>Periodische Standortmessungen</h3>
+      <dl class="timeline-measurement-summary">
+        <div><dt>Versuche</dt><dd>{{ stats.periodic_count }}</dd></div>
+        <div>
+          <dt>Mittlere Dauer</dt>
+          <dd>{% if stats.periodic_average_s is not None %}{{ stats.periodic_average_s|floatformat:"-2" }} s{% else %}—{% endif %}</dd>
+        </div>
+        <div><dt>Zeitlimits erreicht</dt><dd>{{ stats.periodic_timeouts }}</dd></div>
+        {% if stats.periodic_timeouts %}
+          <div><dt>Zeitlimits mit Punkt</dt><dd>{{ stats.periodic_timeouts_with_point }}</dd></div>
+          <div><dt>Zeitlimits ohne Position</dt><dd>{{ stats.periodic_timeouts_without_point }}</dd></div>
+          <div>
+            <dt>Mittlere Genauigkeit bei Zeitlimit</dt>
+            <dd>{% if stats.periodic_timeout_accuracy is not None %}{{ stats.periodic_timeout_accuracy|floatformat:"-1" }} m{% else %}—{% endif %}</dd>
+          </div>
+        {% endif %}
+      </dl>
+      {% if stats.live_count %}
+        <h3>GPS live</h3>
+        <dl class="timeline-measurement-summary">
+          <div><dt>Erste Fixes</dt><dd>{{ stats.live_first_fixes }}</dd></div>
+          <div><dt>Abstände zwischen Live-Messungen</dt><dd>{{ stats.live_fix_intervals }}</dd></div>
+          <div><dt>Aufzeichnungsenden</dt><dd>{{ stats.live_ends }}</dd></div>
+        </dl>
+        <p>Die Dauer beim ersten Fix ist die Suchzeit. Bei weiteren Fixes zählt die Zeit seit der letzten protokollierten Live-Messung. Beim Ende zählt die Restzeit seit der letzten Live-Messung oder seit dem Start.</p>
+      {% endif %}
+      <h3>Akku des Geräts</h3>
+      <p>Die Werte zeigen den Akkustand des gesamten Geräts.</p>
+      {% if stats.first_battery is not None or stats.plugged_count or stats.unplugged_count %}
+        <dl class="timeline-measurement-summary">
+          <div><dt>Erster Akkustand</dt><dd>{% if stats.first_battery is not None %}{{ stats.first_battery }} %{% else %}—{% endif %}</dd></div>
+          <div><dt>Letzter Akkustand</dt><dd>{% if stats.last_battery is not None %}{{ stats.last_battery }} %{% else %}—{% endif %}</dd></div>
+          <div><dt>Messungen am Strom</dt><dd>{{ stats.plugged_count }}</dd></div>
+          <div><dt>Messungen ohne Stromanschluss</dt><dd>{{ stats.unplugged_count }}</dd></div>
+        </dl>
+      {% else %}
+        <p>Für diesen Tag wurden keine Akkustände oder Ladeinformationen gemeldet.</p>
+      {% endif %}
+      <h3>Einzelne Messungen</h3>
+      <ul class="timeline-measurement-list" role="list">
+        {% for measurement in page %}
+          <li>
+            <strong><time datetime="{{ measurement.recorded_at|date:'c' }}">{{ measurement.recorded_at|date:"H:i:s T" }}</time></strong>
+            <span>· {% if measurement.mode == "live" %}GPS live{% else %}Periodisch{% endif %} · {{ measurement.result_label }}</span>
+            <dl class="timeline-measurement-fields">
+              {% if measurement.app_version %}<div><dt>APK-Version</dt><dd>{{ measurement.app_version }}</dd></div>{% endif %}
+              <div><dt>{{ measurement.duration_label }}</dt><dd>{{ measurement.duration_s|floatformat:"-3" }} s</dd></div>
+              <div><dt>Akku</dt><dd>{% if measurement.battery is not None %}{{ measurement.battery }} %{% else %}—{% endif %}</dd></div>
+              <div><dt>Am Strom</dt><dd>{{ measurement.plugged|yesno:"Ja,Nein,—" }}</dd></div>
+              <div><dt>Genauigkeit</dt><dd>{% if measurement.accuracy is not None %}{{ measurement.accuracy|floatformat:"-1" }} m{% else %}—{% endif %}</dd></div>
+              <div><dt>Intervall</dt><dd>{% if measurement.interval_s > 0 %}{{ measurement.interval_s }} s{% else %}—{% endif %}</dd></div>
+              <div><dt>Zielgenauigkeit</dt><dd>{% if measurement.target_m > 0 %}{{ measurement.target_m }} m{% else %}—{% endif %}</dd></div>
+              {% if measurement.has_schedule %}
+                <div><dt>Geplant</dt><dd><time datetime="{{ measurement.planned_at|date:'c' }}">{{ measurement.planned_at|date:"j.n. H:i:s T" }}</time></dd></div>
+                <div><dt>Gestartet</dt><dd><time datetime="{{ measurement.started_at|date:'c' }}">{{ measurement.started_at|date:"j.n. H:i:s T" }}</time></dd></div>
+                <div><dt>Startverzögerung</dt><dd>{{ measurement.delay_s|floatformat:"-3" }} s</dd></div>
+                <div><dt>Gerätezustand beim Start{% if measurement.end_idle_mode_label and measurement.end_idle_mode != measurement.idle_mode %} und Ende{% endif %}</dt><dd>{{ measurement.idle_mode_label }}{% if measurement.end_idle_mode_label and measurement.end_idle_mode != measurement.idle_mode %} → {{ measurement.end_idle_mode_label }}{% endif %}</dd></div>
+                <div><dt>Auslöser</dt><dd>{{ measurement.trigger_label }}</dd></div>
+                <div><dt>Verpasste Intervalle</dt><dd>{{ measurement.missed_intervals }}</dd></div>
+              {% endif %}
+            </dl>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if page.has_other_pages %}
+        <nav class="timeline-measurement-pagination" aria-label="Seiten der Messungen">
+          {% if page.has_previous %}<a class="button secondary" href="?tag={{ day|date:'Y-m-d' }}&amp;messseite={{ page.previous_page_number }}#messungen" rel="prev">Vorige Seite</a>{% endif %}
+          <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a class="button secondary" href="?tag={{ day|date:'Y-m-d' }}&amp;messseite={{ page.next_page_number }}#messungen" rel="next">Nächste Seite</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% endwith %}
+  {% elif measurements.power_events %}
+    <p>Für diesen Tag liegen keine Standortmessungen vor.</p>
+  {% else %}
+    <p>Für diesen Tag liegen keine Messdaten zu Dauer und Akku vor.</p>
+  {% endif %}
+</section>

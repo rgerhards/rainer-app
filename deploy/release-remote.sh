@@ -159,7 +159,7 @@ if [[ $mode == apply ]]; then manage migrate --check; else manage migrate --plan
 release_dumps() {
     # Never follow links or match sidecars.
     find backups -regextype posix-extended -maxdepth 2 -type f \
-        -regex 'backups/release-[A-Za-z0-9]{8}/database[.]dump' "$@" \
+        -regex 'backups/release-[A-Za-z0-9]{8}/deploy-no-google-health[.]dump' "$@" \
         -printf '%T@ %p\n' | sort -nr
 }
 reuse_backup=0
@@ -170,18 +170,25 @@ if [[ $mode == apply && -d backups && ! -L backups ]]; then
         read -r timestamp latest_dump <<< "${available_dumps[0]}"
         age=$(( $(date +%s) - ${timestamp%%.*} ))
         if (( age >= 0 && age <= 86400 )); then
-            echo "Skipping new release backup and rotation: two complete dumps available, newest $latest_dump (${age}s old)"
+            echo "Skipping new release backup and rotation: two deploy dumps without Google Health imports available, newest $latest_dump (${age}s old)"
             reuse_backup=1
         fi
     fi
 fi
 if (( ! reuse_backup )); then
     saved=$(mktemp -d backups/release-XXXXXXXX)
-    docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/database.partial"
-    docker exec -i rainerapp-db-1 pg_restore -l < "$saved/database.partial" >/dev/null
-    docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/database.partial"
-    mv -- "$saved/database.partial" "$saved/database.dump"
-    release_dumps ! -path "$saved/database.dump" > "$ctx/.previous-dumps"
+    # Keep schema, credentials and vaccinations. Omit cursors with the imported
+    # rows so restored archives restart the backfill instead of skipping history.
+    docker exec rainerapp-db-1 sh -ec 'pg_dump -Fc -Z1 \
+        --exclude-table-data=public.health_archivemeasurement \
+        --exclude-table-data=public.health_archivestream \
+        --exclude-table-data=public.health_exerciseroute \
+        --exclude-table-data=public.health_weightmeasurement \
+        -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$saved/deploy-no-google-health.partial"
+    docker exec -i rainerapp-db-1 pg_restore -l < "$saved/deploy-no-google-health.partial" >/dev/null
+    docker exec -i rainerapp-db-1 pg_restore -f /dev/null < "$saved/deploy-no-google-health.partial"
+    mv -- "$saved/deploy-no-google-health.partial" "$saved/deploy-no-google-health.dump"
+    release_dumps ! -path "$saved/deploy-no-google-health.dump" > "$ctx/.previous-dumps"
     kept=0
     while read -r timestamp dump; do
         if (( ! kept )); then
@@ -195,7 +202,7 @@ if (( ! reuse_backup )); then
         rm -- "$dump"
         rmdir --ignore-fail-on-non-empty -- "${dump%/*}"
     done < "$ctx/.previous-dumps"
-    echo "Backup readable (not a restore test): $saved"
+    echo "Backup readable (without Google Health imports, not a restore test): $saved/deploy-no-google-health.dump"
 fi
 echo ready >&3
 read -rt 90 answer <&4
@@ -203,7 +210,7 @@ test "$answer" = activate
 if [[ $mode == migrate ]]; then
     if ! manage migrate --noinput || ! manage migrate --check; then
         echo "STOP: migrations may be partially applied. Old services retained."
-        echo "Inspect showmigrations and reconcile with $saved/database.dump before retrying."
+        echo "Inspect showmigrations and reconcile with $saved/deploy-no-google-health.dump before retrying."
         exit 1
     fi
 fi

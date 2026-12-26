@@ -4,37 +4,315 @@
   if (!container || !data || !window.L) return;
 
   const rawSegments = JSON.parse(data.textContent);
-  if (!rawSegments.length) return;
+  const wifiData = document.getElementById("timeline-wifi-visits");
+  const wifiVisits = wifiData ? JSON.parse(wifiData.textContent) : [];
+  if (!rawSegments.length && !wifiVisits.length) return;
 
-  const referenceLongitude = rawSegments[0][0][1];
+  const referenceLongitude = rawSegments[0]?.[0]?.[1] ?? wifiVisits[0].point[1];
+  function wrapLongitude(longitude, reference) {
+    return longitude + 360 * Math.round((reference - longitude) / 360);
+  }
   const segments = rawSegments.map((segment) => {
     let previousLongitude = referenceLongitude;
     return segment.map(([latitude, longitude]) => {
-      const wrapped = longitude + 360 * Math.round((previousLongitude - longitude) / 360);
+      const wrapped = wrapLongitude(longitude, previousLongitude);
       previousLongitude = wrapped;
       return [latitude, wrapped];
     });
   });
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
+  const eventData = document.getElementById("timeline-events-data");
+  if (eventData) {
+    const events = JSON.parse(eventData.textContent);
+    const selection = document.getElementById("timeline-selection");
+    const selectionTitle = document.getElementById("timeline-selection-title");
+    const selectionLink = document.getElementById("timeline-selection-link");
+    const buttons = new Map();
+    const markers = new Map();
+    let active = null;
+    function selectEvent(index, fromMap, initial = false) {
+      if (active !== null) {
+        buttons.get(active).setAttribute("aria-pressed", "false");
+        markers.get(active).getElement().classList.remove("is-selected");
+        markers.get(active).setZIndexOffset(0);
+      }
+      active = index;
+      const marker = markers.get(index);
+      const button = buttons.get(index);
+      button.setAttribute("aria-pressed", "true");
+      marker.getElement().classList.add("is-selected");
+      marker.setZIndexOffset(1000);
+      const {title, url} = events[index];
+      selectionTitle.textContent = title;
+      selectionLink.hidden = !url;
+      if (url) selectionLink.href = url;
+      else selectionLink.removeAttribute("href");
+      selection.hidden = false;
+      if (fromMap) {
+        button.scrollIntoView({block: "nearest"});
+        button.focus({preventScroll: true});
+      } else if (!initial) {
+        map.panTo(marker.getLatLng(), {animate: false});
+      }
+    }
+    document.querySelectorAll("[data-timeline-event]").forEach((button) => {
+      buttons.set(Number(button.dataset.timelineEvent), button);
+    });
+    events.forEach(({point, title}, index) => {
+      const button = buttons.get(index);
+      if (!button || !point) return;
+      const marker = L.marker([point[0], wrapLongitude(point[1], referenceLongitude)], {
+        icon: L.divIcon({className: "timeline-event-marker", html: String(index + 1), iconSize: [28, 28]}),
+        title, alt: title,
+      }).addTo(map);
+      markers.set(index, marker);
+      marker.on("click", () => selectEvent(index, true));
+      button.addEventListener("click", () => selectEvent(index, false));
+      button.hidden = false;
+    });
+    if (markers.size) {
+      map.whenReady(() => selectEvent(markers.keys().next().value, false, true));
+    }
+  }
+  const roadLegend = document.getElementById("timeline-source-road");
+  if (roadLegend) {
+    const roadLayers = new Set();
+    map.on("layeradd layerremove", ({type, layer}) => {
+      if (!layer.options?.timelineEstimatedRoad) return;
+      if (type === "layeradd") roadLayers.add(layer);
+      else roadLayers.delete(layer);
+      roadLegend.hidden = !roadLayers.size;
+    });
+  }
   const bounds = L.latLngBounds(segments.flat());
-  const fitPoints = () => map.fitBounds(bounds, {padding: [24, 24], maxZoom: 16});
-  fitPoints();
+  const wifiMarkers = new Map();
+  for (const visit of wifiVisits) {
+    const [latitude, longitude] = visit.point;
+    const point = [latitude, wrapLongitude(longitude, referenceLongitude)];
+    const id = point.join(",");
+    if (!wifiMarkers.has(id)) wifiMarkers.set(id, {point, visits: []});
+    wifiMarkers.get(id).visits.push(visit);
+  }
+  for (const {point, visits} of wifiMarkers.values()) {
+    bounds.extend(point);
+    const popup = document.createElement("ul");
+    for (const {name, area, start, end} of visits) {
+      const row = document.createElement("li");
+      row.textContent = name + (area ? " · " + area : "") + " · " + start + " – " + end;
+      popup.append(row);
+    }
+    L.marker(point, {title: visits[0].name, alt: "WLAN-Ort · " + visits[0].name})
+      .bindPopup(popup)
+      .addTo(map);
+  }
+  const editableGaps = [];
+  const fitPoints = () => {
+    const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
+    editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
+    map.fitBounds(visible, {padding: [24, 24], maxZoom: 16});
+  };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  const aircraftColor = "#006a80";
+  const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
+  const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
+  for (const source of sources) {
+    const color = flightColors[source.key];
+    if (!color) continue;
+    for (const [from, to] of source.flightGaps ?? []) {
+      const start = [from[0], wrapLongitude(from[1], referenceLongitude)];
+      const end = [to[0], wrapLongitude(to[1], start[1])];
+      bounds.extend(start).extend(end);
+      L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}).addTo(map);
+      L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}).addTo(map);
+    }
+  }
+  fitPoints();
   const styles = {
     tracks: {color: "#12735b"},
     health: {color: "#7145a0", dashArray: "7 7"},
+    diary: {color: "#b64c19"},
+    aircraft: {color: aircraftColor},
   };
+  function drawDiaryLines(group, movement, style) {
+    const matched = movement.filter((section) => section.geometry);
+    const toggle = document.getElementById("timeline-road-matching");
+
+    const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
+    const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
+    const estimated = L.featureGroup().addTo(map);
+    function draw() {
+      estimated.clearLayers();
+      if (!matched.length || !toggle?.checked) {
+        const continuous = group.filter((segment) => segment.length > 1);
+        rawOutline.setLatLngs(continuous);
+        rawLines.setLatLngs(continuous);
+        return;
+      }
+
+      const bySegment = new Map();
+      for (const section of matched) {
+        if (!bySegment.has(section.segment)) bySegment.set(section.segment, []);
+        bySegment.get(section.segment).push(section);
+      }
+      const raw = group.flatMap((segment, segmentIndex) => {
+        let start = 0;
+        const lines = [];
+        for (const section of bySegment.get(segmentIndex) ?? []) {
+          if (start < section.from_index) lines.push(segment.slice(start, section.from_index + 1));
+          let previousLongitude = segment[section.from_index][1];
+          const shape = section.geometry.map(([latitude, longitude]) => {
+            const wrapped = wrapLongitude(longitude, previousLongitude);
+            previousLongitude = wrapped;
+            return [latitude, wrapped];
+          });
+          L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
+          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelineEstimatedRoad: true}).bindPopup(
+            "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label +
+            (section.map_uncertain ? " · geringe Sicherheit" : ""),
+          ).addTo(estimated);
+          start = section.to_index;
+        }
+        if (start < segment.length - 1) lines.push(segment.slice(start));
+        return lines;
+      });
+      rawOutline.setLatLngs(raw);
+      rawLines.setLatLngs(raw);
+    }
+    toggle?.addEventListener("change", draw);
+    draw();
+  }
+
   let offset = 0;
   sources.forEach((source) => {
     const style = styles[source.key] ?? {color: "#235ba8"};
     const group = segments.slice(offset, offset + source.segments);
     offset += source.segments;
     const lines = group.filter((segment) => segment.length > 1);
-    if (lines.length) {
+    if (source.key === "diary") {
+      drawDiaryLines(group, source.movement ?? [], style);
+    } else if (lines.length) {
       L.polyline(lines, {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
       L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
+    }
+    if (source.key === "diary") {
+      // Bridges are display-only. Never add interpolated fixes to the time cursor.
+      source.gaps.forEach((gap, i) => {
+        if (!gap.connected || gap.flight) return;
+        const before = group[i][group[i].length - 1];
+        const after = group[i + 1][0];
+        const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
+        const endpoint = [after[0], lng];
+        const line = L.polyline([before, endpoint], {
+          color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
+        }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
+        editableGaps.push({index: i, gap, line, before, after: endpoint});
+      });
+      const track = [];
+      const control = document.getElementById("diary-track");
+      const slider = document.getElementById("diary-position");
+      const prev = document.getElementById("diary-prev");
+      const next = document.getElementById("diary-next");
+      const time = document.getElementById("diary-time");
+      const location = document.getElementById("diary-location");
+      const visits = document.getElementById("diary-visits");
+      const cursor = L.circleMarker([0, 0], {
+        color: "#fff", fillColor: "#142f55", weight: 3, radius: 9, fillOpacity: 1, interactive: false,
+      });
+      const uncertainty = L.circle([0, 0], {color: "#142f55", weight: 1, interactive: false});
+      const stride = Math.ceil(group.reduce((sum, segment) => sum + segment.length, 0) / 1500);
+      // A gap splits the displayed times, but cannot prove a departure.
+      function nearby(index) {
+        const center = track[index].point;
+        const periods = [];
+        let count = 0;
+        let inside = false;
+        track.forEach((fix, i) => {
+          if (map.distance(center, fix.point) > 60) {
+            inside = false;
+            return;
+          }
+          if (!inside) count++;
+          if (!inside || fix.gap) periods.push({start: i, visit: count});
+          periods[periods.length - 1].end = i;
+          inside = true;
+        });
+        location.textContent = count + (count === 1 ? " Besuch" : " Besuche") +
+          " im Umkreis · " + center[0].toFixed(5) + "°, " + L.latLng(center).wrap().lng.toFixed(5) + "°";
+        visits.replaceChildren();
+        periods.forEach(({start, end, visit}) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button secondary";
+          button.textContent = visit + ". · " + track[start].time +
+            (end === start ? "" : " – " + track[end].time);
+          if (start <= index && index <= end) button.setAttribute("aria-current", "true");
+          button.addEventListener("click", () => select(start));
+          visits.append(button);
+        });
+      }
+      function select(index, focus = true, summarize = true) {
+        const fix = track[index];
+        slider.value = index;
+        prev.disabled = index === 0;
+        next.disabled = index === track.length - 1;
+        time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
+          (index + 1) + " von " + track.length +
+          (fix.wifi ? " · nach WLAN-Aufenthalt" : fix.rest ? " · nach Ruhephase" : fix.gap ? " · nach Messlücke" : "");
+        slider.setAttribute("aria-valuetext", time.textContent);
+        uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
+        cursor.setLatLng(fix.point).addTo(map).bringToFront();
+        if (focus && !map.getBounds().pad(-0.1).contains(fix.point)) map.panTo(fix.point, {animate: false});
+        if (summarize) nearby(index);
+      }
+      group.forEach((segment, segmentIndex) => segment.forEach((point, pointIndex) => {
+        const sample = source.points[segmentIndex][pointIndex];
+        const index = track.length;
+        const gap = pointIndex === 0 ? source.gaps[segmentIndex - 1] : null;
+        track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest), wifi: Boolean(gap?.wifi)});
+        if (index % stride && pointIndex !== segment.length - 1) return;
+        const radius = L.circle(point, {
+          radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
+        });
+        L.circleMarker(point, {
+          color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
+        }).bindPopup(`${sample.time} · Genauigkeit ca. ${Math.round(sample.accuracy)} m`)
+          .on("popupopen", () => { select(index, false); radius.addTo(map).bringToBack(); })
+          .on("popupclose", () => radius.remove())
+          .addTo(map);
+      }));
+      if (track.length && control) {
+        slider.max = track.length - 1;
+        slider.addEventListener("input", () => { map.closePopup(); select(Number(slider.value), true, false); });
+        slider.addEventListener("change", () => nearby(Number(slider.value)));
+        prev.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) - 1); });
+        next.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) + 1); });
+        control.hidden = false;
+        select(0, false);
+        const departures = new Map();
+        track.forEach((fix, index) => {
+          if (fix.departure) departures.set(fix.departure, index);
+        });
+        document.querySelectorAll("[data-wifi-departure]").forEach((button) => {
+          const index = departures.get(button.dataset.wifiDeparture);
+          if (index === undefined) return;
+          button.hidden = false;
+          button.addEventListener("click", () => {
+            map.closePopup();
+            select(index);
+            container.scrollIntoView({block: "start"});
+          });
+        });
+      }
+      source.stays.forEach((stay) => {
+        const [latitude, longitude] = stay.coordinates;
+        const wrappedLongitude = longitude + 360 * Math.round((referenceLongitude - longitude) / 360);
+        L.circleMarker([latitude, wrappedLongitude], {
+          color: style.color, fill: false, weight: 3, radius: 10, interactive: false,
+        }).addTo(map);
+      });
+      return;
     }
     group.filter((segment) => segment.length === 1).forEach(([point]) => {
       L.circleMarker(point, {
@@ -43,7 +321,42 @@
     });
   });
 
+  if (editableGaps.length) {
+    document.getElementById("timeline-source-gap").hidden = false;
+    document.getElementById("timeline-road-info").hidden = false;
+  }
+  window.enableTimelineWaypoints?.(map, editableGaps);
+  if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
+  const panel = document.getElementById("timeline-map-panel");
+  const dialog = document.getElementById("timeline-map-dialog");
+  const expand = document.getElementById("timeline-map-expand");
+  if (dialog?.showModal && panel && expand) {
+    // Reuse the map and editor so an unsaved waypoint survives either transition.
+    const resize = () => map.invalidateSize({animate: false});
+    const updateSize = (expanded) => {
+      expand.textContent = expanded ? "Verkleinern" : "Karte vergrößern";
+      expand.setAttribute("aria-expanded", String(expanded));
+      resize();
+      expand.focus({preventScroll: true});
+    };
+    expand.addEventListener("click", () => {
+      if (dialog.open) {
+        dialog.close();
+        return;
+      }
+      dialog.append(panel);
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      updateSize(true);
+    });
+    dialog.addEventListener("close", () => {
+      dialog.after(panel);
+      updateSize(false);
+    });
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(container);
+    expand.hidden = false;
+  }
   const reset = document.getElementById("timeline-map-reset");
   reset.addEventListener("click", fitPoints);
   reset.hidden = false;

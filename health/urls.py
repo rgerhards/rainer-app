@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import training, vaccinations, views
+from . import journal, training, vaccinations, views
 
 app_name = "health"
 urlpatterns = [
     path("", views.overview, name="overview"),
+    path("tagebuch/", journal.journal, name="journal"),
+    path("tagebuch/<int:pk>/", journal.journal, name="journal_edit"),
+    path("tagebuch/<int:pk>/loeschen/", journal.remove, name="journal_delete"),
     path("impfungen/", vaccinations.overview, name="vaccinations"),
     path("impfungen/neu/", vaccinations.edit, name="vaccination_add"),
     path("impfungen/<int:pk>/", vaccinations.edit, name="vaccination_edit"),

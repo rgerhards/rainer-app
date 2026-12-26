@@ -58,6 +58,12 @@ class Vacation(models.Model):
         ]
 
 
+class VacationComment(models.Model):
+    vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="comments")
+    day = models.DateField(null=True, blank=True)
+    text = models.TextField(max_length=5000)
+
+
 class VacationPhoto(models.Model):
     MAX_PHOTOS = 3
 

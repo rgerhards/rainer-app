@@ -1,0 +1,10 @@
+[Unit]
+Description=Rainer-App Xetra-Schlusskurse
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+StandardInput=file:/etc/rainerapp-eodhd.token
+ExecStart=/usr/bin/flock -w 900 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker exec -i rainerapp-app-1 sh -ec 'EODHD_API_TOKEN=$$(cat); export EODHD_API_TOKEN; exec python manage.py sync_eodhd'
+TimeoutStartSec=20min

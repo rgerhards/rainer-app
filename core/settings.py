@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
+OSRM_URL = os.environ.get("OSRM_URL", "").rstrip("/")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("APP_DEV") == "1"
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
@@ -21,7 +22,7 @@ AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
 ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
 # Where journeys start and end. Vacation maps hide the trip there and back.
 VACATION_HOME = {"name": "Großrinderfeld", "point": (49.6667, 9.7333), "radius_m": 25_000}
-APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks timeline investments").split()
+APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks timeline investments tasks water").split()
 if "tracks" in APP_MODULES and "vacations" not in APP_MODULES:
     raise ImproperlyConfigured("APP_MODULES must include vacations when tracks is enabled.")
 INSTALLED_APPS = [
@@ -29,6 +30,9 @@ INSTALLED_APPS = [
     "django.contrib.messages", "django.contrib.staticfiles", "accounts",
     *APP_MODULES,
 ]
+# Receipts and flights can reference vacations even when vacation pages are disabled.
+if {"purchases", "timeline"}.intersection(APP_MODULES) and "vacations" not in APP_MODULES:
+    INSTALLED_APPS.append("vacations.apps.VacationModelsConfig")
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "core.middleware.BrowserPolicy",
     "whitenoise.middleware.WhiteNoiseMiddleware",

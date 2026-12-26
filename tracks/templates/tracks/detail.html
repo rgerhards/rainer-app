@@ -18,7 +18,13 @@
     {% for hike in hikes %}<a class="button secondary" href="{% url 'tracks:hike' hike.pk %}">{{ hike.name }}</a>{% endfor %}
     {% if not hikes %}<a class="button secondary" href="{% url 'tracks:hike_new' track.pk %}">Einer Wanderung zuordnen</a>{% endif %}
     <a class="button secondary" href="{% url 'tracks:vacation-link' track.pk %}">Urlaubszuordnung prüfen</a>
-    <a class="button secondary" href="{% url 'tracks:original' track.pk %}">Original-GPX</a>
+    <details class="section-tools">
+      <summary>Aufzeichnung</summary>
+      <div>
+        <a href="{% url 'tracks:original' track.pk %}">Original-GPX</a>
+        {% if marker or editor_data and has_point_times %}<a href="#track-end">Track-Ende prüfen</a>{% endif %}
+      </div>
+    </details>
   </div>
 </header>
 
@@ -118,7 +124,20 @@
 <details class="card track-section">
   <summary>Quelle</summary>
   <dl class="track-metrics">
-    <div><dt>Outdooractive-ID</dt><dd>{{ track.source_id }}</dd></div>
+    {% if android_track %}
+      <div><dt>Aufgenommen mit</dt><dd>Rainer-App für Android</dd></div>
+      {% if android_recording.started_at %}
+        <div><dt>Aufzeichnung gestartet</dt><dd>{{ android_recording.started_at|date:"j. F Y, H:i:s" }} Uhr</dd></div>
+      {% endif %}
+      {% if android_recording.ended_at %}
+        <div><dt>Aufzeichnung beendet</dt><dd>{{ android_recording.ended_at|date:"j. F Y, H:i:s" }} Uhr</dd></div>
+      {% endif %}
+      {% if android_recording.end_reason %}
+        <div><dt>Abschlussgrund</dt><dd>{{ android_recording.end_reason }}</dd></div>
+      {% endif %}
+    {% else %}
+      <div><dt>Outdooractive-ID</dt><dd>{{ track.source_id }}</dd></div>
+    {% endif %}
     <div><dt>Importiert am</dt><dd>{{ track.imported_at|date:"j. F Y" }}</dd></div>
     <div><dt>SHA-256 der Originaldatei</dt><dd class="track-hash">{{ track.source_sha256 }}</dd></div>
   </dl>

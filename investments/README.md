@@ -19,9 +19,27 @@ Die Daten gehören dem erfassenden App-Konto. Die optionale Angabe „Depotinhab
 ist ein Freitext, etwa für mehrere Personen. Berechtigungen werden getrennt
 über Depotfreigaben vergeben.
 
-Bewertet wird bewusst über Stichtagswerte statt über Kurse: Das funktioniert für
-gemanagte Fonds und Sparverträge genauso wie für Aktien, und die App braucht
-keinen externen Kursdienst.
+Die Depotbewertung verwendet weiterhin Stichtagswerte. Das private Konto
+`rainer` sieht separat die unbereinigten Xetra-Schlusskurse in Euro. Die
+Kurse fehlen in Freigaben und verändern weder Bestand noch Einstand.
+
+## Tageskurse
+
+`python manage.py sync_eodhd` lädt je unterstützter aktiver ISIN einmal
+die Tageskurse seit dem letzten Stand mit sieben Tagen Überlappung, maximal
+ein Jahr zurück. Die Zuordnung steht in `management/commands/sync_eodhd.py`.
+Ältere Kurse bleiben erhalten. Mit `--input-dir VERZEICHNIS` lassen sich
+geprüfte EODHD-JSON-Dateien pro Kürzel (etwa ADS.json) offline einlesen.
+Bei Fehlern einzelner Reihen bleiben die übrigen gespeichert. Status und
+Fehlermeldungen mit `journalctl -u rainerapp-eodhd.service` prüfen.
+
+Auf grfcloud das Token allein in /etc/rainerapp-eodhd.token (root, 0600)
+ablegen. Die beiden deploy/rainerapp-eodhd.* nach /etc/systemd/system/
+installieren, dann `systemctl daemon-reload` und
+`systemctl enable --now rainerapp-eodhd.timer`. Der Timer startet um
+22 Uhr deutscher Zeit und holt verpasste Läufe nach. Vor einem Rollback
+auf Versionen ohne Import den Timer mit `systemctl disable --now rainerapp-eodhd.timer`
+anhalten.
 
 ## Depotfreigaben
 

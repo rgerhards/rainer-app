@@ -1,5 +1,7 @@
 from io import BytesIO
+from math import cos, radians
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -10,11 +12,27 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
+from .android_recordings import SOURCE_PREFIX, recording_details
 from .end_marker_forms import EndTimeForm, point_at_or_before
 from .end_markers import apply_end_marker, set_end_marker
 from .gpx import ISSUE_LABELS, editable_segments
 from .groups import route_groups
-from .models import Hike, Track
+from .models import Hike, Track, TrackVacationAssignment
+
+
+def _route_preview(points):
+    """Fit the existing route sample into a 72 x 48 thumbnail."""
+    if len(points) < 2:
+        return ""
+    lat, lon = points[0]
+    scale = cos(radians(lat))
+    coords = [(((x - lon + 180) % 360 - 180) * scale, lat - y) for y, x in points]
+    xs, ys = zip(*coords)
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    ratio = max((max(xs) - min(xs)) / 64, (max(ys) - min(ys)) / 40)
+    if not ratio:
+        return ""
+    return " ".join(f"{36 + (x - cx) / ratio:.1f},{24 + (y - cy) / ratio:.1f}" for x, y in coords)
 
 
 @login_required
@@ -27,6 +45,16 @@ def overview(request):
         "valid_point_count", "geometry_sha256", "route_sample", "distance_m",
     ))
     page = Paginator(route_groups(tracks), 30).get_page(request.GET.get("seite"))
+    visible = {track.pk: track for group in page for track in group}
+    for track in visible.values():
+        track.distance_km = track.distance_m / 1000
+        track.preview = _route_preview(track.route_sample)
+    if "vacations" in settings.APP_MODULES:
+        assignments = TrackVacationAssignment.objects.filter(
+            track_id__in=visible.keys(), vacation__source__owner=request.user,
+        ).select_related("vacation").only("track_id", "vacation__destination")
+        for assignment in assignments:
+            visible[assignment.track_id].trip = assignment.vacation
     return render(request, "tracks/overview.html", {"page": page, "track_count": len(tracks)})
 
 
@@ -103,7 +131,16 @@ def detail(request, pk):
         overlaps = similar.exclude(duplicates).filter(
             started_at__lte=track.ended_at, ended_at__gte=track.started_at,
         )[:10]
+    android_track = track.source_id.startswith(SOURCE_PREFIX)
+    android_recording = None
+    if android_track:
+        try:
+            android_recording = recording_details(track.original_gpx)
+        except ValueError:
+            pass
     return render(request, "tracks/detail.html", {
+        "android_track": android_track,
+        "android_recording": android_recording,
         "track": track,
         "hikes": Hike.objects.filter(owner=request.user, standard_track__owner=request.user).filter(
             Q(standard_track=track) | Q(visits__track=track, visits__confirmed=True),
@@ -130,9 +167,10 @@ def original(request, pk):
     track = get_object_or_404(
         Track.objects.only("source_id", "original_gpx"), owner=request.user, pk=pk,
     )
+    filename = track.source_id if track.source_id.startswith(SOURCE_PREFIX) else f"outdooractive-{track.source_id}"
     return FileResponse(
         BytesIO(track.original_gpx),
         as_attachment=True,
-        filename=f"outdooractive-{track.source_id}.gpx",
+        filename=f"{filename}.gpx",
         content_type="application/gpx+xml",
     )

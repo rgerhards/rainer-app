@@ -1,0 +1,45 @@
+{% extends "tasks/base.html" %}
+{% block title %}Aufgaben · Rainer{% endblock %}
+{% block content %}
+<div class="task-content">
+  <header class="task-heading">
+    <h1>Aufgaben</h1>
+    {% include "tasks/navigation.html" %}
+  </header>
+
+  <form id="neue-aufgabe" method="post" class="card task-form" aria-label="Aufgabe hinzufügen">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="task-quick-entry">
+      {% include "tasks/field.html" with field=form.title only %}
+      <button class="button primary" type="submit">Hinzufügen</button>
+    </div>
+    {% include "tasks/schedule.html" %}
+  </form>
+
+  <nav class="segmented" aria-label="Aufgabenlisten">
+    {% for key, label, href, count in sections %}
+      <a href="{{ href }}"{% if key == section %} aria-current="page"{% endif %}>{{ label }}{% if count %} ({{ count }}){% endif %}</a>
+    {% endfor %}
+  </nav>
+
+  <section class="task-section" aria-labelledby="task-list-title">
+    <h2 id="task-list-title">{{ section_name }}</h2>
+    {% if section == "capture" %}<p>Aufgaben ohne Fälligkeit und ohne Wiedervorlage.</p>{% endif %}
+    {% if page.object_list %}
+      {% include "tasks/rows.html" with rows=page %}
+    {% else %}
+      <p class="card task-empty">{{ empty }}</p>
+    {% endif %}
+    {% include "tasks/pagination.html" with section=section %}
+  </section>
+  {% if unplanned %}
+    <section class="task-section" aria-labelledby="unplanned-title">
+      <h2 id="unplanned-title">Ungeplant</h2>
+      <p>Diese Aufgaben haben weder eine Fälligkeit noch eine Wiedervorlage.</p>
+      {% include "tasks/rows.html" with rows=unplanned %}
+      {% if unplanned_count > 3 %}<a href="?liste=capture">Alle ungeplanten Aufgaben ({{ unplanned_count }})</a>{% endif %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

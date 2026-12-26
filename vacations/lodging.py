@@ -3,18 +3,23 @@ from hashlib import sha256
 from io import BytesIO
 
 from django import forms
+from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
-from django.http import FileResponse, Http404
+from django.db import IntegrityError, transaction
+from django.db.models import Count, F, Q
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 from PIL import Image
 
 from core.images import MAX_UPLOAD_BYTES, normalize_photo
+from .forms import VacationChoiceField
 from .models import Accommodation, InvoiceItem, LodgingInvoice, Stay, Vacation
 from .prices import item_history, price_history
+from .stay_map import stay_map, stay_map_with_health
 
 
 class StayForm(forms.Form):
@@ -150,6 +155,22 @@ def owned_stays(user):
     )
 
 
+def _owned_houses(user):
+    return Accommodation.objects.filter(owner=user)
+
+
+def _profile_return(request, house):
+    stay_id = request.GET.get("aufenthalt", "")
+    if stay_id.isascii() and stay_id.isdecimal() and len(stay_id) <= 18:
+        return owned_stays(request.user).filter(pk=stay_id, accommodation=house).first()
+    return None
+
+
+def _profile_url(house, stay=None):
+    url = reverse("vacations:accommodation", args=[house.pk])
+    return f"{url}?aufenthalt={stay.pk}" if stay else url
+
+
 class ProfileForm(forms.ModelForm):
     whatsapp = forms.CharField(label="WhatsApp", max_length=40, required=False,
                                widget=forms.TextInput(attrs={"type": "tel", "placeholder": "+43 …"}),
@@ -201,6 +222,136 @@ class ProfileForm(forms.ModelForm):
         if data.get("photo") and data.get("remove_photo"):
             self.add_error("photo", "Bitte das Foto entweder ersetzen oder entfernen.")
         return data
+
+
+class HouseForm(ProfileForm):
+    class Meta(ProfileForm.Meta):
+        fields = ["name", "location", *ProfileForm.Meta.fields]
+        labels = {**ProfileForm.Meta.labels, "name": "Name", "location": "Ort"}
+
+    def clean(self):
+        data = super().clean()
+        if "name" in data and "location" in data and _owned_houses(self.instance.owner).filter(
+            name=data["name"], location=data["location"],
+        ).exclude(pk=self.instance.pk).exists():
+            self.add_error("name", "Eine Unterkunft mit diesem Namen und Ort ist bereits gespeichert.")
+        return data
+
+
+class AssignHouseForm(forms.Form):
+    vacation = VacationChoiceField(label="Reise", queryset=Vacation.objects.none())
+    apartment = forms.CharField(label="Zimmer oder Wohnung", max_length=160, required=False)
+
+
+class StayUnitForm(forms.ModelForm):
+    class Meta:
+        model = Stay
+        fields = ["apartment"]
+        labels = {"apartment": "Zimmer oder Wohnung"}
+
+
+@login_required
+@never_cache
+@require_safe
+def accommodations(request):
+    houses = _owned_houses(request.user).defer("thumbnail")
+    query = request.GET.get("suche", "").strip()[:200]
+    if query:
+        houses = houses.filter(Q(name__icontains=query) | Q(location__icontains=query))
+    houses = houses.annotate(stay_count=Count("stays", filter=Q(stays__vacation__source__owner=request.user)))
+    return render(request, "vacations/accommodations.html", {"houses": houses, "query": query})
+
+
+@login_required
+@never_cache
+@require_safe
+def accommodation(request, pk):
+    house = get_object_or_404(_owned_houses(request.user), pk=pk)
+    stays = owned_stays(request.user).filter(accommodation=house).defer("accommodation__thumbnail").annotate(
+        invoice_count=Count("invoices"),
+    ).order_by(F("vacation__start_date").desc(nulls_last=True), "-pk")
+    return render(request, "vacations/accommodation.html", {
+        "house": house, "stays": stays, "back_stay": _profile_return(request, house),
+    })
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def accommodation_edit(request, pk=None):
+    house = (get_object_or_404(_owned_houses(request.user), pk=pk) if pk is not None
+             else Accommodation(owner=request.user, **{field: "" for field in ProfileForm.Meta.fields}))
+    back_stay = _profile_return(request, house) if pk is not None else None
+    form = HouseForm(request.POST, request.FILES, instance=house) if request.method == "POST" else HouseForm(instance=house)
+    if request.method == "POST" and form.is_valid():
+        if form.cleaned_data["photo"] or form.cleaned_data["remove_photo"]:
+            house.thumbnail = form.cleaned_data["photo"]
+        try:
+            with transaction.atomic():
+                fields = list(form.Meta.fields)
+                if form.cleaned_data["photo"] or form.cleaned_data["remove_photo"]:
+                    fields.append("thumbnail")
+                house.save(update_fields=fields if pk is not None else None)
+        except IntegrityError:
+            form.add_error("name", "Eine Unterkunft mit diesem Namen und Ort ist bereits gespeichert.")
+        else:
+            messages.success(request, "Unterkunft gespeichert.")
+            return redirect(_profile_url(house, back_stay))
+    return render(request, "vacations/house_form.html", {"house": house, "form": form, "back_stay": back_stay})
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def accommodation_delete(request, pk):
+    houses = _owned_houses(request.user)
+    house = get_object_or_404(houses, pk=pk)
+    if request.method == "POST":
+        with transaction.atomic():
+            house = get_object_or_404(houses.select_for_update(), pk=pk)
+            if not house.stays.exists():
+                house.delete()
+                messages.success(request, "Unterkunft gelöscht.")
+                return redirect("vacations:accommodations")
+        messages.error(request, "Löse zuerst die Aufenthalte dieser Unterkunft.")
+        return redirect("vacations:accommodation", pk)
+    return render(request, "vacations/house_delete.html", {"house": house, "in_use": house.stays.exists()})
+
+
+def _assign_stay(house, vacation, apartment):
+    known = house.stays.filter(vacation__source__owner=house.owner_id, apartment__iexact=apartment).first()
+    stay, _ = Stay.objects.get_or_create(
+        vacation=vacation, accommodation=house, apartment=known.apartment if known else apartment,
+    )
+    return stay
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def accommodation_assign(request, pk):
+    houses = _owned_houses(request.user)
+    house = get_object_or_404(houses, pk=pk)
+    form = AssignHouseForm(request.POST if request.method == "POST" else None)
+    form.fields["vacation"].queryset = Vacation.objects.filter(source__owner=request.user).exclude(
+        status=Vacation.Status.DUPLICATE,
+    ).defer("notes").order_by(F("start_date").desc(nulls_last=True), "-pk")
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            house = get_object_or_404(houses.select_for_update(), pk=pk)
+            stay = _assign_stay(house, form.cleaned_data["vacation"], form.cleaned_data["apartment"])
+        return redirect("vacations:stay", stay.pk)
+    return render(request, "vacations/house_assign.html", {"house": house, "form": form})
+
+
+@login_required
+@never_cache
+@require_safe
+def accommodation_image(request, pk):
+    house = get_object_or_404(_owned_houses(request.user).only("thumbnail"), pk=pk)
+    if not house.has_photo:
+        raise Http404
+    return FileResponse(BytesIO(bytes(house.thumbnail)), content_type="image/jpeg")
 
 
 @login_required
@@ -260,14 +411,26 @@ class AccommodationCoordinatesForm(forms.ModelForm):
 @require_http_methods(["GET", "HEAD", "POST"])
 def accommodation_map(request, pk):
     current = get_object_or_404(owned_stays(request.user), pk=pk)
+    return _location(request, current.accommodation, reverse("vacations:stay", args=[current.pk]), stay=current)
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def accommodation_location(request, pk):
+    house = get_object_or_404(_owned_houses(request.user), pk=pk)
+    return _location(request, house, _profile_url(house, _profile_return(request, house)))
+
+
+def _location(request, house, back, *, stay=None):
     form = AccommodationCoordinatesForm(
-        request.POST if request.method == "POST" else None, instance=current.accommodation,
+        request.POST if request.method == "POST" else None, instance=house,
     )
     if request.method == "POST" and form.is_valid():
         form.save(commit=False).save(update_fields=["latitude", "longitude"])
         messages.success(request, "Lage der Unterkunft gespeichert.")
-        return redirect("vacations:stay", current.pk)
-    return render(request, "vacations/accommodation_map.html", {"stay": current, "form": form})
+        return redirect(back)
+    return render(request, "vacations/accommodation_map.html", {"stay": stay, "house": house, "back": back, "form": form})
 
 
 @login_required
@@ -285,11 +448,8 @@ def link(request, pk):
                 accommodation, _ = Accommodation.objects.get_or_create(
                     owner=request.user, name=data["name"], location=data["location"],
                 )
-            apartment = data["apartment"]
-            known = accommodation.stays.filter(apartment__iexact=apartment).first()
-            stay, _ = Stay.objects.get_or_create(
-                vacation=vacation, accommodation=accommodation, apartment=known.apartment if known else apartment,
-            )
+            accommodation = get_object_or_404(_owned_houses(request.user).select_for_update(), pk=accommodation.pk)
+            stay = _assign_stay(accommodation, vacation, data["apartment"])
         return redirect("vacations:stay", stay.pk)
     return render(request, "vacations/link.html", {
         "vacation": vacation, "form": form,
@@ -310,12 +470,61 @@ def stay(request, pk):
                 locked.delete()
                 return redirect("vacations:detail", current.vacation_id)
             messages.error(request, "Zu dieser Unterkunft liegen bereits Rechnungen für die Reise vor.")
+    invoices = list(current.invoices.defer("scan").prefetch_related("items"))
+    periods = {(bill.arrival, bill.departure) for bill in invoices}
+    arrival = departure = None
+    if len(periods) == 1:
+        arrival, departure = periods.pop()
+    elif not invoices and not current.vacation.stays.exclude(pk=current.pk).exists():
+        arrival, departure = current.vacation.start_date, current.vacation.end_date
     return render(request, "vacations/stay.html", {
-        "stay": current, "invoices": current.invoices.defer("scan").prefetch_related("items"),
+        "stay": current, "invoices": invoices,
         "others": owned_stays(request.user).filter(accommodation=accommodation).exclude(pk=pk),
         "prices": price_history(accommodation, current.apartment),
         "extras": item_history(accommodation, current.apartment),
+        "map_data": stay_map(current, request.user),
+        "health_tours_url": reverse("vacations:stay_tours", args=[current.pk]) if apps.is_installed("health") else "",
+        "journey_url": reverse("vacations:journey", args=[current.vacation_id]) if apps.is_installed("timeline") else "",
+        "arrival": arrival, "departure": departure,
+        "nights": (departure - arrival).days if arrival and departure else None,
     })
+
+
+@login_required
+@never_cache
+@require_safe
+def stay_tours(request, pk):
+    if not apps.is_installed("health"):
+        raise Http404
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    # Keep private geometry outside the HTML navigation and image caches.
+    return JsonResponse(stay_map_with_health(current, request.user))
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def stay_edit(request, pk):
+    current = get_object_or_404(owned_stays(request.user), pk=pk)
+    form = StayUnitForm(request.POST if request.method == "POST" else None, instance=current)
+    if request.method == "POST" and form.is_valid():
+        try:
+            with transaction.atomic():
+                get_object_or_404(_owned_houses(request.user).select_for_update(), pk=current.accommodation_id)
+                others = owned_stays(request.user).filter(
+                    vacation_id=current.vacation_id, accommodation_id=current.accommodation_id,
+                    apartment__iexact=form.cleaned_data["apartment"],
+                ).exclude(pk=pk)
+                if others.exists():
+                    form.add_error("apartment", "Dieses Zimmer ist der Reise bereits zugeordnet.")
+                else:
+                    get_object_or_404(Stay.objects.select_for_update(), pk=pk)
+                    form.save(commit=False).save(update_fields=["apartment"])
+                    messages.success(request, "Aufenthalt gespeichert.")
+                    return redirect("vacations:stay", pk)
+        except IntegrityError:
+            form.add_error("apartment", "Dieses Zimmer ist der Reise bereits zugeordnet.")
+    return render(request, "vacations/stay_form.html", {"stay": current, "form": form})
 
 
 @login_required

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ title|default:"WLAN-Orte" }} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timeline/wifi-places.css' %}">{% endblock %}
+{% block content %}
+<div class="wifi-settings">
+  {% block wifi_content %}{% endblock %}
+</div>
+{% endblock %}

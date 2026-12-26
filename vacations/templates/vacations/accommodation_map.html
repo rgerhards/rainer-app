@@ -10,11 +10,11 @@
 <script src="{% static 'vacations/create-map.js' %}" defer></script>
 {% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'vacations:stay' stay.pk %}">Zur Unterkunft</a>
+<a class="back-link" href="{{ back }}">Zur Unterkunft</a>
 <header class="page-heading"><h1>Lage der Unterkunft</h1></header>
 <form method="post" class="card import-card vacation-form" id="vacation-create-form">
   {% csrf_token %}
-  <h2>{{ stay.accommodation }}</h2>
+  <h2>{{ house }}</h2>
   <p>Die gespeicherte Lage gilt für alle Aufenthalte in dieser Unterkunft. Ist sie die einzige zugeordnete Unterkunft einer Reise, erscheint sie auf der Karte als Basislager.</p>
   {{ form.non_field_errors }}
   {% include "vacations/map_picker.html" with point_label="Unterkunft" point_help="Tippe oder klicke auf die Karte, um die Unterkunft zu markieren." background_name="vacation-accommodation-map-background" only %}
@@ -24,7 +24,7 @@
   </div>
   <div class="page-actions">
     <button class="button primary" type="submit">Lage speichern</button>
-    <a class="button secondary" href="{% url 'vacations:stay' stay.pk %}">Abbrechen</a>
+    <a class="button secondary" href="{{ back }}">Abbrechen</a>
   </div>
 </form>
 {% endblock %}

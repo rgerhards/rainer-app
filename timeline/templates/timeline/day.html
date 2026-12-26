@@ -3,56 +3,252 @@
 {% block title %}Zeitachse · Rainer{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'timeline/detail.css' %}">
-{% if map_segments %}
+<script src="{% static 'timeline/day.js' %}" defer></script>
+{% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
+{% if map_segments or wifi_visits %}
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}" defer></script>
   <script src="{% static 'timeline/detail-map.js' %}" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
 <header class="page-heading">
-  <h1>Zeitachse</h1>
-  <a class="button secondary" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
+  <div>
+    {% if from_trip %}<a class="text-link" href="{{ trip_url }}">‹ {{ trip.destination|default:"Zur Reise" }}</a>{% endif %}
+    <h1>Zeitachse</h1>
+    <p><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></p>
+  </div>
+  <nav class="page-actions" aria-label="Zeitachse">
+    <a class="button secondary" href="#datum">Datum</a>
+    <a class="button secondary" href="#werkzeuge">Mehr</a>
+  </nav>
 </header>
 
-<section class="card timeline-day" aria-labelledby="timeline-day-heading">
-  <h2 id="timeline-day-heading"><time datetime="{{ day|date:'Y-m-d' }}">{{ day|date:"l, j. F Y" }}</time></h2>
-  <nav class="timeline-day-navigation" aria-label="Tagesauswahl">
-    {% if previous_day %}<a class="button secondary" href="?tag={{ previous_day|date:'Y-m-d' }}" rel="prev">Vortag</a>{% endif %}
-    {% if next_day %}<a class="button secondary" href="?tag={{ next_day|date:'Y-m-d' }}" rel="next">Folgetag</a>{% endif %}
-    {% if day != today %}<a class="button secondary" href="?tag={{ today|date:'Y-m-d' }}">Heute</a>{% endif %}
+<section class="card timeline-week" aria-label="Datum wählen">
+  <nav class="timeline-week-navigation" aria-label="Wochenauswahl">
+    {% if previous_week %}<a class="button secondary" href="?tag={{ previous_week|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}" aria-label="Vorige Woche">‹</a>{% endif %}
+    <ol class="timeline-week-days">
+      {% for value, available in week_days %}
+        <li>
+          {% if available %}<a href="?tag={{ value|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}"{% if value == day %} aria-current="date"{% endif %} aria-label="{{ value|date:'l, j. F Y' }}">
+            <span>{{ value|date:'D' }}</span><strong>{{ value|date:'j' }}</strong>
+          </a>{% else %}<span>{{ value|date:'D' }} {{ value|date:'j' }}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% if next_week %}<a class="button secondary" href="?tag={{ next_week|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}" aria-label="Nächste Woche">›</a>{% endif %}
   </nav>
+  <nav class="timeline-day-navigation" aria-label="Tagesauswahl">
+    {% if previous_day %}<a class="text-link" href="?tag={{ previous_day|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}" rel="prev">Vortag</a>{% endif %}
+    {% if next_day %}<a class="text-link" href="?tag={{ next_day|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}" rel="next">Folgetag</a>{% endif %}
+    {% if day != today %}<a class="text-link" href="?tag={{ today|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}">Heute</a>{% endif %}
+  </nav>
+  <details id="datum"{% if day_form.errors or month_form.errors %} open{% endif %}>
+  <summary>Datum oder Monat öffnen</summary>
   <div class="timeline-day-forms">
     <form method="get" action="{% url 'timeline:overview' %}">
+      {% if from_trip %}<input type="hidden" name="reise" value="{{ trip.pk }}">{% endif %}
       {{ day_form.tag.errors }}
       {{ day_form.tag.label_tag }} {{ day_form.tag }}
       <button class="button secondary" type="submit">Datum öffnen</button>
     </form>
     <form method="get" action="{% url 'timeline:overview' %}">
+      {% if from_trip %}<input type="hidden" name="reise" value="{{ trip.pk }}">{% endif %}
       {{ month_form.monat.errors }} {{ month_form.jahr.errors }}
       {{ month_form.monat.label_tag }} {{ month_form.monat }}
       {{ month_form.jahr.label_tag }} {{ month_form.jahr }}
       <button class="button secondary" type="submit">Monat öffnen</button>
     </form>
   </div>
-  {% if map_segments %}
-    <ul class="timeline-map-legend" aria-label="Quellen der Strecken">
-      {% for source in map_sources %}<li class="timeline-source-{{ source.key }}">{{ source.label }}</li>{% endfor %}
-    </ul>
+  </details>
+</section>
+
+<div class="timeline-day-grid">
+<div class="timeline-day-column">
+<section class="card timeline-day" aria-label="Tageskarte">
+  {% if map_segments or wifi_visits %}
+    <dialog id="timeline-map-dialog" aria-label="Vergrößerte Tageskarte"></dialog>
+    <div id="timeline-map-panel">
+    <div class="timeline-map-toolbar">
+      <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
+    </div>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
+    <details>
+    <summary>Kartenlegende</summary>
+    <ul class="timeline-map-legend" aria-label="Legende der Tageskarte">
+      {% for source in map_sources %}
+        {% if source.segments %}
+          <li class="timeline-source-{{ source.key }}">{{ source.label }}{% if source.key == "diary" %} · Messpunkte{% if source.flightDetected %} (Hinweis auf einen Flug){% endif %}{% endif %}</li>
+        {% endif %}
+        {% if source.flightGaps %}
+          {% if source.key == "google" %}<li class="timeline-source-flight-google">Geschätzte Flugverbindung (Google)</li>
+          {% elif source.key == "diary" %}<li class="timeline-source-flight-diary">Vermuteter Flug über Messlücke (GPS)</li>
+          {% elif source.key == "aircraft" %}<li class="timeline-source-flight-aircraft">Geschätzte Verbindung über ADS-B-Lücke</li>{% endif %}
+        {% endif %}
+      {% endfor %}
+      {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
+      {% if diary %}<li id="timeline-source-road" class="timeline-source-road" hidden>Geschätzte Autofahrt</li>{% endif %}
+      {% if wifi_visits %}
+        <li class="timeline-source-wifi"><img src="{% static 'vendor/leaflet/images/marker-icon.png' %}" width="25" height="41" alt="">Bekannte WLAN-Orte</li>
+      {% endif %}
+    </ul>
+    </details>
+    {% for source in map_sources %}
+      {% if source.key == "aircraft" %}<p class="timeline-flight-attribution">{% include "timeline/flight_attribution.html" %}</p>{% endif %}
+    {% endfor %}
+    {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
+    <details id="kartenebenen">
+    <summary>Kartenebenen und Datenschutz</summary>
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
+      {% if diary %}
+        <label id="timeline-road-choice" title="Geschätzten Straßenverlauf zeigen">
+          <input type="checkbox" id="timeline-road-matching" checked>
+          An Straßennetz anpassen
+        </label>
+      {% endif %}
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
+    {% if diary %}
+      {% if diary.gaps %}<p id="timeline-road-info" hidden>Ziehe die orange gestrichelte Verbindung auf die gewünschte Straße und speichere den Wegpunkt.</p>{% endif %}
+      <p id="timeline-road-status" role="status" hidden></p>
+    {% endif %}
     <p id="timeline-map-privacy">Beim Laden des Kartenhintergrunds erhält der jeweilige Anbieter (OpenStreetMap, für das Luftbild Esri oder EOX) deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
+    </details>
     <p id="timeline-map-status" role="status" hidden></p>
+    </div>
     {{ map_segments|json_script:"timeline-map-points" }}
+    {% if wifi_visits %}{{ wifi_visits|json_script:"timeline-wifi-visits" }}{% endif %}
     <noscript><p>Die interaktive Tageskarte benötigt JavaScript.</p></noscript>
   {% else %}
     <p>Für diesen Tag sind keine darstellbaren Standortpunkte vorhanden.</p>
   {% endif %}
   {% if map_is_limited %}<p>Die Karte zeigt einen Ausschnitt der verfügbaren Aufzeichnungen.</p>{% endif %}
+  <h2>Streckenübersicht</h2>
+  <dl class="timeline-distances">
+    <div><dt>Gesamt</dt><dd>{% if distance_summary.total != None %}{{ distance_summary.total|floatformat:1 }} km{% else %}–{% endif %}</dd></div>
+    <div><dt>Zu Fuß</dt><dd>{% if distance_summary.walk != None %}{{ distance_summary.walk|floatformat:1 }} km{% else %}–{% endif %}</dd></div>
+    <div><dt>Wandern</dt><dd>{% if distance_summary.hike != None %}{{ distance_summary.hike|floatformat:1 }} km{% else %}–{% endif %}</dd></div>
+  </dl>
+  {% if distance_limited %}<p>Die Streckenangaben sind möglicherweise unvollständig.</p>{% endif %}
 </section>
+{% if trip %}
+  <section class="card timeline-trip" aria-label="Reise">
+    <a href="{{ trip_url }}">{{ trip.destination|default:"Reise ohne Titel" }}</a>
+    {% if trip.start_date %}<p>{{ trip.start_date|date:'j. F Y' }}{% if trip.end_date and trip.end_date != trip.start_date %} – {{ trip.end_date|date:'j. F Y' }}{% endif %}</p>{% endif %}
+  </section>
+{% endif %}
+</div>
+
+<div class="timeline-day-column">
+  <section class="card timeline-events" aria-labelledby="timeline-events-heading">
+    <h2 id="timeline-events-heading">Tagesverlauf</h2>
+    {% if events %}
+      <ol class="timeline-event-list">
+        {% for event in events %}
+          <li>
+            <div class="timeline-event-row">
+              {% if event.clock %}<time datetime="{{ event.at }}">{{ event.clock }}</time>{% else %}<span>–</span>{% endif %}
+              {% if event.point %}<button type="button" class="timeline-event-pin" data-timeline-event="{{ forloop.counter0 }}" aria-label="{{ event.title }} auf der Karte zeigen" aria-pressed="false" hidden>{{ forloop.counter }}</button>{% else %}<span></span>{% endif %}
+              <span><strong>{{ event.title }}</strong><small>{{ event.detail }}</small></span>
+            </div>
+            {% if event.url %}<a class="text-link timeline-event-link" href="{{ event.url }}" aria-label="Details · {{ event.title }}">Details</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ol>
+      {{ events|json_script:"timeline-events-data" }}
+      {% if events_limited %}<p>Der Tagesverlauf zeigt die ersten {{ events|length }} Einträge.</p>{% endif %}
+    {% else %}<p>Für diesen Tag sind keine Einträge im Tagesverlauf vorhanden.</p>{% endif %}
+    {% if diary.segments %}<a class="text-link" href="#diary-track">Messpunkte</a>{% endif %}
+  </section>
+  <section class="card timeline-selection" id="timeline-selection" aria-labelledby="timeline-selection-heading" hidden>
+    <h2 id="timeline-selection-heading">Ausgewählt</h2>
+    <p id="timeline-selection-title" aria-live="polite"></p>
+    <a class="text-link" id="timeline-selection-link">Details öffnen</a>
+  </section>
+</div>
+</div>
+
+<details class="card timeline-tools" id="aufzeichnung">
+  <summary>Aufzeichnung prüfen</summary>
+  {% if has_measurements_page %}<p><a class="text-link" href="{% url 'timeline:measurements' %}?tag={{ day|date:'Y-m-d' }}">Messdauer &amp; Akku</a></p>{% endif %}
+  {% if rest_phases %}<p><a class="text-link" href="#ruhephasen">{% if has_light_doze_phases %}{% if has_pause_phases %}Ruhephasen und Android Doze{% else %}Android Doze ansehen{% endif %}{% elif has_wifi_stays %}Ruhephasen und WLAN-Aufenthalte{% else %}Ruhephasen ansehen{% endif %}</a></p>{% endif %}
+  {% if diary.segments %}
+    <div id="diary-track" hidden>
+      <h3>Standorttagebuch · Tagesverlauf</h3>
+      <output id="diary-time" for="diary-position"></output>
+      <div class="diary-navigation">
+        <button type="button" class="button secondary" id="diary-prev" aria-label="Voriger Messpunkt">←</button>
+        <input id="diary-position" aria-label="Messpunkt im Tagesverlauf" type="range" min="0" value="0" step="1">
+        <button type="button" class="button secondary" id="diary-next" aria-label="Nächster Messpunkt">→</button>
+      </div>
+      <p id="diary-location"></p>
+      <div id="diary-visits" class="diary-visits"></div>
+      <p>Die Uhrzeiten zeigen Messungen im Umkreis von 60 Metern. Erst ein Punkt außerhalb zählt beim Zurückkommen als neuer Besuch. In Messlücken bleibt der Verlauf offen.</p>
+    </div>
+    {% if diary.movement %}
+      {% include "timeline/movement.html" with sections=diary.movement only %}
+    {% endif %}
+    {% if diary.stays %}
+      <details>
+        <summary>Vermutete Aufenthalte ({{ diary.stays|length }})</summary>
+        <ul>
+          {% for stay in diary.stays %}<li>{{ stay.start }} – {{ stay.end }}</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+    {% if diary.gaps %}
+      <details>
+        <summary>Unterbrechungen der Standortspur ({{ diary.gaps|length }})</summary>
+        <p>Gestrichelte Linien zeigen geschätzte Verbindungen über Messlücken. Der tatsächliche Weg ist unbekannt.{% if has_pause_phases %} Ruhephasen{% if has_wifi_stays %} und WLAN-Aufenthalte{% endif %} unterbrechen die Spur.{% endif %}</p>
+        <ul>
+          {% for gap in diary.gaps %}
+            <li>
+              {{ gap.start }} – {{ gap.end }}
+              {% if gap.flight %} · vermuteter Flug
+              {% elif gap.doze_bridge %} · <a href="#ruhephasen">Doze-Pause</a> · geschätzte Verbindung <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% elif gap.rest %} · enthält <a href="#ruhephasen">{% if gap.wifi %}WLAN-Aufenthalt{% else %}Ruhephase{% endif %}</a>
+              {% elif gap.connected %} · überbrückt <div data-waypoint-gap="{{ forloop.counter0 }}"></div>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  {% endif %}
+  {% if diary.excluded %}
+    <p>Standorttagebuch · {{ diary.excluded }} Messpunkt{{ diary.excluded|pluralize:" wurde,e wurden" }} wegen geringer Genauigkeit oder eines Positionssprungs ausgeblendet.</p>
+  {% endif %}
+{% if rest_phases %}
+  {% include "timeline/rests.html" with rest_phases=rest_phases has_wifi_stays=has_wifi_stays has_doze_phases=has_doze_phases has_light_doze_phases=has_light_doze_phases has_pause_phases=has_pause_phases only %}
+{% endif %}
+</details>
+<details class="card timeline-tools" id="werkzeuge">
+  <summary>Weitere Werkzeuge</summary>
+  <form method="post" action="?tag={{ day|date:'Y-m-d' }}{% if from_trip %}&amp;reise={{ trip.pk }}{% endif %}#flight-mode" id="flight-mode">
+    {% csrf_token %}
+    <button class="button secondary" type="submit" name="flight_mode"
+            value="{{ flights_enabled|yesno:'off,on' }}" role="switch"
+            aria-checked="{{ flights_enabled|yesno:'true,false' }}" aria-label="Flugmodus"
+            aria-describedby="flight-help">Flugmodus · {{ flights_enabled|yesno:'An,Aus' }}</button>
+    <small id="flight-help">ADS-B-Spuren anzeigen und geschätzte Flugverbindungen gestrichelt darstellen.</small>
+  </form>
+  <nav class="page-actions" aria-label="Weitere Werkzeuge">
+    {% url 'lunch:mobile_manage' as android_app_url %}
+    {% if android_app_url %}<a class="text-link" href="{{ android_app_url }}">Android-App</a>{% endif %}
+    <a class="text-link" href="{% url 'timeline:ev' %}">Ladeplanung</a>
+    <a class="text-link" href="{% url 'timeline:records' %}">Einträge und Exporte</a>
+    <a class="text-link" href="{% url 'timeline:flight_import' %}?tag={{ day|date:'Y-m-d' }}">ADS-B-Flugspur importieren</a>
+    {% url 'master_data' as master_data_url %}
+    {% if master_data_url %}<a class="text-link" href="{{ master_data_url }}">Stammdaten</a>{% endif %}
+    {% if has_measurements_page %}
+      <a class="text-link" href="{% url 'timeline:wifi_places' %}">WLAN-Orte</a>
+      <a class="text-link" href="{% url 'timeline:vehicles' %}">Eigene Fahrzeuge</a>
+    {% endif %}
+  </nav>
+  {% include "timeline/flight_archive.html" %}
+</details>
 {% endblock %}

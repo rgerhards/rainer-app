@@ -1,0 +1,7 @@
+  <fieldset class="water-extras">
+    <legend>Zusatzverbraucher am Tag der Ablesung oder am Vortag</legend>
+    <label class="checkbox">{{ form.pool }} {{ form.pool.label }}</label>
+    <label class="checkbox">{{ form.cistern }} {{ form.cistern.label }}</label>
+    <label class="checkbox">{{ form.watering }} {{ form.watering.label }}</label>
+  </fieldset>
+  {% include "water/field.html" with field=form.note only %}

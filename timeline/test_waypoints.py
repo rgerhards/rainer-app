@@ -1,0 +1,166 @@
+from datetime import date, datetime, timezone
+from unittest import skipUnless
+import re
+import uuid
+
+from django.apps import apps
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+from django.urls import reverse
+
+from accounts.models import Account
+
+from .models import DiaryWaypoint
+
+
+DAY = date(2026, 3, 29)
+
+
+@skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+class DiaryWaypointTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.owner = users.create_user(username="waypoint-owner")
+        cls.account = Account.objects.create(user=cls.owner)
+        cls.other = users.create_user(username="waypoint-other")
+        cls.other_account = Account.objects.create(user=cls.other)
+
+    def setUp(self):
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        self.session_id = uuid.uuid4()
+        point_model = apps.get_model("lunch", "LocationDiaryPoint")
+        base = datetime(2026, 3, 29, 8, tzinfo=timezone.utc)
+        self.before = point_model.objects.create(
+            account=self.account, point_id=uuid.uuid4(), session_id=self.session_id,
+            missed=False, recorded_at=base, latitude=49, longitude=9, accuracy=8,
+        )
+        self.after = point_model.objects.create(
+            account=self.account, point_id=uuid.uuid4(), session_id=self.session_id,
+            missed=True, recorded_at=base.replace(minute=10), latitude=49.001, longitude=9.001, accuracy=8,
+        )
+
+    def payload(self, **overrides):
+        return {
+            "day": DAY.isoformat(), "before": str(self.before.point_id), "after": str(self.after.point_id),
+            "latitude": "49.0005", "longitude": "9.0005", **overrides,
+        }
+
+    def test_insert_into_any_segment_and_edit_independently(self):
+        url = reverse("timeline:waypoint_save")
+        first = self.client.post(url, self.payload())
+        self.assertEqual(first.status_code, 200)
+        first_id = first.json()["id"]
+        second = self.client.post(url, self.payload(left=first_id, latitude="49.0008"))
+        self.assertEqual(second.status_code, 200)
+        second_id = second.json()["id"]
+        middle = self.client.post(url, self.payload(left=first_id, right=second_id, latitude="49.0006"))
+        self.assertEqual(middle.status_code, 200)
+        middle_id = middle.json()["id"]
+        head = self.client.post(url, self.payload(right=first_id, latitude="49.0003"))
+        self.assertEqual(head.status_code, 200)
+        head_id = head.json()["id"]
+        stale = self.client.post(url, self.payload(left=first_id, right=second_id))
+        self.assertEqual(stale.status_code, 409)
+
+        changed = self.client.post(url, self.payload(waypoint=middle_id, latitude="49.0007"))
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.json()["id"], middle_id)
+        self.assertEqual(
+            [(point["id"], point["latitude"]) for point in changed.json()["waypoints"]],
+            [(head_id, 49.0003), (first_id, 49.0005), (middle_id, 49.0007), (second_id, 49.0008)],
+        )
+        page = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual(
+            page.context["diary"]["gaps"][0]["waypoints"],
+            changed.json()["waypoints"],
+        )
+        self.assertFalse(DiaryWaypoint.objects.filter(owner=self.other).exists())
+        self.assertEqual(apps.get_model("lunch", "LocationDiaryPoint").objects.count(), 2)
+
+    def test_delete_is_owner_scoped_and_leaves_measured_points_untouched(self):
+        waypoint = DiaryWaypoint.objects.create(
+            owner=self.owner, day=DAY, before_point=self.before.point_id, after_point=self.after.point_id,
+            latitude=49.0005, longitude=9.0005,
+        )
+        remaining = DiaryWaypoint.objects.create(
+            owner=self.owner, day=DAY, before_point=self.before.point_id, after_point=self.after.point_id,
+            latitude=49.0006, longitude=9.0006, position=1,
+        )
+        foreign = DiaryWaypoint.objects.create(
+            owner=self.other, day=DAY, before_point=self.before.point_id, after_point=self.after.point_id,
+            latitude=49.0004, longitude=9.0004,
+        )
+        self.client.force_login(self.other)
+        session = self.client.session
+        session["account_epoch"] = self.other_account.epoch
+        session.save()
+        response = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=waypoint.pk))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(DiaryWaypoint.objects.filter(pk=waypoint.pk).exists())
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        response = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=foreign.pk))
+        self.assertEqual(response.status_code, 404)
+        response = self.client.post(reverse("timeline:waypoint_save"), self.payload(waypoint=foreign.pk))
+        self.assertEqual(response.status_code, 404)
+        response = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=waypoint.pk))
+        self.assertEqual(response.json(), {
+            "waypoints": [{"id": remaining.pk, "latitude": 49.0006, "longitude": 9.0006}],
+        })
+        self.assertFalse(DiaryWaypoint.objects.filter(pk=waypoint.pk).exists())
+        self.assertTrue(DiaryWaypoint.objects.filter(pk=foreign.pk).exists())
+        self.assertEqual(apps.get_model("lunch", "LocationDiaryPoint").objects.count(), 2)
+
+    def test_invalid_or_unconnected_gap_and_coordinates_are_rejected(self):
+        url = reverse("timeline:waypoint_save")
+        for overrides in (
+            {"latitude": "nan"}, {"longitude": "181"},
+            {"day": "not-a-date"},
+        ):
+            with self.subTest(overrides=overrides):
+                self.assertEqual(self.client.post(url, self.payload(**overrides)).status_code, 400)
+        self.assertEqual(self.client.post(url, self.payload(before=str(uuid.uuid4()))).status_code, 404)
+        self.after.session_id = uuid.uuid4()
+        self.after.save(update_fields=["session_id"])
+        response = self.client.post(url, self.payload())
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(DiaryWaypoint.objects.exists())
+
+    def test_rendered_editor_can_save_move_and_delete_with_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        session = client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        page = client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()}, secure=True)
+        editor = page.content.decode().split('id="timeline-waypoint-editor"', 1)[1].split("</form>", 1)[0]
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', editor)
+        self.assertIsNotNone(token)
+        data = self.payload(csrfmiddlewaretoken=token.group(1))
+        headers = {"secure": True, "HTTP_ORIGIN": "https://testserver"}
+        for latitude in ("49.0005", "49.0008"):
+            data["latitude"] = latitude
+            response = client.post(reverse("timeline:waypoint_save"), data, **headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(DiaryWaypoint.objects.get(owner=self.owner).latitude, float(latitude))
+            data["waypoint"] = response.json()["id"]
+        response = client.post(reverse("timeline:waypoint_delete"), data, **headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(DiaryWaypoint.objects.exists())
+
+    def test_post_requires_login_and_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        url = reverse("timeline:waypoint_save")
+        response = Client().post(url, self.payload())
+        self.assertEqual(response.status_code, 302)
+        client.force_login(self.owner)
+        session = client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+        self.assertEqual(client.post(url, self.payload()).status_code, 403)

@@ -20,21 +20,19 @@
   }).setView(initialPoint || [51, 10], initialPoint ? 13 : 5);
   map.attributionControl.setPrefix(false);
   L.control.scale({imperial: false}).addTo(map);
-  const marker = L.circleMarker(initialPoint || [0, 0], {
-    color: "#155741",
-    fillColor: "#2b9d77",
-    fillOpacity: 0.95,
-    radius: 8,
-    interactive: false,
+  const marker = L.marker(initialPoint || [0, 0], {
+    draggable: true, autoPan: true, alt: "Markierung verschieben",
   });
 
+  let dragging = false;
+  marker.on("dragstart", () => { dragging = true; });
   const showPoint = () => {
     const point = pointFromFields();
     clear.disabled = !latitude.value && !longitude.value;
     if (point) {
       // Draw the marker in the visible copy of the map near the date line.
       point.lng += 360 * Math.round((map.getCenter().lng - point.lng) / 360);
-      marker.setLatLng(point).addTo(map);
+      if (!dragging) marker.setLatLng(point).addTo(map);
     } else {
       marker.remove();
     }
@@ -51,6 +49,7 @@
     map.setView(point, 13);
     choosePoint(point);
   });
+  marker.on("dragend", () => { dragging = false; choosePoint(marker.getLatLng()); });
   map.on("click", ({latlng}) => choosePoint(latlng));
   map.on("moveend", showPoint);
   document.getElementById("vacation-create-map-center").addEventListener("click", () => choosePoint(map.getCenter()));

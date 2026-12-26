@@ -11,7 +11,7 @@ from core.models import DashboardPreferences
 
 MODULES = (
     ("lunch", "Mittagessen", "/mittagessen/"),
-    ("vacations", "Urlaubshistorie", "/urlaubshistorie/"),
+    ("vacations", "Reisen", "/urlaubshistorie/"),
 )
 
 
@@ -42,6 +42,30 @@ class LandingModulesTests(TestCase):
                 self.assertContains(landing, f"<h1>{title}</h1>", html=True)
                 self.assertContains(landing, f'href="{url}" aria-current="true"')
                 self.assertEqual(self.client.post(url).status_code, 405)
+
+    @skipUnless(apps.is_installed("purchases"), "Restaurantverzeichnis deaktiviert")
+    def test_directory_scopes_recent_places_and_search(self):
+        from django.utils import timezone
+        from purchases.models import Restaurant, RestaurantVisit
+        from vacations.models import Accommodation
+
+        url = reverse("master_data")
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.sign_in(self.owner)
+        for owner in (self.owner, self.emergency):
+            restaurant = Restaurant.objects.create(owner=owner.user, name="Seehaus " + owner.user.username)
+            RestaurantVisit.objects.create(restaurant=restaurant, day=timezone.localdate())
+            Accommodation.objects.create(owner=owner.user, name="Seehotel " + owner.user.username)
+        recent = self.client.get(url)
+        self.assertContains(recent, "Seehaus person")
+        self.assertNotContains(recent, "Seehaus not-admin")
+        found = self.client.post(url, {"suche": "see"})
+        self.assertContains(found, "Seehaus person")
+        self.assertContains(found, "Seehotel person")
+        self.assertNotContains(found, "not-admin")
+        self.assertIn("no-store", found["Cache-Control"])
+        self.sign_in(self.emergency)
+        self.assertNotEqual(self.client.get(url).status_code, 200)
 
     def test_saved_dashboard_can_pin_the_new_modules(self):
         DashboardPreferences.objects.create(owner=self.owner.user, pinned_modules=[])

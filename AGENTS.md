@@ -2,6 +2,10 @@
 
 Für die Implementierung geeignete Agenten einsetzen. Das kleinste ausreichend leistungsfähige Modell wählen, üblicherweise höchstens GPT-6.2 Sol mit mittlerem Reasoning. Für Reviews bevorzugt GPT-6.1 Luna oder GPT-6.2 Luna mit hohem Reasoning verwenden, sofern verfügbar. Andernfalls die verfügbare, ausreichend leistungsfähige und möglichst kostengünstige Alternative wählen und die Auswahl nennen.
 
+## Funktionsumfang von Web und Android
+
+Die Android-App ist eine Teilmenge der Web-App. Alle fachlichen Funktionen und Ausgaben der Android-App müssen auch im Web verfügbar sein. Insbesondere müssen sich alle Stammdaten im Web anzeigen, anlegen, bearbeiten und löschen lassen. Bei Offline-Daten den Abgleich in beide Richtungen und den Schutz vor konkurrierenden Änderungen mitplanen und testen. Ausnahmen sind gerätespezifische Funktionen wie laufende Navigation, Sensorzugriff und direkte Fotoaufnahme. Die dazugehörigen fachlichen Daten bleiben im Web zugänglich und pflegbar.
+
 ## UI-Design
 
 Für Änderungen an der Oberfläche den lokal geprüften Skill

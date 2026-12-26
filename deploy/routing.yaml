@@ -1,0 +1,16 @@
+# Local OSRM sidecar. Include this fragment in the installation's Compose project.
+services:
+  routing:
+    image: ghcr.io/project-osrm/osrm-backend@sha256:855614a38f464b0558a2ad6eaa7cb8c139f39887da9b38b485ce453c6e6e6124
+    command: ["osrm-routed", "--algorithm", "mld", "--threads", "4", "/data/roads.osrm"]
+    restart: unless-stopped
+    volumes:
+      - "${ROUTING_DATA:?Set ROUTING_DATA to the prepared OSRM directory}:/data:ro"
+    networks: [routing]
+    labels:
+      traefik.enable: "false"
+    logging:
+      driver: none
+networks:
+  routing:
+    internal: true

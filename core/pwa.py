@@ -25,7 +25,8 @@ OFFLINE_PAGE_LIMIT = 200
 OFFLINE_IMAGE_LIMIT = 300
 
 SHELL_ASSETS = (
-    "css/app.css", "js/navigation.js", "js/pwa.js", "js/pwa-offline.js",
+    "css/app.css", "css/home.css", "css/home-week.css", "css/home-energy.css", "css/home-nav.css",
+    "js/navigation.js", "js/home.js", "js/pwa.js", "js/pwa-offline.js",
     "pwa/icon-192.png", "pwa/icon-512.png", "pwa/apple-touch-icon.png",
     "landscape.svg", "landscape-dusk.svg",
 )

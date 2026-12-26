@@ -7,6 +7,7 @@
   const defaultPanel = document.getElementById(nav.dataset.defaultPanel);
   const initialPanel = () => {
     const target = document.getElementById(location.hash.slice(1));
+    if (target?.matches("details.trip-group")) target.open = true;
     return panels.find((panel) => target && panel.contains(target)) || defaultPanel;
   };
 
@@ -52,6 +53,10 @@
       target.click();
     });
   });
-  window.addEventListener("hashchange", () => showPanel(initialPanel()));
+  window.addEventListener("hashchange", () => {
+    const panel = initialPanel();
+    showPanel(panel);
+    if (panel.id === location.hash.slice(1)) nav.scrollIntoView({block: "start"});
+  });
   showPanel(initialPanel());
 })();

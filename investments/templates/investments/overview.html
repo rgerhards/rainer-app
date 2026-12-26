@@ -7,9 +7,11 @@
   <h1>Geldanlagen</h1>
   <nav class="page-actions" aria-label="Geldanlagen">
     {% if portfolio.assets %}<a class="button primary" href="{% url 'investments:bulk_valuation' %}">Stichtagswerte erfassen</a>{% endif %}
-    <a class="button secondary" href="{% url 'investments:asset_create' %}">Anlage hinzufügen</a>
-    <a class="button secondary" href="{% url 'investments:import' %}">Import</a>
-    <a class="button secondary" href="{% url 'agent_tokens' %}">Agent-Zugänge</a>
+    <details class="section-tools">
+      <summary>Weitere Aktionen</summary>
+      <div><a href="{% url 'investments:asset_create' %}">Anlage hinzufügen</a>
+        <a href="{% url 'investments:import' %}">Import</a></div>
+    </details>
   </nav>
 </header>
 

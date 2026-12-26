@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}ADS-B-Flugspur importieren · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'timeline/detail.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ day_url }}">Zur Tagesansicht</a>
+<header class="page-heading"><h1>ADS-B-Flugspur importieren</h1></header>
+<form method="post" enctype="multipart/form-data" id="flight-import-form" class="card import-card timeline-flight-form">
+  {% csrf_token %}
+  <p>Wähle eine readsb-Datei für ein Flugzeug und einen Archivtag. Die Datei kann als gzip komprimiert sein. Gib das Rufzeichen des Fluges und das gewünschte Zeitfenster in UTC an.</p>
+  <p><a id="flight-archive-link" href="{{ archive_url }}" rel="noreferrer">Tagesarchiv für {{ archive_day|date:"d.m.Y" }} (UTC)</a> · {% include "timeline/flight_attribution.html" %}</p>
+  {{ form.non_field_errors }}
+  <div>{{ form.trace.as_field_group }}</div>
+  <div>{{ form.day.as_field_group }}</div>
+  <div class="form-pair">
+    <div>{{ form.start.as_field_group }}</div>
+    <div>{{ form.end.as_field_group }}</div>
+  </div>
+  <div class="form-pair">
+    <div>{{ form.origin.as_field_group }}</div>
+    <div>{{ form.destination.as_field_group }}</div>
+  </div>
+  <div class="form-pair">
+    <div>{{ form.number.as_field_group }}</div>
+    <div>{{ form.callsign.as_field_group }}</div>
+  </div>
+  <div>{{ form.source_url.as_field_group }}</div>
+  <div class="page-actions">
+    <button class="button primary" type="submit">Flugspur importieren</button>
+    <a class="button secondary" href="{{ day_url }}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

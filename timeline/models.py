@@ -1,6 +1,10 @@
 from django.conf import settings
 from django.db import models
 
+from .ev_models import ChargingSite, DrivePlan
+from .flight_models import Flight
+from .mode_models import MovementDay
+
 
 class TimelineSource(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -61,3 +65,25 @@ class TimelinePoint(models.Model):
         indexes = [
             models.Index(fields=["record", "latitude", "longitude"], name="timeline_point_coordinates"),
         ]
+
+
+class DiaryWaypoint(models.Model):
+    """A user placed shape point for one measured diary gap, with no claimed time."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    day = models.DateField()
+    before_point = models.UUIDField()
+    after_point = models.UUIDField()
+    position = models.PositiveIntegerField(default=0, db_default=0)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "day", "before_point", "after_point", "position"],
+                name="timeline_unique_waypoint_position",
+            ),
+        ]
+        indexes = [models.Index(fields=["owner", "day"], name="timeline_waypoint_day")]

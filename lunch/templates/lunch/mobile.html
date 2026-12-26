@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Mittagessen auf Android · Rainer{% endblock %}
+{% block title %}Android-App · Rainer{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'lunch:overview' %}">Zum Mittagessen</a>
-<header class="page-heading"><h1>Mittagessen auf Android</h1></header>
+<a class="back-link" href="{% url 'app_settings' %}">Einstellungen</a>
+<header class="page-heading"><h1>Android-App</h1></header>
 <section class="card" aria-labelledby="lunch-pair">
   <h2 id="lunch-pair">Gerät koppeln</h2>
   {% if apk_available %}
     <p><a class="button secondary" href="{% url 'lunch:mobile_download' %}">Android-App herunterladen</a></p>
   {% endif %}
+  <p>Gekoppelte Geräte können das Mittagessen und Reisen bearbeiten, Messdaten übertragen und die heutige Zeitachse sowie die gespeicherte Fahrt abrufen.</p>
   {% if pairing_code %}
     <p>Kopiere diesen Code in die Android-App. Er gilt einmalig für zehn Minuten.</p>
     <p><strong><code>{{ pairing_code }}</code></strong></p>

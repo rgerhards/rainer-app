@@ -1,0 +1,6 @@
+<div class="wifi-field">
+  {{ field.label_tag }}
+  {{ field }}
+  {% if field.help_text %}<p id="{{ field.auto_id }}_helptext" class="wifi-help">{{ field.help_text }}</p>{% endif %}
+  {{ field.errors }}
+</div>

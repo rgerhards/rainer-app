@@ -2,8 +2,10 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from importlib import import_module
+from unittest import skipUnless
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -13,6 +15,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from accounts.models import Account
+from vacations.models import Vacation, VacationSource
 
 from .models import Product, Receipt, ReceiptLine
 from .services import import_scanned_receipt
@@ -59,6 +62,76 @@ class PurchasesViewTests(TestCase):
         session = self.client.session
         session["account_epoch"] = self.account.epoch
         session.save()
+
+    def test_receipt_comment_can_be_saved_and_cleared(self):
+        detail = reverse("purchases:detail", args=[self.newer.pk])
+        comment = "Erste Zeile\n<script>Zweite Zeile</script>"
+        response = self.client.post(detail, {"monat": "2026-12", "comment": comment}, follow=True)
+        self.assertContains(response, "Belegnotizen gespeichert.")
+        self.assertContains(response, "&lt;script&gt;Zweite Zeile&lt;/script&gt;")
+        self.assertNotContains(response, "<script>Zweite Zeile</script>")
+        self.newer.refresh_from_db()
+        self.assertEqual(self.newer.comment, comment)
+        self.assertEqual(bytes(self.newer.pdf), b"%PDF-1.4 1002")
+        self.assertTrue(self.newer.lines.filter(pk=self.newer_line.pk).exists())
+        self.assertRedirects(
+            self.client.post(detail, {"monat": "2026-12", "comment": ""}), detail + "?monat=2026-12#beleg",
+        )
+        self.newer.refresh_from_db()
+        self.assertEqual(self.newer.comment, "")
+
+    def test_receipt_can_be_marked_as_warranty_receipt_and_unmarked(self):
+        detail = reverse("purchases:detail", args=[self.newer.pk])
+        initial = self.client.get(detail)
+        self.assertFalse(initial.context["notes_form"]["is_warranty"].value())
+        self.assertNotContains(initial, "<strong>Garantiebeleg</strong>", html=True)
+
+        marked = self.client.post(
+            detail, {"monat": "2026-12", "is_warranty": "on", "comment": "Kaufdatum belegt"}, follow=True,
+        )
+        self.newer.refresh_from_db()
+        self.assertTrue(self.newer.is_warranty)
+        self.assertEqual(self.newer.comment, "Kaufdatum belegt")
+        self.assertTrue(marked.context["notes_form"]["is_warranty"].value())
+        self.assertContains(marked, "Netto Marken-Discount · Bestätigt · Garantiebeleg", count=1)
+        self.assertContains(marked, "<strong>Garantiebeleg</strong>", html=True)
+
+        unmarked = self.client.post(
+            detail, {"monat": "2026-12", "comment": "Kaufdatum belegt"}, follow=True,
+        )
+        self.newer.refresh_from_db()
+        self.assertFalse(self.newer.is_warranty)
+        self.assertEqual(self.newer.comment, "Kaufdatum belegt")
+        self.assertNotContains(unmarked, "Bestätigt · Garantiebeleg")
+        self.assertNotContains(unmarked, "<strong>Garantiebeleg</strong>", html=True)
+
+    @skipUnless("vacations" in settings.APP_MODULES, "Urlaubshistorie ist deaktiviert.")
+    def test_receipt_vacation_assignment_requires_both_records_to_belong_to_owner(self):
+        own_source = VacationSource.objects.create(owner=self.owner, title="Quelle", checksum="a" * 64)
+        private_source = VacationSource.objects.create(owner=self.other_owner, title="Quelle", checksum="b" * 64)
+        own = Vacation.objects.create(source=own_source, first_line=1, last_line=1, destination="Eigene Reise")
+        private = Vacation.objects.create(
+            source=private_source, first_line=1, last_line=1, destination="Vertrauliche Reise",
+        )
+        detail = reverse("purchases:detail", args=[self.newer.pk])
+        private_detail = reverse("purchases:detail", args=[self.other_receipt.pk])
+        self.assertEqual(self.client.get(private_detail).status_code, 404)
+        self.assertEqual(self.client.post(private_detail, {"vacation": own.pk}).status_code, 404)
+        response = self.client.get(detail)
+        self.assertContains(response, "Eigene Reise")
+        self.assertNotContains(response, "Vertrauliche Reise")
+        self.client.post(detail, {"vacation": own.pk, "comment": "Frühstück"})
+        self.newer.refresh_from_db()
+        self.assertEqual(self.newer.vacation, own)
+        response = self.client.post(detail, {"vacation": private.pk, "comment": "Nicht speichern"})
+        self.assertContains(response, "Wähle einen Urlaub aus der Liste.")
+        self.newer.refresh_from_db()
+        self.assertEqual(self.newer.vacation, own)
+        self.assertEqual(self.newer.comment, "Frühstück")
+        self.client.post(detail, {"vacation": "", "comment": "Frühstück"})
+        self.newer.refresh_from_db()
+        self.assertIsNone(self.newer.vacation)
+        self.assertEqual(self.newer.comment, "Frühstück")
 
     def test_month_sums_only_confirmed_owned_receipts_and_lists_review(self):
         response = self.client.get(reverse("purchases:overview"), {"monat": "2026-12", "haendler": "alle"})
@@ -544,7 +617,7 @@ class PurchasesViewTests(TestCase):
         self.client.get(reverse("purchases:overview"), {"haendler": "andere"})
         with patch("purchases.views.timezone.localdate", return_value=date(2026, 12, 5)):
             response = self.client.get(reverse("home"))
-            self.assertEqual(response.context["cards"], [])
+            self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
             self.assertContains(response, "Ausgaben für Einkäufe")
             self.assertContains(response, "1,99 €")
             self.client.post(reverse("dashboard_settings"), {
@@ -553,6 +626,12 @@ class PurchasesViewTests(TestCase):
             response = self.client.get(reverse("home"))
         self.assertEqual(response.context["cards"][0]["value"], "1,99 €")
         self.assertContains(response, "Ausgaben für Einkäufe bei Netto")
+        overview_url = reverse("purchases:overview")
+        self.assertRegex(
+            response.content.decode(response.charset),
+            rf'<h3\b[^>]*>\s*<a\b[^>]*\bhref="{overview_url}\?monat=2026-12&amp;haendler=netto"',
+        )
+        self.assertNotContains(response, "Details ›")
         self.assertContains(response, "Pfand bezahlt 0,75 € · zurückerhalten 0,25 €")
         self.assertNotContains(response, "4,99 €")
         self.assertNotContains(response, "3,99 €")

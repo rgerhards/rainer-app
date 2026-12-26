@@ -8,6 +8,7 @@ from defusedxml.common import DefusedXmlException
 from django.apps import apps
 from django.db.models import Q
 from django.db.models.functions import Coalesce
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -84,7 +85,7 @@ def _sample(segments, limit):
 
 
 @sensitive_variables()
-def timed_track_segments(owner, day):
+def timed_track_segments(owner, day, *, events=None):
     owned = _owned_tracks(owner)
     if owned is None:
         return [], False
@@ -99,10 +100,14 @@ def timed_track_segments(owner, day):
     limit = POINT_LIMIT // max(1, min(len(candidates), TRACK_LIMIT))
     for pk in candidates[:TRACK_LIMIT]:
         # The effective point count excludes any points after a corrected endpoint.
-        raw = owned.filter(pk=pk).values_list("original_gpx", "point_count").first()
+        raw = owned.filter(pk=pk).values_list("original_gpx", "point_count", "title").first()
         segments = _clipped_segments(raw[0], start, end, raw[1]) if raw else []
         sampled, truncated = _sample(segments, limit)
         result.extend(sampled)
+        if sampled and events is not None:
+            instant, point = sampled[0][0]
+            events.append({"at": instant.isoformat(), "point": point, "title": raw[2] or "Tour",
+                           "url": reverse("tracks:detail", args=[pk])})
         limited |= truncated
     return result, limited
 

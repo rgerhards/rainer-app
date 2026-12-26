@@ -21,7 +21,7 @@ docker() {
             echo "start $RAINER_APP_VERSION" >> events
             echo "$RAINER_APP_VERSION" > version
             ;;
-        *pg_dump*) echo dump >> backup-events; echo dump ;;
+        *pg_dump*) echo "$*" > dump-command; echo dump >> backup-events; echo dump ;;
         *pg_restore*) echo restore >> backup-events; cat >/dev/null; test "$FAIL" != backup ;;
         *sha256sum*) echo "$apk" ;;
         *migrate*)
@@ -71,13 +71,16 @@ class Rehearsal(unittest.TestCase):
             for i, folder in enumerate(("release-aaaaaaaa", "release-bbbbbbbb", "postimport-cccccccc")):
                 path = backups / folder
                 path.mkdir()
-                (path / "database.dump").write_text("old")
-                os.utime(path / "database.dump", (i, i))
+                (path / "database.dump").write_text("full")
+                if folder.startswith("postimport"):
+                    continue
+                (path / "deploy-no-google-health.dump").write_text("old")
+                os.utime(path / "deploy-no-google-health.dump", (i, i))
             config = backups / "release-aaaaaaaa" / "app.env"
             config.write_text("test")
             if recent_backups is not None:
-                oldest = config.parent / "database.dump"
-                newest = backups / "release-bbbbbbbb/database.dump"
+                oldest = config.parent / "deploy-no-google-health.dump"
+                newest = backups / "release-bbbbbbbb/deploy-no-google-health.dump"
                 now = time.time()
                 os.utime(newest, (now, now))
                 if recent_backups == "missing":
@@ -101,8 +104,8 @@ class Rehearsal(unittest.TestCase):
                 elif recent_backups == "fresh":
                     third = backups / "release-dddddddd"
                     third.mkdir()
-                    (third / "database.dump").write_text("extra")
-                    os.utime(third / "database.dump", (0, 0))
+                    (third / "deploy-no-google-health.dump").write_text("extra")
+                    os.utime(third / "deploy-no-google-health.dump", (0, 0))
             (root / ".env").write_text("RAINER_APP_VERSION=" + OLD[:12] + "\n")
             (root / "version").write_text(OLD[:12])
             (root / "ca.pem").write_text("public")
@@ -151,11 +154,21 @@ class Rehearsal(unittest.TestCase):
             new_direct = f"direct {NEW[:12]}"
             bridge_down = f"bridge down RAINER_APP_VERSION={OLD[:12]}"
             self.assertTrue(config.exists())
+            for folder in ("release-aaaaaaaa", "release-bbbbbbbb", "postimport-cccccccc"):
+                self.assertEqual((backups / folder / "database.dump").read_text(), "full")
+            if (root / "dump-command").exists():
+                args = (root / "dump-command").read_text().split()
+                self.assertEqual({arg for arg in args if arg.startswith("--exclude")}, {
+                    "--exclude-table-data=public.health_archivemeasurement",
+                    "--exclude-table-data=public.health_archivestream",
+                    "--exclude-table-data=public.health_exerciseroute",
+                    "--exclude-table-data=public.health_weightmeasurement",
+                })
             self.assertTrue((backups / "postimport-cccccccc/database.dump").exists())
-            self.assertTrue((backups / "release-bbbbbbbb/database.dump").exists())
+            self.assertTrue((backups / "release-bbbbbbbb/deploy-no-google-health.dump").exists())
             if recent_backups is None:
-                self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 2)
-                self.assertEqual((config.parent / "database.dump").exists(), fail == "backup" or mode == "plan")
+                self.assertEqual(len(list(backups.glob("release-*/deploy-no-google-health.dump"))), 2)
+                self.assertEqual((config.parent / "deploy-no-google-health.dump").exists(), fail == "backup" or mode == "plan")
             else:
                 reused = recent_backups == "fresh" and mode == "apply" and fail != "pending"
                 self.assertEqual(
@@ -165,7 +178,7 @@ class Rehearsal(unittest.TestCase):
                 backup_events = root / "backup-events"
                 if reused or fail == "pending":
                     self.assertFalse(backup_events.exists())
-                    self.assertEqual(len(list(backups.glob("release-*/database.dump"))), 3)
+                    self.assertEqual(len(list(backups.glob("release-*/deploy-no-google-health.dump"))), 3)
                 else:
                     self.assertEqual(backup_events.read_text().splitlines()[:3], ["dump", "restore", "restore"])
             if fail in ("backup", "migration", "pending") or mode == "plan":

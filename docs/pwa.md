@@ -26,6 +26,8 @@ Seiten angemeldeter Konten.
 - **Seiten**: Netz zuerst. Erfolgreiche HTML-Antworten unter der Startseite und
   den Modulpräfixen werden mit Zeitstempel gespeichert. Offline erscheint die
   gespeicherte Fassung mit Hinweis auf ihren Stand, sonst die Offline-Seite.
+  Die Aufgabenvorschau lädt die Startseite separat online. Im gespeicherten
+  HTML bleibt nur der Link zu den Aufgaben.
 - **Bilder** der Module (z. B. Gerichtsfotos, Weltkarte) werden ebenso vorgehalten.
   Kartenkacheln fremder Server nicht.
 - **Grenzen**: höchstens 14 Tage, 200 Seiten und 300 Bilder; ältere Einträge

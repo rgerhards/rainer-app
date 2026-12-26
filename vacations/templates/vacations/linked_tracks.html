@@ -1,6 +1,6 @@
 {% if track_assignments %}
-  <section class="card import-card" aria-labelledby="vacation-tracks-heading">
-    <h2 id="vacation-tracks-heading">Verknüpfte Tracks</h2>
+  <details class="card trip-group" id="touren">
+    <summary>Verknüpfte Tracks · {{ track_assignments|length }}</summary>
     <ul class="vacation-entries">
       {% for assignment in track_assignments %}
         <li class="vacation-entry vacation-track-entry">
@@ -17,5 +17,5 @@
         </li>
       {% endfor %}
     </ul>
-  </section>
+  </details>
 {% endif %}

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import dish_views, import_views, mobile, views
+from . import cards, companion, dish_views, import_views, mobile, mobile_tracks, views
 
 
 app_name = "lunch"
@@ -14,7 +14,19 @@ urlpatterns = [
     path("mobil/rainer-lunch.apk", mobile.download, name="mobile_download"),
     path("mobil/<int:pk>/trennen/", mobile.revoke, name="mobile_revoke"),
     path("mobil/koppeln/", mobile.pair, name="mobile_pair"),
+    path("mobil/heute/", companion.today, name="mobile_today"),
+    path("mobil/reisen/", companion.trips, name="mobile_trips"),
+    path("mobil/fahrt/", companion.drive, name="mobile_drive"),
+    path("ladekarten/standort/", cards.confirm_ewe, name="card_confirm"),
+    path("ladekarten/", cards.preferences, name="mobile_cards"),
     path("mobil/daten/", mobile.data, name="mobile_data"),
+    path("mobil/tagebuch/", mobile.diary, name="mobile_diary"),
+    path("mobil/messungen/", mobile.measurements, name="mobile_measurements"),
+    path("mobil/ruhephasen/", mobile.rests, name="mobile_rests"),
+    path("mobil/diagnose/", mobile.diagnostics, name="mobile_diagnostics"),
+    path("mobil/wlan-orte/", mobile.sync_wifi_places, name="mobile_wifi_places"),
+    path("mobil/fahrzeuge/", mobile.sync_vehicles, name="mobile_vehicles"),
+    path("mobil/tracks/", mobile_tracks.upload_track, name="mobile-tracks"),
     path("mobil/speichern/", mobile.save, name="mobile_save"),
     path("mobil/loeschen/", mobile.delete, name="mobile_delete"),
     path("gerichte/", dish_views.dish_list, name="dishes"),

@@ -4,10 +4,14 @@ from itertools import groupby
 
 from django.db.models import Exists, OuterRef
 from django.db.models.functions import Coalesce, Greatest, Least
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from .flight_geometry import aircraft_map
 from .health_fallback import timed_health_segments
 from .inspect_google import _field, _local_time, _timestamp
+from .location_diary import diary_map
 from .models import TimelinePoint, TimelineRecord
 from .queries import DAY_MAP_KINDS, records_in_period
 from .track_fallback import timed_track_segments
@@ -97,7 +101,7 @@ def _last_visit_day(record):
     return last_day
 
 
-def _day_segments_for_records(owned, day):
+def _day_segments_for_records(owned, day, flight_records=None, event_records=None):
     has_points = Exists(TimelinePoint.objects.filter(record_id=OuterRef("pk")))
     ids = list(owned.filter(has_points).order_by("started_at", "pk").values_list(
         "pk", flat=True,
@@ -110,15 +114,24 @@ def _day_segments_for_records(owned, day):
     has_path = False
     for record_id, group in groupby(points[:DAY_POINT_LIMIT], key=lambda point: point.record_id):
         record = records[record_id]
+        if flight_records is not None and (
+            record.kind == "timelinePath" or (
+                record.kind == "activity" and record.local_start == record.local_end == day
+                and _field(record.payload or {}, "activity", "topCandidate", "type") == "FLYING"
+            )
+        ):
+            flight_records[record_id] = record.kind
         record_segments = _point_segments(record.kind, _points_for_day(record, group, day))
+        if record_segments and event_records is not None:
+            event_records[record_id] = (record.kind, record.started_at)
         has_path |= record.kind == "timelinePath" and bool(record_segments)
         segments.extend(record_segments)
     return segments, len(ids) > DAY_RECORD_LIMIT or len(points) > DAY_POINT_LIMIT, has_path
 
 
-def _day_point_segments(owner, day):
+def _day_point_segments(owner, day, flight_records=None, event_records=None):
     owned = records_in_period(TimelineRecord.objects.filter(owner=owner, kind__in=DAY_MAP_KINDS), day, day)
-    segments, limited, has_path = _day_segments_for_records(owned.exclude(kind="position"), day)
+    segments, limited, has_path = _day_segments_for_records(owned.exclude(kind="position"), day, flight_records, event_records)
     if not has_path:
         locations, locations_limited, _ = _day_segments_for_records(owned.filter(kind="position").defer("payload"), day)
         segments.extend(locations)
@@ -167,23 +180,113 @@ def _exclude_covered_points(segments, coverage):
             yield part
 
 
+def _flight_geometry(segments, kinds, coverage, aircraft_intervals=()):
+    """Keep estimated edges separate from measured geometry and source counts."""
+    flights = {}
+    path = []
+    for segment in segments:
+        for point in segment:
+            if point.observed_at is None:
+                continue
+            kind = kinds.get(point.record_id)
+            if kind == "activity":
+                flights.setdefault(point.record_id, {})[point.ordinal] = point
+            elif kind == "timelinePath":
+                path.append(point)
+    path.sort(key=lambda p: p.observed_at)
+    gaps, breaks = [], set()
+    for endpoints in flights.values():
+        if 0 not in endpoints or 1 not in endpoints:
+            continue
+        start, end = endpoints[0], endpoints[1]
+        a, b = start.observed_at, end.observed_at
+        if b <= a or any(left < b and right > a for left, right in coverage):
+            continue
+        points = [start, *(p for p in path if a < p.observed_at < b), end]
+        for left, right in zip(points, points[1:]):
+            elapsed = right.observed_at - left.observed_at
+            continuous = (left.record_id == right.record_id and right.ordinal == left.ordinal + 1
+                          and left is not start)
+            if continuous and elapsed < timedelta(minutes=10):
+                continue
+            if elapsed and (left.latitude, left.longitude) != (right.latitude, right.longitude):
+                # Avoid drawing an estimated shortcut across a measured aircraft route.
+                if not any(start < right.observed_at.timestamp() and end > left.observed_at.timestamp()
+                           for start, end in aircraft_intervals):
+                    gaps.append([left, right])
+                if continuous:
+                    breaks.add(right.pk)
+    if not breaks:
+        return segments, _coordinates(gaps)
+    split = []
+    for segment in segments:
+        for index, point in enumerate(segment):
+            if not index or point.pk in breaks:
+                split.append([])
+            split[-1].append(point)
+    return split, _coordinates(gaps)
+
+
 @sensitive_variables()
-def mixed_day_map(owner, day):
+def mixed_day_map(owner, day, *, flights_enabled=True):
     """Overlay independently recorded routes and keep Google points outside their spans."""
-    google, google_limited = _day_point_segments(owner, day)
-    tracks, tracks_limited = timed_track_segments(owner, day)
+    kinds, event_records = {}, {}
+    google, google_limited = _day_point_segments(owner, day, kinds if flights_enabled else None, event_records)
+    track_events = []
+    tracks, tracks_limited = timed_track_segments(owner, day, events=track_events)
     health, health_limited = timed_health_segments(owner, day)
+    coverage = _coverage(tracks, health)
+    google = list(_exclude_covered_points(google, coverage))
+    aircraft_points = {}
+    aircraft, reception_gaps, intervals, aircraft_limited = (
+        aircraft_map(owner, day, points=aircraft_points) if flights_enabled else ([], [], [], False)
+    )
+    gaps = []
+    if flights_enabled and not google_limited and "activity" in kinds.values():
+        google, gaps = _flight_geometry(google, kinds, coverage, intervals)
     sources = (
-        ("google", "Google-Zeitachse", _coordinates(_exclude_covered_points(google, _coverage(tracks, health)))),
+        ("google", "Google-Zeitachse", _coordinates(google)),
         ("tracks", "Tracks", [[point for _, point in segment] for segment in tracks]),
         ("health", "Google Health", [[point for _, point in segment] for segment in health]),
+        ("aircraft", "ADS-B · Flugzeug", aircraft),
     )
     segments, legend = [], []
+    google_events = []
+    seen = set()
+    for segment in google:
+        point = segment[0]
+        if point.record_id in seen or point.record_id not in event_records:
+            continue
+        seen.add(point.record_id)
+        kind, started_at = event_records[point.record_id]
+        at = point.observed_at or (started_at if started_at and timezone.localdate(started_at) == day else None)
+        google_events.append({
+            "at": at.isoformat() if at else "", "point": [point.latitude, point.longitude],
+            "title": {"activity": "Aktivität", "visit": "Aufenthalt", "timelinePath": "Aufgezeichneter Weg"}.get(kind, "Standort"),
+            "url": reverse("timeline:detail", args=[point.record_id]),
+        })
+    events = {"google": google_events, "tracks": track_events, "health": [
+        {"at": part[0][0].isoformat(), "point": part[0][1], "title": "Aufgezeichnete Bewegung"}
+        for part in health[:50]
+    ]}
     for key, label, geometry in sources:
         if geometry:
             legend.append({"key": key, "label": label, "segments": len(geometry)})
+            if events.get(key):
+                legend[-1]["events"] = events[key]
+            if key == "google" and gaps:
+                legend[-1]["flightGaps"] = gaps
+            if key == "aircraft" and reception_gaps:
+                legend[-1]["flightGaps"] = reception_gaps
+            if key == "aircraft":
+                legend[-1]["flightPoints"] = aircraft_points
             segments.extend(geometry)
-    return segments, google_limited or tracks_limited or health_limited, legend
+    diary, diary_limited, diary_source = diary_map(owner, day, flights_enabled=flights_enabled)
+    if diary_source is not None:
+        segments.extend(diary)
+        legend.append(diary_source)
+    limited = google_limited or tracks_limited or health_limited or diary_limited or aircraft_limited
+    return segments, limited, legend
 
 
 def previous_drawable_day(owner, before):

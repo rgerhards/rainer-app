@@ -1,0 +1,20 @@
+.directory-search { display:flex; gap:.625rem; flex-wrap:wrap; margin-bottom:1.25rem }
+.directory-search input { flex:1 1 11rem; min-width:0; max-width:100% }
+.directory-grid, .directory-categories { display:grid; align-items:start; gap:1.25rem; grid-template-columns:minmax(0,1fr) }
+.directory-grid .card { padding:0; margin:0; overflow:hidden }
+.directory-grid h2, .directory-grid p { margin:0; padding:1rem 1.125rem }
+.directory-link { display:flex; align-items:center; gap:.875rem; padding:.875rem 1.125rem; color:var(--ink); text-decoration:none; border-top:1px solid var(--line); overflow-wrap:anywhere }
+.directory-link:hover { background:var(--card-hover) }
+.directory-link:focus-visible { outline-offset:-3px }
+.directory-link small { display:block; color:var(--muted); margin-top:.125rem }
+.directory-link span:first-child { display:grid; place-items:center; flex:none; width:2.5rem; height:2.5rem; background:var(--mint); border-radius:.75rem; color:var(--green) }
+.directory-link span:last-child { margin-left:auto; color:var(--green); font-size:1.3rem }
+@media (min-width: 62rem) {
+  .directory-grid:has(.directory-results) { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) }
+  .directory-results:not(.directory-matches) { grid-column:2; grid-row:1 }
+  .directory-categories { grid-row:1 }
+  .directory-matches + .directory-categories { grid-column:2 }
+}
+@media (max-width: 61.99rem) {
+  .directory-results:not(.directory-matches) { order:1 }
+}

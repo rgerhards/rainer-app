@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Unterkunft löschen · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:accommodation' house.pk %}">Zum Profil</a>
+<h1>Unterkunft löschen</h1>
+{% if in_use %}<p>Mindestens ein Aufenthalt ist {{ house.name }} noch zugeordnet.</p>
+{% else %}
+<form class="card settings-card" method="post">
+  {% csrf_token %}
+  <p>{{ house.name }} endgültig löschen?</p>
+  <button class="button primary">Unterkunft löschen</button>
+</form>
+{% endif %}
+{% endblock %}

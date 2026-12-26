@@ -4,6 +4,7 @@ gunicorn>=23,<27
 whitenoise>=6.8,<7
 defusedxml>=0.7.1,<1
 Pillow>=12.3,<13
+opencv-python-headless>=4.12,<6
 -r requirements-auth.txt
 -r requirements-purchases.txt
 -r requirements-health.txt

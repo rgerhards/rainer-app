@@ -105,7 +105,17 @@ class DayFallbackTests(TestCase):
             response = self.client.get(self.url)
         self.assertEqual(response.context["day"], health_day)
         self.assertEqual(response.context["map_segments"], [[[42, 8]]])
-        health.assert_called_once_with(self.owner, health_day)
+        health.assert_called_once_with(self.owner, health_day, flights_enabled=True)
+
+    def test_flight_switch_defaults_on_and_persists_across_days(self):
+        self.assertTrue(self.client.get(self.url).context["flights_enabled"])
+        self.assertEqual(self.client.post(self.url, {"flight_mode": "off"}).status_code, 302)
+        with patch("timeline.location_diary._flights") as detector:
+            response = self.client.get(self.url, {"tag": "2026-03-29"})
+            self.assertFalse(response.context["flights_enabled"])
+            detector.assert_not_called()
+        self.client.post(self.url, {"flight_mode": "on"})
+        self.assertTrue(self.client.get(self.url).context["flights_enabled"])
 
     def test_source_geometry_is_sampled_with_an_explicit_limit(self):
         self.track("many", "".join(point(latitude, "2026-03-29T08:00:00Z") for latitude in range(41, 49)))

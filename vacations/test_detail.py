@@ -1,16 +1,18 @@
 import json
 import re
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 from unittest import SkipTest, skipUnless
 from unittest.mock import patch
 
 from django.apps import apps
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
 
@@ -54,6 +56,22 @@ class VacationDetailTests(TestCase):
     def upload(self, photo):
         return self.client.post(self.detail_url, {"action": "upload-photo", "photo": photo})
 
+    def test_long_trip_restores_selected_day_and_week(self):
+        self.login(self.owner)
+        self.vacation.start_date = date(2026, 1, 1)
+        self.vacation.end_date = date(2026, 1, 18)
+        self.vacation.save()
+        response = self.client.get(self.detail_url, {"tag": "2026-01-16"})
+        self.assertEqual(response.context["trip_page"], 3)
+        self.assertEqual(len(response.context["trip_days"]), 4)
+        if "timeline" in settings.APP_MODULES:
+            self.assertContains(response, f'?tag=2026-01-16&amp;reise={self.vacation.pk}')
+            day = self.client.get(reverse("timeline:overview"), {"tag": "2026-01-16", "reise": self.vacation.pk})
+            self.assertContains(day, self.detail_url + "?tag=2026-01-16#reisetage")
+            other = self.client.get(reverse("timeline:overview"), {"tag": "2026-01-20", "reise": self.vacation.pk})
+            self.assertIsNone(other.context["trip"])
+        self.assertEqual(self.client.get(self.detail_url, {"woche": "9" * 5000}).context["trip_page"], 1)
+
     def test_trip_sections_keep_legacy_links_and_show_stay_as_a_row(self):
         from .models import Accommodation, Stay
 
@@ -72,6 +90,241 @@ class VacationDetailTests(TestCase):
         self.assertContains(response, f'class="vacation-stay-link" href="{reverse("vacations:stay", args=[stay.pk])}"')
         self.assertContains(response, "Wohnung Süd · Küstenort")
         self.assertNotContains(response, 'class="vacation-stay-thumbnail"')
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_lists_own_visits_without_receipts(self):
+        from purchases.models import Restaurant, RestaurantVisit
+
+        self.login(self.owner)
+        for account, name in [(self.owner, "Testlokal"), (self.other, "Fremdes Lokal")]:
+            restaurant = Restaurant.objects.create(owner=account.user, name=name)
+            RestaurantVisit.objects.create(restaurant=restaurant, vacation=self.vacation, day=date(2025, 6, 12))
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Testlokal")
+        self.assertNotContains(response, "Fremdes Lokal")
+        self.assertContains(response, "Diesem Urlaub sind keine Einkäufe zugeordnet.")
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_and_home_list_restaurant_visits_separately_from_purchases(self):
+        from purchases.models import Receipt, Restaurant, RestaurantVisit
+
+        day = date(2025, 6, 12)
+        linked = Restaurant.objects.create(owner=self.owner.user, name="Gasthaus am Markt")
+        manual = Restaurant.objects.create(owner=self.owner.user, name="Café am Hafen")
+        foreign = Restaurant.objects.create(owner=self.other.user, name="Fremdes Lokal")
+        visit = RestaurantVisit.objects.create(restaurant=manual, vacation=self.vacation, day=day)
+        RestaurantVisit.objects.create(restaurant=foreign, vacation=self.vacation, day=day)
+        RestaurantVisit.objects.create(restaurant=manual, day=day + timedelta(days=1))
+
+        def receipt(owner, digest, merchant, restaurant=None):
+            return Receipt.objects.create(
+                owner=owner, vacation=self.vacation, purchase_date=day, status=Receipt.Status.CONFIRMED,
+                merchant=merchant, restaurant=restaurant, content_hash=digest * 64, pdf=b"",
+            )
+
+        linked_receipt = receipt(self.owner.user, "a", "", linked)
+        dorfwirt_receipt = receipt(self.owner.user, "b", Receipt.Merchant.DORFWIRT)
+        purchase = receipt(self.owner.user, "c", Receipt.Merchant.EDEKA)
+        foreign_receipt = receipt(self.other.user, "d", Receipt.Merchant.COLOSSEO, foreign)
+        linked_url = reverse("purchases:detail", args=[linked_receipt.pk])
+        dorfwirt_url = reverse("purchases:detail", args=[dorfwirt_receipt.pk])
+        manual_url = reverse("purchases:restaurant_edit", args=[manual.pk])
+        purchase_url = reverse("purchases:detail", args=[purchase.pk])
+        foreign_url = reverse("purchases:detail", args=[foreign_receipt.pk])
+
+        self.login(self.owner)
+        trip = self.client.get(self.detail_url)
+        self.assertContains(trip, 'id="restaurantbesuche"')
+        home = self.client.get(reverse("home"), {"tag": day.isoformat()})
+        for page, response in (("trip", trip), ("home", home)):
+            with self.subTest(page=page):
+                self.assertContains(response, "Restaurantbesuche")
+                names = ["Gasthaus am Markt", "Café am Hafen", "Gasthof Dorfwirt"]
+                self.assertCountEqual([row["name"] for row in response.context["restaurant_visits"]], names)
+                self.assertEqual(list(response.context["receipts"]), [purchase])
+                for name in (*names, "EDEKA"):
+                    self.assertContains(response, name)
+                for detail in (linked_url, dorfwirt_url, purchase_url):
+                    self.assertContains(response, f'href="{detail}#beleg"', count=1)
+                self.assertContains(response, f'href="{manual_url}#visit-{visit.pk}"')
+                self.assertNotContains(response, "Fremdes Lokal")
+                self.assertNotContains(response, f'href="{foreign_url}#beleg"')
+
+        for url in (linked_url, dorfwirt_url):
+            with self.subTest(url=url):
+                self.assertContains(self.client.get(url), f'href="{self.detail_url}#restaurantbesuche"')
+
+    @skipUnless("purchases" in settings.APP_MODULES, "Einkäufe sind deaktiviert.")
+    def test_trip_shows_only_owned_linked_receipts_and_opens_receipt_outside_merchant_filter(self):
+        from purchases.models import Receipt
+
+        self.login(self.owner)
+        self.assertContains(self.client.get(self.detail_url), "Diesem Urlaub sind keine Einkäufe zugeordnet.")
+        receipt = Receipt.objects.create(
+            owner=self.owner.user, vacation=self.vacation, purchase_date=date(2025, 6, 12),
+            merchant=Receipt.Merchant.EDEKA, receipt_number="1234", content_hash="b" * 64, pdf=b"", is_warranty=True,
+        )
+        Receipt.objects.create(
+            owner=self.other.user, vacation=self.vacation, receipt_number="FREMD", content_hash="c" * 64, pdf=b"",
+        )
+        Receipt.objects.create(
+            owner=self.owner.user, receipt_number="OHNEURLAUB", content_hash="d" * 64, pdf=b"",
+        )
+        response = self.client.get(self.detail_url)
+        receipt_url = reverse("purchases:detail", args=[receipt.pk])
+        self.assertContains(response, f'href="{receipt_url}#beleg"')
+        self.assertContains(response, "12.06.2025 · Bon 1234")
+        self.assertContains(response, "<small>Garantiebeleg</small>", count=1, html=True)
+        self.assertNotContains(response, "FREMD")
+        self.assertNotContains(response, "OHNEURLAUB")
+        detail = self.client.get(receipt_url)
+        self.assertEqual(detail.context["selected"], receipt)
+        self.assertContains(detail, f'href="{self.detail_url}#einkaeufe"')
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_trip_shows_only_own_linked_flights_without_loading_samples(self):
+        from timeline.models import Flight
+
+        def flight(owner, number, flight_day, vacation=None):
+            start = datetime.combine(flight_day, time(10), tzinfo=timezone.utc)
+            end = datetime.combine(flight_day, time(11), tzinfo=timezone.utc)
+            return Flight.objects.create(
+                owner=owner, vacation=vacation, day=flight_day, origin="FRA", destination="MUC",
+                number=number, callsign="TST123", icao="000abc", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json",
+                samples=[[start.timestamp(), 50, 9, None, None], [end.timestamp(), 48, 11, None, None]],
+                started_at=start, ended_at=end,
+            )
+
+        self.login(self.owner)
+        self.assertNotContains(self.client.get(self.detail_url), 'id="fluege"')
+        later = flight(self.owner.user, "XX456", date(2026, 9, 17), self.vacation)
+        earlier = flight(self.owner.user, "XX123", date(2026, 9, 10), self.vacation)
+        flight(self.other.user, "FREMD", earlier.day, self.vacation)
+        flight(self.owner.user, "OHNEURLAUB", date(2026, 9, 12))
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.detail_url)
+        flight_queries = [query["sql"] for query in queries if f'"{Flight._meta.db_table}"' in query["sql"]]
+        self.assertEqual(len(flight_queries), 1)
+        self.assertNotIn('"samples"', flight_queries[0])
+        self.assertContains(response, 'id="fluege"')
+        self.assertContains(response, "XX123 · FRA → MUC")
+        self.assertContains(response, "10.09.2026")
+        self.assertEqual(list(response.context["flights"]), [earlier, later])
+        timeline_url = reverse("timeline:overview")
+        gpx_url = reverse("timeline:flight_gpx", args=[earlier.pk])
+        self.assertContains(response, f'href="{timeline_url}?tag=2026-09-10#flight-archive"')
+        self.assertContains(response, f'href="{gpx_url}"')
+        self.assertNotContains(response, "FREMD")
+        self.assertNotContains(response, "OHNEURLAUB")
+        with self.settings(APP_MODULES=[module for module in settings.APP_MODULES if module != "timeline"]):
+            self.assertNotContains(self.client.get(self.detail_url), 'id="fluege"')
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_requires_login_and_owner_and_is_not_cacheable(self):
+        url = reverse("vacations:journey", args=[self.vacation.pk])
+        self.assertRedirects(self.client.get(url), reverse("accounts:login"), fetch_redirect_response=False)
+
+        self.login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.login(self.owner)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"timeline": [], "flights": [], "limited": False, "boundary_paths": False})
+        self.assertEqual(self.client.post(url).status_code, 405)
+        with self.settings(APP_MODULES=[module for module in settings.APP_MODULES if module != "timeline"]):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_includes_only_own_linked_aircraft_samples_and_gaps(self):
+        from timeline.models import Flight
+
+        day = date(2026, 9, 10)
+        start = datetime.combine(day, time(10), tzinfo=timezone.utc)
+        coordinates = [[50, 9], [49.9, 9.1], [49, 10], [48.9, 10.1]]
+        samples = [
+            [start.timestamp() + offset, *point, None, None]
+            for offset, point in zip((0, 30, 120, 150), coordinates)
+        ]
+        other_trip = Vacation.objects.create(source=self.vacation.source, first_line=1, last_line=1)
+        for owner, vacation, icao, number in [
+            (self.owner.user, self.vacation, "000abc", "XX123"),
+            (self.owner.user, None, "000abd", "OHNEURLAUB"),
+            (self.owner.user, other_trip, "000abe", "ANDERERURLAUB"),
+            (self.other.user, self.vacation, "000abc", "FREMD"),
+        ]:
+            Flight.objects.create(
+                owner=owner, vacation=vacation, day=day, origin="FRA", destination="MUC", number=number,
+                icao=icao, callsign="TST123", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json", samples=samples,
+                started_at=start, ended_at=start + timedelta(seconds=150),
+            )
+
+        self.login(self.owner)
+        response = self.client.get(reverse("vacations:journey", args=[self.vacation.pk]))
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertFalse(result["limited"])
+        self.assertEqual(result["timeline"], [])
+        self.assertEqual(len(result["flights"]), 1)
+        flight = result["flights"][0]
+        self.assertEqual(flight["label"], "XX123 · FRA → MUC")
+        self.assertEqual(flight["url"], f"{reverse('timeline:overview')}?tag={day.isoformat()}#flight-archive")
+        self.assertEqual(flight["segments"], [coordinates[:2], coordinates[2:]])
+        self.assertEqual(flight["gaps"], [[coordinates[1], coordinates[2]]])
+        self.assertEqual(flight["direction"], "")
+
+    @skipUnless("timeline" in settings.APP_MODULES, "Zeitachse ist in diesem Lauf deaktiviert.")
+    def test_journey_labels_only_a_complete_unambiguous_round_trip(self):
+        from timeline.models import Flight
+
+        self.login(self.owner)
+        url = reverse("vacations:journey", args=[self.vacation.pk])
+        start = datetime(2026, 9, 10, 10, tzinfo=timezone.utc)
+
+        def flight(number, origin, destination, offset, day):
+            began = start + timedelta(minutes=offset)
+            ended = began + timedelta(minutes=45)
+            return Flight.objects.create(
+                owner=self.owner.user, vacation=self.vacation, day=day, origin=origin, destination=destination,
+                number=number, icao="000abc", callsign="TST123", provider=Flight.Provider.ADSB_LOL,
+                source_url="https://example.test/flight.json",
+                samples=[[began.timestamp(), 50, 9, None, None], [ended.timestamp(), 48, 11, None, None]],
+                started_at=began, ended_at=ended,
+            )
+
+        # Enter the return first and assign the display days out of order.
+        returning = flight("XX456", "MUC", "FRA", 120, start.date())
+        outbound = flight("XX123", "FRA", "MUC", 0, (start + timedelta(days=1)).date())
+
+        def directions():
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            return [(row["label"], row["direction"]) for row in payload["flights"]], payload["limited"]
+
+        self.assertEqual(
+            directions(), ([("XX123 · FRA → MUC", "outbound"), ("XX456 · MUC → FRA", "return")], False),
+        )
+
+        for route in (("FRA", "MUC", "MUC", "STR"), ("", "MUC", "MUC", ""), ("FRA", "FRA", "FRA", "FRA")):
+            with self.subTest(route=route):
+                Flight.objects.filter(pk=outbound.pk).update(origin=route[0], destination=route[1])
+                Flight.objects.filter(pk=returning.pk).update(origin=route[2], destination=route[3])
+                self.assertEqual([direction for _, direction in directions()[0]], ["", ""])
+        Flight.objects.filter(pk=outbound.pk).update(origin="FRA", destination="MUC")
+        Flight.objects.filter(pk=returning.pk).update(origin="MUC", destination="FRA")
+        Flight.objects.filter(pk=outbound.pk).update(ended_at=returning.started_at + timedelta(minutes=1))
+        self.assertEqual([direction for _, direction in directions()[0]], ["", ""])
+        Flight.objects.filter(pk=outbound.pk).update(ended_at=outbound.ended_at)
+
+        flight("XX789", "FRA", "STR", 240, start.date())
+        self.assertEqual([direction for _, direction in directions()[0]], ["", "", ""])
+        with patch("vacations.places.JOURNEY_FLIGHT_POINT_LIMIT", 4):
+            self.assertEqual(directions(), ([("XX123 · FRA → MUC", ""), ("XX456 · MUC → FRA", "")], True))
 
     def test_upload_display_remove_and_retry(self):
         self.login(self.owner)
@@ -348,6 +601,18 @@ class VacationDetailTests(TestCase):
         for item in hidden:
             self.assertNotIn(reverse("timeline:detail", args=[item.pk]), by_url)
 
+        journey = self.client.get(reverse("vacations:journey", args=[self.vacation.pk]))
+        self.assertEqual(journey.status_code, 200)
+        journey_by_url = {entry["url"]: entry for entry in journey.json()["timeline"]}
+        for record, coordinates in (
+            (hidden[1], [list(home), [47.5, 11.0]]),
+            (hidden[4], [list(apartment), list(home)]),
+        ):
+            url = reverse("timeline:detail", args=[record.pk])
+            self.assertEqual(journey_by_url[url]["segments"], [coordinates])
+        for record in (local, arrival, departure):
+            self.assertNotIn(reverse("timeline:detail", args=[record.pk]), journey_by_url)
+
     @skipUnless(apps.is_installed("timeline"), "Zeitachse ist in diesem Lauf deaktiviert.")
     def test_timeline_map_without_long_stay_leaves_out_records_near_home(self):
         from timeline.models import TimelinePoint, TimelineRecord
@@ -369,6 +634,11 @@ class VacationDetailTests(TestCase):
         self.login(self.owner)
         response = self.client.get(self.detail_url)
         self.assertNotContains(response, "sind ausgeblendet")
+        self.assertContains(response, 'id="vacation-map-journey"')
+        extra = self.client.get(reverse("vacations:journey", args=[self.vacation.pk])).json()
+        self.assertEqual([item["url"] for item in extra["timeline"]], [
+            reverse("timeline:detail", args=[records["k"].pk]),
+        ])
         urls = [entry["url"] for entry in self.markers(response, "vacation-map-timeline")]
         self.assertEqual(urls, [reverse("timeline:detail", args=[records["l"].pk])])
 

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Unterkunft {% if house.pk %}bearbeiten{% else %}anlegen{% endif %} · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block content %}
+{% if house.pk %}<a class="back-link" href="{% url 'vacations:accommodation' house.pk %}{% if back_stay %}?aufenthalt={{ back_stay.pk }}{% endif %}">Zum Profil</a>
+{% else %}<a class="back-link" href="{% url 'vacations:accommodations' %}">Unterkünfte</a>{% endif %}
+<h1>Unterkunft {% if house.pk %}bearbeiten{% else %}anlegen{% endif %}</h1>
+{% if house.pk %}<p>Die Profilangaben gelten für alle Aufenthalte in dieser Unterkunft.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card import-card vacation-form lodging-form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    {% if field.name != "remove_photo" or house.has_photo %}<div>{{ field.as_field_group }}</div>{% endif %}
+  {% endfor %}
+  <div><button class="button primary">Speichern</button></div>
+</form>
+{% endblock %}

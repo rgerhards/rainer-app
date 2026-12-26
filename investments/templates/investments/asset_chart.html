@@ -1,12 +1,15 @@
+{% with chart_id=chart_id|default:"asset-chart" %}
 {% if chart_history %}
-<section class="card asset-chart" aria-labelledby="asset-chart-heading" data-asset-chart hidden>
-  <h2 id="asset-chart-heading">Wertentwicklung</h2>
-  {{ chart_history|json_script:"asset-chart-data" }}
+<section class="card asset-chart" aria-labelledby="{{ chart_id }}-heading" data-asset-chart{% if market_chart %} data-market-chart{% endif %} hidden>
+  <h2 id="{{ chart_id }}-heading">{% if market_chart %}Börsenkurs{% else %}Wertentwicklung{% endif %}</h2>
+  {% with chart_data_id=chart_id|add:"-data" %}{{ chart_history|json_script:chart_data_id }}{% endwith %}
   <div class="asset-chart-controls">
+    {% if not market_chart %}
     <div class="asset-chart-segments" role="group" aria-label="Messgröße">
       <button type="button" aria-pressed="true" data-chart-metric="value">Anlagewert</button>
       <button type="button" aria-pressed="false" data-chart-metric="unit_price" hidden>Stückkurs</button>
     </div>
+    {% endif %}
     <div class="asset-chart-segments" role="group" aria-label="Zeitraum">
       <button type="button" aria-pressed="false" aria-label="1 Monat" data-chart-range="1">1M</button>
       <button type="button" aria-pressed="false" aria-label="3 Monate" data-chart-range="3">3M</button>
@@ -19,22 +22,36 @@
   </div>
   <dl class="asset-chart-summary">
     <div>
-      <dt>Ausgewählter Stichtag <time data-chart-date></time></dt>
+      <dt>{% if market_chart %}Schlusskurs am{% else %}Ausgewählter Stichtag{% endif %} <time data-chart-date></time></dt>
       <dd data-chart-point></dd>
     </div>
     <div>
-      <dt>Veränderung zwischen Stichtagen</dt>
+      <dt>{% if market_chart %}Kursänderung im Zeitraum{% else %}Veränderung zwischen Stichtagen{% endif %}</dt>
       <dd data-chart-change></dd>
     </div>
   </dl>
-  <p class="asset-chart-empty" data-chart-empty hidden>In diesem Zeitraum ist kein Stückkurs berechenbar.</p>
-  <div class="asset-chart-plot" role="slider" tabindex="0" aria-label="Stichtag im Diagramm" aria-describedby="asset-chart-help"
+  <p class="asset-chart-empty" data-chart-empty hidden>{% if market_chart %}In diesem Zeitraum sind keine Schlusskurse vorhanden.{% else %}In diesem Zeitraum ist kein Stückkurs berechenbar.{% endif %}</p>
+  <div class="asset-chart-plot" role="slider" tabindex="0" aria-label="{% if market_chart %}Handelstag im Kursdiagramm{% else %}Stichtag im Diagramm{% endif %}" aria-describedby="{{ chart_id }}-help"
        aria-orientation="horizontal" aria-valuemin="1" data-chart-plot>
     <svg aria-hidden="true" focusable="false" data-chart-svg></svg>
   </div>
-  <p class="asset-chart-note" id="asset-chart-help">
-    Die Zeiträume enden am jüngsten erfassten Stichtag. Pfeiltasten wählen einen Stichtag.
+  <p class="asset-chart-note" id="{{ chart_id }}-help">
+    {% if market_chart %}
+      Die Zeiträume enden am jüngsten verfügbaren Handelstag. Pfeiltasten wählen einen Handelstag.
+    {% else %}
+      Die Zeiträume enden am jüngsten erfassten Stichtag. Pfeiltasten wählen einen Stichtag.
+    {% endif %}
   </p>
-  <p class="asset-chart-note" data-chart-basis>Der Anlagewert ändert sich auch durch Käufe und Verkäufe.</p>
+  {% if market_chart %}
+    <p class="asset-chart-note">Xetra-Schlusskurse in Euro von EODHD. Die Kurse sind nicht um Dividenden oder Aktiensplits bereinigt.</p>
+  {% else %}
+    <p class="asset-chart-note" data-chart-basis>Der Anlagewert ändert sich auch durch Käufe und Verkäufe.</p>
+  {% endif %}
+</section>
+{% elif market_chart %}
+<section class="card asset-chart" aria-labelledby="{{ chart_id }}-heading">
+  <h2 id="{{ chart_id }}-heading">Börsenkurs</h2>
+  <p class="asset-chart-empty">Für diese ISIN sind noch keine Xetra-Schlusskurse verfügbar.</p>
 </section>
 {% endif %}
+{% endwith %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Flugspur löschen · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ day_url }}">Zur Tagesansicht</a>
+<header class="page-heading"><h1>Flugspur löschen</h1></header>
+<form method="post" id="flight-delete-form" class="card import-card">
+  {% csrf_token %}
+  <p>Die gespeicherte Spur für {{ flight.number }} von {{ flight.origin }} nach {{ flight.destination }} am {{ flight.day|date:"d.m.Y" }} endgültig löschen?</p>
+  <div class="page-actions">
+    <a class="button secondary" href="{{ day_url }}">Abbrechen</a>
+    <button class="button primary" type="submit">Flugspur endgültig löschen</button>
+  </div>
+</form>
+{% endblock %}

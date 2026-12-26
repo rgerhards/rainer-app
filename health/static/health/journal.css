@@ -1,0 +1,14 @@
+.journal, .journal-panel, .journal-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.journal { max-width: 46rem; }
+.journal-panel { padding: clamp(12px, 3vw, 24px); gap: .75rem; }
+.journal-panel p { margin: 0; white-space: normal; }
+.journal-field { gap: .35rem; }
+.journal-field textarea { width: 100%; resize: vertical; }
+.journal-field input { width: 100%; max-width: 22rem; }
+.journal-field small { color: var(--muted); }
+.journal .page-actions { justify-content: flex-start; }

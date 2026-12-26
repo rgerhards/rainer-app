@@ -101,6 +101,9 @@ async function navigate(event) {
       // Anmeldeseite: Sitzung abgelaufen, beendet oder Kontowechsel. Keine
       // persönlichen Daten eines vorherigen Kontos mehr vorhalten.
       await clearPersonalData();
+    } else if (response.headers.get("X-Rainer-Private") === "1") {
+      // A day view may contain private training data, unlike the module's other pages.
+      event.waitUntil(caches.open(PAGE_CACHE).then(cache => cache.delete(request.url)));
     } else if (cacheable && response.ok && !response.redirected
         && (response.headers.get("Content-Type") || "").startsWith("text/html")) {
       const copy = response.clone();

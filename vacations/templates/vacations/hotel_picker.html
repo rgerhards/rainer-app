@@ -1,0 +1,40 @@
+{% load l10n %}
+<div class="vacation-hotel-tools" id="hotel-tools" hidden>
+  <button type="button" class="button secondary" id="hotel-pick" aria-expanded="false" aria-controls="hotel-form">Hotel markieren</button>
+  <form method="post" id="hotel-form" action="{% url 'vacations:detail' vacation.pk %}#reiseorte" hidden>
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save-hotel">
+    <input type="hidden" name="latitude" value="{{ hotel_data.latitude }}">
+    <input type="hidden" name="longitude" value="{{ hotel_data.longitude }}">
+    {% if hotel_error %}<p role="alert">{{ hotel_error }}</p>{% endif %}
+    {% if hotel_options %}
+      <label>Unterkunft
+        <select name="accommodation_id" required>
+          {% if hotel_options|length > 1 %}<option value="">Unterkunft auswählen</option>{% endif %}
+          {% for hotel in hotel_options %}
+            <option value="{{ hotel.pk }}" {% if hotel.pk|stringformat:"s" == hotel_data.accommodation_id %}selected{% endif %}
+              {% if hotel.latitude != None %}data-lat="{{ hotel.latitude|unlocalize }}" data-lng="{{ hotel.longitude|unlocalize }}"{% endif %}>{{ hotel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <p>Die neue Lage gilt für alle Aufenthalte in dieser Unterkunft.</p>
+    {% else %}
+      <div class="vacation-form-pair">
+        <label>Name der Unterkunft
+          <input name="name" maxlength="180" required value="{% if hotel_error %}{{ hotel_data.name }}{% else %}{{ vacation.hotel }}{% endif %}">
+        </label>
+        <label>Ort
+          <input name="location" required maxlength="200" value="{% if hotel_error %}{{ hotel_data.location }}{% else %}{{ vacation.destination|slice:":200" }}{% endif %}">
+        </label>
+      </div>
+      <p>Speichern legt eine Unterkunft für diese Reise an. <a href="{% url 'vacations:link' vacation.pk %}">Bestehende Unterkunft zuordnen</a></p>
+    {% endif %}
+    <p>Tippe auf das Hotel oder ziehe die Markierung auf das Gebäude. Die Suche hilft beim Zoomen.</p>
+    <p id="hotel-position" role="status"></p>
+    <div class="page-actions">
+      <button class="button secondary" type="button" id="hotel-center">Kartenmitte wählen</button>
+      <button class="button primary" type="submit" disabled>Hotellage speichern</button>
+      <button class="button secondary" type="button" id="hotel-cancel">Abbrechen</button>
+    </div>
+  </form>
+</div>

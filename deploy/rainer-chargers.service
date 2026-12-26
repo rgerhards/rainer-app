@@ -1,0 +1,11 @@
+[Unit]
+Description=Rainer chargers
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/homeserver-core/system/compose/rainerapp
+ExecStart=/usr/bin/flock --shared --nonblock --conflict-exit-code 75 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker compose exec -T app python manage.py import_chargers
+SuccessExitStatus=75
+TimeoutStartSec=14min

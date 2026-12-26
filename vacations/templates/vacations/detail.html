@@ -12,7 +12,7 @@
 <script src="{% static 'vacations/place-map.js' %}" defer></script>
 {% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'vacations:overview' %}#reise-{{ vacation.pk }}">Zur Urlaubshistorie</a>
+<a class="back-link" href="{% url 'vacations:overview' %}#reise-{{ vacation.pk }}">Alle Reisen</a>
 <header class="page-heading">
   <div>
     <h1>{{ vacation.destination|default:"Reise ohne Titel" }}</h1>
@@ -28,20 +28,36 @@
       </p>
     {% endif %}
   </div>
-  <a class="button secondary" href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
+  <details class="section-tools">
+    <summary>Reise verwalten</summary>
+    <div>
+      <a href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
+      <a href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
+      <a href="#reiseorte">Reiseorte bearbeiten</a>
+      <a href="#reisebilder">Bilder verwalten</a>
+    </div>
+  </details>
 </header>
 
 <nav class="vacation-trip-tabs" aria-label="Reisebereiche" data-vacation-trip-tabs
-     data-default-panel="{% if photo_form.errors %}reisebilder{% elif edit_stop or stop_form.errors %}reiseorte{% else %}reiseuebersicht{% endif %}">
+     data-default-panel="{% if edit_comment or comment_form.errors %}reisetagebuch{% elif photo_form.errors %}reisebilder{% elif edit_stop or stop_form.errors or hotel_error %}reiseorte{% else %}reiseuebersicht{% endif %}">
   <a id="vacation-trip-overview-tab" href="#reiseuebersicht">Übersicht</a>
   <a id="vacation-trip-map-tab" href="#reiseorte">Karte</a>
   <a id="vacation-trip-photos-tab" href="#reisebilder">Bilder</a>
+  <a id="vacation-trip-journal-tab" href="#reisetagebuch">Tagebuch</a>
 </nav>
 
+{% include "vacations/journal.html" %}
+
 <div id="reiseuebersicht" class="vacation-trip-panel">
+  <div class="trip-story">
+    {% include "vacations/trip_days.html" %}
+  </div>
+  <div class="trip-facts">
   <section class="card import-card vacation-detail-section" id="unterkuenfte" aria-labelledby="vacation-stays-heading">
     <div class="vacation-stays-heading">
       <h2 id="vacation-stays-heading">Unterkünfte</h2>
+      <a class="text-link" href="{% url 'vacations:accommodations' %}">Alle Unterkünfte ›</a>
     </div>
     {% if stays %}
       <ul class="vacation-stays">
@@ -72,17 +88,104 @@
     </a>
   </section>
   {% include "vacations/linked_tracks.html" %}
+  {% if flights %}
+    <details class="card trip-group" id="fluege">
+      <summary>Flüge · {{ flights|length }}</summary>
+      <ul class="vacation-entries">
+        {% for flight in flights %}
+          <li class="vacation-entry vacation-track-entry">
+            <span>
+              <a class="text-link" href="{% url 'timeline:overview' %}?tag={{ flight.day|date:'Y-m-d' }}#flight-archive">
+                {{ flight.number }} · {{ flight.origin }} → {{ flight.destination }}
+              </a>
+              <small><time datetime="{{ flight.day|date:'Y-m-d' }}">{{ flight.day|date:"d.m.Y" }}</time></small>
+            </span>
+            <a class="button secondary" href="{% url 'timeline:flight_gpx' flight.pk %}" aria-label="GPX für {{ flight.number }} laden">GPX laden</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+  {% if purchases_enabled %}
+    {% if restaurant_visits %}
+      <details class="card trip-group" id="restaurantbesuche">
+        <summary>Restaurantbesuche · {{ restaurant_visits|length }}</summary>
+        <ul class="vacation-entries">
+          {% for visit in restaurant_visits %}
+            <li>
+              <a class="vacation-entry" href="{{ visit.url }}">
+                <span>
+                  <strong>{{ visit.name }}</strong>
+                  <small>{{ visit.day|date:"d.m.Y"|default:"Ohne Datum" }}{% if visit.start %} · {{ visit.start|time:"H:i" }}{% endif %}{% if visit.end %} bis {{ visit.end|time:"H:i" }}{% endif %}</small>
+                  <small>{% if visit.receipt %}Rechnung{% if visit.receipt.receipt_number %} {{ visit.receipt.receipt_number }}{% endif %}{% else %}Ohne Rechnung{% endif %}</small>
+                  {% if visit.note %}<small>{{ visit.note|truncatechars:120 }}</small>{% endif %}
+                </span>
+                {% if visit.receipt and visit.receipt.total != None %}<strong>{{ visit.receipt.total|floatformat:2 }} €</strong>{% endif %}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+    <details class="card trip-group" id="einkaeufe">
+      <summary>Einkäufe · {{ receipts|length }}</summary>
+      {% if receipts %}
+        <ul class="vacation-entries">
+          {% for receipt in receipts %}
+            <li>
+              <a class="vacation-entry" href="{% url 'purchases:detail' receipt.pk %}#beleg">
+                <span>
+                  <strong>{{ receipt.get_merchant_display|default:"Kassenbon" }}</strong>
+                  <small>{% if receipt.purchase_date %}{{ receipt.purchase_date|date:"d.m.Y" }}{% else %}Ohne Datum{% endif %}{% if receipt.receipt_number %} · Bon {{ receipt.receipt_number }}{% endif %}</small>
+                  {% if receipt.is_warranty %}<small>Garantiebeleg</small>{% endif %}
+                </span>
+                {% if receipt.total != None %}<strong>{{ receipt.total|floatformat:2 }} €</strong>{% endif %}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Diesem Urlaub sind keine Einkäufe zugeordnet.</p>
+      {% endif %}
+    </details>
+  {% endif %}
+  {% if trip_note %}
+    <section class="card trip-note">
+      <div class="card-heading"><h2>Reisenotiz</h2><a class="text-link" href="#reisetagebuch">Öffnen ›</a></div>
+      <p>{{ trip_note|truncatechars:280 }}</p>
+    </section>
+  {% endif %}
+  </div>
 </div>
 
 <section class="card import-card vacation-detail-section vacation-trip-panel" id="reiseorte" aria-labelledby="vacation-places-heading">
   <h2 id="vacation-places-heading">Reiseorte</h2>
   {% include "vacations/map_search.html" %}
+  {% include "vacations/hotel_picker.html" %}
   <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte" hidden></div>
   <div class="page-actions vacation-map-actions">
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
+    {% if journey_available %}
+      <button id="vacation-map-journey" class="button secondary" type="button" aria-pressed="false"
+              aria-controls="vacation-map vacation-journey-flights"
+              data-url="{% url 'vacations:journey' vacation.pk %}" hidden>An- und Abreise anzeigen</button>
+    {% endif %}
     <button id="vacation-map-pick" class="button secondary" type="button" aria-pressed="false" hidden>Ort auf der Karte wählen</button>
     {% include "map_background.html" with control_id="vacation-map-tiles" name="vacation-map-background" describedby="vacation-map-privacy" only %}
   </div>
+  {% if journey_available %}
+    <div class="vacation-journey-feedback">
+      <p id="vacation-map-journey-status" role="status"></p>
+      <p id="vacation-journey-boundary" hidden>Aktivitäten und Wege, die vor der Reise beginnen oder danach enden, sind in der Zeitachse verfügbar.</p>
+      <p id="vacation-journey-limited" hidden>Die Karte zeigt einen Ausschnitt der Aufzeichnungen zur An- und Abreise.</p>
+      <div id="vacation-journey-flights" hidden>
+        <p>Flugspuren (ADS-B)
+          <span class="vacation-journey-flight-line vacation-journey-flight-gap" id="vacation-journey-flight-gaps" hidden>Geschätzte Verbindung über ADS-B-Lücke</span></p>
+        <p>{% include "timeline/flight_attribution.html" %}</p>
+        <ul id="vacation-journey-flight-links"></ul>
+      </div>
+    </div>
+  {% endif %}
   <p id="vacation-map-privacy">Standardmäßig ist die OpenStreetMap-Karte eingeschaltet. Das Luftbild kommt von Esri oder, ohne hinterlegten Esri-Schlüssel, von EOX (Sentinel-2); sind beide an, liegt es halbdurchsichtig über der Karte. Beim Laden der Kacheln erhält der jeweilige Anbieter deine IP-Adresse und erfährt, welches Kartengebiet du ansiehst.</p>
   <p id="vacation-map-status" role="status" hidden></p>
   <p id="vacation-map-pick-status" role="status" hidden></p>
@@ -93,7 +196,7 @@
     <p><strong>Basislager:</strong> {{ base }} · {{ base.latitude|floatformat:6 }}° / {{ base.longitude|floatformat:6 }}°</p>
   {% endif %}
   {% if not markers and not timeline %}
-    <p>Für diese Reise liegen noch keine Ortskoordinaten vor.</p>
+    <p id="vacation-map-empty">Für diese Reise liegen noch keine Ortskoordinaten vor.</p>
   {% endif %}
   {% if stops %}
     <ul class="vacation-entries">
@@ -139,13 +242,13 @@
     <h3>Google-Maps-Zeitachse</h3>
     <p>Die Zeitachse ordnet Aufzeichnungen anhand des Reisezeitraums zu. Aufenthalte sind Schätzungen von Google. Aktivitäten zeigen einzelne Punkte. Blaue Linien verbinden aufgezeichnete Wegpunkte.</p>
     {% if journey_hidden %}
-      <p>Die Karte zeigt nur die Zeit am Urlaubsort. An- und Abreise ab {{ home_name }} sind ausgeblendet und in der Zeitachse verfügbar.</p>
+      <p data-vacation-stay-note>Die Karte zeigt nur die Zeit am Urlaubsort. An- und Abreise ab {{ home_name }} sind ausgeblendet und in der Zeitachse verfügbar.</p>
     {% endif %}
     {% if timeline_boundary_paths %}
-      <p>Aktivitäten und Wege, die vor der Reise beginnen oder danach enden, sind in der Zeitachse verfügbar.</p>
+      <p data-vacation-stay-note>Aktivitäten und Wege, die vor der Reise beginnen oder danach enden, sind in der Zeitachse verfügbar.</p>
     {% endif %}
     {% if timeline_limited %}
-      <p>Die Karte zeigt einen Ausschnitt. Die Zeitachse enthält alle Aufzeichnungen.</p>
+      <p data-vacation-stay-note>Die Karte zeigt einen Ausschnitt. Die Zeitachse enthält alle Aufzeichnungen.</p>
     {% endif %}
     <form method="post" action="{% url 'timeline:overview' %}">
       {% csrf_token %}

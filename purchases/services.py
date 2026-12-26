@@ -5,10 +5,11 @@ from dataclasses import asdict
 from decimal import Decimal
 from hashlib import sha256
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
-from .models import AmbiguousGmailSource, Product, ProductAlias, Receipt, ReceiptLine
+from .models import AmbiguousGmailSource, Product, ProductAlias, Receipt, ReceiptLine, Restaurant
 from .parser import (
     MAX_PDF_BYTES,
     MAX_TEXT_BYTES,
@@ -121,7 +122,7 @@ def _reparse_lines_by_source(receipt, parsed):
                     "Eine manuelle Produktzuordnung passt nicht mehr zu einer Warenposition. "
                     "Die gespeicherten Daten bleiben erhalten."
                 )
-            preserved[key(previous)] = previous
+        preserved[key(previous)] = previous
     return preserved
 
 
@@ -178,8 +179,28 @@ def _store_parse(receipt, parsed, *, reparse=False):
     receipt.branch = parsed.branch
     receipt.original_text = parsed.original_text
     receipt.parser_version = PARSER_VERSION
+    # Match only on first import. A manually cleared link must stay cleared.
+    extra_fields = []
+    if parsed.receipt_time is not None:
+        receipt.receipt_time = parsed.receipt_time
+        extra_fields.append("receipt_time")
+    if not reparse and not reasons and parsed.merchant in (Receipt.Merchant.FISCHERWIRT, Receipt.Merchant.DORFWIRT):
+        receipt.restaurant, _ = Restaurant.objects.get_or_create(
+            owner_id=receipt.owner_id, name=receipt.get_merchant_display(), address=parsed.branch,
+        )
+        extra_fields.append("restaurant")
+    if not reparse and not reasons and parsed.purchase_date and "vacations" in settings.APP_MODULES:
+        from vacations.models import Vacation
+
+        matches = list(Vacation.objects.filter(
+            source__owner_id=receipt.owner_id, status=Vacation.Status.CONFIRMED,
+            start_date__lte=parsed.purchase_date, end_date__gte=parsed.purchase_date,
+        ).order_by().values_list("pk", flat=True)[:2])
+        if len(matches) == 1:
+            receipt.vacation_id = matches[0]
+            extra_fields.append("vacation")
     receipt.save(update_fields=[
-        "purchase_date", "total", "status", "review_reason", "receipt_number",
+        *extra_fields, "purchase_date", "total", "status", "review_reason", "receipt_number",
         "merchant", "merchant_source", "branch", "original_text", "parser_version",
     ])
 
@@ -192,7 +213,11 @@ def _store_parse(receipt, parsed, *, reparse=False):
             if not reparse:
                 mapping_key = (_normalize_label(line.description), line.quantity_unit)
                 previous = mappings[mapping_key].popleft() if mappings[mapping_key] else None
-            if previous:
+            if reparse and previous:
+                line.is_main_dish = previous.is_main_dish
+                line.rating = previous.rating
+                line.rating_comment = previous.rating_comment
+            if previous and previous.manual_assignment:
                 line.product_id = previous.product_id
                 line.pack_size = previous.pack_size
                 line.pack_unit = previous.pack_unit

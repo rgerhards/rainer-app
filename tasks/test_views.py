@@ -1,0 +1,289 @@
+from datetime import UTC, date, datetime, time, timedelta
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Account
+
+from . import services
+from .models import Notification, Task
+
+
+class TaskViewsTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user("person")
+        self.other = get_user_model().objects.create_user("andere")
+        account = Account.objects.create(user=self.owner)
+        self.client.force_login(self.owner)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+        self.index_url = reverse("tasks:index")
+        self.inbox_url = reverse("tasks:inbox")
+
+    def section_url(self, section):
+        return f"{self.index_url}?liste={section}"
+
+    def create_scheduled_task(self):
+        return services.save_task(Task(
+            owner=self.owner,
+            title="Wartung planen",
+            due=date(2026, 8, 24),
+            due_time=time(0),
+            revisit=date(2026, 8, 21),
+            revisit_time=time(7, 5),
+            remind_at=datetime(2026, 8, 20, 22, 20, tzinfo=UTC),
+            repeat_days=14,
+        ))
+
+    def test_today_surfaces_pending_work_without_counting_other_accounts_or_future_messages(self):
+        Task.objects.create(owner=self.owner, title="Eingang")
+        Task.objects.create(owner=self.owner, title="Frist", due=timezone.localdate() - timedelta(days=1))
+        Task.objects.create(owner=self.other, title="Privat")
+        services.notify(self.owner, "Heute")
+        services.notify(self.owner, "Später", at=timezone.now() + timedelta(days=1))
+        services.notify(self.other, "Fremd")
+        response = self.client.get(self.index_url, secure=True)
+        for label in ("Ungeplant (1)", "Überfällig (1)", "Benachrichtigungen (1 ungelesen)"):
+            self.assertContains(response, label)
+
+    def test_unplanned_preview_is_limited_and_distinct_from_today(self):
+        for number in range(4):
+            Task.objects.create(owner=self.owner, title=f"Notiz {number}")
+        response = self.client.get(self.index_url, secure=True)
+        self.assertContains(response, "Notiz 3")
+        self.assertNotContains(response, "Notiz 0")
+        self.assertContains(response, "Alle ungeplanten Aufgaben (4)")
+        self.assertEqual(response.context["page"].paginator.count, 0)
+
+    def test_optional_task_times(self):
+        day = timezone.localdate()
+        data = {"title": "Buch zurückgeben", "due_time": "18:00", "revisit_time": "14:00"}
+        response = self.client.post(self.index_url, data, secure=True)
+        self.assertEqual(set(response.context["form"].errors), {"due_time", "revisit_time"})
+        data.update(due=day.isoformat(), revisit=day.isoformat())
+        with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime.combine(day, time(13)))):
+            response = self.client.post(self.index_url, data, secure=True)
+            self.assertRedirects(response, self.section_url("upcoming"))
+        self.assertFalse(Notification.objects.exists())
+        for hour, section in [(13, "upcoming"), (14, "today"), (18, "overdue")]:
+            with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime.combine(day, time(hour)))):
+                for key in ("upcoming", "today", "overdue"):
+                    page = self.client.get(self.section_url(key), secure=True)
+                    self.assertContains(page, "18:00 Uhr", count=int(key == section))
+        edit = reverse("tasks:edit", args=[Task.objects.get().pk])
+        self.assertContains(self.client.get(edit, secure=True), 'value="14:00"')
+        data.update(due_time="", revisit_time="")
+        self.assertRedirects(self.client.post(edit, data, secure=True), self.section_url("today"))
+        task = Task.objects.get()
+        self.assertIsNone(task.due_time)
+        self.assertIsNone(task.revisit_time)
+
+    def test_linked_deadline_and_independent_reminder(self):
+        day = timezone.localdate() + timedelta(days=3)
+        data = {"title": "Buch", "due_at": f"{day}T16:30", "reminder_mode": "due"}
+        self.assertEqual(self.client.post(self.index_url, data, secure=True).status_code, 302)
+        task = Task.objects.get()
+        edit = reverse("tasks:edit", args=[task.pk])
+        self.assertEqual(task.due_time, time(16, 30))
+        self.assertEqual(timezone.localtime(task.remind_at).time(), task.due_time)
+        data.update(reminder_mode="custom", remind_at=f"{day}T14:00")
+        self.client.post(edit, data, secure=True)
+        task.refresh_from_db()
+        self.assertEqual(timezone.localtime(task.remind_at).time(), time(14))
+        self.assertEqual(task.due_time, time(16, 30))
+        self.assertEqual(self.client.get(edit, secure=True).context["form"]["reminder_mode"].value(), "custom")
+        self.client.post(edit, {**data, "reminder_mode": "off"}, secure=True)
+        self.assertFalse(Notification.objects.exists())
+        self.assertEqual(self.client.get(edit, secure=True).context["form"]["reminder_mode"].value(), "off")
+
+    def test_date_only_reminder_and_past_default(self):
+        day = timezone.localdate()
+        data = {"title": "Anrufen", "due": str(day), "reminder_mode": "due"}
+        with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime.combine(day, time(15)))):
+            response = self.client.post(self.index_url, data, secure=True)
+            self.assertContains(response, "09:00 Uhr liegt in der Vergangenheit")
+            self.assertFalse(Task.objects.exists())
+            self.client.post(self.index_url, {**data, "due": str(day + timedelta(days=1))}, secure=True)
+            task = Task.objects.get()
+            self.assertIsNone(task.due_time)
+            self.assertEqual(timezone.localtime(task.remind_at).time(), time(9))
+            self.client.post(self.index_url, {**data, "reminder_mode": "off"}, secure=True)
+            self.assertIsNone(Task.objects.get(due=day).remind_at)
+
+    def test_snooze_from_list_and_inbox(self):
+        task = services.save_task(Task(owner=self.owner, title="Brief", due=timezone.localdate(),
+                                      remind_at=timezone.now() - timedelta(hours=1)))
+        note = Notification.objects.get(task=task)
+        url = reverse("tasks:notification_action", args=[note.pk])
+        self.assertContains(self.client.get(self.inbox_url, secure=True), "Später erinnern")
+        self.client.post(url, {"action": "snooze_15", "version": note.version}, secure=True)
+        task.refresh_from_db()
+        self.assertGreater(task.remind_at, timezone.now())
+        self.assertEqual(task.revisit_time, timezone.localtime(task.remind_at).time())
+        url = reverse("tasks:task_action", args=[task.pk])
+        self.client.post(url, {"action": "snooze_tomorrow"}, secure=True)
+        task.refresh_from_db()
+        self.assertEqual(task.revisit_time, time(9))
+        self.assertEqual(task.due, timezone.localdate())
+
+    def test_quick_entry_and_edit(self):
+        response = self.client.post(self.index_url, {"title": "Bücher holen"}, secure=True)
+        self.assertRedirects(response, self.section_url("capture"))
+        task = Task.objects.get(owner=self.owner)
+        self.assertEqual(task.title, "Bücher holen")
+        self.assertEqual(task.repeat_days, 0)
+        self.assertIsNone(task.due)
+
+        due = timezone.localdate() + timedelta(days=2)
+        edit_url = reverse("tasks:edit", args=[task.pk])
+        data = {
+            "title": "Bücher abgeben",
+            "due": due.isoformat(),
+            "remind_at": f"{due.isoformat()}T14:30",
+            "repeat_days": 7,
+        }
+        response = self.client.post(edit_url, data, secure=True)
+        self.assertRedirects(response, self.section_url("upcoming"))
+        task.refresh_from_db()
+        self.assertEqual(task.due, due)
+        self.assertEqual(task.title, data["title"])
+        self.assertEqual(task.repeat_days, 7)
+        self.assertEqual(timezone.localtime(task.remind_at).time(), time(14, 30))
+        self.assertTrue(Notification.objects.filter(task=task, title=task.title).exists())
+        self.assertContains(self.client.get(edit_url, secure=True), f'value="{data["remind_at"]}"')
+
+    def test_edit_renders_and_round_trips_populated_fields(self):
+        task = self.create_scheduled_task()
+        edit_url = reverse("tasks:edit", args=[task.pk])
+        reminder = Notification.objects.get(task=task)
+        values = {
+            "title": "Wartung planen",
+            "due": "2026-08-24",
+            "due_time": "00:00",
+            "revisit": "2026-08-21",
+            "revisit_time": "07:05",
+            "remind_at": "2026-08-21T00:20",
+            "repeat_days": "14",
+        }
+
+        with timezone.override("Europe/Berlin"):
+            response = self.client.get(edit_url, secure=True)
+            for name, value in values.items():
+                self.assertContains(response, f'name="{name}" value="{value}"')
+            response = self.client.post(edit_url, values, secure=True)
+
+        self.assertEqual(response.status_code, 302)
+        saved = Task.objects.get(pk=task.pk)
+        for field in services.TASK_FIELDS:
+            self.assertEqual(getattr(saved, field), getattr(task, field), field)
+        saved_reminder = Notification.objects.get(task=task)
+        self.assertEqual(saved_reminder.pk, reminder.pk)
+        self.assertEqual(saved_reminder.version, reminder.version)
+
+    def test_edit_retains_submitted_fields_after_validation_error(self):
+        task = self.create_scheduled_task()
+        edit_url = reverse("tasks:edit", args=[task.pk])
+        values = {
+            "title": "Wartung verschieben",
+            "due": "2026-09-10",
+            "due_time": "23:45",
+            "revisit": "2026-09-08",
+            "revisit_time": "00:00",
+            "remind_at": "2026-09-07T06:35",
+            "repeat_days": "-1",
+        }
+
+        with timezone.override("Europe/Berlin"):
+            response = self.client.post(edit_url, values, secure=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.context["form"].errors), {"repeat_days"})
+        for name, value in values.items():
+            self.assertContains(response, f'name="{name}" value="{value}"')
+        saved = Task.objects.get(pk=task.pk)
+        for field in services.TASK_FIELDS:
+            self.assertEqual(getattr(saved, field), getattr(task, field), field)
+
+    def test_task_lists_and_postpone(self):
+        now = timezone.now()
+        today = timezone.localdate(now)
+        yesterday = today - timedelta(days=1)
+        overdue = Task.objects.create(owner=self.owner, title="Seit gestern offen", due=yesterday)
+        Task.objects.create(owner=self.owner, title="Heute fällig", due=today)
+        Task.objects.create(owner=self.owner, title="Ohne Termin")
+        Task.objects.create(owner=self.owner, title="Bereits erledigt", completed_at=now)
+        Task.objects.create(owner=self.other, title="Fremde Aufgabe", due=today)
+        for section, title in (
+            ("today", "Heute fällig"),
+            ("overdue", overdue.title),
+            ("capture", "Ohne Termin"),
+            ("completed", "Bereits erledigt"),
+        ):
+            page = self.client.get(self.section_url(section), secure=True)
+            self.assertContains(page, title)
+            self.assertNotContains(page, "Fremde Aufgabe")
+        action_url = reverse("tasks:task_action", args=[overdue.pk])
+        self.assertEqual(self.client.get(action_url, secure=True).status_code, 405)
+        self.client.post(action_url, {"action": "tomorrow"}, secure=True)
+        overdue.refresh_from_db()
+        self.assertEqual(overdue.due, yesterday)
+        self.assertEqual(overdue.revisit, today + timedelta(days=1))
+        self.assertContains(self.client.get(self.section_url("upcoming"), secure=True), overdue.title)
+        self.assertNotContains(self.client.get(self.section_url("overdue"), secure=True), overdue.title)
+
+    def test_other_account_actions(self):
+        task = Task.objects.create(owner=self.other, title="Fremde Aufgabe")
+        edit_url = reverse("tasks:edit", args=[task.pk])
+        action_url = reverse("tasks:task_action", args=[task.pk])
+        self.assertEqual(self.client.get(edit_url, secure=True).status_code, 404)
+        self.assertEqual(self.client.post(edit_url, {"title": "Geändert"}, secure=True).status_code, 404)
+        self.assertEqual(self.client.post(action_url, {"action": "done"}, secure=True).status_code, 404)
+        task.refresh_from_db()
+        self.assertEqual(task.title, "Fremde Aufgabe")
+        self.assertIsNone(task.completed_at)
+
+    def test_inbox_and_notification_actions(self):
+        now = timezone.now()
+        today = timezone.localdate(now)
+        reminder_at = timezone.make_aware(datetime.combine(today, time(9))) - timedelta(days=1)
+        task = services.save_task(Task(owner=self.owner, title="Reifen wechseln", remind_at=reminder_at))
+        note = Notification.objects.get(task=task)
+        services.notify(self.owner, "Allgemeine Meldung", source="Kalender")
+        services.notify(self.owner, "Noch nicht fällig", at=now + timedelta(days=2))
+        services.notify(self.owner, "Abgelaufene Meldung", expires=now - timedelta(seconds=1))
+        foreign = services.notify(self.other, "Fremde Meldung")
+
+        page = self.client.get(self.inbox_url, secure=True)
+        self.assertContains(page, task.title)
+        self.assertContains(page, "Allgemeine Meldung")
+        self.assertContains(page, "Kalender")
+        self.assertNotContains(page, "Noch nicht fällig")
+        self.assertNotContains(page, "Abgelaufene Meldung")
+        self.assertNotContains(page, "Fremde Meldung")
+
+        action_url = reverse("tasks:notification_action", args=[note.pk])
+        foreign_url = reverse("tasks:notification_action", args=[foreign.pk])
+        self.client.post(foreign_url, {"action": "read", "version": foreign.version}, secure=True)
+        foreign.refresh_from_db()
+        self.assertIsNone(foreign.read_at)
+        self.client.post(action_url, {"action": "done", "version": uuid4()}, secure=True)
+        task.refresh_from_db()
+        self.assertIsNone(task.completed_at)
+
+        response = self.client.post(action_url, {"action": "read", "version": note.version}, secure=True)
+        self.assertRedirects(response, self.inbox_url)
+        note.refresh_from_db()
+        task.refresh_from_db()
+        self.assertIsNotNone(note.read_at)
+        self.assertIsNone(task.completed_at)
+        self.assertContains(self.client.get(self.inbox_url, secure=True), "Gelesen")
+        response = self.client.post(action_url, {"action": "done", "version": note.version}, secure=True)
+        self.assertRedirects(response, self.inbox_url)
+        task.refresh_from_db()
+        self.assertIsNotNone(task.completed_at)
+        self.assertNotContains(self.client.get(self.inbox_url, secure=True), task.title)

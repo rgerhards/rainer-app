@@ -13,7 +13,7 @@ from .forms import (
     AssetForm, BulkValuationForm, DepotForm, DepotShareForm, ImportForm, InstitutionForm, TransactionForm,
     ValuationForm,
 )
-from .models import ImportRun, Valuation
+from .models import ImportRun, MarketPrice, Valuation
 from .stats import Portfolio, chart
 from .templatetags.finance import euro
 
@@ -229,6 +229,9 @@ def asset_detail(request, pk):
     return render(request, "investments/asset_detail.html", {
         "asset": asset, "position": position,
         "chart_history": portfolio.asset_history(asset),
+        "market_price_history": list(
+            MarketPrice.objects.filter(isin=asset.isin).order_by("date").values("date", "close")
+        ) if asset.isin and request.user.username == "rainer" else None,
         "valuations": asset.valuations.all()[:500],
         "transactions": asset.transactions.all()[:500],
     })

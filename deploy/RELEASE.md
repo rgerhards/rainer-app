@@ -114,12 +114,12 @@ Bei gleichem Stand erfolgt kein Neustart. Für ein neues Release baut er aus
 git archive und prüft Django. Bei normalem `--apply` kann er nach erfolgreichem
 `migrate --check` vorhandene Release-Sicherungen weiterverwenden. Dazu müssen
 mindestens zwei vollständige, nicht leere reguläre Dateien
-`backups/release-XXXXXXXX/database.dump` ohne Symlinks vorhanden sein.
+`backups/release-XXXXXXXX/deploy-no-google-health.dump` ohne Symlinks vorhanden sein.
 Die jüngste darf höchstens 24 Stunden alt sein. In diesem Fall protokolliert
 das Skript den jüngsten verwendeten Dump und überspringt Sicherung und Rotation.
 In allen anderen Fällen und vor jeder Aktivierung mit `--additive-migrations`
 erstellt es eine geschützte Sicherung, liest das Archiv vollständig mit
-`pg_restore` und benennt es erst danach in `database.dump` um.
+`pg_restore` und benennt es erst danach in `deploy-no-google-health.dump` um.
 Direkt vor der Aktivierung prüft es origin/main erneut.
 Während des Wechsels bedient eine temporäre Webinstanz des alten Images die
 Anfragen. Der Worker bleibt einfach vorhanden. Geprüft werden beide Container,
@@ -170,13 +170,31 @@ Version gewählt werden. Die produktive TLS-Prüfung bleibt unverändert.
 Nach Erfolg den auftragsspezifischen Live-Test durchführen. Anmelden nur über
 den regulären Zugang. Aktive SHA, Sicherung, Checks und offene Sichtprüfungen melden.
 
+## Umfang der Release-Sicherung
+
+Nur der Deploy-Dump lässt die Inhalte von `health_archivemeasurement`,
+`health_exerciseroute`, `health_weightmeasurement` und `health_archivestream`
+aus. Das Schema bleibt vollständig. Impfungen, Google-Verbindung, Schlüssel
+und Freigaben bleiben enthalten. Die reguläre Datensicherung bleibt vollständig.
+Bisherige `database.dump` werden weder mitgezählt noch von dieser Rotation entfernt.
+
+Nach einem notwendigen Restore in eine leere Datenbank die Verbindung prüfen,
+Gewichtsdaten mit dem regulären Abruf aktualisieren und die Archivhistorie
+vom konfigurierten Startdatum neu laden. Die fehlenden Stream-Zeilen legt der
+Importer neu an. Abrufzähler der Verbindung können bis dahin veraltet sein.
+Fortschritt und Routen nach [Health-Anleitung](../health/README.md) kontrollieren.
+Falls Google ältere oder gelöschte Werte nicht mehr liefert, wird für diese
+die reguläre Vollsicherung benötigt. Ein Image-Rollback allein erfordert
+keinen Neuabruf. Bei Migrationen an den ausgelassenen Daten vorab separat
+eine vollständige Sicherung vorsehen.
+
 ## Aufbewahrung der Release-Sicherungen
 
 Unter der exklusiven Sperre bleiben die zwei neuesten lesbaren Release-Dumps
-erhalten. Erst nach vollst�ndigem Lesen des neuen Dumps und eines Vorg�ngers
-entfernt das Skript �ltere database.dump in backups/release-XXXXXXXX.
-Bis dahin ist vor�bergehend Platz f�r drei Dumps erforderlich. Bei weniger als
-zwei lesbaren Sicherungen wird nichts gel�scht. Unlesbare neuere Kandidaten
-werden gemeldet und zur Pr�fung behalten. Eine unterbrochene Sicherung hei�t
-database.partial. Konfigurationen, separate Importsicherungen und andere
-Verzeichnisse bleiben unber�hrt. Die Lesepr�fung ersetzt keinen Restore-Test.
+erhalten. Erst nach vollständigem Lesen des neuen Dumps und eines Vorgängers
+entfernt das Skript ältere deploy-no-google-health.dump in backups/release-XXXXXXXX.
+Bis dahin ist vorübergehend Platz für drei Dumps erforderlich. Bei weniger als
+zwei lesbaren Sicherungen wird nichts gelöscht. Unlesbare neuere Kandidaten
+werden gemeldet und zur Prüfung behalten. Eine unterbrochene Sicherung heißt
+deploy-no-google-health.partial. Konfigurationen, separate Importsicherungen und andere
+Verzeichnisse bleiben unberührt. Die Leseprüfung ersetzt keinen Restore-Test.

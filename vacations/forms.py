@@ -1,8 +1,46 @@
 from django import forms
+from django.utils.formats import date_format
 
 from core.images import ACCEPT, normalize_photo
 
 from .models import Vacation, VacationStop
+
+
+class VacationChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, vacation):
+        title = vacation.destination or "Reise ohne Titel"
+        period = vacation.period or vacation.year or "Ohne Datum"
+        if vacation.start_date:
+            period = date_format(vacation.start_date, "d.m.Y")
+            if vacation.end_date and vacation.end_date != vacation.start_date:
+                period = f"{period}–{date_format(vacation.end_date, 'd.m.Y')}"
+        return f"{title} · {period} · {vacation.get_status_display()}"
+
+
+class VacationCommentForm(forms.Form):
+    day = forms.DateField(
+        label="Reisetag (optional)", required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    text = forms.CharField(label="Kommentar", max_length=5000, widget=forms.Textarea(attrs={"rows": 3}))
+
+    def __init__(self, vacation, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.vacation = vacation
+        attrs = self.fields["day"].widget.attrs
+        if vacation.start_date:
+            attrs["min"] = vacation.start_date.isoformat()
+        if vacation.end_date:
+            attrs["max"] = vacation.end_date.isoformat()
+
+    def clean_day(self):
+        day = self.cleaned_data["day"]
+        if day and (
+            (self.vacation.start_date and day < self.vacation.start_date)
+            or (self.vacation.end_date and day > self.vacation.end_date)
+        ):
+            raise forms.ValidationError("Bitte wähle einen Tag innerhalb der Reise.")
+        return day
 
 
 class VacationReviewForm(forms.ModelForm):

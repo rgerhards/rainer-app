@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Restaurants · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'purchases:overview' %}">Zu den Einkäufen</a>
+<header class="page-heading">
+  <h1>Restaurants</h1>
+  <div class="page-actions">
+    <a class="button primary" href="{% url 'purchases:restaurant_create' %}">Restaurant anlegen</a>
+  </div>
+</header>
+{% if restaurants %}
+  <ul class="card receipt-rows" aria-label="Gespeicherte Restaurants" role="list">
+    {% for restaurant in restaurants %}
+      <li>
+        <a class="receipt-row" href="{% url 'purchases:restaurant_edit' restaurant.pk %}">
+          <span class="receipt-row-info">
+            <strong class="text-link">{{ restaurant.name }}</strong>
+            {% if restaurant.address %}<span>{{ restaurant.address }}</span>{% endif %}
+          </span>
+          <span class="forward" aria-hidden="true">›</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="card empty">Noch keine Restaurants gespeichert.</p>
+{% endif %}
+{% endblock %}
