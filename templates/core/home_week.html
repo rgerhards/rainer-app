@@ -1,4 +1,4 @@
-<section class="home-week card" id="bewegung" aria-labelledby="home-week-title">
+<section class="home-week card" id="bewegung" {% if week.pending %}data-week-preview="{% url 'week_preview' %}?tag={{ week.selected|date:'Y-m-d' }}" {% endif %} aria-labelledby="home-week-title">
   <div class="home-week__header">
     <div>
       <h2 id="home-week-title">Bewegung</h2>
@@ -38,7 +38,7 @@
             <a class="home-week__day{% if day.today %} home-week__day--today{% endif %}"
                href="?tag={{ day.iso }}"
                {% if day.selected %}aria-current="date"{% endif %}
-               aria-label="{% if day.today %}Heute, {% endif %}{{ day.date|date:'l, j. F Y' }}{% if day.total != None %}, {{ day.total|floatformat:'1g' }} Kilometer insgesamt{% elif not day.future %}, keine Streckendaten{% endif %}{% if day.walk != None %}, davon {{ day.walk|floatformat:'1g' }} Kilometer zu Fuß{% endif %}">
+               aria-label="{% if day.today %}Heute, {% endif %}{{ day.date|date:'l, j. F Y' }}{% if day.total != None %}, {{ day.total|floatformat:'1g' }} Kilometer insgesamt{% elif not day.future and not week.pending %}, keine Streckendaten{% endif %}{% if day.walk != None %}, davon {{ day.walk|floatformat:'1g' }} Kilometer zu Fuß{% endif %}">
           {% else %}
             <span class="home-week__day">
           {% endif %}
@@ -62,7 +62,10 @@
     </ul>
   </nav>
 
-  {% if week.timeline or week.tracks %}
+  <div data-week-results>
+  {% if week.pending %}
+    <p class="home-week__note" role="status">Streckendaten werden geladen …</p>
+  {% elif week.tracks %}
     <div class="home-week__summary">
       {% for summary in week.summaries %}
         <section class="home-week__distance">
@@ -78,7 +81,7 @@
             </div>
             {% if week.tracks %}
               <div>
-                <dt>Davon Wanderungen</dt>
+                <dt>Davon Touren</dt>
                 <dd>{% if summary.hike != None %}{{ summary.hike|floatformat:"1g" }} km{% else %}—{% endif %}</dd>
               </div>
             {% endif %}
@@ -91,12 +94,15 @@
       <p class="home-week__note">
         {% if not week.past_days %}Diese Woche liegt in der Zukunft.{% endif %}
         {% if week.recorded_days %}Die Balkenhöhe zeigt die Gesamtstrecke. Die ausgefüllte Fläche zeigt den Anteil zu Fuß.{% endif %}
-        {% if week.timeline %}Das Standorttagebuch liefert Schätzwerte mit möglichen Erfassungslücken. Die Gesamtstrecke enthält auch Fahrten und Abschnitte mit unklarer Fortbewegungsart.{% endif %}
-        {% if week.timeline and week.tracks %}Bei zeitlichen Überschneidungen hat die bestätigte Wanderstrecke Vorrang. Überlappende Tagebuchabschnitte entfallen.{% endif %}
-        {% if week.tracks and not week.timeline %}Die Summe beruht auf bestätigten Wanderungen mit Track.{% endif %}
-        {% if week.tracks %}Eine Wanderung zählt an ihrem Startdatum. Bei überlappenden Wandertracks mit Zeitangaben hat der längere Vorrang.{% endif %}
-        {% if week.hike_missing %}Für einzelne bestätigte Begehungen fehlt eine separat auswertbare Strecke.{% endif %}
+        {% if week.recorded_days %}Die Strecken zählen am Starttag. Fahrten zählen nur zur Gesamtstrecke. Touren umfassen Wanderungen und aufgezeichnete Spaziergänge. Andere Fußwege zählen nur zu „Zu Fuß“ und zur Gesamtstrecke.{% endif %}
+        {% if "health_gps" in week.sources or "health" in week.sources %}Google Health liefert Trainingsdaten. Erkannte Autofahrten werden aus der Tourstrecke herausgerechnet.{% endif %}
+        {% if "track" in week.sources %}Aufgezeichnete Fußwege und bestätigte Wanderungen sind berücksichtigt.{% endif %}
+        {% if "diary" in week.sources %}Das Standorttagebuch liefert Schätzwerte.{% endif %}
+        {% if "google" in week.sources %}Der Google-Standortverlauf ergänzt die Strecken.{% endif %}
+        {% if week.duplicates %}Mehrfach aufgezeichnete Strecken zählen bei passender Zeit und Wegführung nur einmal.{% endif %}
+        {% if week.hike_missing %}Einzelne Strecken fehlen oder sind geschätzt. Bei fehlenden Wegpunkten können sich überschneidende Angaben nur zeitlich abgeglichen werden.{% endif %}
       </p>
     </details>
   {% endif %}
+  </div>
 </section>
