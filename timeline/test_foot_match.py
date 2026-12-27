@@ -138,6 +138,13 @@ class FootIndexTests(TestCase):
                 index = FootIndex({"elements": [path, alternative]})
                 self.assertEqual(index.sparse_edges(points), {})
 
+    def test_close_parallel_ways_leave_the_diary_unchanged(self):
+        points = [point(0, 3), point(242, 3)]
+        path = way([(0, 0), (100, 0), (247, 0)])
+        self.assertIn(0, FootIndex({"elements": [path]}).sparse_edges(points))
+        other = way([(0, 6), (100, 6), (247, 6)], nodes=[3, 4, 5])
+        self.assertEqual(FootIndex({"elements": [path, other]}).sparse_edges(points), {})
+
     def test_sparse_fork_that_rejoins_vetoes_both_routes(self):
         points = [point(0, 7), point(252, 7)]
         index = FootIndex({"elements": [

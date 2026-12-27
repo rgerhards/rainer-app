@@ -22,7 +22,7 @@ TAPER_METERS = 18
 MAX_SPARSE_STEP = 400
 SPARSE_OFFSET = 27
 SPARSE_CORRIDOR = 48
-SPARSE_ALTERNATE_SEPARATION = 9
+SPARSE_ALTERNATE_SEPARATION = 3
 
 FOOT_HIGHWAYS = {"footway", "path", "pedestrian", "steps", "track"}
 ROAD_HIGHWAYS = {
@@ -382,6 +382,11 @@ class FootIndex:
         score, path = route
 
         def deviates(point):
+            # Nearby projections on adjacent edges can end a few metres
+            # earlier or later along the same way. Compare the shared span.
+            fraction, _ = _project(point, start, end)
+            if min(fraction, 1 - fraction) * distance < min(25, distance / 6):
+                return False
             return all(
                 _distance(point, _project(point, a, b)[1]) >= SPARSE_ALTERNATE_SEPARATION
                 for a, b in pairwise(path)
