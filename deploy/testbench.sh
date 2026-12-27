@@ -21,7 +21,7 @@ revision=$(git -C "$repo" rev-parse --verify --end-of-options "$1^{commit}")
 tree=$(git -C "$repo" rev-parse "$revision^{tree}")
 printf 'Revision %s\nTree %s\n' "$revision" "$tree"
 
-testbench_dir=$(mktemp -d /tmp/rainerapp-testbench.XXXXXXXX)
+testbench_dir=$(mktemp -d "${RAINER_TEST_TMPDIR:-/tmp}/rainerapp-testbench.XXXXXXXX")
 container_id=
 docker_local=(env -i "PATH=$PATH" "HOME=$testbench_dir" docker --host unix:///var/run/docker.sock)
 
