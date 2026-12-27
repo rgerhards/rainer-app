@@ -58,7 +58,76 @@ class MovementTests(TestCase):
             elapsed_ms=(seconds + lag) * 1000, activity_elapsed_ms=seconds * 1000,
             confidences={"vehicle": vehicle} if vehicle else None, deep_idle=False,
             interactive=False, locked=True, power_save=False, home_test=False,
+            bt_type=kwargs.get("bt_type"),
         )
+
+    def wifi_departure(self, first, session=None):
+        return apps.get_model("lunch", "LocationRest").objects.create(
+            account=self.account, rest_id=uuid4(), session_id=session or uuid4(),
+            sensor="wifi", reason="disconnected", interval_s=150,
+            started_at=BEGIN - timedelta(hours=1), ended_at=BEGIN + timedelta(seconds=35),
+            poi_id=uuid4(), poi_lat=49, poi_lon=9, poi_radius=100, after_id=first.point_id,
+        )
+
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.context_route", return_value=([[49, 9], [49.0044, 9], [49.0223, 9]], 2600, 0.3))
+    def test_resumed_wifi_departure_and_slow_last_leg_are_routed_without_fake_fixes(self, route, road):
+        first = self.fix(104, 49.0044, accuracy=5)
+        stop = self.fix(243, 49.0223)
+        self.activity(0, "vehicle_enter")
+        self.activity(288, "vehicle_exit")
+        self.activity(288, "walk_enter")
+        self.fix(400, 49.024)
+        start = self.fix(500, 49.025)
+        via = self.fix(649, 49.007)
+        end = self.fix(772, 49.002)
+        self.activity(477, "vehicle_enter", lag=3)
+        self.activity(771, "vehicle_exit")
+        self.activity(771, "walk_enter")
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        self.assertEqual(route.call_count, 1)
+        self.assertEqual(route.call_args.args[1], [start, via, end])
+        self.wifi_departure(first)
+        route.reset_mock()
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        self.assertEqual(route.call_count, 2)
+        anchor, middle, last = route.call_args_list[0].args[1]
+        self.assertEqual((anchor.latitude, anchor.recorded_at, middle, last), (49, BEGIN, first, stop))
+        self.assertEqual(analyze_day(self.owner, DAY), "cached")
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(raw[0][0], [49.0044, 9])
+        self.assertEqual(len(raw[0]), 6)
+        self.assertEqual([(s["from_index"], s["to_index"], s["from_stay"]) for s in diary["movement"]
+                          if s.get("map_kind") == "drive"], [(0, 1, True), (3, 5, False)])
+        self.assertEqual([s["mode"] for s in diary["movement"]], ["car", "foot", "car"])
+        self.assertNotIn("geometry", day_segments(self.account, DAY)[0])
+
+    @patch("timeline.modes.context_route", return_value=None)
+    def test_vehicle_fix_during_stay_preferred_over_centre(self, route):
+        measured = self.fix(8, 49.0002, accuracy=5)
+        first = self.fix(104, 49.0044)
+        self.fix(243, 49.0223)
+        self.wifi_departure(first, self.session)
+        self.activity(0, "bt_connected", bt_type="car_audio")
+        self.activity(288, "vehicle_exit")
+        analyze_day(self.owner, DAY)
+        self.assertEqual(route.call_args.args[1][0], measured)
+        self.assertNotIn("map_kind", diary_map(self.owner, DAY)[2]["movement"][0])
+
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.context_route", return_value=None)
+    def test_ride_requires_linked_stay_and_uninterrupted_activity(self, route, road):
+        first = self.fix(104, 49.0044)
+        last = self.fix(243, 49.0223)
+        self.wifi_departure(last)
+        self.activity(0, "vehicle_enter")
+        self.activity(288, "vehicle_exit")
+        analyze_day(self.owner, DAY)
+        route.assert_not_called()
+        self.wifi_departure(first)
+        self.activity(145, "walk_enter")
+        analyze_day(self.owner, DAY)
+        route.assert_not_called()
 
     @patch("timeline.modes.road_match", return_value=None)
     @patch("timeline.modes.context_route", return_value=([[49, 9], [49.01, 9]], 821, 0.3))

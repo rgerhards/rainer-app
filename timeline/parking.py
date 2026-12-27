@@ -13,12 +13,14 @@ def activity_index(owner, start, end, fingerprint):
     event = apps.get_model("lunch", "PowerEvent")
     rows = event.objects.filter(
         account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
-        kind__in=event.ACTIVITY_KINDS | {"activity_sample"},
+        kind__in=event.ACTIVITY_KINDS | {"activity_sample", "bt_connected", "bt_disconnected"},
     ).order_by("recorded_at", "pk").values_list(
-        "account_id", "session_id", "recorded_at", "kind", "elapsed_ms", "activity_elapsed_ms", "confidences",
+        "account_id", "session_id", "recorded_at", "kind", "elapsed_ms", "activity_elapsed_ms", "confidences", "bt_type",
     )
     index = defaultdict(list)
-    for account, session, timestamp, kind, elapsed, activity, scores in rows.iterator():
+    for account, session, timestamp, kind, elapsed, activity, scores, bt_type in rows.iterator():
+        if kind in event.BLUETOOTH_KINDS and bt_type != "car_audio":
+            continue
         if activity is not None:
             lag = elapsed - activity
             if not 0 <= lag <= 120_000:

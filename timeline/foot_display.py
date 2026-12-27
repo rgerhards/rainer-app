@@ -86,7 +86,11 @@ def add_diary_paths(source, segments):
             if index is None:
                 continue
             points = [[p.latitude, p.longitude] for p in support]
-            for i, shape in index.sparse_edges(points).items():
+            intervals = []
+            for a, b in pairwise(support):
+                seconds = (b.recorded_at - a.recorded_at).total_seconds()
+                intervals.append(seconds if 30 < seconds <= 240 and max(a.accuracy, b.accuracy) <= 25 else None)
+            for i, shape in index.sparse_edges(points, intervals=intervals).items():
                 a, b = support[i:i + 2]
                 seconds = (b.recorded_at - a.recorded_at).total_seconds()
                 if not 30 < seconds <= 240 or max(a.accuracy, b.accuracy) > 25:
