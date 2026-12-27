@@ -43,6 +43,25 @@ class WaterMobileTests(TestCase):
             token_digest=_digest("token", token), expires_at=timezone.now(), paired_at=timezone.now(),
         )
 
+    def test_previous_local_day_and_latest_offline_value(self):
+        url = reverse("water:mobile_previous")
+        self.assertEqual(self.api.post(url, secure=True).status_code, 401)
+        headers = {"Authorization": f"Bearer {self.token}"}
+        midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        for minutes, value in [(1500, "4"), (1400, "8"), (1, "9.010"), (0, "10.000")]:
+            Reading.objects.create(owner=self.user, meter=self.meter,
+                                   measured_at=midnight - timedelta(minutes=minutes), value=value)
+        response = self.api.post(url, secure=True, headers=headers)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("23:59): 9,010 m³", response.json()["label"])
+        self.assertEqual(response.json()["latest"]["value"], "10.000")
+        self.meter.removed_at = midnight
+        self.meter.save()
+        WaterMeter.objects.create(owner=self.user, number="WM-2", installed_at=midnight)
+        changed = self.api.post(url, secure=True, headers=headers).json()
+        self.assertIn("keine Ablesung", changed["label"])
+        self.assertIsNone(changed["latest"])
+
     def post_photo(self, image=JPEG, token=None):
         return self.api.post(
             reverse("water:mobile_photo"), image, content_type="image/jpeg", secure=True,

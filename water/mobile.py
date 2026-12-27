@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .models import Reading, WaterMeter, WaterPhoto
+from .reference import latest_reading, previous_label
 
 
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -112,6 +113,26 @@ def _recognize(image):
         # Keep the original available for manual entry even when OCR fails unexpectedly.
         logger.exception("Water meter recognition failed")
         return None, False
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def previous(request):
+    try:
+        device_lookup, _ = _helpers()
+        device = device_lookup(request)
+        if device is None:
+            return _error("unauthorized", 401)
+        owner_id = device.account.user_id
+        at = timezone.now()
+        meter = WaterMeter.for_time(owner_id, at)
+        return JsonResponse({
+            "label": previous_label(owner_id, meter, at),
+            "latest": latest_reading(owner_id, meter, at),
+        })
+    except (ImportError, DatabaseError):
+        return _error("mobile_unavailable", 503)
 
 
 @csrf_exempt
@@ -327,9 +348,11 @@ def save_photo(request):
                 # A legacy ticket issued immediately before a server update has no archived photo.
                 meter = _meter_for_reading(account.user_id, at, ticket["meter"])
                 reading = _save_reading(account.user_id, meter, at, value, _validated_extras(extras))
+            now = timezone.now()
+            latest = latest_reading(account.user_id, WaterMeter.for_time(account.user_id, now), now)
     except ValidationError as error:
         return _error(error.code, 400 if error.code in ("invalid_value", "invalid_extras") else 409)
     except DatabaseError:
         return _error("mobile_unavailable", 503)
-    return JsonResponse({"ok": True, "value": _format_value(reading.value),
+    return JsonResponse({"ok": True, "value": _format_value(reading.value), "latest": latest,
                          "reading_id": reading.pk, "measured_at": reading.measured_at.isoformat()})

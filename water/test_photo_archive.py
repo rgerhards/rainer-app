@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -37,6 +38,12 @@ class PhotoArchiveTests(TestCase):
 
     def photo_url(self, name="reading_photo", pk=None):
         return reverse(f"water:{name}", args=[pk or self.photo.pk])
+
+    def test_reference_in_form_and_photo(self):
+        yesterday = timezone.localtime(self.photo.measured_at).replace(hour=12) - timedelta(days=1)
+        Reading.objects.create(owner=self.user, meter=self.meter, measured_at=yesterday, value="8.005")
+        for url in (reverse("water:create"), self.photo_url()):
+            self.assertContains(self.client.get(url), "8,005 m³")
 
     def test_owner_can_find_unreadable_photo_and_open_original(self):
         self.assertContains(self.client.get(reverse("water:overview")), "Ablesefotos")
