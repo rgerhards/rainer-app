@@ -48,6 +48,12 @@ class AtlasTests(TestCase):
         for goal in Destination.objects.exclude(example=""):
             page = self.client.get(reverse("vacations:atlas_goal", args=[goal.pk]))
             self.assertContains(page, "data-atlas-climate")
+            self.assertContains(page, 'value="map" checked')
+            self.assertContains(page, 'value="aerial"')
+            self.assertContains(page, "js/map-background.js")
+            self.assertNotContains(page, "data-atlas-map-toggle")
+            for host in ("tile.openstreetmap.org", "tiles.maps.eox.at", "ibasemaps-api.arcgis.com"):
+                self.assertIn(host, page["Content-Security-Policy"])
             self.assertContains(page, "data-lat=", count=6)
         self.login(self.other)
         self.assertNotContains(self.client.get(self.index), "Podgorica")
