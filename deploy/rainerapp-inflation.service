@@ -1,0 +1,10 @@
+[Unit]
+Description=Rainer-App Eurostat-Inflationsdaten
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -w 900 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker exec rainerapp-app-1 python manage.py sync_inflation --eurostat-only
+TimeoutStartSec=20min

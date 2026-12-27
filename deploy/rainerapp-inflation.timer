@@ -1,0 +1,10 @@
+[Unit]
+Description=Rainer-App täglicher Eurostat-Abruf
+
+[Timer]
+OnCalendar=*-*-* 12:30:00 Europe/Berlin
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

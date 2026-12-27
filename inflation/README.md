@@ -14,20 +14,47 @@ python manage.py sync_inflation --eurostat-only
 
 Der vollständige Import holt den Euroraum von Eurostat und die historischen
 deutschen Reihen aus den zwei festen, per SHA-256 geprüften Destatis-Ausgaben.
+Die Destatis-Archivdaten sind statisch. Ein vollständiger Import genügt.
 Für die regelmäßige Aktualisierung genügt `--eurostat-only`. Der Befehl ruft
 die gesamte Euroraum-Reihe erneut ab, damit auch rückwirkende Korrekturen
-übernommen werden. Er prüft die Monatsabdeckung vor der Datenbanktransaktion
+übernommen werden. Er prüft die Monatsabdeckung vor dem Speichern
 und speichert je Reihe und Monat genau einen Wert. `--dry-run` kann mit beiden
-Varianten kombiniert werden. Für den Betrieb auf grfcloud den Aufruf unter
-der Projektsperre ausführen:
+Varianten kombiniert werden. Die Quellen sind per HTTPS ohne Zugangsdaten
+erreichbar.
+
+## Täglicher Abruf auf grfcloud
+
+Eurostat veröffentlicht die vollständigen HVPI-Werte für den Vormonat
+üblicherweise um die Monatsmitte um 11 Uhr mitteleuropäischer Ortszeit.
+Die Termine stehen im [Eurostat-Veröffentlichungskalender](https://ec.europa.eu/eurostat/de/news/euro-indicators/release-calendar)
+unter „Inflation“. Der Timer ruft täglich um 12:30 Uhr in `Europe/Berlin`
+die Eurostat-Reihe ab und übernimmt dabei neue Monate und Revisionen.
+Nach einer Unterbrechung holt systemd einen verpassten Termin nach.
+
+Nach Aktivierung des App-Releases und der Migration den vollständigen
+Erstimport unter der Projektsperre ausführen.
 
 ```bash
-flock -w 900 /run/lock/rainerapp-bars-deploy.lock \
-  docker exec rainerapp-app-1 python manage.py sync_inflation --eurostat-only
+sudo flock -w 900 /run/lock/rainerapp-bars-deploy.lock \
+  docker exec rainerapp-app-1 python manage.py sync_inflation
 ```
 
-Beim ersten Import den Aufruf ohne `--eurostat-only` verwenden. Die Quellen
-erfordern HTTPS-Zugriff auf Eurostat und Destatis, aber keine Zugangsdaten.
+Anschließend die geprüften Units aus dem Release installieren, den Dienst einmal
+ausführen und den Timer aktivieren.
+
+```bash
+sudo install -m 0644 deploy/rainerapp-inflation.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start rainerapp-inflation.service
+sudo journalctl -u rainerapp-inflation.service -n 30 --no-pager
+sudo systemctl enable --now rainerapp-inflation.timer
+systemctl list-timers --all rainerapp-inflation.timer
+```
+
+Im Journal müssen die Anzahl und der Zeitraum der gespeicherten
+Euroraum-Monatswerte stehen. `list-timers` zeigt den nächsten Abruf. Bei einem
+Rollback auf eine Version ohne Inflationsimport den Timer mit
+`sudo systemctl disable --now rainerapp-inflation.timer` deaktivieren.
 
 ## Quellen und Abdeckung
 
