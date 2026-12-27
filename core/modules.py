@@ -47,7 +47,7 @@ class NavigationLink:
 NAVIGATION_GROUPS = (
     ("Unterwegs", (("vacations", "Reisen"), ("timeline", ""), ("tracks", "Touren und Tracks"))),
     ("Alltag", (("purchases", ""), ("lunch", ""), ("health", ""))),
-    ("Haushalt und Geld", (("investments", ""), ("energy", ""), ("water", ""))),
+    ("Haushalt und Geld", (("investments", ""), ("inflation", ""), ("energy", ""), ("water", ""))),
 )
 
 

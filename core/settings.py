@@ -27,7 +27,7 @@ if "tracks" in APP_MODULES and "vacations" not in APP_MODULES:
     raise ImproperlyConfigured("APP_MODULES must include vacations when tracks is enabled.")
 INSTALLED_APPS = [
     "core", "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
-    "django.contrib.messages", "django.contrib.staticfiles", "accounts",
+    "django.contrib.messages", "django.contrib.staticfiles", "accounts", "inflation",
     *APP_MODULES,
 ]
 # Receipts and flights can reference vacations even when vacation pages are disabled.

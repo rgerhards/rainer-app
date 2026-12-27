@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Inflation · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'inflation/inflation.css' %}">
+{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+    <h1>Inflation</h1>
+    <p>Monatliche Verbraucherpreise und ihre Veränderung zum Vorjahresmonat.</p>
+  </div>
+</header>
+<form class="card inflation-filter" method="get" action="{% url 'inflation:overview' %}">
+  {% for field in form %}
+    <div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>
+  {% endfor %}
+  <button class="button secondary" type="submit">Anzeigen</button>
+</form>
+{% if series %}
+  <section class="card inflation-source" aria-labelledby="inflation-series-heading">
+    <h2 id="inflation-series-heading">{{ series.label }}</h2>
+    <dl>
+      <div><dt>Gebietsstand</dt><dd>{{ series.territory }}</dd></div>
+      <div><dt>Indexbasis</dt><dd>{{ series.basis }}</dd></div>
+      <div><dt>Quelle</dt><dd><a href="{{ series.source_url }}">{{ series.source_name }}</a></dd></div>
+    </dl>
+    {% if series.notes %}
+      <ul>{% for note in series.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+  {% if latest %}
+    <div class="inflation-charts">
+      {% include "inflation/chart.html" with chart=index_chart heading="Preisindex" unit="Punkte" value=latest.index_value precision=index_precision %}
+      {% include "inflation/chart.html" with chart=rate_chart heading="Vorjahresinflation" unit="%" value=latest.yoy_percent precision="1" %}
+    </div>
+    <section class="card inflation-observations" aria-labelledby="monatswerte">
+      <h2 id="monatswerte">Monatswerte</h2>
+      {% if show_flags and series.status_url %}
+        <p>Der Quellstatus kann sich auf Index oder Rate beziehen. <a href="{{ series.status_url }}">Kennzeichen bei Eurostat</a></p>
+      {% endif %}
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="monatswerte">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Monat</th>
+              <th scope="col">Index</th>
+              <th scope="col">Zum Vorjahr</th>
+              {% if show_flags %}<th scope="col">Quellstatus</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in page %}
+              <tr>
+                <th scope="row"><time datetime="{{ row.month|date:'Y-m' }}">{{ row.month|date:"M Y" }}</time></th>
+                <td>{{ row.index_value|floatformat:index_precision }}</td>
+                <td>{% if row.yoy_percent is not None %}{{ row.yoy_percent|floatformat:"1" }} %{% else %}–{% endif %}</td>
+                {% if show_flags %}<td>{{ row.source_flag|default:"–" }}</td>{% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if page.has_other_pages %}
+        <nav class="inflation-pagination" aria-label="Seiten der Monatswerte">
+          {% if page.has_previous %}
+            <a class="button secondary" href="{% querystring form.data seite=page.previous_page_number %}#monatswerte">Neuere Monate</a>
+          {% endif %}
+          <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}
+            <a class="button secondary" href="{% querystring form.data seite=page.next_page_number %}#monatswerte">Ältere Monate</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </section>
+  {% else %}
+    <p class="card inflation-empty">Für diesen Zeitraum liegen keine Monatswerte vor.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}
