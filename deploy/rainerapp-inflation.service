@@ -6,5 +6,5 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock -w 900 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker exec rainerapp-app-1 python manage.py sync_inflation --eurostat-only
+ExecStart=/usr/bin/flock -w 900 /run/lock/rainerapp-bars-deploy.lock /usr/bin/docker exec rainerapp-app-1 timeout --kill-after=10s 240s python manage.py sync_inflation --eurostat-only
 TimeoutStartSec=20min

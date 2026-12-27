@@ -53,8 +53,9 @@ systemctl list-timers --all rainerapp-inflation.timer
 
 Im Journal müssen die Anzahl und der Zeitraum der gespeicherten
 Euroraum-Monatswerte stehen. `list-timers` zeigt den nächsten Abruf. Bei einem
-Rollback auf eine Version ohne Inflationsimport den Timer mit
-`sudo systemctl disable --now rainerapp-inflation.timer` deaktivieren.
+Rollback auf eine Version ohne Inflationsimport vorher den Timer mit
+`sudo systemctl disable --now rainerapp-inflation.timer` deaktivieren und
+einen bereits laufenden Import bis zum Ende unter der Projektsperre abwarten.
 
 ## Quellen und Abdeckung
 
