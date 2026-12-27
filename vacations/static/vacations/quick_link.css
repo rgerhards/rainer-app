@@ -1,0 +1,21 @@
+form.atlas-quick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 14rem) auto;
+  align-items: end;
+  gap: .75rem;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.atlas-quick > * { min-width: 0; }
+.atlas-quick label { display: block; font-weight: 600; margin-bottom: .35rem; }
+form.atlas-quick :is(input, select) { width: 100%; min-width: 0; min-height: 44px; font: inherit; }
+form.atlas-quick details, form.atlas-quick small { grid-column: 1 / -1; margin: 0; }
+form.atlas-quick summary { cursor: pointer; padding: .5rem 0; font-weight: 500; }
+.atlas-quick details label { margin-top: .5rem; }
+@media (max-width: 800px) {
+  form.atlas-quick { grid-template-columns: minmax(0, 1fr) auto; }
+  .atlas-quick .quick-url { grid-column: 1 / -1; }
+}
+@media (max-width: 490px) {
+  form.atlas-quick { grid-template-columns: minmax(0, 1fr); }
+}

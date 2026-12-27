@@ -15,7 +15,7 @@ if "vacations" not in settings.APP_MODULES:
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
 
 from .atlas_agent import READ_SCOPE, WRITE_SCOPE
-from .models import AtlasEntry, Destination, Vacation, VacationShare, VacationSource
+from .models import AtlasEntry, Destination, PlanningDraft, Vacation, VacationShare, VacationSource
 
 
 class AtlasAgentTests(TestCase):
@@ -71,6 +71,16 @@ class AtlasAgentTests(TestCase):
         self.assertEqual([row["id"] for row in data["destinations"]], [self.own_destination.pk])
         self.assertEqual([row["id"] for row in data["vacations"]], [self.own_trip.pk])
         self.assertEqual([row["id"] for row in data["entries"]], [self.own_goal_entry.pk, self.own_trip_entry.pk])
+
+    def test_idea_focus_is_owner_only(self):
+        PlanningDraft.objects.create(space=self.own_destination, focus=["climate", "car"], show_as_guide=True)
+        other = PlanningDraft.objects.create(space=self.foreign_destination, focus=["flight"])
+        other.shares.create(recipient=self.owner.user, role="write")
+        data = self.agent(READ_SCOPE).get(reverse("vacations:atlas_agent_catalog")).json()
+        idea, = data["destinations"]
+        self.assertTrue(idea["is_idea"])
+        self.assertTrue(idea["as_guide"])
+        self.assertEqual(idea["focus"], ["climate", "car"])
 
     def test_write_scope_cannot_modify_foreign_or_guest_entries(self):
         agent = self.agent(WRITE_SCOPE)

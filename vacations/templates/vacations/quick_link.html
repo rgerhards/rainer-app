@@ -1,0 +1,16 @@
+<form class="card atlas-quick" method="post" action="{% if trip %}{% url 'vacations:atlas_plan' trip.pk %}{% elif dest %}{% url 'vacations:atlas_goal' dest.pk %}{% else %}{% url 'vacations:atlas' %}{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="quick_link">
+  <div class="quick-url">
+    <label for="{{ quick.source.id_for_label }}">Link hinzufügen</label>
+    {{ quick.source }}{{ quick.source.errors }}
+  </div>
+  <div>{{ quick.kind.label_tag }}{{ quick.kind }}{{ quick.kind.errors }}</div>
+  <button class="button primary" type="submit">Link speichern</button>
+  <details{% if quick.errors %} open{% endif %}>
+    <summary>{% if quick.target %}Speicherort und Titel · Standard ist die private Merkliste{% else %}Eigenen Titel vergeben{% endif %}</summary>
+    {% if quick.target %}{{ quick.target.as_field_group }}{% endif %}
+    {{ quick.title.as_field_group }}
+  </details>
+  {% if trip %}<small>Im Reiseplan für alle mit Reisefreigabe sichtbar.</small>{% endif %}
+</form>

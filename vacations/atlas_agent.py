@@ -11,7 +11,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from core.agents import agent_endpoint, json_error
 
 from .atlas_forms import EntryForm
-from .models import AtlasEntry, Destination, Vacation
+from .models import AtlasEntry, Destination, PlanningDraft, Vacation
 
 
 READ_SCOPE = "vacations.atlas_read"
@@ -90,7 +90,17 @@ def catalog(request):
     user = request.agent_user
     destinations = list(_destinations(user).values("id", "title", "description", "parent_id"))
     own_ids = {row["id"] for row in destinations}
+    ideas = {
+        idea["space_id"]: idea
+        for idea in PlanningDraft.objects.filter(space_id__in=own_ids).values(
+            "space_id", "show_as_guide", "focus"
+        )
+    }
     for row in destinations:
+        idea = ideas.get(row["id"])
+        row["is_idea"] = bool(idea)
+        row["as_guide"] = bool(idea and idea["show_as_guide"])
+        row["focus"] = idea["focus"] if idea else []
         if row["parent_id"] not in own_ids:
             row["parent_id"] = None
     entries = list(_entries(user).values("id", "destination_id", "vacation_id", "version", *ENTRY_FIELDS))

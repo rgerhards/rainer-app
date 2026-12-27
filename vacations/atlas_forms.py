@@ -1,7 +1,98 @@
+from urllib.parse import unquote, urlsplit
+
 from django import forms
+from django.db.models import Q
 
 from core.images import ACCEPT, normalize_photo
-from .models import AtlasEntry, Destination
+from .models import AtlasEntry, Destination, PlanningDraft, Vacation, VacationShare
+
+
+def _link_kind(host):
+    sites = {
+        "lodging": ("booking.com", "airbnb.com", "airbnb.de", "fewo-direkt.de", "hrs.de"),
+        "outing": ("komoot.com", "komoot.de", "outdooractive.com", "alltrails.com", "bergfex.de"),
+        "flight": ("lufthansa.com", "eurowings.com", "sixt.de", "rentalcars.com"),
+        "place": ("maps.app.goo.gl", "maps.google.com", "openstreetmap.org"),
+    }
+    for kind, domains in sites.items():
+        if any(host == domain or host.endswith("." + domain) for domain in domains):
+            return kind
+    return AtlasEntry.Kind.IDEA
+
+
+class QuickLinkForm(forms.Form):
+    source = forms.URLField(
+        label="Link",
+        assume_scheme="https",
+        max_length=1500,
+        widget=forms.TextInput(
+            attrs={
+                "inputmode": "url",
+                "autocapitalize": "none",
+                "placeholder": "Link zu Hotel, Wanderung oder Ausflugsziel einfügen",
+            }
+        ),
+    )
+    kind = forms.ChoiceField(
+        label="Kategorie",
+        required=False,
+        choices=[("", "Automatisch"), *AtlasEntry.Kind.choices],
+    )
+    title = forms.CharField(label="Eigener Titel", required=False, max_length=200)
+
+    def __init__(self, *args, overview_user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if overview_user is None:
+            return
+        goals = (
+            Destination.objects.filter(owner=overview_user, draft__isnull=True)
+            .exclude(example="private-inbox")
+            .values_list("pk", "title")
+        )
+        ideas = (
+            PlanningDraft.objects.filter(
+                Q(space__owner=overview_user) | Q(shares__recipient=overview_user, shares__role="write")
+            )
+            .values_list("pk", "space__title")
+            .distinct()
+        )
+        writable = VacationShare.objects.filter(recipient=overview_user, role=VacationShare.Role.WRITE)
+        trips = Vacation.objects.filter(
+            Q(source__owner=overview_user) | Q(pk__in=writable.values("vacation_id"))
+        ).values_list("pk", "destination", "year")
+        self.fields["target"] = forms.ChoiceField(
+            label="Speichern in",
+            required=False,
+            choices=[
+                ("", "Merkliste · privat"),
+                ("Reiseideen · für alle mit Zugriff", [(f"idea-{pk}", title) for pk, title in ideas]),
+                ("Private Reiseziele", [(f"goal-{pk}", title) for pk, title in goals]),
+                (
+                    "Reisepläne · für alle mit Zugriff",
+                    [(f"trip-{pk}", f"{title or 'Reise'} {year or ''} · #{pk}") for pk, title, year in trips],
+                ),
+            ],
+        )
+
+    def clean_source(self):
+        value = self.cleaned_data["source"]
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or parts.username is not None:
+            raise forms.ValidationError("Bitte einen Weblink ohne Zugangsdaten einfügen.")
+        return value
+
+    def entry_fields(self):
+        source = self.cleaned_data["source"]
+        parts = urlsplit(source)
+        host = parts.hostname.removeprefix("www.")
+        slug = unquote(parts.path.rstrip("/").split("/")[-1]).replace("-", " ").replace("_", " ")
+        slug = " ".join(slug.replace("\x00", "").split())[:80]
+        title = f"{host} · {slug}" if slug else host
+        return {
+            "title": self.cleaned_data["title"] or title[:200],
+            "kind": self.cleaned_data["kind"] or _link_kind(host),
+            "source": source,
+        }
 
 
 class EntryForm(forms.ModelForm):
@@ -61,6 +152,13 @@ class EntryForm(forms.ModelForm):
         return data
 
 
+class IdeaForm(forms.ModelForm):
+    class Meta:
+        model = Destination
+        fields = ["title", "description"]
+        labels = {"title": "Reiseidee"}
+
+
 class DestinationForm(forms.ModelForm):
     class Meta:
         model = Destination
@@ -68,7 +166,9 @@ class DestinationForm(forms.ModelForm):
 
     def __init__(self, user, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["parent"].queryset = Destination.objects.filter(owner=user).exclude(pk=self.instance.pk)
+        self.fields["parent"].queryset = Destination.objects.filter(owner=user, draft__isnull=True).exclude(
+            pk=self.instance.pk
+        )
 
     def clean_parent(self):
         parent = self.cleaned_data["parent"]

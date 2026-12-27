@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Reisen &amp; Ausflüge · {{ app_name }}{% endblock %}
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/quick_link.css' %}">
 <link rel="stylesheet" href="{% static 'vacations/history.css' %}">
 <link rel="stylesheet" href="{% static 'vacations/overview.css' %}">
 <script src="{% static 'vacations/world-map.js' %}" defer></script>
@@ -11,12 +12,14 @@
   <h1>Reisen &amp; Ausflüge</h1>
   <a class="button secondary" href="{% url 'vacations:atlas' %}">Reiseatlas und Planung</a>
   <div class="page-actions">
+    <a class="button secondary" href="{% url 'vacations:atlas' %}?action=new_draft">Reiseidee anlegen</a>
     <a class="button primary" href="{% url 'vacations:create' %}">Reise anlegen</a>
     <a class="button secondary" href="{% url 'vacations:private_journal' %}">Meine Tagebucheinträge</a>
     {% if has_entries or sources %}<a class="button" href="#reisearchiv">Reisearchiv</a>{% endif %}
   </div>
 </header>
 
+{% include "vacations/quick_link.html" %}
 <div class="travel-overview-top">
   <section class="card travel-latest" aria-labelledby="latest-trip-heading">
     <div class="travel-panel-heading">

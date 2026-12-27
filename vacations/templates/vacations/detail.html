@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}{{ vacation.destination|default:"Reise" }} · {{ app_name }}{% endblock %}
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/quick_link.css' %}">
 <link rel="stylesheet" href="{% static 'vacations/history.css' %}">
 <link rel="stylesheet" href="{% static 'vacations/trip-detail.css' %}">
 <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
@@ -34,7 +35,6 @@
     <div>
       <a href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
       <a href="{% url 'vacations:shared_detail' vacation.pk %}">Gemeinsame Reise und Freigaben</a>
-  <a class="button secondary" href="{% url 'vacations:atlas_plan' vacation.pk %}">Reiseplan</a>
       <a href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
       <a href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
       <a href="#reiseorte">Reiseorte bearbeiten</a>
@@ -54,6 +54,8 @@
 {% include "vacations/journal.html" %}
 
 <div id="reiseuebersicht" class="vacation-trip-panel">
+  <a class="button secondary" href="{% url 'vacations:atlas_plan' vacation.pk %}">Reiseplan öffnen</a>
+  {% include "vacations/quick_link.html" with trip=vacation %}
   <div class="trip-story">
     {% include "vacations/trip_days.html" %}
   </div>

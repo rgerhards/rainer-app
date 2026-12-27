@@ -17,6 +17,16 @@ TILE_IMAGE = (
 
 
 class Browser(StaticLiveServerTestCase):
+    def assert_fits(self, page):
+        page.wait_for_load_state("load")
+        page.evaluate("document.fonts.ready")
+        self.assertTrue(
+            page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+            page.evaluate("""() => [...document.querySelectorAll('body *')].filter(el =>
+              el.getBoundingClientRect().right > innerWidth && el.offsetWidth
+            ).map(el => [el.tagName, el.parentElement.className, el.innerText.slice(0,20), el.getBoundingClientRect().right]).slice(-12)"""),
+        )
+
     def check_map_background(self, page, tile_requests):
         panel = page.locator("[data-atlas-map-panel]")
         controls = panel.get_by_role("group", name="Kartenhintergrund")
@@ -68,7 +78,7 @@ class Browser(StaticLiveServerTestCase):
                         expect(aerial).to_be_visible()
                         expect(opacity).to_be_visible()
                         self.assertTrue(controls.evaluate("el => el.scrollWidth <= el.clientWidth"))
-                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                        self.assert_fits(page)
 
         page.evaluate("document.documentElement.style.removeProperty('font-size')")
         page.emulate_media(color_scheme="light")
@@ -143,10 +153,10 @@ class Browser(StaticLiveServerTestCase):
             )
             page.goto(self.live_server_url + reverse("vacations:atlas"))
             page.get_by_text("Beide Reiseziele hinzufügen").click()
-            page.get_by_text("Großrinderfeld & Taubertal", exact=True).click()
+            page.get_by_role("link", name="Großrinderfeld & Taubertal", exact=True).click()
             page.wait_for_selector(".leaflet-container")
             self.assertTrue(page.locator("canvas").first.is_visible())
-            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            self.assert_fits(page)
             self.check_map_background(page, tile_requests)
             page.get_by_text("Eintrag anlegen").click()
             page.locator("#id_title").fill("Testwanderung")
@@ -162,6 +172,50 @@ class Browser(StaticLiveServerTestCase):
             page.get_by_text("Einplanen").click()
             page.locator("input[type=date]").wait_for()
             self.assertEqual(page.locator("input[type=date]").input_value(), "2027-01-03")
+
+            page.set_viewport_size({"width": 320, "height": 900})
+            quick_form = page.locator("form.atlas-quick")
+            save_link = quick_form.get_by_role("button", name="Link speichern", exact=True)
+            url_field = quick_form.locator('input[name="source"]')
+            tour_url = "https://www.komoot.com/tour/1234"
+            url_field.fill(tour_url)
+            self.assert_fits(page)
+            save_link.click()
+            tour = page.locator("article").filter(has_text="komoot.com")
+            expect(tour.get_by_text("Wanderungen und Ausflüge")).to_be_visible()
+            expect(tour.locator(f'a[href="{tour_url}"]')).to_be_visible()
+
+            page.goto(self.live_server_url + reverse("vacations:overview"))
+            lodging_url = "https://example.org/hotel-seeblick"
+            url_field.fill(lodging_url)
+            quick_form.locator("details summary").click()
+            quick_form.locator('select[name="kind"]').select_option("lodging")
+            self.assert_fits(page)
+            save_link.click()
+            page.goto(self.live_server_url + reverse("vacations:atlas"))
+            page.get_by_role("link", name="Merkliste", exact=True).click()
+            lodging_link = page.locator(f'a[href="{lodging_url}"]')
+            lodging = page.locator("article").filter(has=lodging_link)
+            expect(lodging.get_by_text("Unterkunft", exact=True)).to_be_visible()
+            expect(lodging_link).to_be_visible()
+            self.assert_fits(page)
+
+            page.goto(self.live_server_url + reverse("vacations:atlas"))
+            page.get_by_role("link", name="Reiseidee anlegen").click()
+            page.locator("#id_title").fill("Roadtrip Iberien")
+            page.get_by_role("button", name="Speichern").click()
+            page.get_by_role("heading", name="Roadtrip Iberien").wait_for()
+            page.locator("#topics summary").click()
+            for name in ("Klima und Reisezeit", "Flug und Mietwagen"):
+                page.get_by_role("button", name=name + " im Fokus").click()
+            expect(page.locator("#topics button[aria-pressed=true]")).to_have_count(2)
+            self.assert_fits(page)
+            url_field.fill("https://example.org/sevilla")
+            save_link.click()
+            page.get_by_text("Idee bearbeiten und freigeben").click()
+            page.get_by_role("button", name="Als Reiseführer anzeigen").click()
+            expect(page.locator("article").filter(has_text="sevilla")).to_be_visible()
+            self.assert_fits(page)
             self.assertEqual(unexpected_requests, [])
             self.assertEqual(console_errors, [])
             self.assertEqual(page_errors, [])

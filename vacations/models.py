@@ -79,6 +79,18 @@ class VacationShare(models.Model):
         ]
 
 
+class DraftShare(models.Model):
+    draft = models.ForeignKey("PlanningDraft", on_delete=models.CASCADE, related_name="shares")
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    role = models.CharField(max_length=5, choices=VacationShare.Role.choices)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["draft", "recipient"], name="atlas_draft_share_recipient"),
+            models.CheckConstraint(condition=Q(role__in=VacationShare.Role.values), name="atlas_draft_share_role"),
+        ]
+
+
 class VacationParticipant(models.Model):
     vacation = models.ForeignKey(Vacation, on_delete=models.CASCADE, related_name="participants")
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -405,4 +417,4 @@ class InvoiceItem(models.Model):
 
 
 from .location_models import VacationLocationDay, VacationLocationShare  # noqa: E402, F401
-from .atlas_models import AtlasEntry, AtlasLink, Destination  # noqa: E402, F401
+from .atlas_models import AtlasEntry, AtlasLink, Destination, PlanningDraft  # noqa: E402, F401

@@ -10,7 +10,7 @@ from accounts.models import Account
 if "vacations" not in settings.APP_MODULES:
     raise SkipTest("Reisen deaktiviert")
 
-from .models import AtlasEntry, Destination, Vacation, VacationShare, VacationSource
+from .models import AtlasEntry, Destination, PlanningDraft, Vacation, VacationShare, VacationSource
 
 
 class AtlasTests(TestCase):
@@ -39,6 +39,108 @@ class AtlasTests(TestCase):
         self.url = reverse("vacations:atlas_goal", args=[self.goal.pk])
         self.entry = self.goal.entries.create(title="Wanderweg")
         self.link = {"action": "grant", "trip": self.trip.pk, "entry": self.entry.pk}
+
+    def test_long_lived_idea_becomes_guide_without_trip_or_copy(self):
+        response = self.client.post(self.index, {"action": "new_draft", "title": "Roadtrip Iberien"})
+        draft = PlanningDraft.objects.get()
+        self.assertIsNone(draft.guide_id)
+        url = reverse("vacations:atlas_goal", args=[draft.space_id])
+        self.assertRedirects(response, url)
+        new = {"action": "quick_link", "source": "www.booking.com/hotel/es/example.html"}
+        self.client.post(url, new)
+        self.client.post(url, new)
+        entry = draft.space.entries.get()
+        self.assertEqual(entry.kind, "lodging")
+        self.assertEqual(entry.source, "https://www.booking.com/hotel/es/example.html")
+        self.client.post(url, {"action": "guide", "show": "yes"})
+        draft.refresh_from_db()
+        self.assertTrue(draft.show_as_guide)
+        self.assertContains(self.client.get(url), "Reiseführer")
+        self.assertIn(draft.space, self.client.get(self.index).context["goals"])
+        self.assertEqual(draft.space.entries.get().pk, entry.pk)
+        self.assertEqual(Vacation.objects.count(), 1)
+        self.assertEqual(VacationSource.objects.count(), 1)
+
+    def test_draft_access_and_explicit_conversion(self):
+        resp = self.client.post(self.url, {"action": "new_draft", "title": "Ausflug"})
+        url = resp.url
+        draft = PlanningDraft.objects.get()
+        self.assertEqual(draft.guide, self.goal)
+        create = reverse("vacations:create") + f"?draft={draft.pk}"
+        self.goal.entries.create(title="Privates Hotel")
+        self.client.post(self.url, {"action": "select_draft", "draft": draft.pk, "entry": self.entry.pk})
+        invite = {"action": "invite", "username": "guest", "role": "read"}
+        self.client.post(url, invite)
+        self.login(self.other)
+        response = self.client.get(url)
+        self.assertContains(response, "Wanderweg")
+        self.assertNotContains(response, "Privates Hotel")
+        self.assertNotContains(response, "Privates Ziel")
+        self.assertNotContains(response, "Link speichern")
+        payload = {"action": "quick_link", "source": "https://example.org/hike"}
+        self.assertEqual(self.client.post(url, payload).status_code, 404)
+        focus = {"action": "focus", "topic": "climate", "active": "yes"}
+        self.assertEqual(self.client.post(url, focus).status_code, 404)
+        self.assertEqual(self.client.get(create).status_code, 404)
+        self.login(self.owner)
+        self.client.post(url, dict(invite, role="write"))
+        self.login(self.other)
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        self.client.post(url, focus)
+        self.client.post(url, dict(focus, topic="flight"))
+        draft.refresh_from_db()
+        self.assertEqual(draft.focus, ["climate", "flight"])
+        self.assertEqual(self.client.post(url, {"action": "entry", "entry": self.entry.pk}).status_code, 404)
+        self.assertEqual(self.client.post(url, {"action": "guide", "show": "yes"}).status_code, 404)
+        self.assertEqual(self.client.post(url, invite).status_code, 404)
+        self.login(self.owner)
+        self.assertContains(self.client.get(create), "Ausflug")
+        for _ in range(2):
+            self.assertEqual(
+                self.client.post(create, {"destination": "Ausflug", "links": [self.entry.pk]}).status_code,
+                302,
+            )
+        draft.refresh_from_db()
+        self.assertEqual(Vacation.objects.count(), 2)
+        self.assertNotEqual(draft.vacation, self.trip)
+        self.assertEqual(draft.vacation.atlas_destinations.count(), 2)
+        self.assertFalse(draft.vacation.shares.exists())
+        self.assertEqual(draft.vacation.atlas_links.get().entry, self.entry)
+        self.client.post(url, {"action": "withdraw", "share": draft.shares.get().pk})
+        self.login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, payload).status_code, 404)
+
+    def test_quick_links_are_scoped_and_validated(self):
+        self.login(self.other)
+        payload = {"action": "quick_link", "source": "https://www.komoot.com/tour/42"}
+        for target in (f"goal-{self.goal.pk}", f"trip-{self.trip.pk}"):
+            self.client.post(self.index, dict(payload, target=target))
+        for invalid in ("javascript:alert(1)", "ftp://example.org", "https://user:pass@example.com"):
+            self.client.post(self.index, dict(payload, source=invalid))
+        self.assertFalse(Destination.objects.filter(owner=self.other.user).exists())
+        self.assertEqual(AtlasEntry.objects.count(), 1)
+        self.client.post(self.index, payload)
+        self.assertEqual(Destination.objects.get(owner=self.other.user).entries.get().kind, "outing")
+        self.client.post(self.index, {"action": "seed"})
+        self.assertNotContains(self.client.get(self.index), "Beide Reiseziele hinzufügen")
+
+    def test_montenegro_regional_climates_and_supplement(self):
+        self.client.post(self.index, {"action": "seed"})
+        goal = Destination.objects.get(example="Montenegro")
+        url = reverse("vacations:atlas_goal", args=[goal.pk])
+        climates = goal.entries.filter(kind="climate")
+        self.assertEqual(climates.count(), 3)
+        for entry in climates:
+            self.assertEqual(len(entry.climate), 12)
+        climates.filter(title__contains="Kotor").delete()
+        goal.entries.filter(kind="flight").update(body="Eigene Recherche", version=2)
+        goal.entries.filter(kind="car").update(kind="route")
+        for _ in range(2):
+            self.client.post(url, {"action": "supplement"})
+        self.assertEqual(climates.count(), 3)
+        self.assertEqual(goal.entries.get(kind="flight").body, "Eigene Recherche")
+        self.assertEqual(goal.entries.filter(kind="car").count(), 1)
 
     def test_examples_are_private_and_repeatable(self):
         self.assertContains(self.client.get(self.index), "Beide Reiseziele")
