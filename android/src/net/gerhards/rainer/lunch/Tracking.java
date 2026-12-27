@@ -93,7 +93,7 @@ public final class Tracking extends Service {
 
     static boolean startTrack(Context c,int minutes) {
         long now=System.currentTimeMillis();
-        if (!ready(c) || minutes<=0 || minutes>240) return false;
+        if (!new Store(c).module("tracks") || !ready(c) || minutes<=0 || minutes>240) return false;
         SharedPreferences p=settings(c);
         if (trackActive(c)) {
             long end=p.getLong(TrackStore.END,0);
@@ -413,7 +413,7 @@ public final class Tracking extends Service {
     private long sampleStarted;
 
     private static SharedPreferences settings(Context context) {
-        return context.getSharedPreferences("diary", Context.MODE_PRIVATE);
+        return Diary.prefs(context);
     }
 
     static boolean flightPaused(Context context) {
@@ -436,6 +436,8 @@ public final class Tracking extends Service {
     }
 
     static boolean ready(Context context) {
+        Store store = new Store(context);
+        if (!store.module("timeline") && !store.module("tracks")) return false;
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         NotificationChannel channel = notifications.getNotificationChannel(CHANNEL);
         return granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -445,7 +447,7 @@ public final class Tracking extends Service {
 
     static boolean canSchedule(Context context) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        return ready(context)
+        return new Store(context).module("timeline") && ready(context)
                 && (Build.VERSION.SDK_INT < 29
                     || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
                 && (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms());
@@ -486,6 +488,7 @@ public final class Tracking extends Service {
     }
 
     static boolean start(Context context, long end) {
+        if (!new Store(context).module("timeline")) return false;
         if (!ready(context) || end <= System.currentTimeMillis()) return false;
         SharedPreferences preferences = settings(context);
         long previous = preferences.getLong(MANUAL_END, -1L);
@@ -552,6 +555,18 @@ public final class Tracking extends Service {
 
     private static void clearSession(Context context) {
         settings(context).edit().remove(MANUAL_END).remove(LEGACY_END).remove(LEGACY_AUTOMATIC).apply();
+    }
+
+    static void suspend(Context context) {
+        if (trackActive(context)) stopTrack(context);
+        clearSession(context);
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        alarms.cancel(broadcast(context, OPEN_WINDOW));
+        alarms.cancel(broadcast(context, WAKE_SERVICE));
+        if (instance != null) instance.endTracking();
+        context.getSystemService(NotificationManager.class).cancel(WARNING_ID);
+        WifiStay.resetAccount();
+        Diary.reset();
     }
 
     static void schedule(Context context) {

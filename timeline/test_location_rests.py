@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .location_diary import diary_map
 from .location_rests import day_rests
@@ -23,8 +23,8 @@ class LocationRestDayTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user(username="rest-owner")
-        cls.account = Account.objects.create(user=cls.owner)
-        cls.other = Account.objects.create(user=users.create_user(username="other-rest-owner"))
+        cls.account = full_account(user=cls.owner)
+        cls.other = full_account(user=users.create_user(username="other-rest-owner"))
 
     def rest(self, start, end, **fields):
         defaults = {

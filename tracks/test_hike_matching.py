@@ -4,6 +4,7 @@ from unittest import SkipTest
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks"):
     raise SkipTest("Tracks sind in diesem Lauf deaktiviert.")
@@ -17,6 +18,7 @@ class HikeMatchingTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user("hike-matching-owner")
+        full_account(user=cls.owner)
         cls.other_owner = users.create_user("hike-matching-other-owner")
         cls.sample = [[0, index * .004] for index in range(33)]
         cls.reference = cls.make_track("reference", cls.sample)

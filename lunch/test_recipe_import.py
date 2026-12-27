@@ -12,7 +12,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from PIL import Image
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from . import recipe_fetch
 from .models import Dish, RecipeImport
@@ -295,8 +295,8 @@ class ImportViewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="owner"))
-        cls.other = Account.objects.create(user=create(username="other"))
+        cls.owner = full_account(user=create(username="owner"))
+        cls.other = full_account(user=create(username="other"))
 
     def setUp(self):
         self.sign_in(self.owner)

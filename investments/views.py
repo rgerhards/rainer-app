@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Max, OuterRef, Subquery
+from django.db.models import Count, Max, OuterRef, Prefetch, Subquery, prefetch_related_objects
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,7 +13,7 @@ from .forms import (
     AdditionalPurchaseForm, AssetForm, BulkValuationForm, DepotForm, DepotShareForm, ImportForm, InstitutionForm,
     TransactionForm, ValuationForm,
 )
-from .models import ImportRun, MarketPrice, Valuation
+from .models import DepotShare, ImportRun, MarketPrice, Valuation
 from .stats import Portfolio, chart, chart_entries
 from .templatetags.finance import euro
 
@@ -25,6 +25,11 @@ EDIT_METHODS = ["GET", "HEAD", "POST"]
 def overview(request):
     today = timezone.localdate()
     portfolio = Portfolio(request.user, today)
+    empty = list(access.depots(request.user).exclude(assets__owner=request.user))
+    prefetch_related_objects(
+        [asset.account for asset in portfolio.assets] + empty,
+        Prefetch("shares", queryset=DepotShare.objects.select_related("recipient")),
+    )
     grouping = "klasse" if request.GET.get("gruppe") == "klasse" else "bank"
     groups, yearly_groups = portfolio.yearly_by("klasse" if grouping == "klasse" else "bank")
     timeline = portfolio.timeline()
@@ -44,7 +49,7 @@ def overview(request):
         "unvalued": portfolio.unvalued_positions(),
         "has_institutions": access.institutions(request.user).exists(),
         "has_accounts": access.depots(request.user).exists(),
-        "empty_depots": access.depots(request.user).exclude(assets__owner=request.user),
+        "empty_depots": empty,
         "shared_depots": access.shared_depots(request.user),
         "today": today,
     })
@@ -169,6 +174,8 @@ def account_share_revoke(request, pk, share_id):
     share = get_object_or_404(depot.shares, pk=share_id)
     share.delete()
     messages.success(request, "Lesefreigabe widerrufen.")
+    if request.POST.get("next") == "settings" or "investments" not in request.account.module_keys:
+        return redirect("sharing_settings")
     return redirect("investments:account_shares", pk=pk)
 
 

@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.modules import enabled_modules
 
 
@@ -13,8 +13,8 @@ class NavigationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="person"))
-        cls.emergency = Account.objects.create(user=create(username="emergency"), emergency=True)
+        cls.owner = full_account(user=create(username="person"))
+        cls.emergency = full_account(user=create(username="emergency"), emergency=True)
 
     def sign_in(self, account):
         self.client.force_login(account.user)

@@ -7,7 +7,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .ev_models import ChargingSite, DrivePlan
 from .ev_routing import PlanningError, plan, reachable
@@ -45,8 +45,8 @@ class RegisterTests(TestCase):
 @override_settings(OSRM_URL="http://127.0.0.1:5000")
 class PlannerTests(TestCase):
     def setUp(self):
-        self.owner = Account.objects.create(user=get_user_model().objects.create_user(username="ev-test"))
-        self.other = Account.objects.create(user=get_user_model().objects.create_user(username="ev-test-2"))
+        self.owner = full_account(user=get_user_model().objects.create_user(username="ev-test"))
+        self.other = full_account(user=get_user_model().objects.create_user(username="ev-test-2"))
         self.url = reverse("timeline:ev")
         self.login(self.owner)
         replace(StringIO(HEADER + ROW + ROW.replace("123;", "456;")), minimum=1)

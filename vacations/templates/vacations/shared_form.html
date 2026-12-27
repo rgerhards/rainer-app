@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ heading }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:shared_detail' vacation.pk %}">Zur gemeinsamen Reise</a>
+<header class="page-heading">
+  <div>
+    <h1>{{ heading }}</h1>
+    {% if stop or target_day %}<p>{{ stop.name }}{{ target_day|date:"j. F Y" }}</p>{% endif %}
+  </div>
+</header>
+{% if current %}
+<section class="card import-card vacation-detail-section">
+  <h2>Aktuell gespeicherte Fassung</h2>
+  <dl>
+    {% for field in current.visible_fields %}
+      <dt>{{ field.label }}</dt>
+      <dd class="vacation-excerpt">{{ field.value|default_if_none:"–" }}</dd>
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+<form class="card import-card vacation-form" method="post"{% if save_url %} action="{{ save_url }}"{% endif %}>
+  {% csrf_token %}
+  {% if visible_to_members %}<p>Für alle mit Reisezugriff sichtbar, auch für später Eingeladene.</p>{% endif %}
+  {% if current %}<h2>Dein Entwurf</h2>{% endif %}
+  {{ form.as_p }}
+  <button class="button primary" type="submit">Speichern</button>
+  {% if station %}
+    <details>
+      <summary>Station entfernen</summary>
+      <p>Die gemeinsame Station und ihre Beschriftung werden gelöscht.</p>
+      <button class="button secondary" type="submit" name="action" value="delete">Station entfernen</button>
+    </details>
+  {% endif %}
+</form>
+{% if entry %}
+<details class="card import-card vacation-detail-section">
+  <summary>Änderungsverlauf</summary>
+  {% for revision in entry.revisions.all %}
+    <article>
+      <h3>{{ revision.changed_at|date:"j. F Y, H:i" }}</h3>
+      <p>{{ revision.author.get_full_name|default:revision.author.username|default:"Gelöschtes Konto" }}</p>
+      {% if revision.day %}<p>Reisetag {{ revision.day|date:"j. F Y" }}</p>{% endif %}
+      <p class="vacation-excerpt">{{ revision.text }}</p>
+    </article>
+  {% endfor %}
+</details>
+{% endif %}
+{% endblock %}

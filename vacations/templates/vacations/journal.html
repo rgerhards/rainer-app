@@ -1,9 +1,13 @@
 <section class="vacation-trip-panel" id="reisetagebuch" aria-labelledby="vacation-trip-journal-tab">
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'vacations:shared_detail' vacation.pk %}?tagebuch=gemeinsam#reisetagebuch">Gemeinsames Reisetagebuch</a>
+    <a class="button secondary" href="{% url 'vacations:private_journal' %}">Meine Tagebucheinträge</a>
+  </div>
   <form class="card import-card vacation-detail-section vacation-form" method="post" action="{% url 'vacations:detail' vacation.pk %}#reisetagebuch">
     {% csrf_token %}
     <input type="hidden" name="action" value="save-comment">
-    {% if edit_comment %}<input type="hidden" name="comment_id" value="{{ edit_comment.pk }}">{% endif %}
-    <h2>{% if edit_comment %}Kommentar bearbeiten{% else %}Neuer Kommentar{% endif %}</h2>
+    {% if edit_comment %}<input type="hidden" name="comment_id" value="{{ edit_comment.pk }}"><input type="hidden" name="version" value="{{ edit_comment.version }}">{% endif %}
+    <h2>{% if edit_comment %}Privaten Kommentar bearbeiten{% else %}Privater Kommentar{% endif %}</h2>
     <p>Lass das Datum für einen Kommentar zur gesamten Reise frei. Für einen Tageskommentar wähle den Reisetag.</p>
     {{ comment_form.as_p }}
     <div class="page-actions">
@@ -17,7 +21,8 @@
     {% endifchanged %}
     <article class="card import-card vacation-detail-section">
       <p class="vacation-excerpt">{{ item.text }}</p>
-      <a class="button secondary" href="{% url 'vacations:detail' vacation.pk %}?kommentar={{ item.pk }}#reisetagebuch">Bearbeiten</a>
+      <p>{% for share in item.shares.all %}{% if forloop.first %}Geteilt mit {% endif %}{{ share.recipient.get_full_name|default:share.recipient.username }}{% if not forloop.last %}, {% endif %}{% empty %}Privat{% endfor %}</p>
+      <a class="button secondary" href="{% url 'vacations:private_entry' item.pk %}">Bearbeiten und teilen</a>
       <details>
         <summary>Kommentar löschen</summary>
         <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reisetagebuch">

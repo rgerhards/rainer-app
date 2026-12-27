@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
+from core.tests.profiles import full_account
 from django.test import TestCase
 
 from vacations.models import Vacation, VacationSource
@@ -12,6 +13,7 @@ from .test_sport_woell import SPORT_WOELL_TEXT
 class VacationMatchTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("test-buyer")
+        full_account(user=self.owner)
         self.source = VacationSource.objects.create(owner=self.owner)
         self.day = date(2025, 2, 7)
 

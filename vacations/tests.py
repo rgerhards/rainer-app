@@ -11,7 +11,7 @@ from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
@@ -63,8 +63,8 @@ class VacationImportTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("person"))
-        cls.other = Account.objects.create(user=users.create_user("andere-person"))
+        cls.owner = full_account(user=users.create_user("person"))
+        cls.other = full_account(user=users.create_user("andere-person"))
 
     def login(self, account):
         self.client.force_login(account.user)

@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Reading, WaterMeter, WaterPhoto
 
@@ -15,7 +15,7 @@ class PhotoProtectionTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user(username="photo-protection")
-        cls.account = Account.objects.create(user=cls.user)
+        cls.account = full_account(user=cls.user)
         meter = WaterMeter.objects.create(owner=cls.user, number="100")
         cls.photo = WaterPhoto.objects.create(
             owner=cls.user, meter=meter, measured_at=timezone.now(), image=b"sample-jpeg", capture_id=uuid4(),

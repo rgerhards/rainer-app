@@ -11,6 +11,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
+from django.contrib.auth import get_user_model
+from core.modules import module_active
 from django.db import DatabaseError, transaction
 from django.db.models import Max, Q
 from django.utils import timezone
@@ -105,6 +107,9 @@ class Command(BaseCommand):
         parser.add_argument("--input-dir", type=Path, help="Verzeichnis mit geprüften EODHD-Dateien (<Ticker>.json).")
 
     def handle(self, *args, **options):
+        if not module_active(get_user_model().objects.filter(username="rainer").first(), "investments"):
+            self.stdout.write("Geldanlagen sind deaktiviert.")
+            return
         directory = options["input_dir"]
         today = timezone.localdate()
         active_isins = set(

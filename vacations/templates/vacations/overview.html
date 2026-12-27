@@ -11,6 +11,7 @@
   <h1>Reisen</h1>
   <div class="page-actions">
     <a class="button primary" href="{% url 'vacations:create' %}">Reise anlegen</a>
+    <a class="button secondary" href="{% url 'vacations:private_journal' %}">Meine Tagebucheinträge</a>
     {% if has_entries or sources %}<a class="button" href="#reisearchiv">Reisearchiv</a>{% endif %}
   </div>
 </header>
@@ -36,7 +37,7 @@
   {% include "vacations/world_map.html" %}
 </div>
 
-{% if has_entries or sources %}
+{% if has_entries or sources or has_received_trips or search %}
 <form class="travel-search" method="get" action="{% url 'vacations:overview' %}#reisearchiv">
   <label for="travel-query" class="visually-hidden">Reisen suchen</label>
   <input id="travel-query" name="q" type="search" maxlength="250" value="{{ search }}" placeholder="Ziel oder Unterkunft suchen">
@@ -51,6 +52,26 @@
   {% if active_sort != 'newest' %}<input type="hidden" name="sort" value="{{ active_sort }}">{% endif %}
   <button class="button" type="submit">Suchen</button>
 </form>
+{% endif %}
+
+{% if received %}
+<section class="card travel-archive" aria-labelledby="received-trip-heading">
+  <h2 id="received-trip-heading">Mit mir geteilte Reisen</h2>
+  <ul class="vacation-entries">
+    {% for vacation in received %}
+    <li id="reise-{{ vacation.pk }}">
+      <a class="vacation-entry" href="{% url 'vacations:shared_detail' vacation.pk %}">
+        <span>
+          <strong>{{ vacation.destination|default:"Reise ohne Titel" }}</strong>
+          {% if vacation.start_date %}<small>{% include "vacations/overview_dates.html" with trip=vacation only %}</small>{% endif %}
+          <small>Von {{ vacation.source.owner.get_full_name|default:vacation.source.owner.username }} geteilt</small>
+        </span>
+        <span class="tag">{{ vacation.received_role }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
 
 <div class="travel-overview-bottom">
@@ -103,7 +124,7 @@
           {% include "icon.html" with name="vacations" only %}<span><strong>Unterkünfte</strong><small>Hotels und Ferienwohnungen</small></span>
         </a>
       {% endif %}
-      {% if restaurants_url %}
+      {% if purchases_enabled and restaurants_url %}
         <a class="travel-link" href="{{ restaurants_url }}">
           {% include "icon.html" with name="lunch" only %}<span><strong>Restaurants</strong><small>Besuchte Lokale</small></span>
         </a>

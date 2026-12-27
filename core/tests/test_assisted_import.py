@@ -7,14 +7,14 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command, CommandError
 from django.test import TestCase
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from purchases.models import Receipt
 
 
 class AssistedImportTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("testperson")
-        Account.objects.create(user=self.owner)
+        full_account(user=self.owner)
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "privat.json"
@@ -40,7 +40,7 @@ class AssistedImportTests(TestCase):
 
     def test_emergency_account_and_unknown_owner_are_denied(self):
         admin = get_user_model().objects.create_user("not-admin")
-        Account.objects.create(user=admin, emergency=True)
+        full_account(user=admin, emergency=True)
         for name in ("not-admin", "unbekannt"):
             with self.assertRaises(CommandError):
                 self.submit([self.row], user=name)

@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .mode_models import MovementDay
 from .modes import ALGORITHM_VERSION
@@ -24,7 +24,7 @@ class MovementHistoryTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_user(username="movement-history")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.today = timezone.localdate()
 
     def record(self, day, *, route=False):

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Persönlicher Eintrag · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block content %}
+{% if vacation %}
+  <a class="back-link" href="{% url 'vacations:shared_detail' vacation.pk %}?tagebuch=meine#reisetagebuch">Zum Reisetagebuch</a>
+{% else %}
+  <a class="back-link" href="{% url 'vacations:private_journal' %}">Meine Tagebucheinträge</a>
+{% endif %}
+<header class="page-heading"><h1>{% if entry %}Persönlichen Eintrag bearbeiten{% else %}Persönlichen Eintrag anlegen{% endif %}</h1></header>
+{% if recipients %}
+<section class="card import-card vacation-detail-section">
+  <h2>Aktuelle Freigaben</h2>
+  {% for share in recipients %}
+    <form class="page-actions" method="post" action="{% url 'vacations:revoke_comment_share' share.pk %}">
+      {% csrf_token %}
+      <span>{{ share.recipient.get_full_name|default:share.recipient.username }}</span>
+      <button class="button secondary" type="submit">Freigabe widerrufen</button>
+    </form>
+  {% endfor %}
+</section>
+{% endif %}
+{% if current %}
+<section class="card import-card vacation-detail-section">
+  <h2>Aktuell gespeicherte Fassung</h2>
+  <p>{{ entry.get_kind_display }}{% if entry.day %} · {{ entry.day|date:"j. F Y" }}{% endif %}</p>
+  <p class="vacation-excerpt">{{ current.text.value }}</p>
+</section>
+{% endif %}
+<form class="card import-card vacation-form" method="post">
+  {% csrf_token %}
+  {% if current %}<h2>Dein Entwurf</h2>{% endif %}
+  {{ form.non_field_errors }}
+  {{ form.version }}
+  <p>{{ form.kind.label_tag }}{{ form.kind }}{{ form.kind.errors }}</p>
+  <p>{{ form.day.label_tag }}{{ form.day }}{{ form.day.errors }}</p>
+  <p>{{ form.text.label_tag }}{{ form.text }}{{ form.text.errors }}</p>
+  {% if members %}
+    <fieldset>
+      <legend>Für diese Personen freigeben</legend>
+      <p>Die gespeicherte Fassung ist nur für die hier bestätigten Personen sichtbar. Ohne Auswahl bleibt sie privat.</p>
+      {{ form.recipients }}
+      {{ form.recipients.errors }}
+      <button class="button secondary" type="button" data-select-recipients>Mit allen aktuellen Reisemitgliedern teilen</button>
+    </fieldset>
+  {% else %}
+    <p>Dieser Eintrag bleibt privat.</p>
+  {% endif %}
+  <button class="button primary" type="submit">Eintrag speichern</button>
+</form>
+{% if entry %}
+  <details class="card import-card vacation-detail-section">
+    <summary>Eintrag löschen</summary>
+    <form method="post">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="action" value="delete">Eintrag endgültig löschen</button>
+    </form>
+  </details>
+{% endif %}
+{% if members %}<script src="{% static 'vacations/private-entry.js' %}" defer></script>{% endif %}
+{% endblock %}

@@ -7,14 +7,14 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.models import AppConfiguration, EsriTileUsage
 
 
 class EsriTileUsageTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.owner = Account.objects.create(user=get_user_model().objects.create_user(username="map-user"))
+        cls.owner = full_account(manages_installation=True, user=get_user_model().objects.create_user(username="map-user"))
 
     def setUp(self):
         self.url = reverse("esri_tile_usage")

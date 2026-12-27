@@ -3,6 +3,7 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 from django import forms
 from django.conf import settings
+from core.modules import module_active
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
@@ -95,7 +96,7 @@ class FlightEditForm(forms.Form):
 
     def __init__(self, flight, owner, *args, **kwargs):
         super().__init__(*args, initial={"number": flight.number}, **kwargs)
-        if "vacations" in settings.APP_MODULES:
+        if "vacations" in settings.APP_MODULES and module_active(owner, "vacations"):
             self.fields["vacation"] = VacationChoiceField(
                 label="Urlaub (optional)", required=False, empty_label="Kein Urlaub zugeordnet",
                 initial=flight.vacation_id,

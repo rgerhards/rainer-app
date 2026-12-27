@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from .health_fallback import health_segments, latest_health_day
+from core.tests.profiles import full_account
 
 
 class MissingHealthTests(SimpleTestCase):
@@ -36,6 +37,7 @@ class HealthFallbackTests(TestCase):
         self.addCleanup(tz.__exit__, None, None, None)
         self.cipher = data_cipher()
         self.user = get_user_model().objects.create_user("fallback-owner")
+        self.account = full_account(user=self.user)
 
     def workout(self, tracks, *, user=None, day=None, start=None, end=None):
         from health.archive_api import ArchivePoint, archive_key
@@ -73,10 +75,9 @@ class HealthFallbackTests(TestCase):
     def test_day_page_keeps_google_outside_archived_walk(self):
         from datetime import datetime
         from django.urls import reverse
-        from accounts.models import Account
         from .models import TimelinePoint, TimelineRecord
 
-        account = Account.objects.create(user=self.user)
+        account = self.account
         self.client.force_login(self.user)
         session = self.client.session
         session["account_epoch"] = account.epoch
@@ -145,6 +146,7 @@ class HealthFallbackTests(TestCase):
 
     def test_another_owners_files_are_excluded_even_with_same_day_index_key(self):
         other = get_user_model().objects.create_user("other-fallback-owner")
+        full_account(user=other)
         self.workout(f"<Track>{self.point((48, 9))}</Track>")
         self.workout(f"<Track>{self.point((50, 9))}</Track>", user=other)
         self.assertEqual(health_segments(self.user, self.day), ([[[48, 9]]], False))

@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from .home_week import home_week
 from .models import DashboardPreferences
-from .modules import enabled_modules
+from .modules import active_modules
 
 
 def selected_date(request, today):
@@ -66,7 +66,7 @@ def _day_context(request, selected, today, keys):
 @never_cache
 @require_safe
 def dashboard(request):
-    modules = enabled_modules()
+    modules = active_modules(request.user)
     entries = list(_dashboard_entries(request, modules))
     options = [entry for entry in entries if entry["type"] != "section"]
     today = timezone.localdate()
@@ -87,7 +87,8 @@ def dashboard(request):
     actions.sort(key=lambda action: action["key"] != "tasks.new")
     return render(request, "dashboard.html", {
         "compact": compact, "active": active, "selected": selected, "installed": keys,
-        "week": None if compact else home_week(request, today, selected, keys, pending="health" in keys),
+        "week": (home_week(request, today, selected, keys, pending="health" in keys)
+                 if not compact and keys & {"health", "tracks", "timeline"} else None),
         **_day_context(request, selected, today, active),
         "pinned_modules": [module for module in modules if module.key in pinned_keys],
         "pinned_keys": pinned_keys,
@@ -110,7 +111,7 @@ def dashboard(request):
 @login_required
 @require_POST
 def dashboard_settings(request):
-    modules = enabled_modules()
+    modules = active_modules(request.user)
     allowed_modules = {module.key for module in modules}
     allowed_options = {
         entry["key"] for entry in _dashboard_entries(request, modules) if entry["type"] != "section"
@@ -136,7 +137,7 @@ def dashboard_settings(request):
 def week_preview(request):
     # The offline home page must never contain data from the private health archive.
     today = timezone.localdate()
-    keys = {module.key for module in enabled_modules()}
+    keys = {module.key for module in active_modules(request.user)}
     week = home_week(request, today, selected_date(request, today), keys)
     response = render(request, "core/home_week.html", {"week": week})
     response["X-Rainer-Week-Preview"] = "1"

@@ -1,10 +1,29 @@
-.esri-usage, .esri-settings {
+.esri-usage, .esri-settings, .personal-settings {
   display: grid;
   gap: 1rem;
   max-width: 52rem;
   margin-bottom: 1rem;
   padding: clamp(1rem, 3vw, 1.5rem);
 }
+
+.module-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  column-gap: 1.5rem;
+  margin-bottom: 1rem;
+}
+.module-choices .checkbox { min-height: 3rem; padding-block: .5rem; cursor: pointer; }
+.personal-settings, .personal-settings form, .share-row > div { min-width: 0; overflow-wrap: anywhere; }
+.personal-settings .card-heading, .share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.share-row { padding-block: .75rem; border-top: 1px solid var(--line); }
+.share-row > div { flex: 1 1 15rem; }
+.module-notice { border-inline-start: .25rem solid var(--green); padding-inline-start: .75rem; }
 
 .esri-usage-summary {
   display: flex;

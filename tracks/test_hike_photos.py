@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks"):
     raise SkipTest("Tracks sind in diesem Lauf deaktiviert.")
@@ -31,8 +31,8 @@ class HikePhotoTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("photo-owner"))
-        cls.other = Account.objects.create(user=users.create_user("photo-other"))
+        cls.owner = full_account(user=users.create_user("photo-owner"))
+        cls.other = full_account(user=users.create_user("photo-other"))
         raw = b'<gpx><trk><trkseg><trkpt lat="47" lon="11"/></trkseg></trk></gpx>'
         for source_id, name in [("101", "Pfad A"), ("102", "Pfad B")]:
             track = Track.objects.create(

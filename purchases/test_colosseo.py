@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Receipt
 from .parser import parse_receipt
@@ -75,7 +75,7 @@ class ColosseoParserTests(SimpleTestCase):
 class ColosseoImportTests(TestCase):
     def test_scan_is_confirmed_and_can_be_selected_by_merchant(self):
         owner = get_user_model().objects.create_user("test-colosseo")
-        account = Account.objects.create(user=owner)
+        account = full_account(user=owner)
         receipt, created = import_scanned_receipt(owner, "scan.txt", COLOSSEO_TEXT, "sample-colosseo")
         self.assertTrue(created)
         self.assertTrue(receipt.reconciled)

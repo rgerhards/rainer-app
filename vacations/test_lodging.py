@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
@@ -20,8 +20,8 @@ from .test_detail import image_upload
 
 class LodgingTests(TestCase):
     def setUp(self):
-        self.owner = Account.objects.create(user=get_user_model().objects.create_user("owner"))
-        self.other = Account.objects.create(user=get_user_model().objects.create_user("other"))
+        self.owner = full_account(user=get_user_model().objects.create_user("owner"))
+        self.other = full_account(user=get_user_model().objects.create_user("other"))
         source = VacationSource.objects.create(owner=self.owner.user, checksum="test")
         self.trip = Vacation.objects.create(source=source, first_line=1, last_line=1, hotel="Alte Mühle")
         self.login(self.owner)

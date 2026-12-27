@@ -137,6 +137,7 @@
           <h3>{{ account.institution.name }} · {{ account.name }}</h3>
           <p class="finance-meta">{{ account.get_kind_display }}{% if account.closed_on %} · aufgelöst am {{ account.closed_on|date:"d.m.Y" }}{% endif %}</p>
           {% if account.holder_name %}<p class="finance-meta">Depotinhaber: {{ account.holder_name }}</p>{% endif %}
+          {% include "investments/sharing_status.html" with depot=account only %}
         </div>
         <div class="finance-account-total">
           <strong>{{ group.value|euro }}</strong>
@@ -243,6 +244,7 @@
         <div>
           <h3>{{ depot }}</h3>
           {% if depot.holder_name %}<p class="finance-meta">Depotinhaber: {{ depot.holder_name }}</p>{% endif %}
+          {% include "investments/sharing_status.html" with depot=depot only %}
         </div>
         <div class="finance-account-total">
           <a class="button subtle" href="{% url 'investments:account_shares' depot.pk %}" aria-label="Freigaben für {{ depot.name }}">Freigaben</a>

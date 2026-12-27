@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from health.archive_sync import fresh_checkpoint
 from health.sync import synchronize
+from core.modules import module_active
 
 
 class Command(BaseCommand):
@@ -24,6 +25,9 @@ class Command(BaseCommand):
         if owner is None:
             raise CommandError("Aktives persönliches Zielkonto erforderlich.")
         scheduled = options["scheduled"]
+        if not module_active(owner, "health"):
+            self.stdout.write("Gesundheit ist für dieses Konto deaktiviert.")
+            return
         checkpoint = fresh_checkpoint(owner) if scheduled else None
         attempts = 2 if scheduled else 1
         for _ in range(attempts):

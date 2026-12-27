@@ -6,7 +6,7 @@ from django.conf import settings
 from django.utils import timezone
 
 
-def trip_days(vacation, params, comments, tracks, flights, history):
+def trip_days(vacation, params, comments, tracks, flights, history, *, timeline_enabled=None):
     start = vacation.start_date
     if not start or (vacation.end_date and vacation.end_date < start):
         return {}
@@ -52,5 +52,5 @@ def trip_days(vacation, params, comments, tracks, flights, history):
                      "selected": day.isoformat() == params.get("tag")})
     return {
         "trip_days": days, "trip_page": page, "trip_pages": pages,
-        "trip_timeline": "timeline" in settings.APP_MODULES,
+        "trip_timeline": "timeline" in settings.APP_MODULES if timeline_enabled is None else timeline_enabled,
     }

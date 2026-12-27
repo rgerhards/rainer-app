@@ -180,9 +180,10 @@ def console_bootstrap(username):
     if created:
         user.set_unusable_password()
         user.save(update_fields=["password"])
-    account, _ = Account.objects.get_or_create(
-        user=user, defaults={"emergency": username == "not-admin"}
-    )
+    defaults = {"emergency": username == "not-admin"}
+    if username == "ulrike":
+        defaults["module_keys"] = ["tasks", "vacations"]
+    account, _ = Account.objects.get_or_create(user=user, defaults=defaults)
     return create_enrollment(lock_account(account.pk))[1]
 
 

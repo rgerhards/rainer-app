@@ -7,7 +7,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .location_diary import _segments, diary_map
 
@@ -20,7 +20,7 @@ class LocationDiaryFlightTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_user(username="flight-diary-owner")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.session = uuid4()
 
     def sample(self, minute, longitude, **overrides):

@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 
 @skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
@@ -13,8 +13,8 @@ class WifiPlacesWebTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.account = Account.objects.create(user=users.create_user(username="wifi-owner"))
-        cls.other = Account.objects.create(user=users.create_user(username="wifi-other"))
+        cls.account = full_account(user=users.create_user(username="wifi-owner"))
+        cls.other = full_account(user=users.create_user(username="wifi-other"))
 
     def setUp(self):
         self.sign_in(self.client, self.account)

@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .archive_api import archive_key, civil_day
 from .google import data_cipher
@@ -28,7 +28,7 @@ class ArchiveChartViewTests(TestCase):
 
     @staticmethod
     def make_account(username):
-        return Account.objects.create(user=get_user_model().objects.create_user(username))
+        return full_account(user=get_user_model().objects.create_user(username))
 
     def make_connection(self, account, index_secret, archive_authorized=True):
         return GoogleHealthConnection.objects.create(

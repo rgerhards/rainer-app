@@ -73,6 +73,8 @@ class Depot(models.Model):
                                     verbose_name="Bank")
     name = models.CharField("Bezeichnung", max_length=120)
     holder_name = models.CharField("Depotinhaber", max_length=160, blank=True, db_default="")
+    joint = models.BooleanField("Gemeinsames Eigentum", default=False, db_default=False,
+                                help_text="Beteiligte unter Depotinhaber eintragen. Das erteilt keine Leserechte.")
     kind = models.CharField("Art", max_length=10, choices=Kind, default=Kind.DEPOT)
     notes = models.TextField("Notizen", blank=True)
     closed_on = models.DateField("Aufgelöst am", null=True, blank=True)

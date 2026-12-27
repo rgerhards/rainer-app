@@ -23,13 +23,19 @@ final class Diary {
     }
 
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("diary", Context.MODE_PRIVATE);
+        return c.getSharedPreferences("diary" + new Store(c).scope(), Context.MODE_PRIVATE);
     }
 
     // All callbacks arrive on the main looper. Share the distance anchor with
     // regular samples, even if a sync has already drained the queue.
     private static Location anchor;
     private static boolean liveScreen;
+
+    static void reset() {
+        anchor = null;
+        liveScreen = false;
+        LastAltitude.clearPreview();
+    }
 
     static void screen(Context c, boolean active) {
         liveScreen = active;

@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .mobile import _digest
 from .models import MobileDevice
@@ -26,7 +27,7 @@ def area(**fields):
 
 
 def create_account(username):
-    return Account.objects.create(user=get_user_model().objects.create_user(username=username))
+    return full_account(user=get_user_model().objects.create_user(username=username))
 
 
 def create_device(account):

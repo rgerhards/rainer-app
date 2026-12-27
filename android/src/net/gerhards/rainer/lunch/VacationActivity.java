@@ -2,6 +2,9 @@ package net.gerhards.rainer.lunch;
 
 import android.app.*;
 import android.os.Bundle;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -12,7 +15,8 @@ import java.util.concurrent.*;
 import org.json.*;
 
 /** Lightweight trip journal. New entries are durable before the transport is started. */
-public final class VacationActivity extends Activity {
+public final class VacationActivity extends ModuleActivity {
+    @Override String module() { return "vacations"; }
     private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("dd.MM.yyyy",Locale.GERMANY);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private AppStyle ui;
@@ -21,13 +25,22 @@ public final class VacationActivity extends Activity {
     private TextView status;
     private Button reload,create;
     private JSONArray trips=new JSONArray();
+    private JSONArray shared=new JSONArray();
     private JSONObject draft;
     private EditText title,comment;
     private boolean busy;
+    private boolean started;
+    private volatile boolean observingNetwork;
+    private final ConnectivityManager.NetworkCallback networkChanges = new ConnectivityManager.NetworkCallback() {
+        @Override public void onLost(Network network) { runOnUiThread(() -> connectivityChanged(false)); }
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            runOnUiThread(() -> connectivityChanged(SyncJob.reachable(VacationActivity.this)));
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        store=new Store(this);
+        store=new Store(this,true);
         ui=new AppStyle(this);
         if (state!=null && state.containsKey("draft")) {
             try { draft=new JSONObject(state.getString("draft")); }
@@ -40,11 +53,51 @@ public final class VacationActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         if (draft!=null) {
             remember();
-            state.putString("draft",draft.toString());
+            try {
+                JSONObject saved = new JSONObject(draft.toString());
+                if (saved.optBoolean("shared")) {
+                    for (String key : new String[]{"caption","first","last"}) saved.remove(key);
+                }
+                state.putString("draft",saved.toString());
+            } catch (JSONException invalid) {
+                throw new IllegalStateException(invalid);
+            }
         }
         super.onSaveInstanceState(state);
     }
     @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        try {
+            getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networkChanges);
+            observingNetwork = true;
+        } catch (RuntimeException unavailable) {
+            // Shared trips require a live connection whose loss can be observed.
+        }
+        if (draft == null && list != null) load();
+    }
+
+    @Override protected void onStop() {
+        started = false;
+        if (observingNetwork) {
+            getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkChanges);
+            observingNetwork = false;
+        }
+        shared = new JSONArray();
+        if (draft == null && list != null) showTrips();
+        super.onStop();
+    }
+
+    private void connectivityChanged(boolean online) {
+        if (!started || isFinishing() || draft!=null || list==null) return;
+        if (!online) {
+            shared = new JSONArray();
+            showTrips();
+        } else if (shared.length()==0) {
+            load();
+        }
+    }
     @Override public void onBackPressed() {
         if (draft==null) super.onBackPressed();
         else backToList();
@@ -76,7 +129,7 @@ public final class VacationActivity extends Activity {
         list=ui.column();
         ui.add(page,list,0);
         showTrips();
-        load();
+        if (started) load();
     }
 
     private void load() {
@@ -84,8 +137,12 @@ public final class VacationActivity extends Activity {
         busy=true;
         status.setText("Reisen werden geladen …");
         reload.setEnabled(false);
+        shared = new JSONArray();
+        if (list != null) showTrips();
+        String account = store.pairing();
         worker.execute(()->{
             JSONObject result=store.cache("trips");
+            JSONArray onlineTrips = new JSONArray();
             String info="Offline · letzter gespeicherter Stand";
             if (SyncJob.reachable(this)) {
                 try {
@@ -93,21 +150,25 @@ public final class VacationActivity extends Activity {
                     result=store.fetch("reisen");
                     result.getJSONArray("trips");
                     store.cache("trips",result);
+                    if (observingNetwork) onlineTrips = store.fetch("shared-trips").getJSONArray("trips");
                     info="Mit dem Server abgeglichen";
                 } catch (Exception offline) {
                     info="Letzter gespeicherter Stand · Abgleich vorgemerkt";
                 }
             }
-            if (!store.cacheAllowed()) {
+            if (!store.module("vacations") || !account.equals(store.pairing())) {
                 result=new JSONObject();
+                onlineTrips = new JSONArray();
                 info="Kopplung ungültig oder widerrufen. Noch nicht übertragene Einträge bleiben auf dem Telefon.";
             }
             JSONArray data=result.optJSONArray("trips");
+            JSONArray live = onlineTrips;
             String message=info;
             runOnUiThread(()->{
                 busy=false;
                 if (isDestroyed() || isFinishing()) return;
                 trips=data==null?new JSONArray():data;
+                shared=started && observingNetwork && SyncJob.reachable(this)?live:new JSONArray();
                 if (draft!=null) return;
                 reload.setEnabled(true);
                 create.setEnabled(store.cacheAllowed());
@@ -150,8 +211,36 @@ public final class VacationActivity extends Activity {
             }
         }
         if (trips.length()==0 && pending.length()==0 && !busy)
-            ui.add(list,ui.text("Noch keine Reisen auf dem Telefon. Lege eine Reise an oder lade sie über Heimnetz oder VPN.",16,AppStyle.MUTED,false),20);
+            ui.add(list,ui.text("Keine privaten Reisen auf dem Telefon.",16,AppStyle.MUTED,false),20);
         showPage(0);
+        if (shared.length() > 0) {
+            ui.add(list,ui.text("Geteilte Reisen",22,AppStyle.INK,true),20);
+            for (int i=0; i<shared.length(); i++) {
+                JSONObject row = shared.optJSONObject(i);
+                LinearLayout panel = ui.card(list,row.optString("title"));
+                String label = "Von "+row.optString("owner")+" geteilt · "+row.optString("access");
+                if (row.optBoolean("owned")) {
+                    JSONArray people = row.optJSONArray("recipients");
+                    List<String> names = new ArrayList<>();
+                    for (int j=0; people!=null && j<people.length(); j++) names.add(people.optString(j));
+                    label = "Geteilt mit "+android.text.TextUtils.join(", ",names);
+                }
+                ui.add(panel,ui.text(label,15,AppStyle.MUTED,false),4);
+                ui.add(panel,ui.text(range(row),15,AppStyle.MUTED,false),4);
+                String path = row.optString("web");
+                if (path.startsWith("/urlaubshistorie/reisen/") && !path.contains("://"))
+                    ui.add(panel,ui.button("Reise im Web öffnen",false,v->{
+                        try {
+                            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(Store.webUrl(path))));
+                        } catch (android.content.ActivityNotFoundException unavailable) {
+                            status.setText("Auf diesem Gerät ist kein Browser verfügbar.");
+                        }
+                    }),8);
+                set(row,"shared",true);
+                noteButton(panel,row,false);
+            }
+        }
     }
 
     private static String range(JSONObject trip) {
@@ -198,7 +287,8 @@ public final class VacationActivity extends Activity {
             JSONObject data=new JSONObject();
             if (local) set(data,"local_trip",row.optString("request_id"));
             else set(data,"id",row.optLong("id"));
-            set(data,"caption",row.optString("title"));
+            if (row.optBoolean("shared")) set(data,"shared",true);
+            else set(data,"caption",row.optString("title"));
             if (!row.isNull("start")) {
                 LocalDate first=LocalDate.parse(row.optString("start"));
                 LocalDate today=LocalDate.now();
@@ -238,7 +328,7 @@ public final class VacationActivity extends Activity {
         boolean trip=!data.has("id") && !data.has("local_trip");
         page=ui.page(trip?"Reise anlegen":"Notiz hinzufügen");
         page.getChildAt(0).setOnClickListener(v->backToList());
-        LinearLayout form=ui.card(page,trip?"Reisedaten":data.optString("caption"));
+        LinearLayout form=ui.card(page,trip?"Reisedaten":data.optString("caption","Private Anmerkung"));
         if (trip) {
             title=input(form,"Reiseziel","Ort oder Region",data.optString("title"),1,250);
             Button from=dayButton(form,"Beginn","start"),to=dayButton(form,"Ende","end");
@@ -303,6 +393,7 @@ public final class VacationActivity extends Activity {
                 set(row,"start",data.optString("start"));
                 set(row,"end",data.optString("end"));
             } else {
+                set(row,"private_note",true);
                 if (data.has("local_trip")) {
                     set(row,"local_trip",data.optString("local_trip"));
                     set(row,"caption",data.optString("caption"));

@@ -11,8 +11,10 @@ import android.widget.*;
 import org.json.*;
 import java.util.*;
 
-public final class DriveActivity extends Activity implements LocationListener {
+public final class DriveActivity extends ModuleActivity implements LocationListener {
+    @Override String module() { return "timeline"; }
     private AppStyle ui;
+    private Store store;
     private SharedPreferences prefs;
     private TextView title, status, info;
     private Button start, refresh;
@@ -38,8 +40,9 @@ public final class DriveActivity extends Activity implements LocationListener {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        store=new Store(this,true);
         gps=getSystemService(LocationManager.class);
-        prefs=getSharedPreferences("drive-settings",MODE_PRIVATE);
+        prefs=getSharedPreferences("drive-settings" + new Store(this).scope(),MODE_PRIVATE);
         ui=new AppStyle(this);
         LinearLayout page=ui.page("Fahrtmodus");
         title=ui.text("Gespeicherte Fahrt",20,AppStyle.INK,true);
@@ -173,7 +176,6 @@ public final class DriveActivity extends Activity implements LocationListener {
         status.setText(action.equals("download")?"Fahrt wird heruntergeladen …":"Bibliothek wird geöffnet …");
         storage.execute(()->{
             try {
-                Store store=new Store(this);
                 DriveLibrary lib=new DriveLibrary(store);
                 boolean missing=false;
                 if(action.equals("download")) {

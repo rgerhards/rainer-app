@@ -9,7 +9,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from water.forms import ReadingForm
 from water.models import Reading, WaterMeter
 from water.sqldump import DumpError, read_table
@@ -94,8 +94,8 @@ class WaterCase(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="person"))
-        cls.other = Account.objects.create(user=create(username="other"))
+        cls.owner = full_account(user=create(username="person"))
+        cls.other = full_account(user=create(username="other"))
 
     def setUp(self):
         self.client.force_login(self.owner.user)

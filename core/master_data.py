@@ -1,4 +1,5 @@
 """One directory, with all edits delegated to the owning modules."""
+from django.apps import apps
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max, Q
 from django.http import Http404
@@ -9,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
-from .modules import enabled_modules, has_directory
+from .modules import active_modules, has_directory
 
 
 def _entry(icon, name, description, view, *args):
@@ -63,7 +64,7 @@ def _places(owner, keys, term):
 @sensitive_post_parameters()
 @sensitive_variables()
 def master_data(request):
-    keys = {module.key for module in enabled_modules()}
+    keys = {module.key for module in active_modules(request.user)}
     if not has_directory(keys) or request.account.emergency:
         raise Http404
     term = request.POST.get("suche", "").strip()[:100]
@@ -73,7 +74,7 @@ def master_data(request):
         places.append(_entry("bed", "Unterkünfte", "Hotels, Pensionen und Ferienwohnungen", "vacations:accommodations"))
     if "purchases" in keys:
         places.append(_entry("lunch", "Restaurants", "Kontakte und besuchte Lokale", "purchases:restaurants"))
-    if {"timeline", "lunch"} <= keys:
+    if "timeline" in keys and apps.is_installed("lunch"):
         places.append(_entry("wifi", "WLAN-Orte", "Netzwerke und Standorte", "timeline:wifi_places"))
         other.append(_entry("car", "Eigene Fahrzeuge", "Bezeichnungen und Zuordnung", "timeline:vehicles"))
         if term:

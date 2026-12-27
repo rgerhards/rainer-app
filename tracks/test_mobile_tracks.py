@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks") or not apps.is_installed("lunch"):
     raise SkipTest("Android-Uploads benötigen Tracks und Mittagessen.")
@@ -34,8 +34,8 @@ class MobileTrackTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user(username="track-owner"))
-        cls.other = Account.objects.create(user=users.create_user(username="track-other"))
+        cls.owner = full_account(user=users.create_user(username="track-owner"))
+        cls.other = full_account(user=users.create_user(username="track-other"))
         cls.device = MobileDevice.objects.create(
             account=cls.owner,
             account_epoch=cls.owner.epoch,

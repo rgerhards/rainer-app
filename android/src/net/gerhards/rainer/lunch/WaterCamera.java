@@ -17,7 +17,8 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /** Private rear camera preview. No light, sensor or camera session survives onPause. */
-public final class WaterCamera extends Activity implements SurfaceHolder.Callback {
+public final class WaterCamera extends ModuleActivity implements SurfaceHolder.Callback {
+    @Override String module() { return "water"; }
     static final String TORCH="water_torch";
     static final String PREVIOUS = "previousReading";
     static final String PREVIOUS_SOURCE = "previousReadingSource";

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Meine Tagebucheinträge · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:overview' %}">Alle Reisen</a>
+<header class="page-heading"><h1>Meine Tagebucheinträge</h1></header>
+{% for entry in entries %}
+<article class="card import-card vacation-detail-section">
+  <h2>{{ entry.get_kind_display }}{% if entry.day %} · {{ entry.day|date:"j. F Y" }}{% endif %}</h2>
+  {% if entry.trip_id in active_trip_ids %}
+    <a class="text-link" href="{% url 'vacations:shared_detail' entry.trip_id %}?tagebuch=meine#reisetagebuch">{{ entry.trip.destination|default:"Reise ohne Titel" }}</a>
+  {% elif entry.former_trip_title %}<p>{{ entry.former_trip_title }}</p>{% endif %}
+  <p class="vacation-excerpt">{{ entry.text }}</p>
+  <a class="button secondary" href="{% url 'vacations:private_entry' entry.pk %}">Eintrag bearbeiten</a>
+</article>
+{% empty %}
+<p>Du hast noch keine persönlichen Einträge. Öffne eine Reise, um einen Eintrag anzulegen.</p>
+{% endfor %}
+{% endblock %}

@@ -11,7 +11,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from water.models import Reading, WaterMeter
 from water.mobile import TICKET_SALT, _ticket
 
@@ -28,7 +28,7 @@ class WaterMobileTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user(username="water-mobile")
-        cls.account = Account.objects.create(user=cls.user)
+        cls.account = full_account(user=cls.user)
 
     def setUp(self):
         self.api = Client(enforce_csrf_checks=True)

@@ -68,6 +68,8 @@ Die [Betriebsanleitung](deploy/README.md) beschreibt VM-Konfiguration, Dienst un
 
 ## Implementierter Prototyp
 
+Neue persönliche Konten starten mit Aufgaben und Erinnerungen. Unter **Einstellungen → Meine Module** kann jedes Konto weitere installierte Bereiche auswählen. Persönliche Daten bleiben privat. Reisezugriff, Tagebuch, Standortverlauf und Depots haben getrennte Freigaben. Siehe [Mehrbenutzerbetrieb](docs/mehrbenutzer.md).
+
 Die App startet mit einer Modulübersicht. Modul- und Kartenauswahl bleiben pro Konto gespeichert. Ein Modul registriert sich in seiner Django-AppConfig über core.modules.Module mit eigener URL-Konfiguration. Der optionale dashboard_provider liefert Schnellaktionen und Karten. Der Kern kann auch ohne aktivierte Fachmodule betrieben werden.
 
 Die Startseite zeigt den zuletzt verfügbaren deutschen Gasspeicherfüllstand und den Verlauf der letzten sieben Kalendertage bis zum Messstand sowie die verfügbaren Börsenstrompreise der nächsten 24 Stunden. Der ausführliche Verlauf bleibt unter Energie erreichbar. Eine Detailseite zeigt den Verlauf der Day-ahead-Börsenstrompreise. Ein separater Hintergrundprozess aktualisiert die Werte in der gemeinsamen Datenbank; die Startseite wartet nicht auf externe Dienste. Für Gas wird GIE AGSI mit einem eigenen kostenlosen API-Schlüssel bevorzugt; ohne Schlüssel oder bei einem Abruffehler dient der öffentliche CSV-Export der Bundesnetzagentur als Rückfall. Datum, Quelle und Hinweise auf ältere Daten machen den Datenstand sichtbar. Die Konfiguration ist in der [Betriebsanleitung](deploy/README.md) beschrieben.
@@ -76,7 +78,7 @@ Das Einkaufsmodul unterstützt private PDF-Dateien, den JSON-Import von hier gel
 
 ### Mobil als installierbare Web-App
 
-Die App lässt sich auf dem Telefon als Web-App installieren und zeigt zuletzt besuchte Seiten aller Module auch offline an. Im Browser bleibt sie ohne Installation voll nutzbar. Details und Hinweise für neue Module stehen in [docs/pwa.md](docs/pwa.md).
+Die App lässt sich auf dem Telefon als Web-App installieren und zeigt zuletzt besuchte Seiten geeigneter Module auch offline an. Im Browser bleibt sie ohne Installation voll nutzbar. Details und Hinweise für neue Module stehen in [docs/pwa.md](docs/pwa.md).
 
 ### Tests
 

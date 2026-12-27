@@ -20,13 +20,15 @@ import org.json.JSONObject;
 // Append a fix and its diagnostics atomically. Live GPS must not rewrite
 // the entire offline history (or the meal/photo cache) for each callback.
 final class DiaryQueue extends SQLiteOpenHelper {
-    private static DiaryQueue shared;
-    static synchronized DiaryQueue get(Context c) {
-        if (shared==null) shared=new DiaryQueue(c.getApplicationContext());
-        return shared;
+    private static final java.util.Map<String, DiaryQueue> queues = new java.util.HashMap<>();
+    static DiaryQueue get(Context c) {
+        String scope = new Store(c).scope();
+        synchronized (queues) {
+            return queues.computeIfAbsent(scope, key -> new DiaryQueue(c.getApplicationContext(), key));
+        }
     }
 
-    private DiaryQueue(Context c) { super(c,"diary-outbox.db",null,1); }
+    private DiaryQueue(Context c,String scope) { super(c,"diary-outbox"+scope+".db",null,1); }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload BLOB NOT NULL)");
         db.execSQL("CREATE INDEX pending_kind ON pending(kind,seq)");

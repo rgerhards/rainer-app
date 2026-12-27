@@ -1,0 +1,6 @@
+<form method="post" action="{{ action }}">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="settings">
+  <input type="hidden" name="from_settings" value="1">
+  <button type="submit" class="button secondary" aria-label="{{ label }} für {{ item.recipient }} widerrufen">Widerrufen</button>
+</form>

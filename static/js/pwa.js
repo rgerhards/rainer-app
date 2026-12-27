@@ -46,12 +46,15 @@
 
   window.addEventListener("online", update);
   window.addEventListener("offline", update);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+  });
   update();
 
   document.addEventListener("submit", event => {
     const form = event.target;
     if (navigator.onLine) {
-      if (form.matches(".logout-form") && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      if (form.matches(".logout-form, [data-clear-profile]") && navigator.serviceWorker?.controller) {
         // Zusätzlich zu Clear-Site-Data, das nicht jeder Browser umsetzt.
         navigator.serviceWorker.controller.postMessage("rainer:clear");
       }

@@ -1,12 +1,16 @@
-from django.urls import path
+from django.urls import include, path
 
-from . import detail_views, lodging, views
+from . import detail_views, lodging, sharing_views, views
 
 
 app_name = "vacations"
 urlpatterns = [
     path("", views.overview, name="overview"),
     path("neu/", views.create, name="create"),
+    path("tagebuch/", sharing_views.private_journal, name="private_journal"),
+    path("tagebuch/eintrag/<int:comment_pk>/", sharing_views.private_entry, name="private_entry"),
+    path("freigaben/reise/<int:pk>/widerrufen/", sharing_views.revoke_share, name="revoke_share"),
+    path("freigaben/text/<int:pk>/widerrufen/", sharing_views.revoke_comment_share, name="revoke_comment_share"),
     path("unterkuenfte/", lodging.accommodations, name="accommodations"),
     path("unterkuenfte/neu/", lodging.accommodation_edit, name="accommodation_new"),
     path("unterkuenfte/<int:pk>/", lodging.accommodation, name="accommodation"),
@@ -28,6 +32,19 @@ urlpatterns = [
     path("weltkarte/<slug:revision>.png", views.world_map_image, name="world_map_image"),
     path("reisen/<int:pk>/", views.review, name="review"),
     path("reisen/<int:pk>/details/", detail_views.detail, name="detail"),
+    path("reisen/<int:pk>/gemeinsam/", sharing_views.shared_detail, name="shared_detail"),
+    path("reisen/<int:pk>/freigeben/", sharing_views.grant_share, name="grant_share"),
+    path("reisen/<int:pk>/mitreisende/", sharing_views.manage_participants, name="manage_participants"),
+    path("reisen/<int:pk>/loeschen/", sharing_views.delete_trip, name="delete_trip"),
+    path("reisen/<int:pk>/angaben/<str:field>/", sharing_views.edit_trip, name="edit_trip"),
+    path("reisen/<int:pk>/tagebuch/neu/", sharing_views.private_entry, name="private_entry_new"),
+    path("reisen/<int:pk>/texte/neu/<str:kind>/", sharing_views.shared_entry, name="shared_entry_new"),
+    path("reisen/<int:pk>/texte/<int:entry_pk>/", sharing_views.shared_entry, name="shared_entry_edit"),
+    path("reisen/<int:pk>/station/neu/", sharing_views.shared_stop, name="shared_stop_new"),
+    path("reisen/<int:pk>/station/<int:stop_pk>/", sharing_views.shared_stop, name="shared_stop_edit"),
+    path("reisen/<int:pk>/station/<int:stop_pk>/beschriftung/", sharing_views.shared_entry,
+         {"kind": "label"}, name="shared_stop_label"),
+    path("reisen/<int:pk>/standort/", include("vacations.location_urls")),
     path("reisen/<int:pk>/an-abreise/", detail_views.journey, name="journey"),
     path("reisen/<int:pk>/bilder/<int:photo_pk>/", detail_views.photo, name="photo"),
     path("reisen/<int:pk>/weitere/", views.review, {"additional": True}, name="additional"),

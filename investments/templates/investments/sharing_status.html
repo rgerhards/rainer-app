@@ -1,0 +1,4 @@
+<p class="finance-meta">
+  {% if depot.joint %}Gemeinsames Eigentum · {% endif %}
+  {% for grant in depot.shares.all %}{% if forloop.first %}Geteilt mit {% else %}, {% endif %}{{ grant.recipient }}{% if forloop.last %} · Nur lesen{% endif %}{% empty %}Privat{% endfor %}
+</p>

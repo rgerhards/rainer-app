@@ -17,7 +17,7 @@
   <div class="track-actions">
     {% for hike in hikes %}<a class="button secondary" href="{% url 'tracks:hike' hike.pk %}">{{ hike.name }}</a>{% endfor %}
     {% if not hikes %}<a class="button secondary" href="{% url 'tracks:hike_new' track.pk %}">Einer Wanderung zuordnen</a>{% endif %}
-    <a class="button secondary" href="{% url 'tracks:vacation-link' track.pk %}">Urlaubszuordnung prüfen</a>
+    {% if "vacations" in module_keys %}<a class="button secondary" href="{% url 'tracks:vacation-link' track.pk %}">Urlaubszuordnung prüfen</a>{% endif %}
     <details class="section-tools">
       <summary>Aufzeichnung</summary>
       <div>

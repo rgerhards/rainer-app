@@ -54,11 +54,12 @@ class LocalWeekTests(TestCase):
     @skipUnless(apps.is_installed("timeline") and apps.is_installed("lunch"), "Standorttagebuch ist deaktiviert.")
     def test_diary_uses_ordered_owned_fixes_and_confident_matched_distances(self):
         from accounts.models import Account
+        from core.tests.profiles import full_account
         from lunch.models import LocationDiaryPoint
         from timeline.mode_models import MovementDay
 
-        owner_account = Account.objects.create(user=self.owner)
-        other_account = Account.objects.create(user=self.other)
+        owner_account = full_account(user=self.owner)
+        other_account = full_account(user=self.other)
 
         def point(account, instant, coordinates):
             latitude, longitude = coordinates

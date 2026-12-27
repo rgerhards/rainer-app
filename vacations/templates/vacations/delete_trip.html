@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Reise löschen · Rainer{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:shared_detail' vacation.pk %}">Zur gemeinsamen Reise</a>
+<header class="page-heading"><h1>Reise löschen</h1></header>
+<section class="card import-card">
+  <p>„{{ vacation.destination|default:"Reise ohne Titel" }}“ wird mit ihren gemeinsamen Inhalten und Freigaben gelöscht. Persönliche Tagebucheinträge bleiben in den privaten Tagebüchern ihrer Autoren erhalten.</p>
+  <form class="page-actions" method="post">
+    {% csrf_token %}
+    <button class="button secondary" type="submit">Reise endgültig löschen</button>
+    <a class="button secondary" href="{% url 'vacations:shared_detail' vacation.pk %}">Abbrechen</a>
+  </form>
+</section>
+{% endblock %}

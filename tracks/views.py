@@ -1,7 +1,7 @@
 from io import BytesIO
 from math import cos, radians
 
-from django.conf import settings
+from core.modules import module_active
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
@@ -49,7 +49,7 @@ def overview(request):
     for track in visible.values():
         track.distance_km = track.distance_m / 1000
         track.preview = _route_preview(track.route_sample)
-    if "vacations" in settings.APP_MODULES:
+    if module_active(request.user, "vacations"):
         assignments = TrackVacationAssignment.objects.filter(
             track_id__in=visible.keys(), vacation__source__owner=request.user,
         ).select_related("vacation").only("track_id", "vacation__destination")

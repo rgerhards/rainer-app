@@ -28,22 +28,28 @@ final class Reminders {
     interface Request { JSONObject send(JSONObject body) throws Exception; }
 
     static void sync(Context context, Store store, Request request) throws Exception {
-        boolean fetched = false;
+        JSONObject response = request.send(null);
         // Store serializes syncs. Never hold the reminder lock during network I/O.
         while (true) {
             JSONObject action = pending(snapshot(store)).optJSONObject(0);
-            if (action == null && fetched) break;
-            JSONObject response = request.send(action);
+            boolean conflict = false;
+            if (action != null) {
+                conflict = !matches(response.getJSONArray("items"), action);
+                if (!conflict) {
+                    response = request.send(action);
+                    conflict = !response.optBoolean("applied", true);
+                }
+            }
             JSONArray items = response.getJSONArray("items");
             JSONArray tasks = response.has("tasks") ? response.getJSONArray("tasks") : null;
             if (tasks != null) validateTasks(tasks);
             validate(items);
             synchronized (Reminders.class) {
-                if (!store.cacheAllowed()) return;
+                if (!store.module("tasks")) return;
                 JSONObject state = store.cache(CACHE);
                 JSONArray waiting = pending(state);
                 if (action != null) waiting.remove(0);
-                fetched = true;
+                if (conflict) state.put("conflicts",state.optInt("conflicts")+1);
                 JSONObject delivered = delivered(state);
                 JSONObject retained = new JSONObject();
                 for (int i = 0; i < items.length(); i++) {
@@ -57,7 +63,23 @@ final class Reminders {
                 refresh(context);
                 changed(context);
             }
+            if (action == null) break;
         }
+    }
+
+    private static boolean matches(JSONArray items, JSONObject action) {
+        for (int i=0; i<items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && item.optLong("id")==action.optLong("id")
+                    && item.optString("version").equals(action.optString("version"))) return true;
+        }
+        return false;
+    }
+
+    static synchronized void acknowledgeConflicts(Store store) throws Exception {
+        JSONObject state = snapshot(store);
+        state.remove("conflicts");
+        store.cache(CACHE,state);
     }
 
     private static void validateTasks(JSONArray tasks) throws Exception {
@@ -188,7 +210,7 @@ final class Reminders {
         Store store = new Store(context);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        boolean permitted = enabled(context) && store.cacheAllowed() && systemAllows(context);
+        boolean permitted = enabled(context) && store.module("tasks") && systemAllows(context);
         JSONObject state = permitted ? store.cache(CACHE) : new JSONObject();
         JSONObject versions = delivered(state);
         JSONArray items = items(state);
@@ -261,6 +283,7 @@ final class Reminders {
     private static Notification.Action action(Context context, JSONObject item, String action, String label)
             throws Exception {
         Uri key = new Uri.Builder().scheme("rainer-reminder").authority("action")
+                .appendPath(new Store(context).notificationScope())
                 .appendPath(item.getString("id")).appendPath(item.getString("version")).appendPath(action).build();
         Intent intent = new Intent(context,Receiver.class).setAction(ACTION).setData(key);
         PendingIntent pending = PendingIntent.getBroadcast(context,0,intent,PendingIntent.FLAG_IMMUTABLE);
@@ -278,9 +301,9 @@ final class Reminders {
             Uri uri = intent.getData();
             if (uri == null) return;
             java.util.List<String> parts = uri.getPathSegments();
-            if (parts.size() != 3) return;
+            if (parts.size() != 4 || !parts.get(0).equals(new Store(context).notificationScope())) return;
             try {
-                queue(context,Long.parseLong(parts.get(0)),parts.get(1),parts.get(2));
+                queue(context,Long.parseLong(parts.get(1)),parts.get(2),parts.get(3));
             } catch (Exception failure) {
                 android.widget.Toast.makeText(context,"Änderung konnte nicht gespeichert werden.",
                         android.widget.Toast.LENGTH_LONG).show();

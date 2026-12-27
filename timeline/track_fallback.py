@@ -6,6 +6,7 @@ from xml.etree.ElementTree import ParseError
 from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 from django.apps import apps
+from core.modules import module_active
 from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.urls import reverse
@@ -20,7 +21,7 @@ POINT_LIMIT = 4000
 
 
 def _owned_tracks(owner):
-    if not apps.is_installed("tracks"):
+    if not apps.is_installed("tracks") or not module_active(owner, "tracks"):
         return None
     return apps.get_model("tracks", "Track").objects.filter(
         owner=owner, started_at__isnull=False, valid_point_count__gt=0,

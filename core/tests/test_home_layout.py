@@ -6,13 +6,13 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 
 class HomeLayoutTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("test-home")
-        account = Account.objects.create(user=self.user)
+        account = full_account(user=self.user)
         self.client.force_login(self.user)
         session = self.client.session
         session["account_epoch"] = account.epoch

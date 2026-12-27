@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .location_diary import diary_map
 from .models import TimelinePoint, TimelineRecord
@@ -23,8 +23,8 @@ class LocationDiaryMapTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user(username="location-owner")
-        cls.account = Account.objects.create(user=cls.owner)
-        cls.other = Account.objects.create(user=users.create_user(username="other-location-owner"))
+        cls.account = full_account(user=cls.owner)
+        cls.other = full_account(user=users.create_user(username="other-location-owner"))
 
     def sample(self, timestamp, latitude=49.0, accuracy=10, account=None):
         return apps.get_model("lunch", "LocationDiaryPoint").objects.create(

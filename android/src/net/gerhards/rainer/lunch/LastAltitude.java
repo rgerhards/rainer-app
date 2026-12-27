@@ -35,9 +35,13 @@ final class LastAltitude {
                 || (fix.hasAltitude() && Double.isFinite(fix.getAltitude())));
     }
 
+    static synchronized void clearPreview() { preview = null; }
+
     static void remember(Context context, Location fix, boolean record) {
         if (!available(fix)) return;
         Context app = context.getApplicationContext();
+        Store account = new Store(app);
+        String scope = account.scope();
         Location copy = new Location(fix);
         ForkJoinPool.commonPool().execute(() -> {
             if (Build.VERSION.SDK_INT >= 34 && !hasSeaLevel(copy)) {
@@ -50,7 +54,7 @@ final class LastAltitude {
             boolean msl = hasSeaLevel(copy);
             double meters = msl ? copy.getMslAltitudeMeters() : copy.getAltitude();
             LastAltitude sample = new LastAltitude(copy.getTime(), Math.round(meters), msl);
-            sample.publish(app, record);
+            if (scope.equals(account.scope()) && account.module("timeline")) sample.publish(app, record);
         });
     }
 

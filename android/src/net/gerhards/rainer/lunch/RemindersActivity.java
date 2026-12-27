@@ -26,7 +26,8 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public final class RemindersActivity extends Activity {
+public final class RemindersActivity extends ModuleActivity {
+    @Override String module() { return "tasks"; }
     private static final int REQUEST_NOTIFICATIONS = 13;
     private static final DateTimeFormatter DATE = DateTimeFormatter
             .ofPattern("EEE, dd.MM.yyyy 'um' HH:mm",Locale.GERMANY).withZone(ZoneId.of("Europe/Berlin"));
@@ -42,7 +43,7 @@ public final class RemindersActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        store = new Store(this);
+        store = new Store(this,true);
         style = new AppStyle(this);
         LinearLayout page = style.page("Aufgaben & Hinweise");
         LinearLayout notifications = style.card(page,"Gerätebenachrichtigungen");
@@ -115,6 +116,16 @@ public final class RemindersActivity extends Activity {
             return;
         }
         items.removeAllViews();
+        int conflicts = snapshot.optInt("conflicts");
+        if (conflicts > 0) {
+            LinearLayout panel = style.card(items,"Änderung inzwischen im Web bearbeitet");
+            style.add(panel,style.text("Lokale Aktionen konnten wegen einer neueren Änderung nicht übernommen werden. Prüfe den aktuellen Stand unten.",
+                    15,AppStyle.MUTED,false),5);
+            style.add(panel,style.button("Hinweis schließen",false,v->{
+                try { Reminders.acknowledgeConflicts(store); render(); }
+                catch (Exception failure) { Toast.makeText(this,"Änderung konnte nicht gespeichert werden.",Toast.LENGTH_LONG).show(); }
+            }),8);
+        }
         JSONArray rows = Reminders.items(snapshot);
         JSONArray tasks = snapshot.optJSONArray("tasks");
         Map<Long,JSONObject> reminders = new HashMap<>();
@@ -150,7 +161,7 @@ public final class RemindersActivity extends Activity {
             }
         }
         if ((tasks == null ? reminders.isEmpty() : tasks.length() == 0) && notes.isEmpty()) {
-            empty("Keine Aufgaben oder Hinweise vorhanden.");
+            style.add(items,style.text("Keine Aufgaben oder Hinweise vorhanden.",16,AppStyle.MUTED,false),16);
             return;
         }
         notes.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("at")).reversed());

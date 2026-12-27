@@ -11,7 +11,7 @@ from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .archive_api import STREAMS, archive_key, civil_day, parse_point, request_page
 from .archive_sync import WINDOW_PAGE_LIMIT, fresh_cutoff, morning_cutoff, next_window, refresh_due
@@ -119,7 +119,7 @@ class ArchiveSyncTests(TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.owner = get_user_model().objects.create_user("archiv-owner")
-        self.owner_account = Account.objects.create(user=self.owner)
+        self.owner_account = full_account(user=self.owner)
         self.cipher = data_cipher()
         self.connection = GoogleHealthConnection.objects.create(
             owner=self.owner, archive_authorized=True,
@@ -336,7 +336,7 @@ class ArchiveSyncTests(TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
 
         other = get_user_model().objects.create_user("other-person")
-        self.login(other, Account.objects.create(user=other))
+        self.login(other, full_account(user=other))
         response = self.client.get(reverse("health:archive"), {"typ": "steps-day", "tag": self.day}, secure=True)
         self.assertRedirects(response, reverse("health:overview"), fetch_redirect_response=False)
 

@@ -23,7 +23,7 @@ class PwaTests(TestCase):
         session["account_epoch"] = self.owner.epoch
         session.save()
 
-    def test_manifest_is_public_and_lists_every_module(self):
+    def test_public_manifest_has_only_neutral_shortcuts(self):
         response = self.client.get(reverse("pwa_manifest"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/manifest+json")
@@ -32,9 +32,7 @@ class PwaTests(TestCase):
         self.assertEqual({icon["sizes"] for icon in data["icons"]}, {"192x192", "512x512"})
         self.assertIn("maskable", {icon["purpose"] for icon in data["icons"]})
         shortcuts = {item["url"]: item["name"] for item in data["shortcuts"]}
-        for module in modules.enabled_modules():
-            with self.subTest(module=module.key):
-                self.assertEqual(shortcuts[reverse(module.url_name)], module.title)
+        self.assertEqual(shortcuts, {reverse("app_settings"): "Einstellungen"})
         for icon in data["icons"]:
             self.assertTrue(finders.find(icon["src"].removeprefix(settings.STATIC_URL)), icon["src"])
 

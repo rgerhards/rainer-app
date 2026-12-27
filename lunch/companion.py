@@ -6,7 +6,9 @@ from itertools import chain
 
 from django.apps import apps
 from django.db import transaction
+from django.db.models import Prefetch, Q
 from django.http import JsonResponse
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -62,7 +64,8 @@ def drive(request):
 
 def _add_trip_item(account, data):
     from vacations.forms import VacationCreateForm
-    from vacations.models import Vacation
+    from vacations.models import Vacation, VacationComment
+    from vacations.sharing import role_for
     from vacations.views import _save_manual_entry
     request_id = _uuid(data.get("request_id"))
     digest = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -79,15 +82,18 @@ def _add_trip_item(account, data):
     if "id" in data:
         if type(data["id"]) is not int or not 0 < data["id"] < 2**63 or not comment:
             raise ValueError
-        trip = Vacation.objects.select_for_update().filter(
-            pk=data["id"], source__owner=account.user, status=Vacation.Status.CONFIRMED,
-        ).first()
-        if not trip:
-            raise ValueError
+        private_note = data.get("private_note") is True
+        trip = Vacation.objects.select_for_update().filter(pk=data["id"], status=Vacation.Status.CONFIRMED).first()
+        if not trip or not role_for(trip, account.user) or (not private_note and trip.source.owner_id != account.user_id):
+            if not private_note:
+                raise ValueError
+            trip = None
         if data.get("date"):
             day = date.fromisoformat(data["date"])
-            if not trip.start_date or day < trip.start_date or (trip.end_date and day > trip.end_date):
-                raise ValueError
+            if trip and (not trip.start_date or day < trip.start_date or (trip.end_date and day > trip.end_date)):
+                if not private_note:
+                    raise ValueError
+                trip = None
     else:
         if not all(isinstance(data.get(key, ""), str) for key in ("title", "start", "end")):
             raise ValueError
@@ -97,9 +103,12 @@ def _add_trip_item(account, data):
             raise ValueError
         trip = _save_manual_entry(account.user, form)
     if comment:
-        trip.comments.create(day=day, text=comment)
-    MobileTripReceipt.objects.create(account=account, request_id=request_id, digest=digest, trip_id=trip.pk)
-    return JsonResponse({"ok": True, "id": trip.pk})
+        VacationComment.objects.create(
+            vacation=trip, author=account.user, kind=VacationComment.Kind.JOURNAL, day=day, text=comment,
+        )
+    trip_id = trip.pk if trip else 0
+    MobileTripReceipt.objects.create(account=account, request_id=request_id, digest=digest, trip_id=trip_id)
+    return JsonResponse({"ok": True, "id": trip_id})
 
 
 @csrf_exempt
@@ -111,10 +120,29 @@ def trips(request):
         return _error("unauthorized", 401)
     if not apps.is_installed("vacations"):
         return _error("unavailable", 404)
-    from vacations.models import Vacation
+    from vacations.models import Vacation, VacationComment
+    from vacations.sharing import ROLE_LABELS, accessible_trips, person_name, role_for
     if request.method == "GET":
+        if request.GET.get("shared") == "1":
+            owner = device.account.user
+            rows = accessible_trips(owner).filter(status=Vacation.Status.CONFIRMED).filter(
+                Q(shares__isnull=False) | ~Q(source__owner=owner),
+            ).select_related("source__owner").prefetch_related("shares__recipient").distinct()
+            return JsonResponse({"trips": [
+                {"id": trip.pk, "title": trip.destination, "start": trip.start_date, "end": trip.end_date,
+                 "owner": person_name(trip.source.owner),
+                 "owned": trip.source.owner_id == owner.pk,
+                 "access": ROLE_LABELS.get(role_for(trip, owner), ""),
+                 "recipients": [
+                     person_name(share.recipient) for share in trip.shares.all()
+                 ] if trip.source.owner_id == owner.pk else [],
+                 "web": reverse("vacations:shared_detail", args=[trip.pk])}
+                for trip in rows
+            ]})
         rows = Vacation.objects.filter(source__owner_id=device.account.user_id,
-            status=Vacation.Status.CONFIRMED).prefetch_related("comments")
+            status=Vacation.Status.CONFIRMED, shares__isnull=True).prefetch_related(Prefetch(
+                "comments", queryset=VacationComment.objects.filter(author_id=device.account.user_id),
+            ))
         return JsonResponse({"trips": [
             {"id": t.pk, "title": t.destination, "start": t.start_date, "end": t.end_date,
              "comments": [{"date": c.day, "comment": c.text} for c in t.comments.all()]}
