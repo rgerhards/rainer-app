@@ -1,4 +1,4 @@
-window.enableTimelineWaypoints = (map, gaps) => {
+window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   const form = document.getElementById("timeline-waypoint-editor");
   if (!form || !gaps.length) return;
 
@@ -16,7 +16,6 @@ window.enableTimelineWaypoints = (map, gaps) => {
     Array.from(document.querySelectorAll("[data-waypoint-gap]"), (list) => [Number(list.dataset.waypointGap), list]),
   );
   const savedIcon = L.divIcon({className: "timeline-waypoint-marker", iconSize: [14, 14]});
-  const roads = document.getElementById("timeline-road-matching");
   const roadStatus = document.getElementById("timeline-road-status");
   let queue = Promise.resolve();
   let active;
@@ -158,17 +157,20 @@ window.enableTimelineWaypoints = (map, gaps) => {
   function toggleRoad(target) {
     if (saving || active?.target === target) return;
     target.manualRoad = !target.roadRequested;
-    if (target.manualRoad && roads && !roads.checked) {
-      roads.checked = true;
-      roads.dispatchEvent(new Event("change"));
-    } else refreshRoad(target);
+    if (target.manualRoad && pathMode && !roadsEnabled()) {
+      pathMode.value = pathMode.value === "foot" ? "both" : "roads";
+      pathMode.dispatchEvent(new Event("change"));
+    }
+    refreshRoad(target);
+  }
+
+  function roadsEnabled() {
+    return pathMode?.value === "roads" || pathMode?.value === "both";
   }
 
   function refreshRoad(target) {
     deactivateRoad(target);
-    const auto = target.gap.waypoints.length || target.gap.doze_bridge ||
-      map.distance(target.before, target.after) > 150;
-    if (active?.target !== target && roads?.checked && (target.manualRoad ?? auto)) {
+    if (active?.target !== target && roadsEnabled() && target.manualRoad) {
       const request = new AbortController();
       target.roadRequested = request;
       syncRoadControls(target);
@@ -194,7 +196,7 @@ window.enableTimelineWaypoints = (map, gaps) => {
         return [latitude, longitude];
       });
       target.roadLine = L.polyline(vertices, {
-        color: "#3158ab", weight: 4, dashArray: "10 6", interactive: false, timelineEstimatedRoad: true,
+        color: "#3158ab", weight: 3, dashArray: "2 6", interactive: false, timelinePathKind: "road-preview",
       }).addTo(map);
       target.line.setStyle({opacity: 0.35});
     } catch {
@@ -230,15 +232,15 @@ window.enableTimelineWaypoints = (map, gaps) => {
     list.append(target.roadButton);
   }
 
-  function refreshAllRoads() {
-    for (const target of gaps) {
-      target.manualRoad = undefined;
-      refreshRoad(target);
-    }
-  }
   for (const target of gaps) renderSaved(target);
-  roads?.addEventListener("change", refreshAllRoads);
-  refreshAllRoads();
+  pathMode?.addEventListener("change", () => {
+    if (roadsEnabled()) return;
+    for (const target of gaps) {
+      target.manualRoad = false;
+      deactivateRoad(target);
+    }
+    roadSummary();
+  });
 
   form.addEventListener("input", () => {
     if (!active || saving || !lat.validity.valid || !lon.validity.valid) return;

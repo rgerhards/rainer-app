@@ -1,0 +1,91 @@
+"""Optional, local display geometry. Never write back to recorded routes."""
+from functools import lru_cache
+from itertools import pairwise
+import json
+from pathlib import Path
+
+from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
+
+from tracks.gpx import distance_between
+from .foot_match import FootIndex
+
+
+@lru_cache(maxsize=1)
+def _load(path, version):
+    # A regional extract is shared by all requests in this worker.
+    with path.open("rb") as stream:
+        raw = stream.read(16 * 1024 * 1024 + 1)
+    if len(raw) > 16 * 1024 * 1024:
+        return None
+    data = json.loads(raw)
+    if data.get("remark") or not isinstance(data.get("elements"), list):
+        return None
+    return FootIndex(data)
+
+
+def _index():
+    if not settings.FOOT_OSM_FILE:
+        return None
+    path = Path(settings.FOOT_OSM_FILE)
+    try:
+        stat = path.stat()
+        return _load(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError):
+        return None
+
+
+def _runs(part):
+    # No interpolation across missing timestamps, fast travel or sampling gaps.
+    start = 0
+    for i, ((a, p), (b, q)) in enumerate(pairwise(part), 1):
+        seconds = (b - a).total_seconds()
+        if not (0 < seconds <= 30 and distance_between(p, q) <= min(25, 2.5 * seconds + 2)):
+            yield start, i
+            start = i
+    yield start, len(part)
+
+
+@sensitive_variables()
+def add_foot_segments(source, parts):
+    index = _index()
+    if index is None:
+        return
+    for number, part in enumerate(parts):
+        original = [list(point) for _, point in part]
+        display = original.copy()
+        for start, end in _runs(part):
+            if end - start < 6:
+                continue
+            points = original[start:end]
+            elapsed = (part[end - 1][0] - part[start][0]).total_seconds()
+            length = sum(distance_between(a, b) for a, b in pairwise(points))
+            if length < 35 or not 0.45 <= length / elapsed <= 2.25:
+                continue
+            snapped = index.match(points)
+            display[start + 1:end - 1] = snapped[1:-1]
+        if display != original:
+            source.setdefault("footSegments", {})[str(number)] = display
+
+
+@sensitive_variables()
+def add_diary_paths(source, segments):
+    for section in source["movement"]:
+        if section["mode"] != "foot" or not settings.FOOT_OSM_FILE:
+            continue
+        number = section["segment"]
+        segment = segments[number]
+        start, end = section["from_index"], section["to_index"] + 1
+        support = segment[start:end]
+        if any(point.accuracy > 15 for point in support):
+            continue
+        result = {}
+        add_foot_segments(result, [[
+            (p.recorded_at, [p.latitude, p.longitude]) for p in support
+        ]])
+        if result:
+            paths = source.setdefault("footSegments", {})
+            key = str(number)
+            if key not in paths:
+                paths[key] = [[p.latitude, p.longitude] for p in segment]
+            paths[key][start:end] = result["footSegments"]["0"]

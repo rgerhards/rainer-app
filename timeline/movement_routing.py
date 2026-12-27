@@ -13,6 +13,7 @@ from tracks.gpx import distance_between
 
 MAX_REPLY_BYTES = 1_000_000
 MAX_GEOMETRY_POINTS = 2_000
+DISPLAY_CONFIDENCE = 0.90
 STRONG_MATCH_CONFIDENCE = 0.65
 MIN_MATCH_CONFIDENCE = 0.10
 MIN_LOW_CONFIDENCE_FIXES = 6
@@ -66,6 +67,11 @@ def _accepted_match(payload, points, direct_distance):
         return None
     if any(trace is None or trace["matchings_index"] != 0 for trace in traces):
         return None
+    if confidence >= DISPLAY_CONFIDENCE and (
+        any(trace.get("alternatives_count") != 0 for trace in traces)
+        or match["distance"] > direct_distance * 1.20 + 30
+    ):
+        return None
     low_confidence = confidence < MIN_MATCH_CONFIDENCE
     if low_confidence and (
         len(points) < MIN_LOW_CONFIDENCE_FIXES
@@ -88,7 +94,9 @@ def _accepted_match(payload, points, direct_distance):
         return None
     projections = [_coordinate(trace["location"]) for trace in traces]
     for point, snapped in zip(points, projections):
-        if low_confidence:
+        if confidence >= DISPLAY_CONFIDENCE:
+            snap_limit = 12
+        elif low_confidence:
             snap_limit = MAX_LOW_CONFIDENCE_SNAP_M
         elif two_fixes:
             snap_limit = max(12, point.accuracy)

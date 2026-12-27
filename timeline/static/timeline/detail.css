@@ -162,6 +162,14 @@
   border-block-start-color: light-dark(#3158ab, #527bd3);
 }
 
+.timeline-source-foot::before {
+  border-block-start: 4px dotted #94235b;
+}
+
+.timeline-source-road-preview::before {
+  border-block-start: 3px dotted #3158ab;
+}
+
 .timeline-source-flight-google { --flight-swatch: light-dark(#30439f, #8b9bee); }
 .timeline-source-flight-diary { --flight-swatch: light-dark(#a2324f, #f295ad); }
 .timeline-source-flight-aircraft { --flight-swatch: light-dark(#006a80, #65ceda); }
@@ -374,7 +382,13 @@
 
 .timeline-map-toolbar {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-block-end: 0.5rem;
+}
+.timeline-map-toolbar > button {
+  margin-inline-start: auto;
 }
 html:has(#timeline-map-dialog[open]) { overflow: hidden; }
 #timeline-map-dialog {

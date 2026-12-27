@@ -12,11 +12,11 @@ from django.views.decorators.debug import sensitive_variables
 from .location_diary import POINT_LIMIT, _distance, _segments
 from .location_rests import _bounds, rest_intersections
 from .mode_models import MovementDay
-from .movement_routing import STRONG_MATCH_CONFIDENCE, RoutingUnavailable, context_route, road_match
+from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, RoutingUnavailable, context_route, road_match
 from .parking import activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 5
+ALGORITHM_VERSION = 6
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -163,6 +163,8 @@ def analyze_day(owner, day):
                         geometry=shape, matched_distance_m=length, map_score=round(score, 2),
                         map_uncertain=score < STRONG_MATCH_CONFIDENCE,
                     )
+                    if confidence == "high" and score >= DISPLAY_CONFIDENCE and len(points) >= 3:
+                        section["map_kind"] = "road"
         stored.append(section)
         if len(stored) == MAX_DAY_SECTIONS:
             break

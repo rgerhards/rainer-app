@@ -141,10 +141,21 @@ class MovementTests(TestCase):
         session["account_epoch"] = self.account.epoch
         session.save()
         response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
-        self.assertContains(response, "Geschätzten Straßenverlauf zeigen")
+        self.assertContains(response, 'id="timeline-path-mode"')
+        self.assertNotIn("map_kind", diary["movement"][0])
         self.assertContains(response, "wahrscheinlich Auto")
         self.fix(225, 49.03)
         self.assertEqual(diary_map(self.owner, DAY)[2]["movement"], [])
+
+    def test_only_verified_high_confidence_shapes_are_drawable(self):
+        for i in range(3):
+            self.fix(150 * i, 49 + 0.02 * i)
+        shape = [[49, 9], [49.02, 9], [49.04, 9]]
+        for score, expected in ((0.899, None), (0.90, "road")):
+            MovementDay.objects.filter(owner=self.owner).delete()
+            with patch("timeline.modes.road_match", return_value=(shape, 4450, score)):
+                analyze_day(self.owner, DAY)
+            self.assertEqual(diary_map(self.owner, DAY)[2]["movement"][0].get("map_kind"), expected)
 
     def test_explicit_waypoint_gap_has_priority(self):
         first = self.fix(0, 49)
