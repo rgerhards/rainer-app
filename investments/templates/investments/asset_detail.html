@@ -12,6 +12,7 @@
   <div>
     <h1>{{ asset.name }}</h1>
     <p class="finance-meta">{{ asset.account }} · {{ asset.get_asset_class_display }}{% if asset.isin %} · ISIN {{ asset.isin }}{% endif %}{% if asset.monthly_rate %} · Sparrate {{ asset.monthly_rate|euro }} monatlich{% endif %}{% if asset.closed_on %} · aufgelöst am {{ asset.closed_on|date:"d.m.Y" }}{% endif %}</p>
+    <p class="finance-meta">{% include "investments/entry_date.html" with asset=asset only %}</p>
   </div>
   <nav class="page-actions" aria-label="{{ asset.name }}">
     <a class="button primary" href="{% url 'investments:valuation_create' asset.pk %}">Wert erfassen</a>
@@ -46,9 +47,31 @@
 {% if asset.notes %}<section class="card"><h2>Notizen</h2><p>{{ asset.notes|linebreaksbr }}</p></section>{% endif %}
 
 {% if market_price_history != None %}
-  {% include "investments/asset_chart.html" with chart_history=market_price_history chart_id="market-price-chart" market_chart=True only %}
+  {% include "investments/asset_chart.html" with chart_history=market_price_history chart_id="market-price-chart" market_chart=True chart_entries=chart_entries only %}
 {% endif %}
 {% include "investments/asset_chart.html" %}
+<section class="card finance-table-card" aria-labelledby="asset-additional-purchases">
+  <div class="card-heading">
+    <h2 id="asset-additional-purchases">Nachkäufe</h2>
+    <a class="button secondary" href="{% url 'investments:additional_purchase_create' asset.pk %}">Nachkauf eintragen</a>
+  </div>
+  {% if additional_purchases %}
+    <ul class="finance-rows">
+      {% for purchase in additional_purchases %}
+        <li><a href="{% url 'investments:additional_purchase_edit' purchase.pk %}">
+          <span>
+            {% if purchase.date %}
+              <time datetime="{{ purchase.date|date:'Y-m-d' }}">{{ purchase.date|date:"d.m.Y" }}</time> ({{ purchase.get_date_status_display }})
+            {% else %}
+              Datum unbekannt
+            {% endif %}
+          </span>
+          <small>Bearbeiten</small>
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
 <div class="finance-split">
   <section class="card" aria-labelledby="asset-values">
     <div class="card-heading"><h2 id="asset-values">Stichtagswerte</h2></div>

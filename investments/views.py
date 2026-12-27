@@ -10,11 +10,11 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from . import access, importer
 from .forms import (
-    AssetForm, BulkValuationForm, DepotForm, DepotShareForm, ImportForm, InstitutionForm, TransactionForm,
-    ValuationForm,
+    AdditionalPurchaseForm, AssetForm, BulkValuationForm, DepotForm, DepotShareForm, ImportForm, InstitutionForm,
+    TransactionForm, ValuationForm,
 )
 from .models import ImportRun, MarketPrice, Valuation
-from .stats import Portfolio, chart
+from .stats import Portfolio, chart, chart_entries
 from .templatetags.finance import euro
 
 EDIT_METHODS = ["GET", "HEAD", "POST"]
@@ -226,21 +226,29 @@ def asset_detail(request, pk):
     asset = get_object_or_404(access.assets(request.user), pk=pk)
     portfolio = Portfolio(request.user, timezone.localdate())
     position = next(position for position in portfolio.positions if position.asset.pk == asset.pk)
+    additional_purchases = list(asset.additional_purchases.all())
     return render(request, "investments/asset_detail.html", {
         "asset": asset, "position": position,
         "chart_history": portfolio.asset_history(asset),
+        "chart_entries": chart_entries(position, additional_purchases),
         "market_price_history": list(
             MarketPrice.objects.filter(isin=asset.isin).order_by("date").values("date", "close")
         ) if asset.isin and request.user.username == "rainer" else None,
         "valuations": asset.valuations.all()[:500],
         "transactions": asset.transactions.all()[:500],
+        "additional_purchases": additional_purchases,
     })
 
 
 @login_required
 @require_http_methods(EDIT_METHODS)
+@transaction.atomic
 def asset_edit(request, pk):
-    asset = get_object_or_404(access.assets(request.user), pk=pk)
+    assets = access.assets(request.user)
+    if request.method == "POST":
+        # Änderungen am Einstandsdatum und an Nachkäufen prüfen dieselbe Anlage.
+        assets = assets.select_for_update(of=("self",))
+    asset = get_object_or_404(assets, pk=pk)
     form = AssetForm(*_data(request), instance=asset, user=request.user)
     detail = reverse("investments:asset_detail", args=[pk])
     return _edit(request, form, title="Anlage bearbeiten", back_url=detail, back_label=asset.name,
@@ -250,10 +258,14 @@ def asset_edit(request, pk):
 
 @login_required
 @require_http_methods(EDIT_METHODS)
+@transaction.atomic
 def asset_delete(request, pk):
-    asset = get_object_or_404(access.assets(request.user), pk=pk)
+    assets = access.assets(request.user)
+    if request.method == "POST":
+        assets = assets.select_for_update(of=("self",))
+    asset = get_object_or_404(assets, pk=pk)
     return _delete(request, asset, title=f"{asset.name} löschen",
-                   description="Die Anlage wird mit allen Stichtagswerten und Buchungen gelöscht.",
+                   description="Die Anlage wird mit allen Stichtagswerten, Buchungen und Nachkäufen gelöscht.",
                    back_url=reverse("investments:asset_detail", args=[pk]), redirect_to=reverse(OVERVIEW),
                    success="Anlage gelöscht.")
 
@@ -267,9 +279,8 @@ def _child_edit(request, queryset, pk, form_class, *, title, success, delete_nam
                  redirect_to=detail, delete_url=reverse(delete_name, args=[pk]))
 
 
-def _child_create(request, pk, form_class, *, title, success):
-    asset = get_object_or_404(access.assets(request.user), pk=pk)
-    detail = reverse("investments:asset_detail", args=[pk])
+def _child_create(request, asset, form_class, *, title, success):
+    detail = reverse("investments:asset_detail", args=[asset.pk])
     form = form_class(*_data(request)[:1], asset=asset)
     return _edit(request, form, title=title, back_url=detail, back_label=asset.name, success=success,
                  redirect_to=detail)
@@ -277,8 +288,53 @@ def _child_create(request, pk, form_class, *, title, success):
 
 @login_required
 @require_http_methods(EDIT_METHODS)
+@transaction.atomic
+def additional_purchase_create(request, pk):
+    assets = access.assets(request.user)
+    if request.method == "POST":
+        assets = assets.select_for_update(of=("self",))
+    asset = get_object_or_404(assets, pk=pk)
+    return _child_create(request, asset, AdditionalPurchaseForm, title="Nachkauf eintragen",
+                         success="Nachkauf gespeichert.")
+
+
+def _lock_purchase_asset(request, pk):
+    if request.method == "POST":
+        get_object_or_404(
+            access.assets(request.user).select_for_update(of=("self",)),
+            additional_purchases__pk=pk,
+        )
+
+
+@login_required
+@require_http_methods(EDIT_METHODS)
+@transaction.atomic
+def additional_purchase_edit(request, pk):
+    _lock_purchase_asset(request, pk)
+    return _child_edit(request, access.additional_purchases(request.user), pk, AdditionalPurchaseForm,
+                       title="Nachkauf bearbeiten", success="Nachkauf gespeichert.",
+                       delete_name="investments:additional_purchase_delete")
+
+
+@login_required
+@require_http_methods(EDIT_METHODS)
+@transaction.atomic
+def additional_purchase_delete(request, pk):
+    _lock_purchase_asset(request, pk)
+    purchase = get_object_or_404(access.additional_purchases(request.user), pk=pk)
+    detail = reverse("investments:asset_detail", args=[purchase.asset_id])
+    day = f"vom {purchase.date:%d.%m.%Y}" if purchase.date else "mit unbekanntem Datum"
+    return _delete(request, purchase, title="Nachkauf löschen",
+                   description=f"Der Nachkauf {day} wird entfernt.",
+                   back_url=reverse("investments:additional_purchase_edit", args=[pk]),
+                   redirect_to=detail, success="Nachkauf gelöscht.")
+
+
+@login_required
+@require_http_methods(EDIT_METHODS)
 def valuation_create(request, pk):
-    return _child_create(request, pk, ValuationForm, title="Stichtagswert erfassen", success="Wert gespeichert.")
+    asset = get_object_or_404(access.assets(request.user), pk=pk)
+    return _child_create(request, asset, ValuationForm, title="Stichtagswert erfassen", success="Wert gespeichert.")
 
 
 @login_required
@@ -305,7 +361,8 @@ def _transaction_success(saved):
 @login_required
 @require_http_methods(EDIT_METHODS)
 def transaction_create(request, pk):
-    return _child_create(request, pk, TransactionForm, title="Buchung erfassen", success=_transaction_success)
+    asset = get_object_or_404(access.assets(request.user), pk=pk)
+    return _child_create(request, asset, TransactionForm, title="Buchung erfassen", success=_transaction_success)
 
 
 @login_required

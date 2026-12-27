@@ -136,3 +136,53 @@
 .asset-chart-note {
   margin-block: .25rem;
 }
+
+.asset-chart {
+  --cost-line: light-dark(#995000, #ffc06e);
+  --purchase-line: light-dark(#764398, #d9a8ff);
+}
+
+.asset-chart-cost {
+  stroke: var(--cost-line);
+  stroke-width: 2;
+  stroke-dasharray: 8 4;
+}
+
+.asset-chart-purchase {
+  stroke: var(--purchase-line);
+  stroke-width: 2;
+}
+
+.asset-chart-purchase.estimated {
+  stroke-dasharray: 4 4;
+}
+
+.asset-chart-legend:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  margin-block: .65rem;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.asset-chart-legend span::before {
+  content: "";
+  display: inline-block;
+  margin-right: .4rem;
+  vertical-align: middle;
+}
+
+.cost-key::before {
+  width: 1.4rem;
+  border-top: 2px dashed var(--cost-line);
+}
+
+.purchase-key::before {
+  height: 1em;
+  border-left: 2px solid var(--purchase-line);
+}
+
+.purchase-key.estimated::before {
+  border-left-style: dashed;
+}
