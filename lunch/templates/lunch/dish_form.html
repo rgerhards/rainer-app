@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{% if import_draft %}Importiertes Rezept prüfen{% elif dish.pk %}Gericht bearbeiten{% else %}Gericht anlegen{% endif %} · Rainer{% endblock %}
+{% block title %}{% if import_draft %}Importiertes Rezept prüfen{% elif dish.pk %}Gericht bearbeiten{% else %}Gericht anlegen{% endif %} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
 {% block content %}
 {% if import_draft and remaining > 1 %}

@@ -259,7 +259,7 @@ final class Reminders {
         String kind = item.getBoolean("task") ? "Aufgabe" : "Hinweis";
         Notification publicVersion = new Notification.Builder(context,CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Rainer")
+                .setContentTitle(context.getApplicationInfo().loadLabel(context.getPackageManager()))
                 .setContentText("Neuer Hinweis")
                 .build();
         Notification.Builder builder = new Notification.Builder(context,CHANNEL)

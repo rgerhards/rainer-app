@@ -3,7 +3,6 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 from django import forms
 from django.conf import settings
-from core.modules import module_active
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
@@ -17,6 +16,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods, require_safe
 
+from core.branding import APP_NAME
+from core.modules import module_active
 from vacations.forms import VacationChoiceField
 from vacations.models import Vacation
 
@@ -192,7 +193,7 @@ def flight_edit(request, pk):
 @sensitive_variables()
 def flight_gpx(request, pk):
     flight = get_object_or_404(Flight, owner=request.user, pk=pk)
-    root = Element("gpx", {"xmlns": GPX_NAMESPACE, "version": "1.1", "creator": "Rainer-App"})
+    root = Element("gpx", {"xmlns": GPX_NAMESPACE, "version": "1.1", "creator": APP_NAME})
     title = f"{flight.number} · {flight.origin} – {flight.destination}"
     metadata = SubElement(root, "metadata")
     SubElement(metadata, "name").text = title

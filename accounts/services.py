@@ -113,6 +113,7 @@ def start_authenticated_session(request, account, method):
     request.session.cycle_key()
     request.session["account_epoch"] = account.epoch
     request.session["auth_method"] = method
+    request.session["login_revision"] = account.login_revision
     request.session["auth_time"] = int(time.time())
 
 
@@ -121,6 +122,23 @@ def fresh(request, method=None):
     return 0 <= elapsed <= FRESH_SECONDS and (
         method is None or request.session.get("auth_method") == method
     )
+
+
+def set_password_only(actor, target, enabled):
+    """Caller holds both account locks. Never grant access to personal content."""
+    if not actor.manages_installation or actor.emergency or not actor.user.is_active or target.emergency:
+        raise PermissionError
+    if target.allow_password_only == enabled:
+        return
+    if not enabled and target.user.is_active and not target.totp:
+        raise ValueError("Bitte zuerst im betroffenen Konto unter Kontosicherheit die Authenticator-App koppeln.")
+    target.allow_password_only = enabled
+    target.login_revision += 1
+    target.save(update_fields=["allow_password_only", "login_revision"])
+    if not enabled:
+        # A pending enrollment must be able to pair its now-required second factor.
+        Enrollment.objects.filter(account=target, last_totp__lt=0).update(recovery_receipt="", recovery_hashes=[])
+    audit("password_only_enabled" if enabled else "password_only_disabled", target, actor)
 
 
 def current_enrollment(request):

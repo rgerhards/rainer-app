@@ -1,25 +1,25 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Google Health verbinden · Rainer{% endblock %}
+{% block title %}Google Health verbinden · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'health/training.css' %}">{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>Google Health verbinden</h1></header>
 <section class="card health-consent" aria-labelledby="data-title">
-  <h2 id="data-title">Datennutzung durch Rainer</h2>
-  <p>Rainer legt ein dauerhaftes Gesundheitsarchiv für dein persönliches Konto an. Dazu bittet die App Google um drei Leseberechtigungen.</p>
+  <h2 id="data-title">Datennutzung durch {{ app_name }}</h2>
+  <p>{{ app_name }} legt ein dauerhaftes Gesundheitsarchiv für dein persönliches Konto an. Dazu bittet die App Google um drei Leseberechtigungen.</p>
   <ul>
     <li>Gesundheitsmesswerte für Gewicht, Herzfrequenz, Ruhepuls und Herzfrequenzvariabilität (HRV).</li>
     <li>Aktivität und Fitness für tägliche und stündliche Schrittzahlen, Aktivitäten, zurückgelegte Strecke und vorhandene VO₂max-Werte.</li>
     <li>Schlaf für Schlafsitzungen und die von Google ausgewiesene Schlafdauer.</li>
   </ul>
-  <p>Rainer liest die genannten Werte mit ihren Zeitangaben und Quellen und prüft beim Verbinden die Google-Health-Konto-ID. Die App speichert diese Daten und den Zugriffsschlüssel verschlüsselt auf ihrem Server. Das Archiv ist nur in deinem Rainer-Konto sichtbar. Rainer gibt die gespeicherten Werte nicht an Dritte weiter.</p>
+  <p>{{ app_name }} liest die genannten Werte mit ihren Zeitangaben und Quellen und prüft beim Verbinden die Google-Health-Konto-ID. Die App speichert diese Daten und den Zugriffsschlüssel verschlüsselt auf ihrem Server. Das Archiv ist nur in deinem {{ app_name }}-Konto sichtbar. {{ app_name }} gibt die gespeicherten Werte nicht an Dritte weiter.</p>
   <p>Das Archiv übernimmt verfügbare ältere Daten und lässt sich regelmäßig aktualisieren. Bereits archivierte Messwerte bleiben lokal erhalten, wenn sie bei Google verschwinden oder die Google-Freigabe später endet.</p>
   <aside>
     <h3>Optional · GPS-Tracks</h3>
-    <p>Mit der zusätzlichen Standortfreigabe liest Rainer die Routen deiner Trainings aus Google Health. Die verschlüsselten TCX-Dateien können auch Zeitstempel, Puls und weitere Trainingsdaten enthalten. Du kannst sie herunterladen und die Strecken ohne externe Kartendienste ansehen.</p>
+    <p>Mit der zusätzlichen Standortfreigabe liest {{ app_name }} die Routen deiner Trainings aus Google Health. Die verschlüsselten TCX-Dateien können auch Zeitstempel, Puls und weitere Trainingsdaten enthalten. Du kannst sie herunterladen und die Strecken ohne externe Kartendienste ansehen.</p>
     <p>Wenn du Google Health später ohne GPS-Freigabe erneut verbindest, endet der Routenabruf. Bereits archivierte Routen bleiben erhalten.</p>
   </aside>
-  <p>Rainer verwendet Daten aus der Google Health API gemäß der <a href="https://developers.google.com/health/policies/health-api-developer-user-data-policy" rel="noreferrer">Google Health API Developer and User Data Policy</a> einschließlich der Vorgaben zur eingeschränkten Nutzung (Limited Use).</p>
+  <p>{{ app_name }} verwendet Daten aus der Google Health API gemäß der <a href="https://developers.google.com/health/policies/health-api-developer-user-data-policy" rel="noreferrer">Google Health API Developer and User Data Policy</a> einschließlich der Vorgaben zur eingeschränkten Nutzung (Limited Use).</p>
   <p>Du kannst die lokale Kopie und die Verbindung jederzeit im Modul „Gesundheit“ löschen. Die Freigabe bei Google kannst du in deinem Google-Konto widerrufen.</p>
   <div class="detail-actions">
     {% if auth_url %}

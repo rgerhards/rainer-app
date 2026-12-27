@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Wiederkehrende Wanderungen · Rainer{% endblock %}
+{% block title %}Wiederkehrende Wanderungen · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'tracks:overview' %}">Alle Tracks</a>

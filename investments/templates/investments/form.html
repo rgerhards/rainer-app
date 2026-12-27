@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ title }} · Rainer{% endblock %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{{ back_url }}">{{ back_label }}</a>

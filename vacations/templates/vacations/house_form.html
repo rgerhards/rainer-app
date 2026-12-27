@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Unterkunft {% if house.pk %}bearbeiten{% else %}anlegen{% endif %} · Rainer{% endblock %}
+{% block title %}Unterkunft {% if house.pk %}bearbeiten{% else %}anlegen{% endif %} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
 {% block content %}
 {% if house.pk %}<a class="back-link" href="{% url 'vacations:accommodation' house.pk %}{% if back_stay %}?aufenthalt={{ back_stay.pk }}{% endif %}">Zum Profil</a>

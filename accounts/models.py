@@ -16,8 +16,18 @@ class Account(models.Model):
     module_keys = models.JSONField(default=initial_modules, db_default=["tasks"])
     module_revision = models.PositiveIntegerField(default=0, db_default=0)
     manages_installation = models.BooleanField(default=False, db_default=False)
+    allow_password_only = models.BooleanField(default=False, db_default=False)
+    login_revision = models.PositiveIntegerField(default=0, db_default=0)
     totp = models.BinaryField(default=bytes)
     last_totp = models.BigIntegerField(default=-1)
+
+    @property
+    def password_only_allowed(self):
+        return self.allow_password_only and not self.emergency
+
+    @property
+    def optional_totp_setup(self):
+        return self.password_only_allowed and not self.manages_installation
 
     @property
     def required_keys(self):

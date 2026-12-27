@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Standortfreigabe · Rainer{% endblock %}
+{% block title %}Standortfreigabe · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/location.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'vacations:location-sharing' vacation.pk %}">Zu den Standortfreigaben</a>

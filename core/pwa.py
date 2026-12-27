@@ -16,6 +16,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_safe
 
+from .branding import APP_NAME
 from .modules import enabled_modules, offline_prefixes
 
 # Seiten und Bilder höchstens so lange offline vorhalten wie die Android-App.
@@ -51,8 +52,8 @@ def manifest(request):
     ]
     data = {
         "id": "/",
-        "name": "Rainer · Persönliche Assistenz",
-        "short_name": "Rainer",
+        "name": APP_NAME,
+        "short_name": APP_NAME,
         "description": "Deine persönliche Assistenz.",
         "lang": "de",
         "dir": "ltr",
@@ -94,6 +95,7 @@ def service_worker(request):
     # Jede Änderung an Skript, Modulliste oder Inhalt der App-Hülle ergibt eine
     # neue Version; der Browser installiert den Worker dann neu.
     version = hashlib.sha256(script.encode())
+    version.update(APP_NAME.encode())
     for path in SHELL_ASSETS:
         found = finders.find(path)
         if found:

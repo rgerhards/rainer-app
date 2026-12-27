@@ -6,12 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ededf0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#171a1b" media="(prefers-color-scheme: dark)">
-  <title>{% block title %}Rainer · Assistenz{% endblock %}</title>
+  <title>{% block title %}{{ app_name }} · Assistenz{% endblock %}</title>
   <link rel="manifest" href="{% url 'pwa_manifest' %}">
   <link rel="icon" href="{% static 'pwa/icon-192.png' %}" type="image/png">
   <link rel="apple-touch-icon" href="{% static 'pwa/apple-touch-icon.png' %}">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Rainer">
+  <meta name="apple-mobile-web-app-title" content="{{ app_name }}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% if request.user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/home-nav.css' %}">
   <script src="{% static 'js/navigation.js' %}" defer></script>
@@ -30,7 +30,7 @@
           <path fill="#174e47" d="M4 31 16 11l9 15 5-7 10 12Z"/>
           <path fill="#c6edb1" d="m12 31 5-9 3 5-3 4Z"/>
         </svg>
-        <span><strong>Rainer</strong><small>Persönliche Assistenz</small></span>
+        <span><strong>{{ app_name }}</strong><small>Persönliche Assistenz</small></span>
       </a>
       {% if request.user.is_authenticated %}
         <button type="button" class="menu-toggle" aria-controls="navigation" aria-expanded="false" hidden>

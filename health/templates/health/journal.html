@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Gesundheitstagebuch · Rainer{% endblock %}
+{% block title %}Gesundheitstagebuch · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'health/journal.css' %}">{% endblock %}
 {% block content %}
 <div class="journal">

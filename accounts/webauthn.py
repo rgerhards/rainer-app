@@ -26,6 +26,8 @@ from fido2.webauthn import (
     UserVerificationRequirement,
 )
 
+from core.branding import APP_NAME
+
 from .models import Account, Challenge, Enrollment, SecurityKey
 from .services import (
     audit,
@@ -67,7 +69,7 @@ def server():
     ):
         raise ValueError("WebAuthn requires the configured HTTPS host as RP ID.")
     service = Fido2Server(
-        PublicKeyCredentialRpEntity(id=rp_id, name="Persönliche Assistenz"),
+        PublicKeyCredentialRpEntity(id=rp_id, name=APP_NAME),
         attestation=AttestationConveyancePreference.NONE,
         verify_origin=lambda supplied: supplied == origin,
     )

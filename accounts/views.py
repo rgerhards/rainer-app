@@ -1,11 +1,13 @@
 import hmac
+from uuid import UUID
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
-from django.http import HttpResponseForbidden
-from django.shortcuts import redirect, render
+from django.http import HttpResponseBadRequest, HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -14,11 +16,11 @@ from django.views.decorators.http import require_http_methods, require_POST
 from .forms import (
     ClaimForm, EmergencyForm, LoginForm, PasswordForm, RecoveryForm, TotpForm,
 )
-from .models import Enrollment, RecoveryCode, SecurityKey
+from .models import Account, Enrollment, RecoveryCode, SecurityKey
 from .services import (
     audit, check_totp, claim_enrollment, create_enrollment, current_enrollment, digest,
     find_account, finish_enrollment, fresh, invalidate, issue_recovery_codes, lock_account, new_totp,
-    password_matches, rate_limited, start_authenticated_session, suspend, totp_seed,
+    password_matches, rate_limited, set_password_only, start_authenticated_session, suspend, totp_seed,
 )
 
 LOGIN_DENIED = "Die Anmeldedaten konnten nicht bestätigt werden."
@@ -44,7 +46,8 @@ def login_view(request):
         initial = None
     reauth = request.account is not None
     form = LoginForm(
-        request.POST if request.method == "POST" else None, initial=initial, reauth=reauth
+        request.POST if request.method == "POST" else None, initial=initial,
+        reauth=reauth and not request.account.password_only_allowed,
     )
     if request.method == "POST" and form.is_valid():
         if not request.is_secure():
@@ -57,14 +60,15 @@ def login_view(request):
         with transaction.atomic():
             account = lock_account(account.pk) if account else None
             enrollment = None
-            authenticated = (
-                password_matches(account, data["password"])
-                and bool(data["totp"])
-                and (not request.account or request.account.pk == account.pk)
-                and check_totp(account, data["totp"])
-            )
-            if authenticated:
-                audit("login_password_totp", account, account)
+            method = None
+            if password_matches(account, data["password"]) and (not reauth or request.account.pk == account.pk):
+                if data["totp"]:
+                    if check_totp(account, data["totp"]):
+                        method = "password_totp"
+                elif account.password_only_allowed:
+                    method = "password_only"
+                if method:
+                    audit("login_" + method, account, account)
             elif (
                 account and not account.user.is_active and not account.user.has_usable_password()
                 and not reauth and not data["totp"]
@@ -73,8 +77,8 @@ def login_view(request):
         if enrollment:
             set_enrollment_session(request, enrollment)
             return redirect("accounts:setup")
-        if authenticated:
-            start_authenticated_session(request, account, "password_totp")
+        if method:
+            start_authenticated_session(request, account, method)
             if reauth and not account.emergency:
                 return redirect("accounts:security")
             return redirect(auth_destination(account))
@@ -163,8 +167,10 @@ def recover(request):
 
 
 def enrollment_ready(enrollment):
-    if not enrollment.password or enrollment.last_totp < 0:
+    if not enrollment.password:
         return False
+    if enrollment.last_totp < 0:
+        return enrollment.account.optional_totp_setup and not enrollment.totp
     if not enrollment.account.emergency:
         return True
     count = SecurityKey.objects.filter(
@@ -187,6 +193,9 @@ def setup_factors(request, enrollment, password_form, totp_form):
         enrollment.totp = new_totp()
         enrollment.last_totp = -1
         enrollment.save(update_fields=["totp", "last_totp"])
+    elif action == "totp_cancel" and enrollment.account.optional_totp_setup and enrollment.last_totp < 0:
+        enrollment.totp = b""
+        enrollment.save(update_fields=["totp"])
     elif action == "totp_verify":
         if rate_limited(request, "setup_totp", enrollment.account):
             totp_form.add_error(None, RATE_LIMITED)
@@ -238,7 +247,7 @@ def setup(request):
                     enrollment=enrollment, tested_at__isnull=True, revoked=False,
                 ).exists(),
             })
-        if action in ("password", "totp_start", "totp_verify") and (
+        if action in ("password", "totp_start", "totp_verify", "totp_cancel") and (
             not password_form.errors and not totp_form.errors
         ):
             return redirect("accounts:setup")
@@ -255,8 +264,54 @@ def fresh_webauthn(request, account):
     return fresh(request, "yubikey") or (not account.emergency and fresh(request, "passkey"))
 
 
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def login_policies(request):
+    actor = request.account
+    if not request.is_secure() or not actor or actor.emergency or not actor.manages_installation:
+        return HttpResponseForbidden()
+    confirmed = fresh_webauthn(request, actor) or fresh(request, "password_totp")
+    if request.method == "POST":
+        if not confirmed:
+            return HttpResponseForbidden()
+        action = request.POST.get("action")
+        if action not in ("allow", "require"):
+            return HttpResponseBadRequest()
+        try:
+            handle = UUID(request.POST.get("account", ""))
+        except ValueError:
+            return HttpResponseBadRequest()
+        with transaction.atomic():
+            accounts = Account.objects.select_for_update().select_related("user").filter(emergency=False)
+            actor = get_object_or_404(accounts, pk=actor.pk)
+            if (not actor.manages_installation or not actor.user.is_active
+                    or actor.epoch != request.session.get("account_epoch")):
+                return HttpResponseForbidden()
+            target = get_object_or_404(accounts, handle=handle)
+            if str(target.login_revision) != request.POST.get("revision"):
+                messages.error(request, "Diese Einstellung wurde inzwischen geändert. Prüfe den aktuellen Stand.")
+            else:
+                try:
+                    set_password_only(actor, target, action == "allow")
+                except ValueError as exc:
+                    messages.error(request, str(exc))
+                else:
+                    messages.success(request, f"Anmeldung für {target.user.username} gespeichert.")
+        return redirect("accounts:login_policies")
+    people = Account.objects.filter(emergency=False).select_related("user").order_by("user__username")
+    return render(request, "accounts/login_policies.html", {"people": people, "confirmed": confirmed})
+
+
+def can_pair_totp(request, account):
+    return fresh_webauthn(request, account) or (
+        account.password_only_allowed and not account.totp and fresh(request, "password_only")
+    )
+
+
 def security_post(request, action, account, password_form, totp_form):
-    if action in {"password", "totp_start", "totp_verify"} and not fresh_webauthn(request, account):
+    if action == "password" and not fresh_webauthn(request, account):
+        return HttpResponseForbidden()
+    if action in {"totp_start", "totp_verify"} and not can_pair_totp(request, account):
         return HttpResponseForbidden()
     if action == "password" and password_form.is_valid():
         account.user.set_password(password_form.cleaned_data["password"])
@@ -326,9 +381,11 @@ def security(request):
             return result
     pending = request.session.get("pending_totp")
     webauthn_verified = fresh_webauthn(request, request.account)
+    can_pair = can_pair_totp(request, request.account)
     return render(request, "accounts/security.html", {
         "password_form": password_form, "totp_form": totp_form,
-        "seed": totp_seed(pending.encode("ascii")) if pending and webauthn_verified else None,
+        "seed": totp_seed(pending.encode("ascii")) if pending and can_pair else None,
+        "can_pair_totp": can_pair,
         "keys": request.account.securitykey_set.filter(
             enrollment__isnull=True, revoked=False
         ).order_by("pk"),

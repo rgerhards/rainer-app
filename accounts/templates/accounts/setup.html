@@ -22,9 +22,18 @@
   </form>
 </section>
 <section>
-  <h2>Authenticator-App</h2>
+  <h2>Authenticator-App{% if enrollment.account.optional_totp_setup %} (optional){% endif %}</h2>
+  {% if enrollment.account.optional_totp_setup %}
+    <p>Für dein Konto genügen User-ID und Passwort. Du kannst direkt zu den Wiederherstellungscodes weitergehen, sobald dein Passwort gespeichert ist.</p>
+  {% endif %}
   {% if seed %}
   {% include "accounts/totp_form.html" %}
+  {% if enrollment.account.optional_totp_setup %}
+    <form method="post">
+      {% csrf_token %}
+      <button class="button secondary" type="submit" name="action" value="totp_cancel">Kopplung abbrechen</button>
+    </form>
+  {% endif %}
   {% else %}
     {% if enrollment.last_totp >= 0 %}<p>Authenticator-App bestätigt.</p>{% endif %}
   <form method="post">

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Import · Geldanlagen · Rainer{% endblock %}
+{% block title %}Import · Geldanlagen · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>

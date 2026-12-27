@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Kochen: {{ dish.name }} · Rainer{% endblock %}
+{% block title %}Kochen: {{ dish.name }} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/dishes.css' %}"><script src="{% static 'lunch/cook-mode.js' %}" defer></script>{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'lunch:dish_detail' dish.pk %}{% if servings %}?portionen={{ servings }}{% endif %}">Zum Gericht</a>

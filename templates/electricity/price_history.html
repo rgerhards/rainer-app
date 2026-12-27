@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Börsenstrompreis · Rainer{% endblock %}
+{% block title %}Börsenstrompreis · {{ app_name }}{% endblock %}
 {% block extra_head %}<script src="{% static 'js/electricity-price-chart.js' %}" defer></script>{% endblock %}
 {% block content %}
 <a href="{% url 'energy:overview' %}" class="back-link">Energie</a>

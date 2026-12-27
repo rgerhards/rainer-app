@@ -99,6 +99,7 @@ class FlightViewTests(TestCase):
         self.assertIn("no-store", response.headers["Cache-Control"])
 
         gpx = ElementTree.fromstring(response.content)
+        self.assertEqual(gpx.attrib["creator"], "Family")
         segments = gpx.findall("g:trk/g:trkseg", NS)
         self.assertEqual([len(segment) for segment in segments], [2, 2])
         points = gpx.findall(".//g:trkpt", NS)

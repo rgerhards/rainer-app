@@ -48,6 +48,9 @@ python3 -B deploy/test_release.py
 ```
 
 Ohne PR funktioniert auch `bash deploy/testbench.sh HEAD` für einen lokalen Commit.
+Mit `RAINER_TEST_TMPDIR` lässt sich für den jeweiligen Lauf ein anderes temporäres
+Verzeichnis mit Linux-Dateirechten und Ausführungsrechten wählen. Die Vorgabe
+ist `/tmp`. Ein ausreichend großes tmpfs vermeidet Schreiblast auf der WSL-Platte.
 Der Lauf erstellt ein Git-Archiv, ein venv und eine PostgreSQL-Instanz mit
 zufälligem Loopback-Port und temporären Schlüsseln. Er prüft collectstatic,
 Migrationsabgleich, Migrationen und die komplette Django-Suite und räumt danach auf.

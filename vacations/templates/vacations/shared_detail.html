@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ vacation.destination|default:"Reise" }} · Rainer{% endblock %}
+{% block title %}{{ vacation.destination|default:"Reise" }} · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'vacations/history.css' %}">
 <link rel="stylesheet" href="{% static 'vacations/trip-detail.css' %}">

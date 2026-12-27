@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static finance %}
-{% block title %}Stichtagswerte erfassen · Rainer{% endblock %}
+{% block title %}Stichtagswerte erfassen · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'investments/investments.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'investments:overview' %}">Geldanlagen</a>

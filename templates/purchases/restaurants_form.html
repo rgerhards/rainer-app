@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load l10n %}
-{% block title %}{% if restaurant.pk %}{{ restaurant.name }}{% else %}Restaurant anlegen{% endif %} · Rainer{% endblock %}
+{% block title %}{% if restaurant.pk %}{{ restaurant.name }}{% else %}Restaurant anlegen{% endif %} · {{ app_name }}{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'purchases:restaurants' %}">Zu den Restaurants</a>
 <header class="page-heading">

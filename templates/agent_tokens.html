@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Agent-Zugänge · Rainer{% endblock %}
+{% block title %}Agent-Zugänge · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/agent-tokens.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'accounts:security' %}">Kontosicherheit</a>

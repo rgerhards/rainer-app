@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Urlaubszuordnung · Rainer{% endblock %}
+{% block title %}Urlaubszuordnung · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'tracks:detail' track.pk %}">Zum Track</a>
