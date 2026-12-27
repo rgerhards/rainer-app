@@ -8,7 +8,8 @@
 {% endblock %}
 {% block content %}
 <header class="page-heading" id="reisen">
-  <h1>Reisen</h1>
+  <h1>Reisen &amp; Ausflüge</h1>
+  <a class="button secondary" href="{% url 'vacations:atlas' %}">Reiseatlas und Planung</a>
   <div class="page-actions">
     <a class="button primary" href="{% url 'vacations:create' %}">Reise anlegen</a>
     <a class="button secondary" href="{% url 'vacations:private_journal' %}">Meine Tagebucheinträge</a>

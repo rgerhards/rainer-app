@@ -1,0 +1,26 @@
+.atlas, .atlas-editor { overflow-wrap: anywhere; }
+.atlas-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:1rem; align-items:start; }
+.atlas-grid .card { min-width:0; margin:0; scroll-margin-top:6rem; }
+.atlas-grid article:target { outline:3px solid currentColor; }
+.atlas-grid h3 { font-size:1.28rem; line-height:1.25; margin:.55rem 0; }
+.atlas-body { line-height:1.6; }
+.atlas-body pre { white-space:pre-wrap; }
+.atlas-intro { background:linear-gradient(115deg,rgba(42,164,132,.15),rgba(22,120,195,.08)); }
+.atlas small { font-size:.9rem; font-weight:600; }
+.atlas-row { display:block; padding:.9rem .25rem; border-bottom:1px solid #879aab55; }
+.atlas form, .atlas-nav { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; margin-block:.85rem; }
+.atlas-nav a { padding:.65rem .25rem; }
+.atlas-nav [aria-current], .atlas-nav a:hover { text-decoration:underline; text-underline-offset:.4rem; }
+.atlas details { margin-block:.75rem; }
+.atlas summary { cursor:pointer; padding:.65rem 0; font-weight:600; }
+.atlas select, .atlas input, .atlas-editor :is(input,textarea,select) { max-width:100%; min-width:0; min-height:44px; font:inherit; }
+.atlas input[type=checkbox] { min-height:auto; }
+.atlas-editor { max-width:46rem; }
+.atlas-editor :is(input,textarea,select) { display:block; width:100%; margin:.35rem 0; }
+.atlas-editor .helptext { font-size:.92rem; }
+.atlas-editor label { font-weight:600; }
+.atlas-editor .errorlist { font-weight:bold; }
+.atlas .atlas-intro { display:block; }
+.atlas select { width:min(100%,20rem); }
+.atlas button { white-space:normal; }
+.atlas-photo { width:100%; height:auto; border-radius:.75rem; }

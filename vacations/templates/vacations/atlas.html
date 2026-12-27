@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}{% firstof dest.title trip.destination "Reiseatlas" %} · {{ app_name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/atlas.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/atlas_visual.css' %}">
+<script defer src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script defer src="{% static 'vacations/atlas_visual.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div class="atlas">
+<a class="back-link" href="{% url 'vacations:overview' %}">Reisen &amp; Ausflüge</a>
+{% if not trip and not dest %}
+<header class="page-heading"><h1>Reiseatlas</h1>
+<a class="button primary" href="?action=goal">Reiseziel anlegen</a></header>
+{% if not seeded %}
+<form class="card atlas-intro" method="post">{% csrf_token %}
+  <h2>Von der Tauber bis zur Adria</h2>
+  <p>Entdecke Montenegro und die Region um Großrinderfeld. Ergänze deinen privaten Atlas um Reiseführer, Klimadaten und Ausflugsziele. Bereits übernommene Ziele bleiben unverändert.</p>
+  <button class="button secondary" name="action" value="seed">Beide Reiseziele hinzufügen</button>
+</form>
+{% endif %}
+<h2>Meine Reiseziele</h2>
+<div class="atlas-grid">
+{% for g in goals %}
+  <article class="card">
+    <small>{{ g.parent|default:"Privat" }} · {{ g.total }} Einträge</small>
+    <h3><a href="{% url 'vacations:atlas_goal' g.pk %}">{{ g.title }}</a></h3>
+    <p>{{ g.description|truncatewords:36 }}</p>
+  </article>
+{% empty %}<p>Lege ein Ziel an, auch wenn Zeitpunkt und Unterkunft noch offen sind.</p>{% endfor %}
+</div>
+<header class="page-heading"><h2>Reisepläne und Archiv</h2>
+<a class="button secondary" href="{% url 'vacations:create' %}">Reise oder Ausflug anlegen</a></header>
+{% for t in trips %}<a class="atlas-row" href="{% url 'vacations:atlas_plan' t.pk %}">{{ t.destination|default:"Ohne Titel" }} · {{ t.start_date|date:"j. M Y"|default:t.year|default:"Termin offen" }}{% if t.source.owner_id != user.pk %} · Mit mir geteilt{% endif %}</a>{% endfor %}
+{% else %}
+ / <a href="{% url 'vacations:atlas' %}">Reiseatlas</a>
+{% if dest %}
+{% if dest.parent %} / <a href="{% url 'vacations:atlas_goal' dest.parent.pk %}">{{ dest.parent }}</a>{% endif %}
+<h1>{{ dest.title }}</h1>
+<p>{{ dest.description|linebreaksbr }}</p>
+{% for child in dest.children.all %}<a class="button secondary" href="{% url 'vacations:atlas_goal' child.pk %}">{{ child }}</a>{% endfor %}
+<details class="card"><summary>Privates Reiseziel · Archiv und Einstellungen</summary>
+<p><a href="?action=goal">Reiseziel bearbeiten</a> · <a href="{% url 'vacations:create' %}">Reise oder Ausflug anlegen</a></p>
+<p>Eine Zuordnung bleibt privat. Freigaben einzelner Einträge verwaltest du separat.</p>
+{% for t in history %}
+<form method="post">{% csrf_token %}<input type="hidden" name="trip" value="{{ t.pk }}">
+<a href="{% url 'vacations:detail' t.pk %}">{{ t.destination }} {{ t.year|default:"" }}</a>
+<a href="{% url 'vacations:atlas_plan' t.pk %}">Reiseplan</a>
+<button class="button secondary" name="action" value="detach">Zuordnung lösen</button></form>
+{% endfor %}
+{% if own %}<form method="post">{% csrf_token %}
+{% include "vacations/atlas_select.html" %}
+<button class="button secondary" name="action" value="associate">Privat zuordnen</button></form>{% endif %}
+{% if not dest.entries.exists and not dest.children.exists %}
+<form method="post">{% csrf_token %}<button class="button secondary" name="action" value="delete_goal">Leeres Ziel löschen</button></form>{% endif %}
+</details>
+{% else %}
+<h1>{{ trip.destination|default:"Reiseplan" }}</h1>
+<p>{{ trip.start_date|date:"j. F Y"|default:"Termin offen" }}{% if trip.end_date %} bis {{ trip.end_date|date:"j. F Y" }}{% endif %} · {% if owner %}Eigentümer{% elif write %}Mitplaner{% else %}Nur lesen{% endif %}</p>
+<p>Alle mit Reisefreigabe sehen diesen Plan. Favoriten bleiben persönlich.</p>
+<p><a href="{% url 'vacations:shared_detail' trip.pk %}">Kommentare, Teilnehmer und Freigaben</a>
+{% if owner %} · <a href="{% url 'vacations:detail' trip.pk %}">Persönliches Archiv</a>{% endif %}</p>
+{% for g in related %}<a class="button secondary" href="{% url 'vacations:atlas_goal' g.pk %}">{{ g.title }}</a>{% endfor %}
+{% endif %}
+<header class="page-heading"><h2>{% if trip %}Tagesplan und Ideen{% else %}Entdecken{% endif %}</h2>
+{% if write %}<a class="button primary" href="?action=entry">Eintrag anlegen</a>{% endif %}</header>
+<nav class="atlas-nav" aria-label="Einträge filtern">
+<a href="?">Alle</a><a href="?stars=1">Meine Favoriten</a>
+{% for k,label in kinds %}<a href="?kind={{ k }}"{% if request.GET.kind == k %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if entries %}{% include "vacations/atlas_map.html" %}{% endif %}
+<div class="atlas-grid">
+{% for entry in entries %}
+<article class="card" id="entry-{{ entry.pk|unlocalize }}">
+<small>{{ entry.get_kind_display }}{% if trip %} · {{ entry.planned|date:"D, j. F Y"|default:"Noch offen" }}{% endif %}</small>
+<h3>{{ entry.title }}</h3>
+{% if entry.jpeg %}<img class="atlas-photo" alt="{{ entry.title }}" src="data:image/jpeg;base64,{{ entry.jpeg }}">{% endif %}
+<div class="atlas-body">{{ entry.content }}</div>
+{% include "vacations/atlas_climate.html" %}
+{% if entry.source %}<p><a rel="noreferrer" href="{{ entry.source }}">Quelle ansehen ↗</a></p>{% endif %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="entry" value="{{ entry.pk }}">
+<button class="button secondary" name="action" value="favorite" aria-pressed="{{ entry.starred|yesno:'true,false' }}">{% if entry.starred %}★ Gemerkt{% else %}☆ Merken{% endif %}</button>
+{% if write and not entry.linked %}<a href="?action=entry&amp;entry={{ entry.pk }}">Bearbeiten</a>{% endif %}
+</form>
+{% if entry.linked %}
+<p>Verknüpftes Original · Nur lesen</p>
+{% if write %}<form method="post">{% csrf_token %}
+<input type="hidden" name="entry" value="{{ entry.pk }}">
+<input type="hidden" name="previous" value="{{ entry.planned|date:'Y-m-d' }}">
+<label>Tag <input type="date" name="day" value="{{ entry.planned|date:'Y-m-d' }}"></label>
+<button class="button secondary" name="action" value="schedule">Einplanen</button></form>{% endif %}
+{% elif owner %}
+<details><summary>{% if dest %}Freigaben ({{ entry.grants|length }}) und {% endif %}Löschen</summary>
+{% if dest %}
+{% for t in entry.grants %}
+<form method="post">{% csrf_token %}<input type="hidden" name="entry" value="{{ entry.pk }}"><input type="hidden" name="trip" value="{{ t.pk }}">
+<a href="{% url 'vacations:atlas_plan' t.pk %}">{{ t.destination }} {{ t.year|default:"" }}</a>
+<button class="button secondary" name="action" value="revoke">Verknüpfung lösen</button></form>
+{% endfor %}
+{% if own %}
+<p>Alle mit heutiger oder künftiger Reisefreigabe sehen diesen Eintrag samt Bild, Koordinaten und späteren Änderungen.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="entry" value="{{ entry.pk }}">
+{% include "vacations/atlas_select.html" %}
+<button class="button secondary" name="action" value="grant">Im Reiseplan freigeben</button></form>
+{% else %}<a href="{% url 'vacations:create' %}">Zuerst eine Reise anlegen</a>{% endif %}
+{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="entry" value="{{ entry.pk }}"><input type="hidden" name="version" value="{{ entry.version }}">
+<label><input type="checkbox" required> Auch aus allen Plänen entfernen</label>
+<button class="button secondary" name="action" value="delete">Eintrag löschen</button></form>
+</details>
+{% endif %}
+</article>
+{% empty %}<p>Keine Einträge in dieser Auswahl.</p>{% endfor %}
+</div>
+{% endif %}
+</div>
+{% endblock %}

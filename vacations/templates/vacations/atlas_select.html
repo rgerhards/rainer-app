@@ -1,0 +1,4 @@
+<select name="trip" required aria-label="Eigene Reise auswählen">
+<option value="">Reise auswählen …</option>
+{% for t in own %}<option value="{{ t.pk }}">{{ t.destination|default:"Ohne Titel" }} · {{ t.start_date|date:"j. M Y"|default:t.year|default:"Termin offen" }} · #{{ t.pk }}</option>{% endfor %}
+</select>

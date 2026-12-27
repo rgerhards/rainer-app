@@ -34,6 +34,7 @@
     <div>
       <a href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
       <a href="{% url 'vacations:shared_detail' vacation.pk %}">Gemeinsame Reise und Freigaben</a>
+  <a class="button secondary" href="{% url 'vacations:atlas_plan' vacation.pk %}">Reiseplan</a>
       <a href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
       <a href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
       <a href="#reiseorte">Reiseorte bearbeiten</a>

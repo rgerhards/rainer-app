@@ -96,6 +96,7 @@ def shared_detail(request, pk):
 
 
 _SHARE_SCOPE = (
+    "Der gemeinsame Reiseplan einschließlich ausdrücklich verknüpfter Atlas-Einträge ist sichtbar. "
     "Sichtbar werden Reiseziel oder Titel, Reisedaten, gemeinsame Stationen und gemeinsame Texte. "
     "Private Einträge, Originalquellen, Fotos, Unterkünfte, Rechnungen, Belege und Standortverläufe "
     "bleiben bei ihren jeweiligen Konten. Persönliche Texte und Standortverläufe haben eigene Freigaben."

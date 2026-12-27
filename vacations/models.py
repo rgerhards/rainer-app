@@ -405,3 +405,4 @@ class InvoiceItem(models.Model):
 
 
 from .location_models import VacationLocationDay, VacationLocationShare  # noqa: E402, F401
+from .atlas_models import AtlasEntry, AtlasLink, Destination  # noqa: E402, F401

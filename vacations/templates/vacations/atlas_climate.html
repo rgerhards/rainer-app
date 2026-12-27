@@ -1,0 +1,21 @@
+{% load l10n %}
+{% if entry.climate %}
+  <figure class="atlas-climate" data-atlas-climate>
+    <figcaption>Mittlere Tageshöchsttemperatur je Monat</figcaption>
+    <canvas class="atlas-climate-chart" aria-hidden="true" hidden></canvas>
+    <details>
+      <summary>Monatswerte in °C</summary>
+      <table class="atlas-climate-table">
+        <thead><tr><th scope="col">Monat</th><th scope="col">Temperatur</th></tr></thead>
+        <tbody>
+          {% for temperature in entry.climate %}
+            <tr>
+              <th scope="row">{% cycle 'Januar' 'Februar' 'März' 'April' 'Mai' 'Juni' 'Juli' 'August' 'September' 'Oktober' 'November' 'Dezember' %}</th>
+              <td data-temperature="{{ temperature|unlocalize }}">{{ temperature|floatformat:"-1" }} °C</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  </figure>
+{% endif %}

@@ -8,6 +8,10 @@ class VacationsConfig(AppConfig):
     assistant_module = Module(
         "vacations", "Urlaubshistorie", "vacations:overview", "urlaubshistorie/", "vacations.urls",
         offline=False,
+        agent_scopes=(
+            ("vacations.atlas_read", "Eigene Reiseatlas-Einträge lesen"),
+            ("vacations.atlas_write", "Eigene Reiseatlas-Einträge anlegen und bearbeiten"),
+        ),
     )
 
 

@@ -15,7 +15,8 @@ class BrowserPolicy:
         )
         image_sources = "'self' data:"
         connect_sources = "'self'"
-        if view_name in {"vacations:location-received", "vacations:location-new", "vacations:location-edit"}:
+        if view_name in {"vacations:atlas_goal", "vacations:atlas_plan",
+                         "vacations:location-received", "vacations:location-new", "vacations:location-edit"}:
             # Only requested when the viewer explicitly enables the map background.
             image_sources += " https://tile.openstreetmap.org"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
