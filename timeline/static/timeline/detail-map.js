@@ -133,7 +133,7 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
-  if (sources.some(source => source.footSegments || source.movement?.some(item => item.map_kind === "road"))) {
+  if (sources.some(source => source.key === "diary" && (source.footSegments || source.footEdges || source.movement?.some(item => item.map_kind === "road")))) {
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
   const aircraftColor = "#006a80";
@@ -188,12 +188,13 @@
 
   function drawSourceLines(group, source, style) {
     const roads = new Map();
-    for (const section of source.movement ?? []) {
+    for (const section of source.key === "diary" ? source.movement ?? [] : []) {
       if (section.map_kind !== "road" || section.map_uncertain || !section.geometry) continue;
       if (!roads.has(section.segment)) roads.set(section.segment, []);
       roads.get(section.segment).push(section);
     }
-    const footSegments = source.footSegments ?? {};
+    const footSegments = source.key === "diary" ? source.footSegments ?? {} : {};
+    const footEdges = source.key === "diary" ? source.footEdges ?? {} : {};
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
@@ -208,9 +209,16 @@
       const foot = [];
       group.forEach((original, segmentIndex) => {
         const path = showFoot ? footSegments[segmentIndex] : null;
-        const roadSections = showRoads ? roads.get(segmentIndex) ?? [] : [];
+        const sections = showRoads ? [...(roads.get(segmentIndex) ?? [])] : [];
+        if (showFoot) {
+          for (const [key, geometry] of Object.entries(footEdges[segmentIndex] ?? {})) {
+            const i = Number(key);
+            sections.push({from_index: i, to_index: i + 1, geometry, walking: true});
+          }
+          sections.sort((a, b) => a.from_index - b.from_index);
+        }
         // Diary replacements keep their original indices for mixed foot/car segments.
-        const matched = path?.length > 1 && (!roadSections.length || path.length === original.length)
+        const matched = path?.length > 1 && (!sections.length || path.length === original.length)
           ? unwrapLine(path, original[0][1]) : null;
         if (matched?.length === original.length) {
           matched.forEach((point, i) => {
@@ -222,9 +230,15 @@
           });
         }
         let start = 0;
-        for (const section of roadSections) {
+        for (const section of sections) {
           drawRemaining(original, matched, start, section.from_index, raw, foot);
           const shape = unwrapLine(section.geometry, original[section.from_index][1]);
+          if (section.walking) {
+            foot.push(shape);
+            result.walk ??= shape;
+            start = section.to_index;
+            continue;
+          }
           result.road ??= shape;
           L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
           L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
@@ -245,7 +259,7 @@
       }
       if (result.road || foot.length) corrections.set(source, result);
     }
-    if (roads.size || Object.keys(footSegments).length) pathMode?.addEventListener("change", draw);
+    if (roads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -393,13 +407,14 @@
         labels.push(road ? "Straßen angepasst (blau)" : "Straßen ohne sichere Zuordnung");
       }
       if (mode === "foot" || mode === "both") {
-        labels.push(foot ? "Spazierwege angepasst (pink)" : "Spazierwege ohne sichere Zuordnung");
+        labels.push(foot ? "Spazierwege angepasst (rot gestrichelt)" : "Spazierwege ohne sichere Zuordnung");
       }
       if (!road && !foot) labels.push("Originalspur sichtbar");
-      status.textContent = labels.join(" · ");
+      status.textContent = "Standorttagebuch · " + labels.join(" · ");
       focus.hidden = !road && !foot;
       focus.onclick = () => {
-        if (foot) map.setView(foot.point, Math.max(18, map.getZoom()), {animate: false});
+        if (foot?.walk) map.fitBounds(foot.walk, {padding: [24, 24], maxZoom: 18, animate: false});
+        else if (foot) map.setView(foot.point, Math.max(18, map.getZoom()), {animate: false});
         else if (road) map.fitBounds(road, {padding: [24, 24], maxZoom: 18, animate: false});
       };
     }
