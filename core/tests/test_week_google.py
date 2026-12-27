@@ -9,7 +9,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.week_google import google_intervals
 
 
@@ -36,8 +36,8 @@ class GoogleWeekTests(TestCase):
         create = get_user_model().objects.create_user
         cls.owner = create(username="owner")
         cls.other = create(username="other")
-        Account.objects.create(user=cls.owner)
-        Account.objects.create(user=cls.other)
+        full_account(user=cls.owner)
+        full_account(user=cls.other)
 
     def load(self, segments, *, owner=None):
         from timeline.import_google import import_google_timeline

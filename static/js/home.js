@@ -14,6 +14,7 @@
 
     window.addEventListener("pageshow", async () => {
       activeRequest?.abort();
+      if (!navigator.onLine) return;
       const request = new AbortController();
       activeRequest = request;
       try {

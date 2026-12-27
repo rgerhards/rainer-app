@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load static tz %}
+{% block title %}Standortfreigabe prüfen · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/location.css' %}">
+<script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+<script src="{% static 'vacations/location.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% if share %}{% url 'vacations:location-edit' vacation.pk share.pk %}{% else %}{% url 'vacations:location-new' vacation.pk %}{% endif %}">Zeitraum bearbeiten</a>
+<header class="page-heading">
+  <div>
+    <h1>Standortfreigabe prüfen</h1>
+    <p>{{ vacation.destination|default:"Reise ohne Titel" }}</p>
+  </div>
+</header>
+
+<form method="post" data-location-preview
+      action="{% if share %}{% url 'vacations:location-update' vacation.pk share.pk %}{% else %}{% url 'vacations:location-confirm' vacation.pk %}{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="preview" value="{{ token }}">
+  <section class="card import-card" aria-labelledby="location-preview-heading">
+    <div>
+      <h2 id="location-preview-heading">Kartenvorschau</h2>
+      {% localtime off %}<p>{{ starts_at|date:"d.m.Y H:i T" }} – {{ ends_at|date:"d.m.Y H:i T" }} · {{ zone }}</p>{% endlocaltime %}
+    </div>
+    {% if sections %}
+      {{ sections|json_script:"location-section-data" }}
+      <p data-location-status aria-live="polite">Die Karte zeigt die zur Freigabe markierten Abschnitte.</p>
+      {% include "vacations/location_background.html" %}
+      <div class="location-map" role="region" aria-label="Kartenvorschau der ausgewählten Standortabschnitte" data-location-map tabindex="-1" hidden></div>
+      <noscript><p>Für die Kartenvorschau ist JavaScript erforderlich.</p></noscript>
+      <div class="location-actions">
+        <button class="button secondary" type="button" data-location-inspect-all hidden>Eigene Abschnitte prüfen</button>
+        <button class="button subtle" type="button" data-location-selected hidden>Freigabevorschau anzeigen</button>
+      </div>
+    {% else %}
+      <p>Für diesen Zeitraum sind keine Abschnitte zur Freigabe verfügbar.</p>
+    {% endif %}
+  </section>
+
+  <section class="card import-card" aria-labelledby="location-day-heading">
+    <div>
+      <h2 id="location-day-heading">Tage und Abschnitte</h2>
+      <p>Markiere nur die Abschnitte, die zu dieser Reise gehören. Abschnitte aus abgewählten Tagen bleiben privat.</p>
+    </div>
+    <div class="location-actions">
+      <button class="button secondary" type="button" data-location-days-select hidden>Ganze Reise</button>
+      <button class="button subtle" type="button" data-location-days-clear hidden>Alle Tage abwählen</button>
+      <button class="button subtle" type="button" data-location-sections-select hidden>Alle geprüften Abschnitte übernehmen</button>
+    </div>
+    {% for day, checked, day_sections in day_groups %}
+      <fieldset class="location-day" data-location-day>
+        <legend>{{ day|date:"l, j. F Y" }}</legend>
+        <label class="location-choice">
+          <input type="checkbox" name="day" value="{{ day|date:'Y-m-d' }}"{% if checked %} checked{% endif %}>
+          Tag einschließen
+        </label>
+        {% for section in day_sections %}
+          <div class="location-actions">
+            <label class="location-choice">
+              <input type="checkbox" name="section" value="{{ section.key }}"{% if section.selected %} checked{% endif %}>
+              {% localtime off %}
+                {% if section.kind == "timeline" %}Zeitachse{% else %}Standorttagebuch{% endif %} ·
+                {{ section.first|date:"H:i:s T" }}{% if section.is_span %}–{{ section.last|date:"H:i:s T" }}{% endif %}
+              {% endlocaltime %}
+            </label>
+            <button type="button" class="button subtle" data-location-inspect="{{ section.key }}" hidden
+                    aria-label="Abschnitt vom {{ day|date:'j. F Y' }} um {% localtime off %}{{ section.first|date:'H:i:s' }}{% endlocaltime %} prüfen">Auf Karte prüfen</button>
+          </div>
+        {% empty %}
+          <p>Keine aufgezeichneten Abschnitte.</p>
+        {% endfor %}
+      </fieldset>
+    {% endfor %}
+  </section>
+
+  <section class="card import-card" aria-labelledby="location-recipients-heading">
+    <h2 id="location-recipients-heading">Wer darf die Auswahl sehen?</h2>
+    {% for recipient_id, name in recipients %}
+      {% if share %}
+        <p>{{ name }} · Lesen</p>
+      {% else %}
+        <label class="location-choice"><input type="checkbox" name="recipient" value="{{ recipient_id }}">{{ name }}</label>
+      {% endif %}
+    {% endfor %}
+    <p>Die Auswahl ist erst nach der Bestätigung online lesbar. {% if share %}Wenn du alle Tage abwählst, endet die Freigabe für diese Person.{% endif %}</p>
+    <div class="location-actions">
+      <button type="submit" class="button primary">{% if share %}Auswahl speichern{% else %}Freigeben{% endif %}</button>
+      <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Abbrechen</a>
+    </div>
+  </section>
+</form>
+{% endblock %}

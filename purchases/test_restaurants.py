@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Receipt, Restaurant
 
@@ -14,7 +14,7 @@ class RestaurantViewTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user("restaurantbesucher")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.other_owner = users.create_user("anderer-restaurantbesucher")
         cls.restaurant = Restaurant.objects.create(owner=cls.owner, name="Bistro am Markt", address="Marktplatz 5")
         cls.private_restaurant = Restaurant.objects.create(owner=cls.other_owner, name="Privater Gasthof")

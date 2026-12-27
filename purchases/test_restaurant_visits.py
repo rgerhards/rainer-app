@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from vacations.models import Vacation, VacationSource
 
 from .models import Receipt, Restaurant, RestaurantVisit
@@ -17,7 +17,7 @@ class RestaurantVisitViewTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user("restaurantbesuche")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.other_owner = users.create_user("andere-restaurantbesuche")
         cls.restaurant = Restaurant.objects.create(owner=cls.owner, name="Bistro am Markt")
         cls.other_restaurant = Restaurant.objects.create(owner=cls.other_owner, name="Privater Gasthof")

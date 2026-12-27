@@ -16,6 +16,7 @@
 <div class="vacation-review">
   <section class="card import-card" aria-labelledby="vacation-review-heading">
     <h2 id="vacation-review-heading">Reiseangaben</h2>
+    {% if has_shares %}<p>Reiseziel und Reisedaten sind für alle mit Reisezugriff sichtbar.</p>{% endif %}
     <form method="post" class="vacation-form">
       {% csrf_token %}
       {{ form.non_field_errors }}

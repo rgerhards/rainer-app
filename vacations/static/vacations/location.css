@@ -1,0 +1,83 @@
+.location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+
+.location-actions > div:first-child {
+  margin-inline-end: auto;
+}
+
+.location-actions form,
+.location-rows {
+  margin: 0;
+  padding: 0;
+}
+
+.location-rows {
+  list-style: none;
+}
+
+.location-rows li + li,
+.location-day + .location-day {
+  border-top: 1px solid var(--separator);
+  margin-block-start: .75rem;
+  padding-block-start: .75rem;
+}
+
+.location-window {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.location-window > div label {
+  display: block;
+}
+
+.location-choice {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.location-choice input[type="checkbox"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  accent-color: var(--green);
+}
+
+.location-day legend {
+  font-weight: 650;
+}
+
+.location-map {
+  width: 100%;
+  min-height: clamp(16rem, 55vh, 30rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background-color: var(--map-placeholder);
+  background-image:
+    linear-gradient(var(--map-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--map-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.location-map .leaflet-control-zoom a,
+.location-map .leaflet-control-scale-line {
+  background-color: var(--surface);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.location-map .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}

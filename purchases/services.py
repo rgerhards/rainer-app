@@ -5,7 +5,7 @@ from dataclasses import asdict
 from decimal import Decimal
 from hashlib import sha256
 
-from django.conf import settings
+from core.modules import module_active
 from django.contrib.auth import get_user_model
 from django.db import transaction
 
@@ -189,7 +189,7 @@ def _store_parse(receipt, parsed, *, reparse=False):
             owner_id=receipt.owner_id, name=receipt.get_merchant_display(), address=parsed.branch,
         )
         extra_fields.append("restaurant")
-    if not reparse and not reasons and parsed.purchase_date and "vacations" in settings.APP_MODULES:
+    if not reparse and not reasons and parsed.purchase_date and module_active(receipt.owner, "vacations"):
         from vacations.models import Vacation
 
         matches = list(Vacation.objects.filter(

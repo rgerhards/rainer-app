@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks") or not apps.is_installed("vacations"):
     raise SkipTest("Tracks oder Urlaubshistorie sind in diesem Lauf deaktiviert.")
@@ -24,8 +24,8 @@ class TrackVacationReviewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("track-owner"))
-        cls.other = Account.objects.create(user=users.create_user("other-track-owner"))
+        cls.owner = full_account(user=users.create_user("track-owner"))
+        cls.other = full_account(user=users.create_user("other-track-owner"))
         cls.track = Track.objects.create(
             owner=cls.owner.user,
             source_id="123",

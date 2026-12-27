@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Standortverlauf · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/location.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">Zur Reise</a>
+<header class="page-heading">
+  <div>
+    <h1>Standortverlauf</h1>
+    <p>{{ vacation.destination|default:"Reise ohne Titel" }}</p>
+  </div>
+</header>
+
+<section class="card import-card" aria-labelledby="outgoing-location">
+  <header class="location-actions">
+    <div>
+      <h2 id="outgoing-location">Mein Standortverlauf</h2>
+      {% if not outgoing %}<p>Privat</p>{% endif %}
+    </div>
+    {% if has_recipients %}
+      <a class="button primary" href="{% url 'vacations:location-new' vacation.pk %}">Meinen Standortverlauf teilen</a>
+    {% endif %}
+  </header>
+  {% if outgoing %}
+    <ul class="location-rows">
+      {% for item in outgoing %}
+        <li class="location-actions">
+          <div>
+            <strong>Geteilt mit {{ item.recipient }} · Lesen</strong>
+            {% include "vacations/location_days.html" with item=item only %}
+          </div>
+          <div class="location-actions">
+            {% if can_share %}
+              <a class="button secondary" href="{% url 'vacations:location-edit' vacation.pk item.share.pk %}">Auswahl bearbeiten</a>
+            {% endif %}
+            <form method="post" action="{% url 'vacations:location-revoke' vacation.pk item.share.pk %}">
+              {% csrf_token %}
+              <button class="button subtle" type="submit" aria-label="Standortfreigabe für {{ item.recipient }} widerrufen">Widerrufen</button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if outgoing|length > 1 %}
+      <form method="post" action="{% url 'vacations:location-revoke-all' vacation.pk %}">
+        {% csrf_token %}
+        <button class="button subtle" type="submit">Alle Standortfreigaben widerrufen</button>
+      </form>
+    {% endif %}
+  {% elif can_share and not has_recipients %}
+    <p>Du kannst den Verlauf mit Personen teilen, die bereits Zugriff auf diese Reise haben.</p>
+  {% endif %}
+</section>
+
+<section class="card import-card" aria-labelledby="incoming-location">
+  <h2 id="incoming-location">Mit mir geteilt</h2>
+  {% if incoming %}
+    <ul class="location-rows">
+      {% for item in incoming %}
+        <li class="location-actions">
+          <div>
+            <strong>Von {{ item.sender }} geteilt · Lesen</strong>
+            {% include "vacations/location_days.html" with item=item only %}
+          </div>
+          <a class="button secondary" href="{% url 'vacations:location-received' vacation.pk item.share.pk %}">Abschnitte auf der Karte ansehen</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>Mit dir wurden für diese Reise keine Standortabschnitte geteilt.</p>
+  {% endif %}
+</section>
+{% endblock %}

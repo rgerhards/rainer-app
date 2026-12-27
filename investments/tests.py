@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Account
+from core.tests.profiles import full_account
 from core.agents import digest
 from core.models import AgentToken, DashboardPreferences
 
@@ -29,8 +30,8 @@ class Data(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.account = Account.objects.create(user=create(username="person"))
-        cls.other_account = Account.objects.create(user=create(username="andere"))
+        cls.account = full_account(user=create(username="person"))
+        cls.other_account = full_account(user=create(username="andere"))
         cls.user, cls.other = cls.account.user, cls.other_account.user
 
     def sign_in(self, account=None):

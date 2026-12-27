@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Standortfreigabe · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/location.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:location-sharing' vacation.pk %}">Zu den Standortfreigaben</a>
+<header class="page-heading">
+  <div>
+    <h1>{% if share %}Standortfreigabe bearbeiten{% else %}Meinen Standortverlauf teilen{% endif %}</h1>
+    <p>{{ vacation.destination|default:"Reise ohne Titel" }}</p>
+  </div>
+</header>
+
+<form class="card import-card" method="post">
+  {% csrf_token %}
+  {% if vacation.start_date %}
+    <p>Reisebeginn {{ vacation.start_date|date:"j. F Y" }}{% if vacation.end_date %} · Reiseende {{ vacation.end_date|date:"j. F Y" }}{% endif %}</p>
+  {% endif %}
+  <p>Gib die Uhrzeiten deiner Abfahrt und Rückkehr in der Reisezeitzone an. Danach wählst du die Tage und tatsächlich zur Reise gehörenden Abschnitte.</p>
+  {{ form.non_field_errors }}
+  <div class="location-window">
+    {% for field in form %}
+      {% if field.name == "starts" or field.name == "ends" or field.name == "time_zone" %}
+        <div>
+          {{ field.label_tag }} {{ field }}
+          {{ field.errors }}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  <details{% if form.starts.errors or form.ends.errors %} open{% endif %}>
+    <summary>Doppelte Uhrzeit bei der Zeitumstellung</summary>
+    <p>Wenn die Uhrzeit zweimal vorkommt, wähle, welche du meinst.</p>
+    <div class="location-window">
+      <div>{{ form.starts_fold.label_tag }} {{ form.starts_fold }} {{ form.starts_fold.errors }}</div>
+      <div>{{ form.ends_fold.label_tag }} {{ form.ends_fold }} {{ form.ends_fold.errors }}</div>
+    </div>
+  </details>
+  <label class="location-choice">{{ form.confirm_boundaries }}{{ form.confirm_boundaries.label }}</label>
+  {{ form.confirm_boundaries.errors }}
+  <div class="location-actions">
+    <button class="button primary" type="submit">Abschnitte prüfen</button>
+    <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

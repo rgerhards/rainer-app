@@ -6,6 +6,7 @@ from math import cos, degrees, floor, radians, sin
 from zoneinfo import ZoneInfo
 
 from django.apps import apps
+from core.modules import module_active
 
 from .gpx import EARTH_RADIUS_M, distance_between
 from .groups import ADJACENT_CELLS
@@ -109,7 +110,8 @@ def suggestions(track):
 
     by_day = {}
     full_coverage = (1 << SAMPLE_COUNT) - 1
-    for latitude, longitude, observed_at, started_at, local_start in _timeline_points(reference, track.owner_id):
+    timeline = _timeline_points(reference, track.owner_id) if module_active(track.owner, "timeline") else ()
+    for latitude, longitude, observed_at, started_at, local_start in timeline:
         day = _day(observed_at or started_at) or local_start
         if day is None or day in track_days:
             continue

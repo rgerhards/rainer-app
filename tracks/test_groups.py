@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks"):
     raise SkipTest("Tracks sind in diesem Lauf deaktiviert.")
@@ -53,8 +53,8 @@ class RouteGroupTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("route-owner"))
-        cls.other = Account.objects.create(user=users.create_user("other-route-owner"))
+        cls.owner = full_account(user=users.create_user("route-owner"))
+        cls.other = full_account(user=users.create_user("other-route-owner"))
 
     def setUp(self):
         self.client.force_login(self.owner.user)

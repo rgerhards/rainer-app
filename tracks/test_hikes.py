@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("tracks"):
     raise SkipTest("Tracks deaktiviert.")
@@ -21,7 +21,7 @@ from .models import Hike, Track
 class HikeTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("walker")
-        account = Account.objects.create(user=self.user)
+        account = full_account(user=self.user)
         self.client.force_login(self.user)
         session = self.client.session
         session["account_epoch"] = account.epoch

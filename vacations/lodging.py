@@ -3,7 +3,6 @@ from hashlib import sha256
 from io import BytesIO
 
 from django import forms
-from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
@@ -16,6 +15,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from PIL import Image
 
 from core.images import MAX_UPLOAD_BYTES, normalize_photo
+from core.modules import module_active
 from .forms import VacationChoiceField
 from .models import Accommodation, InvoiceItem, LodgingInvoice, Stay, Vacation
 from .prices import item_history, price_history
@@ -483,8 +483,10 @@ def stay(request, pk):
         "prices": price_history(accommodation, current.apartment),
         "extras": item_history(accommodation, current.apartment),
         "map_data": stay_map(current, request.user),
-        "health_tours_url": reverse("vacations:stay_tours", args=[current.pk]) if apps.is_installed("health") else "",
-        "journey_url": reverse("vacations:journey", args=[current.vacation_id]) if apps.is_installed("timeline") else "",
+        "health_tours_url": reverse("vacations:stay_tours", args=[current.pk]) if module_active(request.user, "health") else "",
+        "journey_url": reverse(
+            "vacations:journey", args=[current.vacation_id],
+        ) if module_active(request.user, "timeline") else "",
         "arrival": arrival, "departure": departure,
         "nights": (departure - arrival).days if arrival and departure else None,
     })
@@ -494,7 +496,7 @@ def stay(request, pk):
 @never_cache
 @require_safe
 def stay_tours(request, pk):
-    if not apps.is_installed("health"):
+    if not module_active(request.user, "health"):
         raise Http404
     current = get_object_or_404(owned_stays(request.user), pk=pk)
     # Keep private geometry outside the HTML navigation and image caches.

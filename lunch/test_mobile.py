@@ -16,6 +16,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import (
     Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
@@ -35,9 +36,9 @@ class MobileLunchTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="owner"))
-        cls.other = Account.objects.create(user=create(username="other"))
-        cls.emergency = Account.objects.create(user=create(username="emergency"), emergency=True)
+        cls.owner = full_account(user=create(username="owner"))
+        cls.other = full_account(user=create(username="other"))
+        cls.emergency = full_account(user=create(username="emergency"), emergency=True)
 
     def setUp(self):
         localdate = patch("lunch.mobile.timezone.localdate", return_value=TODAY)

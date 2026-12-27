@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import DiaryWaypoint
 
@@ -22,9 +22,9 @@ class DiaryWaypointTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user(username="waypoint-owner")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.other = users.create_user(username="waypoint-other")
-        cls.other_account = Account.objects.create(user=cls.other)
+        cls.other_account = full_account(user=cls.other)
 
     def setUp(self):
         self.client.force_login(self.owner)

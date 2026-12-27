@@ -6,6 +6,7 @@ const VERSION = "__VERSION__";
 const SHELL_CACHE = `rainer-shell-${VERSION}`;
 const PAGE_CACHE = "rainer-pages";
 const IMAGE_CACHE = "rainer-images";
+const PROFILE_CACHE = "rainer-profile";
 const MAX_AGE = CONFIG.maxAgeDays * 86400000;
 
 self.addEventListener("install", event => {
@@ -22,6 +23,7 @@ self.addEventListener("activate", event => {
     await Promise.all(names
       .filter(name => name.startsWith("rainer-shell-") && name !== SHELL_CACHE)
       .map(name => caches.delete(name)));
+    if (!names.includes(PROFILE_CACHE)) await clearPersonalData();
     await prune(PAGE_CACHE, CONFIG.pageLimit);
     await prune(IMAGE_CACHE, CONFIG.imageLimit);
     await self.clients.claim();
@@ -40,7 +42,18 @@ let generation = 0;
 
 function clearPersonalData() {
   generation += 1;
-  return Promise.all([caches.delete(PAGE_CACHE), caches.delete(IMAGE_CACHE)]);
+  return Promise.all([caches.delete(PAGE_CACHE), caches.delete(IMAGE_CACHE), caches.delete(PROFILE_CACHE)]);
+}
+
+// Never serve the previous account's pages after a change of account or modules.
+async function selectProfile(response) {
+  const profile = response.headers.get("X-Rainer-Profile");
+  if (!profile) return;
+  const current = await (await caches.open(PROFILE_CACHE)).match(CONFIG.home);
+  if (!current || await current.text() !== profile) {
+    await clearPersonalData();
+    await (await caches.open(PROFILE_CACHE)).put(CONFIG.home, new Response(profile));
+  }
 }
 
 function offlineAllowed(path) {
@@ -77,6 +90,7 @@ async function store(name, request, response, started, extra = {}) {
     return;
   }
   const cache = await caches.open(name);
+  if (started !== generation) return;
   await cache.put(request, new Response(body, {status: response.status, statusText: response.statusText, headers}));
 }
 
@@ -93,9 +107,13 @@ async function navigate(event) {
   const request = event.request;
   const url = new URL(request.url);
   const cacheable = offlineAllowed(url.pathname);
-  const started = generation;
+  let started = generation;
   try {
     const response = await fetch(request);
+    if (started === generation) {
+      await selectProfile(response);
+      started = generation;
+    }
     const final = new URL(response.url || request.url);
     if (final.pathname === CONFIG.loginPath) {
       // Anmeldeseite: Sitzung abgelaufen, beendet oder Kontowechsel. Keine
@@ -104,7 +122,7 @@ async function navigate(event) {
     } else if (response.headers.get("X-Rainer-Private") === "1") {
       // A day view may contain private training data, unlike the module's other pages.
       event.waitUntil(caches.open(PAGE_CACHE).then(cache => cache.delete(request.url)));
-    } else if (cacheable && response.ok && !response.redirected
+    } else if (cacheable && response.headers.has("X-Rainer-Profile") && response.ok && !response.redirected
         && (response.headers.get("Content-Type") || "").startsWith("text/html")) {
       const copy = response.clone();
       event.waitUntil(copy.text().then(html => store(
@@ -133,7 +151,7 @@ async function image(event) {
       if (new URL(response.url).pathname === CONFIG.loginPath) {
         await clearPersonalData();
       }
-    } else if (response.ok && response.type === "basic"
+    } else if (response.ok && response.headers.has("X-Rainer-Profile") && response.type === "basic"
         && (response.headers.get("Content-Type") || "").startsWith("image/")) {
       event.waitUntil(store(IMAGE_CACHE, request.url, response.clone(), started));
     }

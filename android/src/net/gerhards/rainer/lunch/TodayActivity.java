@@ -13,7 +13,8 @@ import java.util.concurrent.*;
 import org.json.*;
 
 /** One Berlin calendar day, offline by default. OSM is opt-in for this screen only. */
-public final class TodayActivity extends Activity {
+public final class TodayActivity extends ModuleActivity {
+    @Override String module() { return "timeline"; }
     private static final ZoneId BERLIN=ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("HH:mm:ss", Locale.GERMANY);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -29,7 +30,7 @@ public final class TodayActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        store=new Store(this);
+        store=new Store(this,true);
         ui=new AppStyle(this);
         LinearLayout page=ui.page("Zeitachse");
         status=ui.text("",15,AppStyle.MUTED,false);

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from django.apps import apps
+from django.conf import settings
 
 
 @dataclass(frozen=True)
@@ -21,10 +22,30 @@ class Module:
 
 def enabled_modules():
     """Only deployment-installed apps can contribute a module."""
+    installed = {"energy", "inflation", *settings.APP_MODULES}
     return tuple(
         config.assistant_module for config in apps.get_app_configs()
-        if hasattr(config, "assistant_module")
+        if hasattr(config, "assistant_module") and config.assistant_module.key in installed
     )
+
+
+def active_modules(user):
+    """Personal choices can only narrow the installed catalog."""
+    from django.core.exceptions import ObjectDoesNotExist
+
+    if not getattr(user, "is_authenticated", False):
+        return ()
+    try:
+        account = user.account
+    except ObjectDoesNotExist:
+        return ()
+    if account.emergency or not user.is_active:
+        return ()
+    return tuple(module for module in enabled_modules() if module.key in account.module_keys)
+
+
+def module_active(user, key):
+    return any(module.key == key for module in active_modules(user))
 
 
 def offline_prefixes():
@@ -52,11 +73,11 @@ NAVIGATION_GROUPS = (
 
 
 def has_directory(keys):
-    return bool(keys & {"purchases", "vacations", "water"} or {"lunch", "timeline"} <= keys)
+    return bool(keys & {"purchases", "vacations", "water"} or ("timeline" in keys and apps.is_installed("lunch")))
 
 
 def navigation(request):
-    modules = enabled_modules()
+    modules = active_modules(request.user)
     remaining = {module.key: module for module in modules}
     directory = has_directory(set(remaining))
     match = request.resolver_match
@@ -85,6 +106,7 @@ def navigation(request):
     return {
         "has_directory": directory,
         "app_modules": modules,
+        "module_keys": {module.key for module in modules},
         "agent_access_available": any(module.agent_scopes for module in modules),
         "navigation_groups": groups,
         "mobile_navigation": mobile,

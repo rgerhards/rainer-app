@@ -16,7 +16,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from oauthlib.oauth2.rfc6749.parameters import parse_token_response
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .google import SCOPE, SCOPES, Client, Error, HealthError, WeightPoint, fetch_weights, get_json
 from .models import GoogleHealthAuthorization, GoogleHealthConnection, WeightMeasurement
@@ -64,9 +64,9 @@ class HealthTests(TestCase):
         cls.owner = users.create_user("person")
         cls.other = users.create_user("andere-person")
         cls.emergency = users.create_user("not-admin")
-        Account.objects.create(user=cls.owner)
-        Account.objects.create(user=cls.other)
-        Account.objects.create(user=cls.emergency, emergency=True)
+        full_account(user=cls.owner)
+        full_account(user=cls.other)
+        full_account(user=cls.emergency, emergency=True)
 
     def setUp(self):
         configuration = patch.dict(os.environ, {

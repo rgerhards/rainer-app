@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import GoogleHealthConnection, JournalEntry
 
@@ -25,7 +25,7 @@ class JournalTests(TestCase):
 
     def sign_in(self, name):
         user = get_user_model().objects.create_user(name)
-        account = Account.objects.create(user=user)
+        account = full_account(user=user)
         self.client.force_login(user)
         session = self.client.session
         session["account_epoch"] = account.epoch

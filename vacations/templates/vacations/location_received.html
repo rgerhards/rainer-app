@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Geteilter Standortverlauf · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/location.css' %}">
+<script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
+<script src="{% static 'vacations/location.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:location-sharing' vacation.pk %}">Zu den Standortfreigaben</a>
+<header class="page-heading">
+  <div>
+    <h1>Standortverlauf von {{ sender }}</h1>
+    <p>{{ vacation.destination|default:"Reise ohne Titel" }} · Mit dir geteilt · Lesen</p>
+  </div>
+</header>
+
+<section class="card import-card" aria-labelledby="shared-location-heading">
+  <div>
+    <h2 id="shared-location-heading">Freigegebene Abschnitte</h2>
+    <p>Reisezeitzone {{ share.time_zone }}</p>
+  </div>
+  <details>
+    <summary>Freigegebene Tage</summary>
+    <ul>
+      {% for day in chosen_days %}<li>{{ day|date:"l, j. F Y" }}</li>{% endfor %}
+    </ul>
+  </details>
+  {% if geometry %}
+    {{ geometry|json_script:"location-received-data" }}
+    {% include "vacations/location_background.html" %}
+    <div class="location-map" role="region" aria-label="Karte der freigegebenen Standortabschnitte" data-location-map hidden></div>
+    <noscript><p>Für die Kartendarstellung ist JavaScript erforderlich.</p></noscript>
+  {% else %}
+    <p>Für diese Auswahl sind keine freigegebenen Abschnitte verfügbar.</p>
+  {% endif %}
+</section>
+{% endblock %}

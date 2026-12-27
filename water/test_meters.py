@@ -11,7 +11,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from water.models import Reading, WaterMeter, WaterPhoto
 
 
@@ -19,7 +19,7 @@ class WaterMeterTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user(username="meter-owner")
-        Account.objects.create(user=cls.user)
+        full_account(user=cls.user)
 
     def at(self, value):
         return datetime.fromisoformat(value).astimezone(timezone.get_current_timezone())
@@ -102,7 +102,7 @@ class WaterMeterTests(TestCase):
 class WaterMeterTimeTests(TestCase):
     def test_for_time_uses_start_inclusive_end_exclusive_and_defers_photo(self):
         user = get_user_model().objects.create_user(username="meter-time")
-        Account.objects.create(user=user)
+        full_account(user=user)
         start = timezone.make_aware(datetime(2024, 1, 1))
         end = timezone.make_aware(datetime(2024, 2, 1))
         meter = WaterMeter.objects.create(owner=user, number="meter", installed_at=start,
@@ -116,8 +116,8 @@ class WaterMeterWebTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="owner"))
-        cls.other = Account.objects.create(user=create(username="other"))
+        cls.owner = full_account(user=create(username="owner"))
+        cls.other = full_account(user=create(username="other"))
 
     def setUp(self):
         self.client.force_login(self.owner.user)

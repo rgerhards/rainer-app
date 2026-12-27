@@ -9,7 +9,7 @@ from .models import Task
 from .services import ACTIONS, act, active_notifications
 
 
-def _snapshot(owner, *, include_tasks):
+def _snapshot(owner, *, include_tasks, applied=None):
     notifications = list(active_notifications(owner).order_by("at", "id"))
     payload = {"items": [
         {
@@ -40,6 +40,8 @@ def _snapshot(owner, *, include_tasks):
             }
             for task in tasks
         ]
+    if applied is not None:
+        payload["applied"] = applied
     return JsonResponse(payload)
 
 
@@ -76,6 +78,8 @@ def mobile(request):
         if account is None:
             return JsonResponse(unauthorized, status=401)
         owner = account.user
+        applied = None
         if request.method == "POST":
-            act(owner, item_id, version, action)
-        return _snapshot(owner, include_tasks=request.GET.get("tasks") == "1")
+            applied = act(owner, item_id, version, action)
+        return _snapshot(owner, include_tasks=request.GET.get("tasks") == "1",
+                         applied=applied if request.headers.get("X-Rainer-App-Version") else None)

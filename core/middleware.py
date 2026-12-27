@@ -15,6 +15,10 @@ class BrowserPolicy:
         )
         image_sources = "'self' data:"
         connect_sources = "'self'"
+        if view_name in {"vacations:location-received", "vacations:location-new", "vacations:location-edit"}:
+            # Only requested when the viewer explicitly enables the map background.
+            image_sources += " https://tile.openstreetmap.org"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if map_page:
             image_sources += " https://tile.openstreetmap.org https://tiles.maps.eox.at https://ibasemaps-api.arcgis.com"
             # Esri-Datenquellen für die Pflicht-Quellenangabe des Luftbilds.

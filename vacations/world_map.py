@@ -7,11 +7,11 @@ from io import BytesIO
 from math import cos, radians
 from pathlib import Path
 
-from django.apps import apps
 from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image, ImageDraw
+from core.modules import module_active
 
 from .bases import accommodation_bases
 from .models import Stay, Vacation, VacationStop, VacationWorldMap
@@ -88,7 +88,7 @@ def _map_locations(owner):
         for pk, base in accommodation_bases(stays.iterator()).items()
     }
     located = manual.keys() | bases.keys()
-    track = _track_points(owner, periods, located) if periods and apps.is_installed("tracks") else {}
+    track = _track_points(owner, periods, located) if periods and module_active(owner, "tracks") else {}
     return details, manual, bases, track
 
 

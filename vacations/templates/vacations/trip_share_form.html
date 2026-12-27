@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Reise freigeben · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:shared_detail' vacation.pk %}#reisefreigaben">Zu den Reisefreigaben</a>
+<header class="page-heading"><h1>Reise freigeben</h1></header>
+<form class="card import-card vacation-form" method="post">
+  {% csrf_token %}
+  <p>{{ share_scope }}</p>
+  {{ form.as_p }}
+  <button class="button primary" type="submit">Reise freigeben</button>
+</form>
+{% endblock %}

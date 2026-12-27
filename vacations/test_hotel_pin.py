@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
@@ -18,8 +18,8 @@ class VacationHotelPinTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("hotel-pin-owner"))
-        cls.other = Account.objects.create(user=users.create_user("hotel-pin-other"))
+        cls.owner = full_account(user=users.create_user("hotel-pin-owner"))
+        cls.other = full_account(user=users.create_user("hotel-pin-other"))
         source = VacationSource.objects.create(owner=cls.owner.user, title="Reisen", checksum="a" * 64)
         cls.vacation = Vacation.objects.create(source=source, first_line=1, last_line=1, destination="Alpen")
         cls.other_trip = Vacation.objects.create(source=source, first_line=2, last_line=2, destination="Küste")

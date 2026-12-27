@@ -10,7 +10,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from .agents import digest, new_token
 from .models import AgentToken
-from .modules import enabled_modules
+from .modules import active_modules, enabled_modules
 
 
 class AgentTokenForm(forms.Form):
@@ -20,10 +20,10 @@ class AgentTokenForm(forms.Form):
     scopes = forms.MultipleChoiceField(label="Rechte", widget=forms.CheckboxSelectMultiple)
     valid_days = forms.TypedChoiceField(label="Gültigkeit", choices=VALIDITY, coerce=int, initial=90)
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["scopes"].choices = [
-            (module.title, list(module.agent_scopes)) for module in enabled_modules() if module.agent_scopes
+            (module.title, list(module.agent_scopes)) for module in active_modules(user) if module.agent_scopes
         ]
 
 
@@ -37,7 +37,7 @@ def _scope_labels():
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def manage(request):
-    form = AgentTokenForm(request.POST or None)
+    form = AgentTokenForm(request.POST or None, user=request.user)
     created = None
     if request.method == "POST" and form.is_valid():
         created = new_token()
@@ -46,7 +46,7 @@ def manage(request):
             token_digest=digest(created), scopes=form.cleaned_data["scopes"],
             expires_at=timezone.now() + timedelta(days=form.cleaned_data["valid_days"]),
         )
-        form = AgentTokenForm()
+        form = AgentTokenForm(user=request.user)
     labels = _scope_labels()
     tokens = [
         (token, [labels.get(scope, scope) for scope in token.scopes])
@@ -54,7 +54,7 @@ def manage(request):
     ]
     return render(request, "agent_tokens.html", {
         "form": form, "new_token": created, "tokens": tokens, "now": timezone.now(),
-        "modules": [module for module in enabled_modules() if module.agent_scopes],
+        "modules": [module for module in active_modules(request.user) if module.agent_scopes],
     })
 
 

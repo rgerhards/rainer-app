@@ -166,6 +166,7 @@ class WeekHealthTests(TestCase):
         from datetime import date
 
         from accounts.models import Account
+        from core.tests.profiles import full_account
 
         for offset in range(6):
             self.start = WeekHealthTests.start + timedelta(days=offset)
@@ -173,7 +174,7 @@ class WeekHealthTests(TestCase):
             self.measurement(str(offset), displayName="Gehen" if offset == 5 else "Wandern")
         url = "/startseite/bewegung/"
         self.assertEqual(self.client.get(url).status_code, 302)
-        account = Account.objects.create(user=self.user)
+        account = full_account(user=self.user)
         self.client.force_login(self.user)
         session = self.client.session
         session["account_epoch"] = account.epoch

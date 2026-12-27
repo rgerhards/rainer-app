@@ -8,7 +8,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.electricity import (
     API_TIMEOUT_SECONDS,
     _fetch_dataset,
@@ -123,7 +123,7 @@ class ElectricitySnapshotTests(TestCase):
         for url in (overview_url, price_url):
             self.assertEqual(self.client.get(url, secure=True).status_code, 302)
         user = get_user_model().objects.create_user("energy-test")
-        account = Account.objects.create(user=user)
+        account = full_account(user=user)
         self.client.force_login(user)
         session = self.client.session
         session["account_epoch"] = account.epoch

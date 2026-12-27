@@ -5,7 +5,7 @@ from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.models import AppConfiguration
 
 KEY = "AAPTxy1-abc_DEF.123"
@@ -14,7 +14,7 @@ KEY = "AAPTxy1-abc_DEF.123"
 class AppSettingsTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.owner = Account.objects.create(user=get_user_model().objects.create_user(username="person"))
+        cls.owner = full_account(manages_installation=True, user=get_user_model().objects.create_user(username="person"))
 
     def sign_in(self):
         self.client.force_login(self.owner.user)

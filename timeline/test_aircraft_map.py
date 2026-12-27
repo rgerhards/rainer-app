@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from .maps import mixed_day_map
 from .models import Flight, TimelinePoint, TimelineRecord
 
@@ -23,7 +23,7 @@ class AircraftMapTests(TestCase):
         self.owner = get_user_model().objects.create_user(username="traveller")
         self.other = get_user_model().objects.create_user(username="unrelated")
         for owner in (self.owner, self.other):
-            Account.objects.create(user=owner)
+            full_account(user=owner)
 
     def test_map_splits_only_reception_gaps_and_keeps_flights_separate(self):
         for hour in (0, 3):

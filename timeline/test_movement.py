@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .location_diary import diary_map
 from .mode_models import MovementDay
@@ -32,8 +32,8 @@ class MovementTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_user(username="movement")
-        cls.account = Account.objects.create(user=cls.owner)
-        cls.other = Account.objects.create(user=get_user_model().objects.create_user(username="other-movement"))
+        cls.account = full_account(user=cls.owner)
+        cls.other = full_account(user=get_user_model().objects.create_user(username="other-movement"))
 
     def setUp(self):
         self.session = uuid4()

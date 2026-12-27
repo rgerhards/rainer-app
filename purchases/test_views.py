@@ -14,7 +14,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from vacations.models import Vacation, VacationSource
 
 from .models import Product, Receipt, ReceiptLine
@@ -28,7 +28,7 @@ class PurchasesViewTests(TestCase):
         users = get_user_model().objects
         cls.owner = users.create_user("einkaeufer")
         cls.other_owner = users.create_user("anderes_konto")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         cls.product = Product.objects.create(owner=cls.owner, name="Naturjoghurt")
         cls.other_product = Product.objects.create(owner=cls.other_owner, name="Privater Artikel")
         cls.older = cls.receipt(cls.owner, date(2026, 11, 24), "1.99", "1001")
@@ -672,7 +672,7 @@ class PurchasesViewTests(TestCase):
         self.assertContains(response, '<time datetime="2026-01-04">04.01.2026</time>', html=True)
 
     @patch("core.modules.enabled_modules", return_value=())
-    @patch("core.dashboard.enabled_modules", return_value=())
+    @patch("core.dashboard.active_modules", return_value=())
     def test_home_renders_when_no_modules_are_enabled(self, _dashboard, _navigation):
         response = self.client.get(reverse("home"))
         self.assertContains(response, "Du hast keine Module angeheftet.")

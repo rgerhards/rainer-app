@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Dish, DishTag, LunchEntry
 from .recipes import format_quantity, scale_ingredient, scaled_ingredients
@@ -49,8 +49,8 @@ class RecipeLibraryTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="owner"))
-        cls.other = Account.objects.create(user=create(username="other"))
+        cls.owner = full_account(user=create(username="owner"))
+        cls.other = full_account(user=create(username="other"))
 
     def setUp(self):
         self.client.force_login(self.owner.user)

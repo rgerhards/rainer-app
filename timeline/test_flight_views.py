@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone as django_timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Flight
 
@@ -38,7 +38,7 @@ class FlightViewTests(TestCase):
         users = get_user_model().objects
         cls.owner = users.create_user("flight-view-owner")
         cls.other_owner = users.create_user("flight-view-other")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
 
     def setUp(self):
         self.client.force_login(self.owner)

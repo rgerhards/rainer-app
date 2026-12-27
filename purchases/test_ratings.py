@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Receipt, ReceiptLine, Restaurant
 
@@ -15,7 +15,7 @@ class ReceiptRatingTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.owner = users.create_user("test-rating")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
         other_owner = users.create_user("test-rating-other")
         cls.restaurant = Restaurant.objects.create(owner=cls.owner, name="Beispielküche", address="Musterstraße 1")
         cls.foreign_restaurant = Restaurant.objects.create(owner=other_owner, name="Privates Restaurant")

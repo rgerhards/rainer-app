@@ -4,7 +4,6 @@ from io import BytesIO
 import json
 from urllib.parse import urlencode
 
-from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -15,29 +14,40 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
+from core.modules import module_active
 
 from .forms import VacationCreateForm, VacationReviewForm
-from .models import Stay, Vacation, VacationPhoto, VacationSource, VacationWorldMap
+from .models import Stay, Vacation, VacationComment, VacationPhoto, VacationShare, VacationSource, VacationWorldMap
 from .places import linked_tracks
+from .sharing import accessible_trips
 from .world_map import land_outline, overview_map
 
 
 @login_required
 @require_safe
+@never_cache
 def overview(request):
     trips = Vacation.objects.filter(source__owner=request.user)
+    receipt = VacationShare.objects.filter(vacation_id=OuterRef("pk"), recipient=request.user)
+    received = accessible_trips(request.user).exclude(source__owner=request.user).select_related(
+        "source__owner",
+    ).annotate(received_role_key=Subquery(receipt.values("role")[:1]))
     active_filter = request.GET.get("status", "all")
     if active_filter not in Vacation.Status.values:
         active_filter = "all"
     active_sort = "oldest" if request.GET.get("sort") == "oldest" else "newest"
-    years = list(trips.order_by(F("year").desc(nulls_last=True)).values_list("year", flat=True).distinct())
+    own_years = set(trips.order_by().values_list("year", flat=True).distinct())
+    shared_years = set(received.order_by().values_list("year", flat=True).distinct())
+    years = sorted(own_years | shared_years, key=lambda year: (year is None, -(year or 0)))
     year_options = [(str(year), year) if year is not None else ("unknown", "Ohne Jahr") for year in years]
     archive = trips
     active_year = request.GET.get("year", "")
     if active_year == "unknown":
         archive = archive.filter(year__isnull=True)
+        received = received.filter(year__isnull=True)
     elif active_year in {value for value, _ in year_options}:
         archive = archive.filter(year=int(active_year))
+        received = received.filter(year=int(active_year))
     else:
         active_year = ""
     search = request.GET.get("q", "").strip()[:250]
@@ -46,6 +56,7 @@ def overview(request):
             vacation_id=OuterRef("pk"), accommodation__owner=request.user,
         ).filter(Q(accommodation__name__icontains=search) | Q(accommodation__location__icontains=search))
         archive = archive.filter(Q(destination__icontains=search) | Q(hotel__icontains=search) | Exists(accommodations))
+        received = received.filter(destination__icontains=search)
     counts = Counter(dict(
         archive.order_by().values("status").annotate(total=Count("pk")).values_list("status", "total")
     ))
@@ -61,7 +72,7 @@ def overview(request):
     visible = visible.only("year", "start_date", "end_date", "period", "destination", "hotel", "status").annotate(
         cover_photo_id=Subquery(cover.values("pk")[:1]),
     )
-    if apps.is_installed("tracks"):
+    if module_active(request.user, "tracks"):
         visible = visible.annotate(
             track_count=Count("track_assignments", filter=Q(track_assignments__track__owner=request.user)),
         )
@@ -70,7 +81,10 @@ def overview(request):
         order = (year.asc(nulls_last=True), start_date.asc(nulls_last=True))
     else:
         order = (year.desc(nulls_last=True), start_date.desc(nulls_last=True))
-    entries = list(visible.order_by(*order, "source_id", "first_line", "pk"))
+    entries = list(visible.prefetch_related("shares__recipient").order_by(*order, "source_id", "first_line", "pk"))
+    received = list(received.order_by(*order, "pk"))
+    for entry in received:
+        entry.received_role = VacationShare.Role(entry.received_role_key).label
     def archive_url(sort, status, *, query=search, selected_year=active_year):
         parameters = [("sort", sort)]
         if status != "all":
@@ -87,12 +101,15 @@ def overview(request):
     world_map, world_map_places = overview_map(request.user)
     return render(request, "vacations/overview.html", {
         "entries": entries,
+        "received": received,
+        "purchases_enabled": module_active(request.user, "purchases"),
         "latest_trip": latest_trip,
         "world_map": world_map,
         "world_map_places": world_map_places,
         "land_outline": land_outline(),
         "sources": VacationSource.objects.filter(owner=request.user, manual=False).only("title").order_by("imported_at"),
-        "has_entries": bool(years),
+        "has_entries": bool(own_years),
+        "has_received_trips": bool(shared_years),
         "filters": filters,
         "active_filter": active_filter,
         "sort_options": [
@@ -116,17 +133,17 @@ def _save_manual_entry(owner, form):
     coordinates = f"{latitude:.6f}, {longitude:.6f}" if picked else ""
     details = (
         ("Reiseziel", data["destination"]),
-        ("Beginn", data["start_date"].isoformat()),
+        ("Beginn", data["start_date"].isoformat() if data["start_date"] else ""),
         ("Ende", data["end_date"].isoformat() if data["end_date"] else ""),
         ("Unterkunft", data["hotel"]),
         ("Koordinaten", coordinates),
-        ("Notizen", f"\n{data['notes']}"),
     )
     text = "\n".join(f"{label}: {value}" for label, value in details)
     # A repeat submission returns the same entry. The structured input keeps
     # field boundaries unambiguous when a value contains a line break.
     # Imported hashes are hexadecimal. This prefix preserves the existing unique constraint.
-    checksum = "m:" + sha256(json.dumps(details, ensure_ascii=False).encode("utf-8")).hexdigest()[:62]
+    fingerprint = (*details, ("Notizen", f"\n{data['notes']}"))
+    checksum = "m:" + sha256(json.dumps(fingerprint, ensure_ascii=False).encode("utf-8")).hexdigest()[:62]
     source, created = VacationSource.objects.get_or_create(
         owner=owner, manual=True, checksum=checksum, defaults={"title": "Manuelle Erfassung", "text": text},
     )
@@ -139,9 +156,12 @@ def _save_manual_entry(owner, form):
     entry.source = source
     entry.first_line = 1
     entry.last_line = len(text.splitlines())
-    entry.year = entry.start_date.year
+    entry.year = entry.start_date.year if entry.start_date else None
+    entry.notes = ""
     entry.status = Vacation.Status.CONFIRMED
     entry.save()
+    if data["notes"].strip():
+        entry.comments.create(author=owner, kind=VacationComment.Kind.NOTE, text=data["notes"])
     if picked:
         entry.stops.create(name=entry.destination[:160], latitude=latitude, longitude=longitude)
     return entry
@@ -163,16 +183,24 @@ def create(request):
 @require_safe
 @never_cache
 def world_map_image(request, revision):
+    maps = VacationWorldMap.objects.only("image")
+    if not module_active(request.user, "tracks"):
+        maps = maps.filter(track_count=0)
     snapshot = get_object_or_404(
-        VacationWorldMap.objects.only("image"), owner=request.user, revision=revision, trip_count__gt=0,
+        maps, owner=request.user, revision=revision, trip_count__gt=0,
     )
     return HttpResponse(bytes(snapshot.image), content_type="image/png")
 
 
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
+@never_cache
+@transaction.atomic
 def review(request, pk, additional=False):
-    original_entry = get_object_or_404(Vacation.objects.select_related("source"), pk=pk, source__owner=request.user)
+    trips = Vacation.objects.select_related("source")
+    if request.method == "POST":
+        trips = trips.select_for_update(of=("self",))
+    original_entry = get_object_or_404(trips, pk=pk, source__owner=request.user)
     entry = original_entry
     if additional and original_entry.source.manual:
         raise Http404
@@ -182,25 +210,43 @@ def review(request, pk, additional=False):
             first_line=original_entry.first_line,
             last_line=original_entry.last_line,
         )
-    form = VacationReviewForm(request.POST if request.method == "POST" else None, instance=entry)
+    version = entry.version
+    form = VacationReviewForm(
+        request.POST if request.method == "POST" else None, instance=entry, initial={"version": version},
+    )
     if additional:
         form.fields["destination"].required = True
+    conflict = False
     if request.method == "POST" and form.is_valid():
         if additional:
             entry = _save_additional_entry(request, form)
+        elif form.cleaned_data["version"] != version and (
+            form.cleaned_data["version"] is not None or entry.shares.exists()
+        ):
+            conflict = True
+            form.add_error(None, "Die Reise wurde inzwischen geändert. Öffne die aktuellen Reiseangaben in einem zweiten Tab und vergleiche sie mit deinem Entwurf.")
+            form.data = form.data.copy()
+            form.data["version"] = version
         else:
-            form.save()
+            entry.version += 1
+            if "destination" in form.changed_data:
+                entry.title_version += 1
+            if {"start_date", "end_date"}.intersection(form.changed_data):
+                entry.dates_version += 1
+            entry.save()
             messages.success(request, "Reisevorschlag gespeichert.")
-        return redirect(f"{reverse('vacations:overview')}#reise-{entry.pk}")
-    track_assignments = [] if additional else linked_tracks(entry, request.user)
+        if not conflict:
+            return redirect(f"{reverse('vacations:overview')}#reise-{entry.pk}")
+    track_assignments = [] if additional or not module_active(request.user, "tracks") else linked_tracks(entry, request.user)
     return render(request, "vacations/review.html", {
         "entry": entry,
         "original_entry": original_entry,
         "additional": additional,
+        "has_shares": not additional and entry.shares.exists(),
         "form": form,
         "track_assignments": track_assignments,
         "excerpt": "".join(entry.source.text.splitlines(keepends=True)[entry.first_line - 1:entry.last_line]),
-    })
+    }, status=409 if conflict else 200)
 
 
 @transaction.atomic
@@ -211,7 +257,7 @@ def _save_additional_entry(request, form):
         source_id=entry.source_id,
         first_line=entry.first_line,
         last_line=entry.last_line,
-        **{field: form.cleaned_data[field] for field in form.fields if field != "status"},
+        **{field: form.cleaned_data[field] for field in form.fields if field not in ("status", "version")},
     ).first()
     if existing is not None:
         messages.info(request, "Für diesen Quellabschnitt ist bereits eine Reise mit denselben Angaben gespeichert.")
@@ -223,6 +269,7 @@ def _save_additional_entry(request, form):
 
 @login_required
 @require_safe
+@never_cache
 def original(request, pk):
     source = get_object_or_404(VacationSource, pk=pk, owner=request.user)
     return FileResponse(

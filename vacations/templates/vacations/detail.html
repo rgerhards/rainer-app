@@ -16,6 +16,7 @@
 <header class="page-heading">
   <div>
     <h1>{{ vacation.destination|default:"Reise ohne Titel" }}</h1>
+    <p>{% for share in trip_shares %}{% if forloop.first %}Geteilt mit {% endif %}{{ share.recipient.get_full_name|default:share.recipient.username }} ({{ share.get_role_display }}){% if not forloop.last %}, {% endif %}{% empty %}Privat{% endfor %}</p>
     {% if vacation.start_date or vacation.period or vacation.year %}
       <p>
         {% if vacation.end_date %}
@@ -32,6 +33,8 @@
     <summary>Reise verwalten</summary>
     <div>
       <a href="{% url 'vacations:review' vacation.pk %}">Reiseangaben prüfen</a>
+      <a href="{% url 'vacations:shared_detail' vacation.pk %}">Gemeinsame Reise und Freigaben</a>
+      <a href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
       <a href="{% url 'vacations:link' vacation.pk %}">Unterkunft zuordnen</a>
       <a href="#reiseorte">Reiseorte bearbeiten</a>
       <a href="#reisebilder">Bilder verwalten</a>
@@ -164,6 +167,7 @@
   {% include "vacations/hotel_picker.html" %}
   <div id="vacation-map" class="vacation-map" role="region" aria-label="Karte der Reiseorte" hidden></div>
   <div class="page-actions vacation-map-actions">
+    <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Standortfreigaben ansehen</a>
     <button id="vacation-map-reset" class="button secondary" type="button" hidden>Alle Orte zeigen</button>
     {% if journey_available %}
       <button id="vacation-map-journey" class="button secondary" type="button" aria-pressed="false"
@@ -204,6 +208,9 @@
       <li class="vacation-entry vacation-track-entry">
         <span><strong>{{ stop.name }}</strong><small>{{ stop.latitude|floatformat:6 }}° / {{ stop.longitude|floatformat:6 }}°</small></span>
         <div class="page-actions">
+          {% if stop.shared %}
+          <a class="button secondary" href="{% url 'vacations:shared_stop_edit' vacation.pk stop.pk %}">Gemeinsame Station bearbeiten</a>
+          {% else %}
           <a class="button secondary" href="{% url 'vacations:detail' vacation.pk %}?ort={{ stop.pk }}#reiseort-bearbeiten"
              aria-label="{{ stop.name }} bearbeiten">Bearbeiten</a>
           <form method="post" action="{% url 'vacations:detail' vacation.pk %}#reiseorte">
@@ -212,6 +219,7 @@
             <input type="hidden" name="stop_id" value="{{ stop.pk }}">
             <button class="button secondary" type="submit" aria-label="{{ stop.name }} entfernen">Entfernen</button>
           </form>
+          {% endif %}
         </div>
       </li>
     {% endfor %}

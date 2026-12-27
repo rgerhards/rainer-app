@@ -14,6 +14,7 @@ urlpatterns = [
     path("mobil/rainer-lunch.apk", mobile.download, name="mobile_download"),
     path("mobil/<int:pk>/trennen/", mobile.revoke, name="mobile_revoke"),
     path("mobil/koppeln/", mobile.pair, name="mobile_pair"),
+    path("mobil/module/", mobile.modules, name="mobile_modules"),
     path("mobil/heute/", companion.today, name="mobile_today"),
     path("mobil/reisen/", companion.trips, name="mobile_trips"),
     path("mobil/fahrt/", companion.drive, name="mobile_drive"),

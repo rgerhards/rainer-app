@@ -3,7 +3,7 @@ from django.utils.formats import date_format
 
 from core.images import ACCEPT, normalize_photo
 
-from .models import Vacation, VacationStop
+from .models import Vacation, VacationComment, VacationShare, VacationSharedText, VacationStop
 
 
 class VacationChoiceField(forms.ModelChoiceField):
@@ -24,18 +24,22 @@ class VacationCommentForm(forms.Form):
     )
     text = forms.CharField(label="Kommentar", max_length=5000, widget=forms.Textarea(attrs={"rows": 3}))
 
-    def __init__(self, vacation, *args, **kwargs):
+    def __init__(self, vacation, *args, max_length=5000, **kwargs):
         super().__init__(*args, **kwargs)
         self.vacation = vacation
+        if max_length != 5000:
+            self.fields["text"] = forms.CharField(
+                label="Text", max_length=max_length, widget=forms.Textarea(attrs={"rows": 5}),
+            )
         attrs = self.fields["day"].widget.attrs
-        if vacation.start_date:
+        if vacation and vacation.start_date:
             attrs["min"] = vacation.start_date.isoformat()
-        if vacation.end_date:
+        if vacation and vacation.end_date:
             attrs["max"] = vacation.end_date.isoformat()
 
     def clean_day(self):
         day = self.cleaned_data["day"]
-        if day and (
+        if day and self.vacation and (
             (self.vacation.start_date and day < self.vacation.start_date)
             or (self.vacation.end_date and day > self.vacation.end_date)
         ):
@@ -45,11 +49,11 @@ class VacationCommentForm(forms.Form):
 
 class VacationReviewForm(forms.ModelForm):
     year = forms.IntegerField(label="Jahr", min_value=1, max_value=9999, required=False)
-    notes = forms.CharField(label="Eigene Notizen", required=False, max_length=50_000, widget=forms.Textarea)
+    version = forms.IntegerField(required=False, widget=forms.HiddenInput, min_value=1)
 
     class Meta:
         model = Vacation
-        fields = ["destination", "hotel", "year", "start_date", "end_date", "period", "notes", "status"]
+        fields = ["destination", "hotel", "year", "start_date", "end_date", "period", "status", "version"]
         labels = {
             "destination": "Reiseziel oder Titel",
             "hotel": "Hotel oder Unterkunft (optional)",
@@ -82,9 +86,11 @@ class VacationReviewForm(forms.ModelForm):
 
 class VacationCreateForm(VacationReviewForm):
     year = None
+    version = None
+    notes = forms.CharField(label="Private Anmerkung", required=False, max_length=50_000, widget=forms.Textarea)
     destination = forms.CharField(label="Reiseziel oder Titel", max_length=250)
     start_date = forms.DateField(
-        label="Beginn",
+        label="Beginn (optional)", required=False,
         widget=VacationReviewForm.Meta.widgets["start_date"],
     )
     latitude = forms.DecimalField(label="Breitengrad", min_value=-90, max_value=90, decimal_places=6, required=False)
@@ -121,3 +127,69 @@ class VacationStopForm(forms.ModelForm):
         model = VacationStop
         fields = ["name", "latitude", "longitude"]
         labels = {"name": "Ortsname"}
+
+
+class SharedStopForm(VacationStopForm):
+    version = forms.IntegerField(widget=forms.HiddenInput, min_value=1)
+
+    class Meta(VacationStopForm.Meta):
+        fields = [*VacationStopForm.Meta.fields, "version"]
+
+
+class TripTitleForm(forms.Form):
+    destination = forms.CharField(label="Reiseziel oder Titel", max_length=250)
+    version = forms.IntegerField(widget=forms.HiddenInput, min_value=1)
+
+
+class TripDatesForm(forms.Form):
+    start_date = forms.DateField(
+        label="Beginn", required=False, widget=VacationReviewForm.Meta.widgets["start_date"],
+    )
+    end_date = forms.DateField(label="Ende", required=False, widget=VacationReviewForm.Meta.widgets["end_date"])
+    version = forms.IntegerField(widget=forms.HiddenInput, min_value=1)
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get("start_date"), data.get("end_date")
+        if end and (not start or end < start):
+            self.add_error("end_date", "Das Ende setzt einen Beginn voraus und darf nicht davor liegen.")
+        return data
+
+
+class TripShareForm(forms.Form):
+    username = forms.CharField(label="Kontoname", max_length=150)
+    role = forms.ChoiceField(label="Recht", choices=VacationShare.Role.choices, initial=VacationShare.Role.READ)
+
+
+class PersonalEntryForm(VacationCommentForm):
+    kind = forms.ChoiceField(label="Art", choices=VacationComment.Kind.choices, initial=VacationComment.Kind.JOURNAL)
+    version = forms.IntegerField(widget=forms.HiddenInput, min_value=1)
+
+    def __init__(self, vacation, *args, members=None, **kwargs):
+        super().__init__(vacation, *args, max_length=50_000, **kwargs)
+        if members is not None:
+            from .sharing import person_name
+
+            self.fields["recipients"] = forms.MultipleChoiceField(
+                label="Für diese Personen freigeben", required=False, widget=forms.CheckboxSelectMultiple,
+                choices=[(str(person.pk), person_name(person)) for person in members],
+            )
+
+    def clean(self):
+        data = super().clean()
+        if data.get("kind") != VacationComment.Kind.NOTE and len(data.get("text", "")) > 5000:
+            self.add_error("text", "Dieser Eintrag darf höchstens 5.000 Zeichen enthalten.")
+        return data
+
+
+class SharedEntryForm(VacationCommentForm):
+    version = forms.IntegerField(widget=forms.HiddenInput, min_value=1)
+
+    def __init__(self, vacation, kind, *args, stop=None, target_day=None, **kwargs):
+        super().__init__(vacation, *args, **kwargs)
+        self.fields["text"].label = "Text"
+        if kind == VacationSharedText.Kind.COMMENT or stop or target_day:
+            self.fields.pop("day")
+        elif kind == VacationSharedText.Kind.LABEL:
+            self.fields["day"].required = True
+            self.fields["day"].label = "Reisetag"

@@ -9,7 +9,7 @@
     <h1>{{ depot }}</h1>
     <p class="finance-meta">{{ depot.get_kind_display }}{% if depot.closed_on %} · aufgelöst am {{ depot.closed_on|date:"d.m.Y" }}{% endif %}</p>
     {% if depot.holder_name %}<p class="finance-meta">Depotinhaber: {{ depot.holder_name }}</p>{% endif %}
-    <p class="finance-meta">Lesezugriff · Freigegeben von {{ depot.owner.get_username }}</p>
+    <p class="finance-meta">{% if depot.joint %}Gemeinsames Eigentum · {% endif %}Lesezugriff · Freigegeben von {{ depot.owner.get_username }}</p>
   </div>
 </header>
 <section class="card finance-table-card" aria-labelledby="shared-positions">

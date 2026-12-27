@@ -23,7 +23,7 @@ final class DiaryUpload {
         PowerManager power = c.getSystemService(PowerManager.class);
         return power != null && !power.isDeviceIdleMode()
             && (Build.VERSION.SDK_INT < 33 || !power.isDeviceLightIdleMode())
-            && SyncJob.reachable(c);
+            && SyncJob.locationReachable(c);
     }
 
     static void offer(Context context) {

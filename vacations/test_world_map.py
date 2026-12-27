@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 if not apps.is_installed("vacations"):
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
@@ -23,8 +23,8 @@ class VacationWorldMapTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
-        cls.owner = Account.objects.create(user=users.create_user("weltkarte"))
-        cls.other = Account.objects.create(user=users.create_user("andere-weltkarte"))
+        cls.owner = full_account(user=users.create_user("weltkarte"))
+        cls.other = full_account(user=users.create_user("andere-weltkarte"))
         source = VacationSource.objects.create(owner=cls.owner.user, title="Quelle", checksum="a" * 64)
         cls.trip = Vacation.objects.create(source=source, first_line=1, last_line=1, year=1980)
         cls.detail = reverse("vacations:detail", args=[cls.trip.pk])

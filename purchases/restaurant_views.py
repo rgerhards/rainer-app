@@ -1,5 +1,5 @@
 from django import forms
-from django.conf import settings
+from core.modules import module_active
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
@@ -48,7 +48,7 @@ class RestaurantVisitForm(RatingForm):
             "end_time": visit.end_time,
             "note": visit.note,
         }, **kwargs)
-        if "vacations" in settings.APP_MODULES:
+        if module_active(visit.restaurant.owner, "vacations"):
             self.fields["vacation"] = VacationChoiceField(
                 label="Urlaub (optional)", required=False, empty_label="Kein Urlaub zugeordnet",
                 initial=visit.vacation_id,
@@ -106,7 +106,7 @@ def _restaurant_form(request, restaurant):
             messages.success(request, "Restaurant gespeichert.")
             return redirect("purchases:restaurant_edit", pk=restaurant.pk)
     visits, manual_visits = [], []
-    vacations_enabled = "vacations" in settings.APP_MODULES
+    vacations_enabled = module_active(request.user, "vacations")
     if restaurant.pk is not None:
         visits = restaurant.receipts.filter(owner=request.user).only(
             "purchase_date", "receipt_time", "receipt_number", "rating", "rating_comment",

@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .archive_api import STREAMS, civil_day
 from .exercise_routes import restart_exercise_history
@@ -35,7 +35,7 @@ class WorkoutTests(TestCase):
             context.start()
             self.addCleanup(context.stop)
         self.user = get_user_model().objects.create_user("training")
-        Account.objects.create(user=self.user)
+        full_account(user=self.user)
         self.login(self.user)
         self.cipher = data_cipher()
         self.connection = GoogleHealthConnection.objects.create(
@@ -110,7 +110,7 @@ class WorkoutTests(TestCase):
         self.assertIn("attachment", response.headers["Content-Disposition"])
         self.assertIn("no-store", response.headers["Cache-Control"])
         other = get_user_model().objects.create_user("other")
-        Account.objects.create(user=other)
+        full_account(user=other)
         self.login(other)
         for url in (preview, download, geometry):
             self.assertEqual(self.client.get(url, secure=True).status_code, 404)

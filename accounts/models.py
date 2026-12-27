@@ -4,11 +4,18 @@ from django.conf import settings
 from django.db import models
 
 
+def initial_modules():
+    return ["tasks"]
+
+
 class Account(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     handle = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     epoch = models.PositiveBigIntegerField(default=0)
     emergency = models.BooleanField(default=False)
+    module_keys = models.JSONField(default=initial_modules, db_default=["tasks"])
+    module_revision = models.PositiveIntegerField(default=0, db_default=0)
+    manages_installation = models.BooleanField(default=False, db_default=False)
     totp = models.BinaryField(default=bytes)
     last_totp = models.BigIntegerField(default=-1)
 

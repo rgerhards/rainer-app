@@ -5,6 +5,7 @@ from itertools import islice
 
 from cryptography.fernet import InvalidToken
 from django.apps import apps
+from core.modules import module_active
 from django.db.models import Case, When
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -19,7 +20,7 @@ POINT_LIMIT = 5_000
 
 @sensitive_variables()
 def _route_source(owner):
-    if not apps.is_installed("health") or not getattr(owner, "pk", None):
+    if not apps.is_installed("health") or not getattr(owner, "pk", None) or not module_active(owner, "health"):
         return None
 
     from health.google import HealthError, data_cipher, decrypt

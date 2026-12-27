@@ -1,12 +1,12 @@
 from datetime import datetime, timedelta
 
-from django.apps import apps
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from core.week_intervals import Interval, reconcile
+from core.modules import module_active
 from tracks.gpx import distance_between
 
 
@@ -75,7 +75,7 @@ def _map_tracks(stay, owner, scope):
     point = _point(house.latitude, house.longitude)
     results = {"point": point, "label": house.name, "tours": [], "limited": limited}
     references = []
-    if not apps.is_installed("tracks") or (require_location and point is None):
+    if not module_active(owner, "tracks") or (require_location and point is None):
         return results, references
 
     tracks = stay.vacation.track_assignments.filter(track__owner=owner, track__valid_point_count__gte=2).order_by(

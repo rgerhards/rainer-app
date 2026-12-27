@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from core.modules import offline_prefixes
 
 from .models import InflationObservation
@@ -16,8 +16,8 @@ class InflationOverviewTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
-        cls.owner = Account.objects.create(user=create(username="person"))
-        cls.emergency = Account.objects.create(user=create(username="recovery"), emergency=True)
+        cls.owner = full_account(user=create(username="person"))
+        cls.emergency = full_account(user=create(username="recovery"), emergency=True)
         InflationObservation.objects.bulk_create([
             InflationObservation(series="euro_area", month=date(1999, 1, 1), index_value=Decimal("70.25"),
                                  yoy_percent=Decimal("0"), source_flag="p"),

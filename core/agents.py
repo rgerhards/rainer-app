@@ -17,6 +17,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import AgentToken
+from .modules import module_active
 
 PREFIX = "rat_"
 TOKEN_PATTERN = re.compile(rf"Bearer ({PREFIX}[a-zA-Z0-9_-]{{43}})", flags=re.IGNORECASE)
@@ -67,7 +68,7 @@ def agent_endpoint(scope):
                 if rate_limited(request, "agent_api_invalid"):
                     return json_error("try_later", 429)
                 return json_error("unauthorized", 401)
-            if not token.has_scope(scope):
+            if not token.has_scope(scope) or not module_active(token.account.user, scope.partition(".")[0]):
                 return json_error("forbidden", 403, f"Recht „{scope}“ fehlt.")
             AgentToken.objects.filter(pk=token.pk).update(last_used_at=timezone.now())
             request.agent_token, request.agent_user = token, token.account.user

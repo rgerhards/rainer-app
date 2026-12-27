@@ -11,10 +11,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
+from core.modules import module_active
 
 from .bases import accommodation_bases
 from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
-from .models import Accommodation, Vacation, VacationPhoto
+from .models import Accommodation, Vacation, VacationComment, VacationPhoto
+from .sharing import owned_comments, visible_comments
 from .trip_days import trip_days
 from .places import journey_flights, linked_tracks, timeline_places, track_places
 
@@ -23,7 +25,7 @@ from .places import journey_flights, linked_tracks, timeline_places, track_place
 @require_safe
 @never_cache
 def journey(request, pk):
-    if "timeline" not in settings.APP_MODULES:
+    if not module_active(request.user, "timeline"):
         raise Http404
     vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
     timeline, limited, boundary, _, _ = timeline_places(vacation, request.user, journey=True)
@@ -101,8 +103,14 @@ def _save_hotel(vacation, owner, data):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@transaction.atomic
 def detail(request, pk):
-    vacation = get_object_or_404(Vacation.objects.filter(source__owner=request.user), pk=pk)
+    trips = Vacation.objects.filter(source__owner=request.user)
+    if request.method == "POST":
+        trips = trips.select_for_update(of=("self",))
+    vacation = get_object_or_404(trips, pk=pk)
+    own_comments = owned_comments(request.user).filter(vacation=vacation)
+    private_stops = vacation.stops.filter(shared=False)
     if request.method == "GET" and request.session.get("home_trip") != pk:
         request.session["home_trip"] = pk
     comment = None
@@ -110,8 +118,13 @@ def detail(request, pk):
     if request.method != "POST" and (comment_id := request.GET.get("kommentar")):
         if not comment_id.isascii() or not comment_id.isdecimal() or len(comment_id) > 18:
             return HttpResponseBadRequest()
-        comment = get_object_or_404(vacation.comments, pk=comment_id)
-        comment_form = VacationCommentForm(vacation, initial={"day": comment.day, "text": comment.text})
+        comment = get_object_or_404(own_comments, pk=comment_id)
+        if comment.shares.exists():
+            return redirect("vacations:private_entry", comment.pk)
+        comment_form = VacationCommentForm(
+            vacation, initial={"day": comment.day, "text": comment.text},
+            max_length=50_000 if comment.kind == VacationComment.Kind.NOTE else 5000,
+        )
     photo_form = VacationPhotoForm()
     hotel_error = ""
     hotel_data = {}
@@ -119,7 +132,7 @@ def detail(request, pk):
     if stop_id := request.GET.get("ort"):
         if not stop_id.isascii() or not stop_id.isdecimal() or len(stop_id) > 18:
             return HttpResponseBadRequest()
-        edit_stop = get_object_or_404(vacation.stops, pk=stop_id)
+        edit_stop = get_object_or_404(private_stops, pk=stop_id)
     stop_form = VacationStopForm(instance=edit_stop)
     if request.method == "POST":
         action = request.POST.get("action")
@@ -128,21 +141,30 @@ def detail(request, pk):
             if comment_id or action == "remove-comment":
                 if not comment_id.isascii() or not comment_id.isdecimal() or len(comment_id) > 18:
                     return HttpResponseBadRequest()
-                comment = get_object_or_404(vacation.comments, pk=comment_id)
+                comment = get_object_or_404(own_comments.select_for_update(of=("self",)), pk=comment_id)
             if action == "remove-comment":
                 comment.delete()
                 messages.success(request, "Kommentar gelöscht.")
                 return _detail_section(vacation, "reisetagebuch")
-            comment_form = VacationCommentForm(vacation, request.POST)
+            comment_form = VacationCommentForm(
+                vacation, request.POST,
+                max_length=50_000 if comment and comment.kind == VacationComment.Kind.NOTE else 5000,
+            )
             if comment_form.is_valid():
                 if comment is None:
-                    vacation.comments.create(**comment_form.cleaned_data)
+                    vacation.comments.create(author=request.user, **comment_form.cleaned_data)
+                elif comment.shares.exists():
+                    comment_form.add_error(None, "Dieser Eintrag ist geteilt. Öffne ihn über „Bearbeiten“, um die Empfänger zu bestätigen.")
+                elif request.POST.get("version", str(comment.version)) != str(comment.version):
+                    comment_form.add_error(None, "Der Eintrag wurde inzwischen geändert. Vergleiche beide Fassungen vor dem Speichern.")
                 else:
                     comment.day = comment_form.cleaned_data["day"]
                     comment.text = comment_form.cleaned_data["text"]
-                    comment.save(update_fields=["day", "text"])
-                messages.success(request, "Kommentar gespeichert.")
-                return _detail_section(vacation, "reisetagebuch")
+                    comment.version += 1
+                    comment.save(update_fields=["author", "day", "text", "version"])
+                if not comment_form.errors:
+                    messages.success(request, "Kommentar gespeichert.")
+                    return _detail_section(vacation, "reisetagebuch")
         elif action == "upload-photo":
             photo_form = VacationPhotoForm(request.POST, request.FILES)
             if photo_form.is_valid() and _save_photo(vacation, photo_form):
@@ -178,7 +200,7 @@ def detail(request, pk):
             stop_id = request.POST.get("stop_id", "")
             if not stop_id.isascii() or not stop_id.isdecimal() or len(stop_id) > 18:
                 return HttpResponseBadRequest()
-            get_object_or_404(vacation.stops, pk=stop_id).delete()
+            get_object_or_404(private_stops, pk=stop_id).delete()
             messages.success(request, "Ort entfernt.")
             return _detail_section(vacation, "reiseorte")
         elif action == "save-hotel":
@@ -198,9 +220,11 @@ def detail(request, pk):
     photos = list(vacation.photos.only("slot", "is_cover"))
     cover_photo_id = next((item.pk for item in photos if item.is_cover), photos[0].pk if photos else None)
     stops = list(vacation.stops.all())
-    inferred = track_places(vacation, request.user)
-    timeline, timeline_limited, timeline_boundary_paths, journey_hidden, extra_paths = timeline_places(
-        vacation, request.user,
+    tracks_enabled = module_active(request.user, "tracks")
+    timeline_enabled = module_active(request.user, "timeline")
+    inferred = track_places(vacation, request.user) if tracks_enabled else []
+    timeline, timeline_limited, timeline_boundary_paths, journey_hidden, extra_paths = (
+        timeline_places(vacation, request.user) if timeline_enabled else ([], False, False, False, False)
     )
     markers = [
         {"label": stop.name, "point": [float(stop.latitude), float(stop.longitude)], "inferred": False}
@@ -229,18 +253,21 @@ def detail(request, pk):
             "hotel": True,
             "inferred": False,
         } for hotel in hotel_options if hotel.latitude is not None and hotel.longitude is not None)
-    purchases_enabled = "purchases" in settings.APP_MODULES
+    purchases_enabled = module_active(request.user, "purchases")
     history = {}
     if purchases_enabled:
         from purchases.visit_history import visit_history
         history = visit_history(request.user, vacation=vacation)
     flights = vacation.flights.filter(owner=request.user).only(
         "vacation_id", "day", "number", "origin", "destination",
-    ).order_by("day", "started_at", "pk") if "timeline" in settings.APP_MODULES else []
-    comments = list(vacation.comments.order_by(F("day").asc(nulls_first=True), "pk"))
-    assignments = linked_tracks(vacation, request.user)
+    ).order_by("day", "started_at", "pk") if timeline_enabled else []
+    comments = list(own_comments.prefetch_related("shares__recipient").order_by(F("day").asc(nulls_first=True), "pk"))
+    visible = list(visible_comments(vacation, request.user))
+    common = list(vacation.shared_texts.filter(day__isnull=False).order_by("kind", "pk"))
+    assignments = linked_tracks(vacation, request.user) if tracks_enabled else []
     return render(request, "vacations/detail.html", {
-        **trip_days(vacation, request.GET, comments, assignments, flights, history),
+        **trip_days(vacation, request.GET, [*common, *visible], assignments, flights, history,
+                    timeline_enabled=timeline_enabled),
         "trip_note": next((item.text for item in comments if item.day is None), ""),
         "vacation": vacation,
         "stays": stays,
@@ -254,6 +281,7 @@ def detail(request, pk):
         "comment_form": comment_form,
         "edit_comment": comment,
         "comments": comments,
+        "trip_shares": vacation.shares.select_related("recipient").order_by("recipient__username"),
         "photo_form": photo_form,
         "photos": photos,
         "cover_photo_id": cover_photo_id,

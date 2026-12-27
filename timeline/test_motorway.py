@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .ev_models import DrivePlan
 from .motorway import access
@@ -14,7 +14,7 @@ class MotorwayTests(TestCase):
     def setUp(self):
         self.route = [[49, 7], [49.01, 7], [49.02, 7], [49.03, 7]]
         self.stop = dict(lat=49.011, lon=7.001, name="Rastanlage Test West", at_m=1200)
-        owner = Account.objects.create(user=get_user_model().objects.create_user(username="motorway"))
+        owner = full_account(user=get_user_model().objects.create_user(username="motorway"))
         self.plan = DrivePlan.objects.create(owner=owner, payload=dict(
             route=self.route, distance_m=3336, stops=[self.stop], created_at="today"))
         self.client.force_login(owner.user)

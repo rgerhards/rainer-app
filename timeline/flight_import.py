@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from core.modules import module_active
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
@@ -110,7 +111,7 @@ def _normalized_samples(samples):
 
 
 def _matching_vacation(owner, day):
-    if "vacations" not in settings.APP_MODULES:
+    if "vacations" not in settings.APP_MODULES or not module_active(owner, "vacations"):
         return None
     from vacations.models import Vacation
 

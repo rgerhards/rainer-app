@@ -23,6 +23,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from accounts.models import Account
 from accounts.services import rate_limited
+from core.modules import active_modules
 
 from . import vehicles, wifi_places
 from .forms import LunchEntryForm
@@ -72,7 +73,7 @@ def lock_active_account(account_id):
     return (
         Account.objects.select_for_update(of=("self",))
         .filter(pk=account_id, emergency=False, user__is_active=True)
-        .only("epoch", "user_id").first()
+        .only("epoch", "user_id", "module_keys").first()
     )
 
 
@@ -83,11 +84,25 @@ def _devices():
 
 
 def _device(request):
+    if hasattr(request, "paired_device"):
+        return request.paired_device
     header = request.headers.get("Authorization", "")
     match = re.fullmatch(r"Bearer ([a-zA-Z0-9_-]{43})", header, flags=re.IGNORECASE)
     if match is None:
         return None
-    return _devices().filter(token_digest=_digest("token", match[1])).select_related("account").first()
+    return _devices().filter(token_digest=_digest("token", match[1])).select_related("account__user").first()
+
+
+@never_cache
+@require_GET
+def modules(request):
+    device = _device(request)
+    if device is None:
+        return _error("unauthorized", 401)
+    return JsonResponse({
+        "modules": [module.key for module in active_modules(device.account.user)],
+        "account": str(device.account.handle),
+    })
 
 
 def _lock_device_account(device):
@@ -95,6 +110,7 @@ def _lock_device_account(device):
     account = lock_active_account(device.account_id)
     if (
         account is None or account.epoch != device.account_epoch
+        or (hasattr(device, "required_module") and device.required_module not in account.module_keys)
         or not MobileDevice.objects.filter(pk=device.pk, token_digest=device.token_digest).exists()
     ):
         return None

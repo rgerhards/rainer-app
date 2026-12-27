@@ -15,7 +15,7 @@ from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_safe
 
 from core.home_week import FIRST_HOME_DAY, LAST_HOME_DAY, home_week
-from core.modules import enabled_modules
+from core.modules import active_modules, module_active
 
 from .day_events import day_events
 from .forms import FIRST_MAP_DAY, LAST_MAP_DAY, TimelineDay, TimelineMonth, TimelineSearch
@@ -39,7 +39,7 @@ def _default_day(owner, today, flights_enabled=True):
     fallback_days = [latest_track_day(owner), latest_diary_day(owner), latest_rest_day(owner)]
     if flights_enabled:
         fallback_days.append(Flight.objects.filter(owner=owner).order_by("-day").values_list("day", flat=True).first())
-    if apps.is_installed("health"):
+    if module_active(owner, "health"):
         fallback_days.append(latest_health_day(owner))
     fallback_day = max((day for day in fallback_days if day and FIRST_MAP_DAY <= day <= LAST_MAP_DAY), default=None)
     if not google_day or not FIRST_MAP_DAY <= google_day <= LAST_MAP_DAY or (fallback_day and fallback_day > google_day):
@@ -56,7 +56,7 @@ def _default_day(owner, today, flights_enabled=True):
 
 
 def _day_trip(owner, day, requested):
-    if "vacations" not in settings.APP_MODULES:
+    if not module_active(owner, "vacations"):
         return None, False
     from vacations.models import Vacation
 
@@ -115,7 +115,7 @@ def overview(request):
          "start": phase["start"].strftime("%H:%M:%S %Z"), "end": phase["end"].strftime("%H:%M:%S %Z")}
         for phase in rest_phases if phase["poi_coordinates"] is not None
     ]
-    flight_vacations_enabled = "vacations" in settings.APP_MODULES
+    flight_vacations_enabled = module_active(request.user, "vacations")
     flights = Flight.objects.filter(owner=request.user, day=day).defer("samples").order_by("started_at", "pk")
     if flight_vacations_enabled:
         flights = flights.select_related("vacation__source").defer("vacation__source__text")
@@ -124,7 +124,7 @@ def overview(request):
     events, events_limited = day_events(request.user, day, segments, source_legend, rest_phases, flights)
     monday = day - timedelta(days=day.weekday())
     week = [monday + timedelta(days=index) for index in range(7)]
-    keys = {module.key for module in enabled_modules()}
+    keys = {module.key for module in active_modules(request.user)}
     distances = home_week(request, today, day, keys, day_only=True) if (
         FIRST_HOME_DAY <= day <= LAST_HOME_DAY
     ) else None

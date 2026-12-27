@@ -1,0 +1,5 @@
+{% if item.chosen_days|length == 1 %}
+  <p>Nur {{ item.chosen_days.0|date:"j. F Y" }}</p>
+{% else %}
+  <p>{{ item.chosen_days|length }} von {{ item.total_days }} Tagen</p>
+{% endif %}

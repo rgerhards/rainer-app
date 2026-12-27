@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from django.apps import apps
+from core.modules import module_active
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -41,7 +41,7 @@ def day_events(owner, day, segments, sources, rests, flights):
     events.extend({"at": flight.started_at.isoformat(), "title": f"{flight.number} · {flight.origin} → {flight.destination}",
                    "point": flight_points.get(str(flight.pk)), "detail": "Importierte Flugspur",
                    "url": f"#flug-{flight.pk}"} for flight in flights)
-    if apps.is_installed("purchases"):
+    if module_active(owner, "purchases"):
         from purchases.visit_history import visit_history
 
         visits = visit_history(owner, day=day)["restaurant_visits"]

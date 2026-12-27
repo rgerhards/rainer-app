@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -72,10 +75,17 @@ public class MainActivity extends Activity {
     private final Runnable updateDiaryStatus = new Runnable() {
         @Override public void run() {
             if (meals) return;
-            diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this));
-            altitude.setText(LastAltitude.label(MainActivity.this));
+            if (diaryStatus != null) {
+                diaryStatus.setText(DiaryActivity.recordingStatus(MainActivity.this));
+                altitude.setText(LastAltitude.label(MainActivity.this));
+            }
             todayLabel.setText(LONG.format(LocalDate.now(BERLIN)));
             diaryStatusTimer.postDelayed(this, 5_000L);
+        }
+    };
+    private final BroadcastReceiver profileChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!isFinishing()) renderHome();
         }
     };
     private final ConnectivityManager.NetworkCallback connectivity =
@@ -110,6 +120,8 @@ public class MainActivity extends Activity {
     private boolean syncing;
     private boolean syncAgain;
     private boolean pairing;
+    private boolean changingAccount;
+    private String renderedModules;
     private Dialog pairingDialog;
     private Dialog editorDialog;
     private LocalDate editingDate;
@@ -126,6 +138,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store = new Store(this);
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
@@ -133,7 +146,7 @@ public class MainActivity extends Activity {
         if (store.paired()) SyncJob.watch(this);
         buildHome();
 
-        if (state != null && state.containsKey("editing")) {
+        if (meals && store.module("lunch") && state != null && state.containsKey("editing")) {
             captureName = state.getString("capture");
             openEditor(restoredDate(state.getString("editing")));
             if (editorDialog != null) {
@@ -155,6 +168,9 @@ public class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        IntentFilter filter = new IntentFilter(Store.PROFILE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(profileChanges,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(profileChanges,filter);
         if (connections != null) {
             try {
                 connections.registerDefaultNetworkCallback(connectivity);
@@ -189,6 +205,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         started = false;
+        unregisterReceiver(profileChanges);
         if (observingNetwork) {
             connections.unregisterNetworkCallback(connectivity);
             observingNetwork = false;
@@ -229,6 +246,11 @@ public class MainActivity extends Activity {
     private void buildHome() {
         ui = new AppStyle(this);
         meals=getIntent().getBooleanExtra("meals",false);
+        if (meals && !store.module("lunch")) {
+            finish();
+            return;
+        }
+        renderedModules = modules();
         home=ui.page(meals?"Mittagessen":null);
         status=vertical();
         if (!meals) {
@@ -236,29 +258,40 @@ public class MainActivity extends Activity {
             add(home,todayLabel,2);
             add(home,text("Mein Tag",34,INK,true),0);
 
-            LinearLayout panel=vertical();
-            panel.setBackground(ui.ripple(GREEN,21,0));
-            panel.setClipToOutline(true);
-            panel.setFocusable(true);
-            panel.setOnClickListener(v -> open(DiaryActivity.class));
-            LinearLayout info=vertical();
-            info.setPadding(dp(18),dp(15),dp(18),0);
-            add(info,text("Standort & Akku   ›",18,WHITE,true),0);
-            diaryStatus=text("",15,0xffd9f6ec,false);
-            add(info,diaryStatus,6);
-            altitude=text("",15,WHITE,true);
-            add(info,altitude,8);
-            add(panel,info,0);
-            panel.addView(new DayArt(this),new LinearLayout.LayoutParams(-1,dp(54)));
-            add(home,panel,14);
-            shortcuts("Zeitachse","Heute ansehen",TodayActivity.class,
-                      "Fahrtmodus","Ladeparks",DriveActivity.class,0);
-            shortcuts("Mittagessen","Letzte 14 Tage",MainActivity.class,
-                      "Reisen","Reisejournal",VacationActivity.class,2);
-            add(home,button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class)),12);
-            add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
-            add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
+            diaryStatus = null;
+            if (store.module("timeline")) {
+                LinearLayout panel=vertical();
+                panel.setBackground(ui.ripple(GREEN,21,0));
+                panel.setClipToOutline(true);
+                panel.setFocusable(true);
+                panel.setOnClickListener(v -> open(DiaryActivity.class));
+                LinearLayout info=vertical();
+                info.setPadding(dp(18),dp(15),dp(18),0);
+                add(info,text("Standort & Akku   ›",18,WHITE,true),0);
+                diaryStatus=text("",15,0xffd9f6ec,false);
+                add(info,diaryStatus,6);
+                altitude=text("",15,WHITE,true);
+                add(info,altitude,8);
+                add(panel,info,0);
+                panel.addView(new DayArt(this),new LinearLayout.LayoutParams(-1,dp(54)));
+                add(home,panel,14);
+                shortcuts("Zeitachse","Heute ansehen",TodayActivity.class,
+                          "Fahrtmodus","Ladeparks",DriveActivity.class,0);
+            } else if (store.module("tracks")) {
+                add(home,button("Tracks aufzeichnen",false,v -> startActivity(
+                        new Intent(this, DiaryActivity.class).putExtra("tracks",true))),12);
+            }
+            boolean lunch=store.module("lunch"), travel=store.module("vacations");
+            if (lunch && travel)
+                shortcuts("Mittagessen","Letzte 14 Tage",MainActivity.class,
+                          "Reisen","Reisejournal",VacationActivity.class,2);
+            else if (lunch) add(home,button("Mittagessen",false,v -> open(MainActivity.class)),12);
+            else if (travel) add(home,button("Reisen",false,v -> open(VacationActivity.class)),12);
+            if (store.module("tasks")) add(home,button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class)),12);
+            if (store.module("water")) add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
+            if (store.module("timeline")) add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
             add(home,status,14);
+            if (store.paired()) add(home,button("Kopplung lösen",false,v -> unlink()),10);
             renderHome();
             return;
         }
@@ -280,6 +313,37 @@ public class MainActivity extends Activity {
             View chip=dateChips.getChildAt(index);
             if (chip!=null) dateScroll.scrollTo(Math.max(0,chip.getLeft()-dp(16)),0);
         });
+    }
+
+    private String modules() {
+        StringBuilder key = new StringBuilder().append(store.paired());
+        for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water"})
+            key.append(store.module(module));
+        return key.toString();
+    }
+
+    private void unlink() {
+        if (changingAccount) return;
+        new AlertDialog.Builder(this).setTitle("Kopplung lösen?")
+                .setMessage("Das Konto und seine Erinnerungen verschwinden von diesem Gerät. Nicht übertragene Einträge bleiben dem bisherigen Konto zugeordnet.")
+                .setNegativeButton("Abbrechen",null)
+                .setPositiveButton("Kopplung lösen",(dialog,which)->{
+                    changingAccount = true;
+                    Tracking.suspend(this);
+                    SyncJob.cancel(this);
+                    networkWorker.execute(()->{
+                        boolean succeeded;
+                        try { store.unpair(); succeeded = true; }
+                        catch (Exception failure) { succeeded = false; }
+                        final boolean done = succeeded;
+                        runOnUiThread(()->{
+                            changingAccount = false;
+                            if (isFinishing() || isDestroyed()) return;
+                            if (done) renderHome();
+                            else tell("Kopplung konnte nicht gelöst werden.");
+                        });
+                    });
+                }).show();
     }
 
     private void open(Class<?> destination) {
@@ -318,6 +382,11 @@ public class MainActivity extends Activity {
     }
 
     private void renderHome() {
+        if (!modules().equals(renderedModules)) {
+            if (meals && editorDialog != null) editorDialog.dismiss();
+            buildHome();
+            return;
+        }
         if (status == null) return;
         renderSync();
         if (!meals) return;
@@ -352,6 +421,9 @@ public class MainActivity extends Activity {
         if (!paired) {
             heading = "Gerät noch nicht gekoppelt";
             detail = "Einmal koppeln. Danach kannst du auch offline eintragen.";
+        } else if (changingAccount) {
+            heading = "Kopplung wird gelöst";
+            detail = null;
         } else if (syncing) {
             heading = "Abgleich läuft";
             detail = null;
@@ -373,7 +445,7 @@ public class MainActivity extends Activity {
         row.addView(copy,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         Button action = button(paired ? "Abgleichen" : "Koppeln", false,
                 paired ? view -> requestSync(true) : view -> showPairing());
-        action.setEnabled(!syncing && !pairing);
+        action.setEnabled(!syncing && !pairing && !changingAccount);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
         if (stacked) actionParams.topMargin=dp(6);
         else actionParams.setMarginStart(dp(6));
@@ -658,7 +730,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (!online()) {
-                    message.setText("Unter „Standort & Akku“ Heim-WLAN wählen oder VPN verbinden.");
+                    message.setText("Verbinde das Gerät mit WLAN oder VPN.");
                     return;
                 }
                 pairing = true;
@@ -678,7 +750,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> {
                         if (isDestroyed() || isFinishing()) return;
                         pairing = false;
-                        renderSync();
+                        renderHome();
                         if (succeeded) {
                             dialog.dismiss();
                             requestSync(false);
@@ -703,7 +775,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestSync(boolean userAction, boolean staleOnly) {
-        if (!store.paired() || pairing) return;
+        if (!store.paired() || pairing || changingAccount) return;
         if (!online()) {
             if (userAction) SyncJob.schedule(this);
             return;

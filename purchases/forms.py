@@ -1,5 +1,5 @@
 from django import forms
-from django.conf import settings
+from core.modules import module_active
 from django.db.models import Q
 from django.utils.html import format_html
 
@@ -18,7 +18,7 @@ class ReceiptNotesForm(forms.Form):
 
     def __init__(self, receipt, *args, **kwargs):
         super().__init__(*args, initial={"comment": receipt.comment, "is_warranty": receipt.is_warranty}, **kwargs)
-        if "vacations" in settings.APP_MODULES:
+        if module_active(receipt.owner, "vacations"):
             self.fields["vacation"] = VacationChoiceField(
                 label="Urlaub (optional)", required=False, empty_label="Kein Urlaub zugeordnet",
                 initial=receipt.vacation_id,

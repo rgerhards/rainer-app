@@ -26,11 +26,20 @@ public final class SyncJob extends JobService {
         return reachable(c,active,manager.getNetworkCapabilities(active));
     }
 
+    static boolean locationReachable(Context c) {
+        ConnectivityManager manager=c.getSystemService(ConnectivityManager.class);
+        Network active=manager.getActiveNetwork();
+        NetworkCapabilities caps=manager.getNetworkCapabilities(active);
+        return caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                || active!=null && WifiStay.home(c,active));
+    }
+
     private static boolean reachable(Context c,Network active,NetworkCapabilities caps) {
         if (caps==null) return false;
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
         if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return false;
-        return active!=null && WifiStay.home(c,active);
+        // Account and task sync use the same pinned TLS server without reading the Wi-Fi name.
+        return active!=null;
     }
 
     private static JobInfo.Builder job(Context c,int id) {
@@ -80,6 +89,11 @@ public final class SyncJob extends JobService {
 
     static void requestNow(Context c) {
         requestNow(c,reachable(c));
+    }
+
+    static void cancel(Context c) {
+        JobScheduler scheduler = c.getSystemService(JobScheduler.class);
+        for (int id : new int[]{ONCE, HOURLY, RETURN}) scheduler.cancel(id);
     }
 
     private static void requestNow(Context c,boolean reachable) {

@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .hike_matching import suggestions
 from .models import Hike, HikePhoto, HikeVisit, Track, TrackVacationAssignment
 from .vacation_links import available_vacations
+from core.modules import module_active
 
 
 class HikeForm(forms.ModelForm):
@@ -82,6 +83,8 @@ def _key(track, day):
 
 def _decisions(hike):
     rows = hike.visits.filter(Q(track__owner=hike.owner_id) | Q(track=None)).select_related("track")
+    if not module_active(hike.owner, "timeline"):
+        rows = rows.exclude(track=None)
     return {_key(row.track, row.timeline_day): row for row in rows.defer("track__original_gpx", "track__segments")}
 
 
@@ -104,6 +107,8 @@ def detail(request, pk):
     hike = get_object_or_404(owned.prefetch_related(Prefetch("photos", queryset=HikePhoto.objects.defer("image"))), pk=pk)
     decisions = _decisions(hike)
     vacations = available_vacations(request.user)
+    if not module_active(request.user, "vacations"):
+        vacations = vacations.none()
     assignments = TrackVacationAssignment.objects.filter(
         track_id__in=[v.track_id for v in decisions.values() if v.track_id], vacation__in=vacations,
     ).select_related("vacation")

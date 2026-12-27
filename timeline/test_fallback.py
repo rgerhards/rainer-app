@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from tracks.gpx import analyze
 
 from .models import TimelinePoint, TimelineRecord
@@ -30,8 +30,8 @@ class DayFallbackTests(TestCase):
         users = get_user_model()
         cls.owner = users.objects.create_user(username="fallback-owner")
         cls.other = users.objects.create_user(username="fallback-other")
-        Account.objects.create(user=cls.owner)
-        Account.objects.create(user=cls.other)
+        full_account(user=cls.owner)
+        full_account(user=cls.other)
 
     def setUp(self):
         self.client.force_login(self.owner)

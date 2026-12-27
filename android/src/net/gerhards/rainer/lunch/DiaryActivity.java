@@ -17,7 +17,10 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import org.json.*;
 
-public final class DiaryActivity extends Activity {
+public final class DiaryActivity extends ModuleActivity {
+    @Override String module() { return trackOnly() ? "tracks" : "timeline"; }
+
+    private boolean trackOnly() { return getIntent().getBooleanExtra("tracks", false); }
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("dd.MM. HH:mm", Locale.GERMANY);
     private static final int[] INTERVAL_SECONDS = {60, 120, 150, 300, 600};
     private SharedPreferences prefs;
@@ -29,6 +32,7 @@ public final class DiaryActivity extends Activity {
     private CheckBox samples;
     private TextView activityStatus, sampleStatus;
     private TextView trackStatus, trackHint, rentalHint;
+    private LinearLayout trackCard;
     private Switch flightPause;
     private Button trackStart, trackStop;
     private CheckBox autoEnd;
@@ -71,7 +75,7 @@ public final class DiaryActivity extends Activity {
         super.onCreate(state);
         prefs = Diary.prefs(this);
         ui = new AppStyle(this);
-        LinearLayout page=ui.page("Standort & Akku");
+        LinearLayout page=ui.page(trackOnly() ? "Tracks" : "Standort & Akku");
         body=ui.card(page,"Aufzeichnung");
         recording = label("",16);
         start = ui.button("",true,v -> duration());
@@ -96,7 +100,7 @@ public final class DiaryActivity extends Activity {
         label("Schalte die Flugpause nach der Landung aus, um Standortscans wieder zu erlauben. Sie wirkt unabhängig vom Android-Flugmodus. "
             + "Ohne Pause erkennt die App einen wahrscheinlichen Flug nach zwei passenden Messungen. Im Flug versucht sie etwa alle 20 Minuten "
             + "eine Messung mit 200 m Zielgenauigkeit. Am Boden gilt der normale Messtakt.", 14);
-        body=ui.card(page,"Trackmodus");
+        body=trackCard=ui.card(page,"Trackmodus");
         trackStatus=label("",16);
         trackStart=ui.button("Track starten",true,v -> trackDuration());
         ui.add(body,trackStart,9);
@@ -113,7 +117,7 @@ public final class DiaryActivity extends Activity {
         });
         body.addView(autoEnd);
         trackHint=label("",14);
-        action("Eigene Fahrzeuge",()->Vehicles.open(this));
+        if (!trackOnly()) action("Eigene Fahrzeuge",()->Vehicles.open(this));
         CheckBox rental=new CheckBox(this);
         rental.setText("Autofahrten auch ohne Bluetooth erkennen");
         rental.setTextColor(INK);
@@ -290,6 +294,14 @@ public final class DiaryActivity extends Activity {
         body=ui.card(page,"Automatik");
         window = action("",this::configure);
         action("App-Berechtigungen öffnen",()->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+        if (trackOnly()) {
+            for (int i=1; i<page.getChildCount(); i++) {
+                View section = page.getChildAt(i);
+                if (section != trackCard) section.setVisibility(View.GONE);
+            }
+            autoEnd.setVisibility(View.GONE);
+            trackHint.setVisibility(View.GONE);
+        }
     }
 
     private long placeGeneration;
@@ -669,11 +681,13 @@ public final class DiaryActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Tracking.resumeTrack(this);
-        if (bluetoothLog!=null && bluetoothLog.isChecked() && !BluetoothDiagnostics.allowed(this))
-            setBluetoothLog(false);
-        if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
-        ActivitySamples.refresh(this);
-        if (prefs.getBoolean("window",false)) Tracking.schedule(this);
+        if (!trackOnly()) {
+            if (bluetoothLog!=null && bluetoothLog.isChecked() && !BluetoothDiagnostics.allowed(this))
+                setBluetoothLog(false);
+            if (prefs.getBoolean(ActivityTransitions.ENABLED,false)) Tracking.activitySettingsChanged(this);
+            ActivitySamples.refresh(this);
+            if (prefs.getBoolean("window",false)) Tracking.schedule(this);
+        }
         update.run();
     }
     @Override protected void onPause() {
@@ -780,6 +794,7 @@ public final class DiaryActivity extends Activity {
         sampleStatus.setText(ActivitySamples.status(this));
         long end = Tracking.until(this);
         boolean tracking=Tracking.trackActive(this);
+        trackCard.setVisibility(new Store(this).module("tracks") ? View.VISIBLE : View.GONE);
         boolean paused = Tracking.flightPaused(this);
         flightPause.setChecked(paused);
         if (paused && placeCapture != null) placeCapture.pauseForFlight();

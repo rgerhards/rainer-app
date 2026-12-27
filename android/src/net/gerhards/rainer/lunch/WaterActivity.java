@@ -27,7 +27,8 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /** Photograph the display and save a reading only after explicit confirmation. */
-public final class WaterActivity extends Activity {
+public final class WaterActivity extends ModuleActivity {
+    @Override String module() { return "water"; }
     private static final int TAKE_PHOTO = 1;
     private static final String FRAMING = "Den ganzen Zähler aus etwa 50 cm gerade fotografieren. Die Anzeige sollte gut lesbar sein. Auch Fotos ohne erkannten Stand werden im Web gespeichert.";
     private boolean external;

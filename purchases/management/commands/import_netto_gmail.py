@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from purchases.gmail import GmailImportError, connect_mailbox, sync_mailbox
 from purchases.models import GmailConnection
+from core.modules import module_active
 
 
 class Command(BaseCommand):
@@ -24,6 +25,9 @@ class Command(BaseCommand):
         if not owner.is_active or getattr(getattr(owner, "account", None), "emergency", False):
             raise CommandError("Ein aktives persönliches App-Konto ist erforderlich.")
 
+        if not options["disconnect"] and not module_active(owner, "purchases"):
+            self.stdout.write("Einkäufe sind für dieses Konto deaktiviert.")
+            return
         try:
             if options["connect"]:
                 connect_mailbox(owner, options["connect"])

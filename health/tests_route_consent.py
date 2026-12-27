@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .google import LOCATION_SCOPE, SCOPES, data_cipher
 from .models import ArchiveMeasurement, ArchiveStream, ExerciseRoute, GoogleHealthAuthorization, GoogleHealthConnection
@@ -25,7 +25,7 @@ class RouteConsentTests(TestCase):
         self.addCleanup(environment.stop)
         self.cipher = data_cipher()
         self.owner = get_user_model().objects.create_user("routes-owner")
-        account = Account.objects.create(user=self.owner)
+        account = full_account(user=self.owner)
         self.client.force_login(self.owner)
         session = self.client.session
         session["account_epoch"] = account.epoch

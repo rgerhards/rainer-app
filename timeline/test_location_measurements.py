@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 
 DAY = date(2026, 3, 29)
@@ -23,8 +23,8 @@ class LocationMeasurementDayTests(TestCase):
     def setUpTestData(cls):
         users = get_user_model().objects
         cls.user = users.create_user(username="measurement-owner")
-        cls.account = Account.objects.create(user=cls.user)
-        cls.other = Account.objects.create(user=users.create_user(username="other-measurement-owner"))
+        cls.account = full_account(user=cls.user)
+        cls.other = full_account(user=users.create_user(username="other-measurement-owner"))
 
     def setUp(self):
         self.client.force_login(self.user)

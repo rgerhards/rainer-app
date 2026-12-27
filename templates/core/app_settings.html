@@ -5,12 +5,35 @@
 {% block content %}
 <header class="page-heading"><h1>Einstellungen</h1></header>
 {% if not request.account.emergency %}
+  <section class="card personal-settings" aria-labelledby="module-title">
+    <div class="card-heading">
+      <h2 id="module-title">Meine Module</h2>
+      <a class="button secondary" href="{% url 'sharing_settings' %}">Freigaben</a>
+    </div>
+    <p>Wähle die Bereiche für dein Konto. Beim Ausschalten bleiben deine Daten erhalten.</p>
+    {% if outgoing.depots or outgoing.trips or outgoing.comments or outgoing.locations %}
+      <p class="module-notice">Deine Freigaben bleiben auch bei ausgeschaltetem Modul bestehen.
+      <a href="{% url 'sharing_settings' %}">Freigaben prüfen oder widerrufen</a></p>
+    {% endif %}
+    <form method="post" data-clear-profile action="{% url 'save_modules' %}">
+      {% csrf_token %}
+      <input type="hidden" name="revision" value="{{ request.account.module_revision }}">
+      <div class="module-choices">
+        {% for module in catalog %}
+          <label class="checkbox"><input type="checkbox" name="modules" value="{{ module.key }}"{% if module.key in module_keys %} checked{% endif %}>
+            {% if module.key == "tasks" %}Aufgaben, Erinnerungen und Hinweise{% elif module.key == "vacations" %}Reisen{% elif module.key == "energy" %}Energie · Strom und Gas{% else %}{{ module.title }}{% endif %}
+          </label>
+        {% endfor %}
+      </div>
+      <button class="button primary" type="submit">Module speichern</button>
+    </form>
+  </section>
   {% url 'lunch:mobile_manage' as android_url %}
-  {% url 'timeline:records' as records_url %}
-  {% url 'investments:import' as portfolio_url %}
-  {% url 'purchases:overview' as purchases_url %}
+  {% if "timeline" in module_keys %}{% url 'timeline:records' as records_url %}{% endif %}
+  {% if "investments" in module_keys %}{% url 'investments:import' as portfolio_url %}{% endif %}
+  {% if "purchases" in module_keys %}{% url 'purchases:overview' as purchases_url %}{% endif %}
   {% if android_url or records_url or portfolio_url or purchases_url %}
-  <section class="card" aria-labelledby="settings-data">
+  <section class="card personal-settings" aria-labelledby="settings-data">
     <h2 id="settings-data">Geräte und Daten</h2>
     <div class="page-actions">
       {% if android_url %}<a class="button secondary" href="{{ android_url }}">Android-App</a>{% endif %}
@@ -21,6 +44,7 @@
   </section>
   {% endif %}
 {% endif %}
+{% if request.account.manages_installation %}
 {% if usage %}
 <section class="card esri-usage" aria-labelledby="esri-usage-heading">
   <h2 id="esri-usage-heading">Esri-Nutzung</h2>
@@ -88,6 +112,7 @@
 {% endif %}
 <section class="card esri-settings" aria-labelledby="esri-settings-heading">
   <h2 id="esri-settings-heading">Luftbilder auf Karten</h2>
+  <p>Diese Einstellung gilt für alle Konten.</p>
   <p>
     {% if configuration.esri_api_key %}
       Die Checkbox „Luftbild“ zeigt hochauflösende Luftbilder von Esri (World Imagery).
@@ -102,4 +127,5 @@
     <button type="submit" class="button primary">Speichern</button>
   </form>
 </section>
+{% endif %}
 {% endblock %}

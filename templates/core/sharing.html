@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Freigaben · Rainer{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/app-settings.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'app_settings' %}">Einstellungen</a>
+<header class="page-heading"><h1>Freigaben</h1></header>
+<section class="card personal-settings" aria-labelledby="outgoing">
+  <h2 id="outgoing">Von mir freigegeben</h2>
+  <p>Hier kannst du Freigaben auch bei ausgeschaltetem Modul beenden. Bei einer Reise endet damit auch der Austausch persönlicher Einträge und Standorte mit dieser Person für diese Reise.</p>
+  {% for item in outgoing.depots %}
+    <div class="share-row">
+      <div><strong>{{ item.depot.name }}</strong><br>Depot oder Vertrag · {{ item.recipient }} · Nur lesen</div>
+      {% url 'investments:account_share_revoke' item.depot_id item.pk as action %}
+      {% include "core/revoke.html" with label=item.depot.name %}
+    </div>
+  {% endfor %}
+  {% for item in outgoing.trips %}
+    <div class="share-row">
+      <div><strong>{{ item.vacation.destination|default:"Reise ohne Titel" }}</strong><br>Reise · {{ item.recipient }} · {{ item.get_role_display }}</div>
+      {% url 'vacations:revoke_share' item.pk as action %}
+      {% include "core/revoke.html" with label=item.vacation.destination %}
+    </div>
+  {% endfor %}
+  {% for item in outgoing.comments %}
+    <div class="share-row">
+      <div><strong>{{ item.comment.trip.destination }} · {{ item.comment.get_kind_display }}</strong><br>{{ item.comment.text|truncatechars:72 }}<br>{{ item.recipient }} · Nur lesen</div>
+      {% url 'vacations:revoke_comment_share' item.pk as action %}
+      {% include "core/revoke.html" with label="Eintrag" %}
+    </div>
+  {% endfor %}
+  {% for item in outgoing.locations %}
+    <div class="share-row">
+      <div><strong>{{ item.vacation.destination }} · Standortverlauf</strong><br>{{ item.recipient }} · {{ item.days.all|length }} Reisetag{{ item.days.all|length|pluralize:"e" }}
+        {% if "vacations" in module_keys %}<a href="{% url 'vacations:location-sharing' item.vacation_id %}">Tage prüfen</a>{% endif %}</div>
+      {% url 'vacations:location-revoke' item.vacation_id item.pk as action %}
+      {% include "core/revoke.html" with label="Standortverlauf" %}
+    </div>
+  {% endfor %}
+  {% if not outgoing.depots and not outgoing.trips and not outgoing.comments and not outgoing.locations %}
+    <p>Du hast keine Freigaben erteilt.</p>
+  {% endif %}
+</section>
+<section class="card personal-settings" aria-labelledby="incoming">
+  <h2 id="incoming">Mit mir geteilt</h2>
+  {% for item in incoming.depots %}
+    <a class="share-row" href="{% url 'investments:shared_depot' item.pk %}">{{ item.name }} · von {{ item.owner }} · Nur lesen</a>
+  {% endfor %}
+  {% for item in incoming.trips %}
+    <a class="share-row" href="{% url 'vacations:shared_detail' item.vacation_id %}">{{ item.vacation.destination|default:"Reise ohne Titel" }} · von {{ item.vacation.source.owner }} · {{ item.get_role_display }}</a>
+  {% endfor %}
+  {% for item in incoming.comments %}
+    <a class="share-row" href="{% url 'vacations:shared_detail' item.trip_id %}#reisetagebuch">{{ item.comment.trip.destination }} · {{ item.comment.get_kind_display }} von {{ item.comment.author }} · Nur lesen</a>
+  {% endfor %}
+  {% for item in incoming.locations %}
+    <a class="share-row" href="{% url 'vacations:location-received' item.trip_id item.pk %}">{{ item.vacation.destination }} · Standortverlauf von {{ item.owner }} · Nur lesen</a>
+  {% endfor %}
+  {% if not incoming.depots and not incoming.trips and not incoming.comments and not incoming.locations %}<p>In deinen aktiven Modulen gibt es keine empfangenen Freigaben.</p>{% endif %}
+</section>
+{% endblock %}

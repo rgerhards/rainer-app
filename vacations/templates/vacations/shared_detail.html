@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ vacation.destination|default:"Reise" }} · Rainer{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vacations/history.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/trip-detail.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:overview' %}#reise-{{ vacation.pk }}">Alle Reisen</a>
+<header class="page-heading" id="gemeinsame-reise">
+  <div>
+    <h1>{{ vacation.destination|default:"Reise ohne Titel" }}</h1>
+    {% if vacation.start_date %}<p>{% include "vacations/overview_dates.html" with trip=vacation only %}</p>{% endif %}
+    {% if role == "owner" %}
+      <p>{% for share in shares %}{% if forloop.first %}Geteilt mit {% endif %}{{ share.recipient.get_full_name|default:share.recipient.username }} ({{ share.get_role_display }}){% if not forloop.last %}, {% endif %}{% empty %}Privat{% endfor %}</p>
+    {% else %}
+      <p>Von {{ owner_name }} geteilt · {{ role_label }}</p>
+    {% endif %}
+  </div>
+</header>
+<nav class="page-actions" aria-label="Reisebereiche">
+  <a class="button secondary" href="#reisetagebuch">Reisetagebuch</a>
+  <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
+  {% if role == "owner" %}
+    <a class="button secondary" href="{% url 'vacations:detail' vacation.pk %}">Persönliche Reiseansicht</a>
+    <a class="button secondary" href="#reisefreigaben">Reisefreigaben</a>
+  {% endif %}
+</nav>
+{% if writable %}
+<div class="page-actions">
+  <a class="button secondary" href="{% url 'vacations:edit_trip' vacation.pk 'titel' %}">Titel ändern</a>
+  <a class="button secondary" href="{% url 'vacations:edit_trip' vacation.pk 'daten' %}">Reisedaten ändern</a>
+</div>
+{% endif %}
+
+<section class="card import-card vacation-detail-section" aria-labelledby="common-comment-heading">
+  <h2 id="common-comment-heading">Gemeinsamer Reisekommentar</h2>
+  {% if common_comment %}
+    <p class="vacation-excerpt">{{ common_comment.text }}</p>
+    <p>{{ common_comment.updated_by.get_full_name|default:common_comment.updated_by.username }} · {{ common_comment.updated_at|date:"j. F Y, H:i" }}</p>
+  {% endif %}
+  {% if writable %}
+    <a class="button secondary" href="{% url 'vacations:shared_entry_new' vacation.pk 'comment' %}">
+      {% if common_comment %}Kommentar bearbeiten{% else %}Kommentar schreiben{% endif %}
+    </a>
+  {% endif %}
+</section>
+
+{% include "vacations/trip_days.html" with shared_day_view=True %}
+{% if day_labels or writable %}
+<section class="card import-card vacation-detail-section" aria-labelledby="common-day-labels-heading">
+  <h2 id="common-day-labels-heading">Beschriftungen der Reisetage</h2>
+  {% if day_labels %}
+  <ul class="vacation-entries">
+    {% for label in day_labels %}
+      <li class="vacation-entry">
+        <span>{{ label.day|date:"j. F Y" }}<strong>{{ label.text }}</strong></span>
+        {% if writable %}<a class="button secondary" href="{% url 'vacations:shared_entry_edit' vacation.pk label.pk %}">Bearbeiten</a>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if writable %}<a class="button secondary" href="{% url 'vacations:shared_entry_new' vacation.pk 'label' %}">Reisetag beschriften</a>{% endif %}
+</section>
+{% endif %}
+
+<section class="card import-card vacation-detail-section" aria-labelledby="common-stations-heading">
+  <h2 id="common-stations-heading">Gemeinsame Stationen</h2>
+  <ul class="vacation-entries">
+    {% for stop in shared_stops %}
+      <li class="vacation-entry">
+        <span>
+          <strong>{{ stop.name }}</strong>
+          <small>{{ stop.latitude|floatformat:6 }}° / {{ stop.longitude|floatformat:6 }}°</small>
+          {% if stop.common_label %}<small>{{ stop.common_label.text }}</small>{% endif %}
+        </span>
+        {% if writable %}
+          <div class="page-actions">
+            <a class="button secondary" href="{% url 'vacations:shared_stop_edit' vacation.pk stop.pk %}">Bearbeiten</a>
+            <a class="button secondary" href="{% url 'vacations:shared_stop_label' vacation.pk stop.pk %}">Beschriften</a>
+          </div>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li>Keine gemeinsamen Stationen eingetragen.</li>
+    {% endfor %}
+  </ul>
+  {% if writable %}<a class="button secondary" href="{% url 'vacations:shared_stop_new' vacation.pk %}">Station eintragen</a>{% endif %}
+</section>
+
+<section class="card import-card vacation-detail-section" id="reisetagebuch" aria-labelledby="common-diary-heading">
+  <h2 id="common-diary-heading">Reisetagebuch</h2>
+  <nav class="segmented" aria-label="Reisetagebuch anzeigen">
+    <a href="?tagebuch=meine#reisetagebuch"{% if diary == "meine" %} aria-current="page"{% endif %}>Meine Einträge</a>
+    <a href="?tagebuch=gemeinsam#reisetagebuch"{% if diary != "meine" %} aria-current="page"{% endif %}>Gemeinsam</a>
+  </nav>
+  {% if diary == "meine" %}
+    <div class="page-actions">
+      <a class="button primary" href="{% url 'vacations:private_entry_new' vacation.pk %}">Persönlichen Eintrag anlegen</a>
+      <a class="button secondary" href="{% url 'vacations:private_journal' %}">Alle meine Einträge</a>
+    </div>
+    {% for item in personal %}
+      <article class="vacation-detail-section">
+        <h3>{{ item.get_kind_display }}{% if item.day %} · {{ item.day|date:"j. F Y" }}{% endif %}</h3>
+        <p class="vacation-excerpt">{{ item.text }}</p>
+        <p>{% for share in item.shares.all %}{% if forloop.first %}Geteilt mit {% endif %}{{ share.recipient.get_full_name|default:share.recipient.username }}{% if not forloop.last %}, {% endif %}{% empty %}Privat{% endfor %}</p>
+        <a class="button secondary" href="{% url 'vacations:private_entry' item.pk %}">Bearbeiten und teilen</a>
+      </article>
+    {% empty %}<p>Du hast zu dieser Reise noch keine persönlichen Einträge.</p>{% endfor %}
+  {% else %}
+    {% if writable %}
+      <div class="page-actions">
+        <a class="button primary" href="{% url 'vacations:shared_entry_new' vacation.pk 'journal' %}">Gemeinsamen Eintrag anlegen</a>
+      </div>
+    {% endif %}
+    {% for item in together %}
+      {% ifchanged item.day %}
+        <h3>{% if item.day %}{{ item.day|date:"l, j. F Y" }}{% else %}Gesamte Reise{% endif %}</h3>
+      {% endifchanged %}
+      <article class="vacation-detail-section">
+        <p><strong>{{ item.author_name }}</strong> · {{ item.get_kind_display }}</p>
+        <p class="vacation-excerpt">{{ item.text }}</p>
+        {% if item.author_id == request.user.pk %}
+          <a class="button secondary" href="{% url 'vacations:private_entry' item.pk %}">Bearbeiten und teilen</a>
+        {% elif not item.author_id and writable %}
+          <a class="button secondary" href="{% url 'vacations:shared_entry_edit' vacation.pk item.pk %}">Gemeinsam bearbeiten</a>
+        {% endif %}
+      </article>
+    {% empty %}<p>Für dich sind noch keine gemeinsamen Beiträge sichtbar.</p>{% endfor %}
+  {% endif %}
+</section>
+
+{% if role == "owner" %}
+<section class="card import-card vacation-detail-section" id="reisefreigaben" aria-labelledby="trip-shares-heading">
+  <h2 id="trip-shares-heading">Reisefreigaben</h2>
+  <p>{{ share_scope }}</p>
+  {% for share in shares %}
+    <div class="vacation-detail-section">
+      <h3>{{ share.recipient.get_full_name|default:share.recipient.username }}</h3>
+      <form class="page-actions" method="post" action="{% url 'vacations:grant_share' vacation.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="share_id" value="{{ share.pk }}">
+        <label for="role-{{ share.pk }}">Recht</label>
+        <select id="role-{{ share.pk }}" name="role">
+          <option value="read"{% if share.role == "read" %} selected{% endif %}>Nur lesen</option>
+          <option value="write"{% if share.role == "write" %} selected{% endif %}>Lesen und Bearbeiten</option>
+        </select>
+        <button class="button secondary" type="submit">Recht speichern</button>
+      </form>
+      <details>
+        <summary>Reisefreigabe widerrufen</summary>
+        <p>Dabei enden auch die Text- und Standortfreigaben dieser Person für diese Reise.</p>
+        <form method="post" action="{% url 'vacations:revoke_share' share.pk %}">
+          {% csrf_token %}
+          <button class="button secondary" type="submit">Reisefreigabe widerrufen</button>
+        </form>
+      </details>
+    </div>
+  {% endfor %}
+  <form class="vacation-form" method="post" action="{% url 'vacations:grant_share' vacation.pk %}">
+    {% csrf_token %}
+    {{ trip_sharing_form.as_p }}
+    <button class="button primary" type="submit">Reise freigeben</button>
+  </form>
+</section>
+<section class="card import-card vacation-detail-section" id="mitreisende" aria-labelledby="trip-participants-heading">
+  <h2 id="trip-participants-heading">Mitreisende</h2>
+  <p>Hier erfasste Mitreisende erhalten dadurch keinen Reisezugriff.</p>
+  <ul class="vacation-entries">
+    {% for participant in participants %}
+      <li class="vacation-entry">
+        <span>{{ participant.person.get_full_name|default:participant.person.username }}</span>
+        <form method="post" action="{% url 'vacations:manage_participants' vacation.pk %}">
+          {% csrf_token %}
+          <button class="button secondary" type="submit" name="remove" value="{{ participant.pk }}">Entfernen</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+  <form class="vacation-form" method="post" action="{% url 'vacations:manage_participants' vacation.pk %}">
+    {% csrf_token %}
+    <p><label for="participant-username">Kontoname</label>
+      <input id="participant-username" name="username" maxlength="150" required></p>
+    <button class="button secondary" type="submit">Mitreisende Person eintragen</button>
+  </form>
+</section>
+<p><a class="text-link" href="{% url 'vacations:delete_trip' vacation.pk %}">Reise löschen</a></p>
+{% endif %}
+{% endblock %}

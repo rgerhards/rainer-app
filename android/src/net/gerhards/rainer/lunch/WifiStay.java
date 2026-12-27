@@ -89,6 +89,11 @@ final class WifiStay {
     private static void refresh(boolean edited) { refresh(edited,false); }
 
     private static void refresh(boolean edited, boolean freshActivity) {
+        Store store = new Store(app);
+        if (!store.module("timeline") && !store.module("tracks")) {
+            resetAccount();
+            return;
+        }
         Network next=networks.size()==1?networks.iterator().next():null;
         String name=next==null?null:SyncJob.wifi(app);
         if (!edited && !grace.pending() && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
@@ -210,5 +215,14 @@ final class WifiStay {
     }
     static void cancelVerification() {
         if (closeVerification != null) closeVerification.run();
+    }
+
+    static void resetAccount() {
+        cancelVerification();
+        cancelGrace();
+        proof = null;
+        ssid = null;
+        network = null;
+        exactArea = false;
     }
 }

@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from .models import Vaccination
 
 
@@ -18,7 +18,7 @@ class VaccinationTests(TestCase):
         keys.start()
         self.addCleanup(keys.stop)
         self.owner = get_user_model().objects.create_user("person")
-        account = Account.objects.create(user=self.owner)
+        account = full_account(user=self.owner)
         self.client.force_login(self.owner)
         session = self.client.session
         session["account_epoch"] = account.epoch

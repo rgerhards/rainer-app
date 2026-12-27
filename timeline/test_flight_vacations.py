@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 from vacations.models import Vacation, VacationSource
 
 from .flight_import import import_adsblol
@@ -26,7 +26,7 @@ class FlightVacationTests(TestCase):
         users = get_user_model().objects
         cls.owner = users.create_user("test-flight-trip-owner")
         cls.other_owner = users.create_user("test-flight-trip-other")
-        cls.account = Account.objects.create(user=cls.owner)
+        cls.account = full_account(user=cls.owner)
 
     def setUp(self):
         self.client.force_login(self.owner)

@@ -30,7 +30,8 @@ import android.widget.TextView;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-public final class GpsActivity extends Activity {
+public final class GpsActivity extends ModuleActivity {
+    @Override String module() { return "timeline"; }
     private static final String PROVIDER = LocationManager.GPS_PROVIDER;
     private static final String UNAVAILABLE = "Nicht verfügbar";
     private static final int REQUEST_LOCATION = 52;

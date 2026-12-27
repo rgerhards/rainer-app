@@ -39,7 +39,7 @@ class InstitutionForm(OwnedForm):
 class DepotForm(OwnedForm):
     class Meta:
         model = Depot
-        fields = ["institution", "name", "holder_name", "kind", "closed_on", "notes"]
+        fields = ["institution", "name", "holder_name", "joint", "kind", "closed_on", "notes"]
         widgets = {"closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3})}
 
     def __init__(self, *args, **kwargs):

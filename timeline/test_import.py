@@ -11,7 +11,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .import_google import import_google_timeline
 from .models import TimelineOccurrence, TimelinePoint, TimelineRecord, TimelineSource
@@ -39,8 +39,8 @@ class TimelineImportTest(TestCase):
         users = get_user_model()
         cls.owner = users.objects.create_user(username="owner")
         cls.other = users.objects.create_user(username="other")
-        Account.objects.create(user=cls.owner)
-        Account.objects.create(user=cls.other)
+        full_account(user=cls.owner)
+        full_account(user=cls.other)
 
     def load(self, document, owner=None, *, write=True):
         data = export_bytes(document)

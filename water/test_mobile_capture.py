@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from accounts.models import Account
+from core.tests.profiles import full_account
 
 from .models import Reading, WaterMeter, WaterPhoto
 
@@ -38,7 +38,7 @@ class WaterMobileCaptureTests(TestCase):
         cls.token = "M" * 43
         cls.other_token = "N" * 43
         for owner, token in ((cls.owner, cls.token), (cls.other, cls.other_token)):
-            account = Account.objects.create(user=owner)
+            account = full_account(user=owner)
             MobileDevice.objects.create(
                 account=account, account_epoch=account.epoch, token_digest=_digest("token", token),
                 expires_at=timezone.now(), paired_at=timezone.now(),

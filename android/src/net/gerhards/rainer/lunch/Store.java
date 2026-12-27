@@ -18,10 +18,12 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.*;
 
 final class Store {
+    static final String PROFILE_CHANGED = "net.gerhards.rainer.lunch.PROFILE_CHANGED";
     private static final String HOST = "https://rainerapp.grf.gerhards.net";
     private static final String BASE = HOST + "/mittagessen/mobil/";
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
     private static final String WATER = HOST + "/wasser/mobil/";
+    static String webUrl(String path) { return HOST + path; }
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
     private static final Object NETWORK = new Object();
@@ -29,22 +31,29 @@ final class Store {
     private static volatile String message = "";
     private final Context context;
     private final AtomicFile file;
+    private final String boundToken;
 
     Store(Context ctx) {
+        this(ctx,false);
+    }
+
+    Store(Context ctx, boolean bindToPairing) {
         context = ctx.getApplicationContext();
         file = new AtomicFile(new File(context.getNoBackupFilesDir(), "lunch.enc"));
         synchronized (LOCK) {
-            if (state != null) return;
-            try {
-                byte[] raw = file.readFully();
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, raw, 0, 12));
-                state = new JSONObject(new String(cipher.doFinal(raw, 12, raw.length-12), StandardCharsets.UTF_8));
-            } catch (FileNotFoundException empty) {
-                state = new JSONObject();
-            } catch (Exception error) {
-                throw new IllegalStateException("Lokale Daten konnten nicht entschlüsselt werden.", error);
+            if (state == null) {
+                try {
+                    byte[] raw = file.readFully();
+                    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                    cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, raw, 0, 12));
+                    state = new JSONObject(new String(cipher.doFinal(raw, 12, raw.length-12), StandardCharsets.UTF_8));
+                } catch (FileNotFoundException empty) {
+                    state = new JSONObject();
+                } catch (Exception error) {
+                    throw new IllegalStateException("Lokale Daten konnten nicht entschlüsselt werden.", error);
+                }
             }
+            boundToken = bindToPairing ? state.optString("token") : null;
         }
     }
 
@@ -88,6 +97,118 @@ final class Store {
             file.failWrite(out);
             throw failure;
         }
+    }
+
+    String scope() {
+        synchronized (LOCK) { return state.optString("scope", "unpaired"); }
+    }
+
+    String pairing() {
+        synchronized (LOCK) { return state.optString("token"); }
+    }
+
+    private boolean samePairing() {
+        return boundToken == null || boundToken.equals(pairing());
+    }
+
+    String notificationScope() {
+        synchronized (LOCK) { return state.optString("notification_scope"); }
+    }
+
+    boolean module(String key) {
+        synchronized (LOCK) {
+            JSONArray modules = state.optJSONArray("modules");
+            if (!cacheAllowed() || modules == null) return false;
+            return contains(modules, key);
+        }
+    }
+
+    private static String cacheModule(String name) {
+        switch (name) {
+            case "trips": return "vacations";
+            case "reminders": return "tasks";
+            default: return "timeline";
+        }
+    }
+
+    private static String endpointModule(String endpoint) {
+        switch (endpoint) {
+            case "koppeln": case "module": return null;
+            case "daten": case "speichern": case "loeschen": return "lunch";
+            case "reisen": case "shared-trips": return "vacations";
+            case "reminders": return "tasks";
+            case "water-photo": case "water-previous": case "water-confirm": return "water";
+            case "tracks": return "tracks";
+            default: return "timeline";
+        }
+    }
+
+    private JSONObject profile(String token) throws Exception {
+        JSONObject profile = request("module", null, token);
+        UUID.fromString(profile.getString("account"));
+        profile.getJSONArray("modules");
+        return profile;
+    }
+
+    private void broadcastProfile() {
+        context.sendBroadcast(new android.content.Intent(PROFILE_CHANGED).setPackage(context.getPackageName()));
+    }
+
+    private void applyProfile(JSONObject profile, String token) throws Exception {
+        boolean lostTasks, lostLocation;
+        synchronized (CACHE) {
+            synchronized (LOCK) {
+                if (!token.equals(pairing()) || !cacheAllowed()) throw new IOException("Kopplung aufgehoben.");
+                String account = profile.getString("account");
+                String previous = state.optString("account");
+                if (!previous.isEmpty() && !account.equals(previous))
+                    throw new IOException("Konto der Kopplung geändert.");
+                JSONArray modules = profile.getJSONArray("modules");
+                JSONArray old = state.optJSONArray("modules");
+                if (old != null && old.toString().equals(modules.toString())) return;
+                boolean hadTasks = module("tasks");
+                boolean hadTimeline = module("timeline");
+                boolean hadTracks = module("tracks");
+                JSONObject next = copy(state).put("account", account).put("modules", modules);
+                if (hadTasks && !contains(modules, "tasks")) {
+                    JSONObject reminders = readCache("reminders");
+                    if (reminders.has("pending")) next.put("remindersOutbox", reminders.getJSONArray("pending"));
+                }
+                if (!contains(modules, "lunch")) next.remove("entries");
+                if (!contains(modules, "water")) next.remove("waterLatest");
+                if (previous.isEmpty()) {
+                    // This token already existed before profiles. Its data belongs to its verified account.
+                    next.put("scope", "");
+                    next.put("notification_scope", UUID.randomUUID().toString());
+                    cacheFile("trips").delete();
+                }
+                commit(next);
+                lostTasks = hadTasks && !module("tasks") || old == null;
+                lostLocation = hadTimeline && !module("timeline") || hadTracks && !module("tracks");
+            }
+            if (!module("tasks")) cacheFile("reminders").delete();
+            if (!module("vacations")) cacheFile("trips").delete();
+            if (!module("timeline")) {
+                for (String name : new String[]{"drive", "drives", "today"}) cacheFile(name).delete();
+                File[] files = context.getNoBackupFilesDir().listFiles();
+                if (files != null) {
+                    for (File entry : files) {
+                        if (entry.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(entry).delete();
+                    }
+                }
+            }
+        }
+        if (lostLocation) new android.os.Handler(android.os.Looper.getMainLooper())
+                .post(() -> Tracking.suspend(context));
+        if (lostTasks) Reminders.revoke(context);
+        broadcastProfile();
+    }
+
+    private static boolean contains(JSONArray values, String key) {
+        for (int i = 0; i < values.length(); i++) {
+            if (key.equals(values.optString(i))) return true;
+        }
+        return false;
     }
 
     JSONObject vehicleState() throws JSONException {
@@ -237,7 +358,7 @@ final class Store {
     }
 
     boolean cacheAllowed() {
-        synchronized (LOCK) { return paired() && !state.optBoolean("revoked"); }
+        synchronized (LOCK) { return samePairing() && paired() && !state.optBoolean("revoked"); }
     }
 
     private void revokeCaches(String token) throws Exception {
@@ -246,35 +367,51 @@ final class Store {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
                 commit(copy(state).put("revoked",true).put("waterLatest", (Object)null));
             }
-            for (String name:new String[]{"drive","drives","trips","today","reminders"}) cacheFile(name).delete();
+            for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
             File[] files=context.getNoBackupFilesDir().listFiles();
             if(files!=null) for(File f:files)
                 if(f.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(f).delete();
         }
         Reminders.revoke(context);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> Tracking.suspend(context));
+        broadcastProfile();
     }
 
     JSONObject cache(String name) {
         synchronized (CACHE) {
-            if (!cacheAllowed()) return new JSONObject();
-            try {
-                byte[] raw=cacheFile(name).readFully();
-                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,raw,0,12));
-                cipher.updateAAD(binding(name));
-                return new JSONObject(new String(cipher.doFinal(raw,12,raw.length-12),StandardCharsets.UTF_8));
-            } catch (Exception stale) {
-                // A cache is replaceable. Never show content from another pairing.
-                return new JSONObject();
+            if (!module(cacheModule(name))) return new JSONObject();
+            JSONObject data = readCache(name);
+            if ("reminders".equals(name)) {
+                synchronized (LOCK) {
+                    try {
+                        if (state.has("remindersOutbox"))
+                            data = new JSONObject().put("pending",state.optJSONArray("remindersOutbox"));
+                    }
+                    catch (JSONException invalid) { throw localFailure(invalid); }
+                }
             }
+            return data;
+        }
+    }
+
+    private JSONObject readCache(String name) {
+        try {
+            byte[] raw=cacheFile(name).readFully();
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,raw,0,12));
+            cipher.updateAAD(binding(name));
+            return new JSONObject(new String(cipher.doFinal(raw,12,raw.length-12),StandardCharsets.UTF_8));
+        } catch (Exception stale) {
+            // A cache is replaceable. Never show content from another pairing.
+            return new JSONObject();
         }
     }
 
     void cache(String name, JSONObject value) throws Exception {
         synchronized (CACHE) {
             AtomicFile dest=cacheFile(name);
+            if (!module(cacheModule(name))) throw new IOException("Modul derzeit nicht verfügbar.");
             if (value==null) { dest.delete(); return; }
-            if (!cacheAllowed()) throw new IOException("Kopplung ungültig oder widerrufen.");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,key());
             cipher.updateAAD(binding(name));
@@ -284,6 +421,11 @@ final class Store {
                 out.write(cipher.getIV());
                 out.write(data);
                 dest.finishWrite(out);
+                if ("reminders".equals(name)) {
+                    synchronized (LOCK) {
+                        if (state.has("remindersOutbox")) commit(copy(state).put("remindersOutbox", (Object)null));
+                    }
+                }
             } catch (IOException failure) {
                 dest.failWrite(out);
                 throw failure;
@@ -294,9 +436,12 @@ final class Store {
     JSONObject fetch(String endpoint) throws Exception {
         if (!paired()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
         if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
-        String token;
-        synchronized (LOCK) { token=state.getString("token"); }
-        return request(endpoint,null,token);
+        synchronized (NETWORK) {
+            if (!samePairing()) throw new IOException("Kopplung aufgehoben.");
+            String token=pairing();
+            applyProfile(profile(token), token);
+            return request(endpoint,null,token);
+        }
     }
 
     private static long waterGeneration;
@@ -336,7 +481,7 @@ final class Store {
         boolean available() {
             synchronized (LOCK) {
                 return !token.isEmpty() && token.equals(state.optString("token"))
-                        && !state.optBoolean("revoked");
+                        && module("water");
             }
         }
 
@@ -388,20 +533,25 @@ final class Store {
     }
 
     JSONArray localPoints(long from,long to) throws Exception {
-        JSONArray points=DiaryQueue.get(context).points(key(),from,to);
+        DiaryQueue queue;
+        JSONObject old;
         synchronized (LOCK) {
-            JSONObject old=object(state,"diary");
-            for (Iterator<String> ids=old.keys();ids.hasNext();) {
-                JSONObject row=old.optJSONObject(ids.next());
-                if (row!=null && row.optLong("time")>=from && row.optLong("time")<to)
-                    points.put(copy(row));
-            }
+            if (!module("timeline")) return new JSONArray();
+            queue=DiaryQueue.get(context);
+            old=object(state,"diary");
+        }
+        JSONArray points=queue.points(key(),from,to);
+        for (Iterator<String> ids=old.keys();ids.hasNext();) {
+            JSONObject row=old.optJSONObject(ids.next());
+            if (row!=null && row.optLong("time")>=from && row.optLong("time")<to)
+                points.put(copy(row));
         }
         return points;
     }
 
     JSONArray travelPending() {
         synchronized (LOCK) {
+            if (!module("vacations")) return new JSONArray();
             JSONArray rows=state.optJSONArray("travel");
             try { return rows==null?new JSONArray():new JSONArray(rows.toString()); }
             catch (JSONException failure) { throw localFailure(failure); }
@@ -410,7 +560,7 @@ final class Store {
 
     void saveTravel(JSONObject entry) throws Exception {
         synchronized (LOCK) {
-            if (!cacheAllowed()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
+            if (!module("vacations")) throw new IOException("Reisen derzeit nicht verfügbar.");
             JSONObject request=copy(entry).put("request_id",UUID.randomUUID().toString());
             commit(copy(state).put("travel",travelPending().put(request)));
         }
@@ -479,16 +629,15 @@ final class Store {
         }
     }
 
-    boolean paired() { synchronized (LOCK) { return !state.optString("token").isEmpty(); } }
-    boolean pending() { synchronized (LOCK) { return object(state,"pending").length()>0 || state.optJSONArray("travel")!=null && state.optJSONArray("travel").length()>0; } }
+    boolean paired() { synchronized (LOCK) { return samePairing() && !state.optString("token").isEmpty(); } }
+    boolean pending() { synchronized (LOCK) { return module("lunch") && object(state,"pending").length()>0 || travelPending().length()>0; } }
     boolean conflict(String date) {
-        synchronized (LOCK) { return object(object(state,"pending"),date).optBoolean("conflict"); }
+        synchronized (LOCK) { return module("lunch") && object(object(state,"pending"),date).optBoolean("conflict"); }
     }
 
     String status() {
         synchronized (LOCK) {
-            int n = object(state,"pending").length();
-            if (state.optJSONArray("travel")!=null) n+=state.optJSONArray("travel").length();
+            int n = (module("lunch") ? object(state,"pending").length() : 0) + travelPending().length();
             String last = state.optString("last");
             String info = message.isEmpty() ? (last.isEmpty() ? "Noch kein Abgleich" : "Stand " + last) : message;
             return n == 0 ? info : info + " · " + n + " ausstehend";
@@ -497,6 +646,7 @@ final class Store {
 
     List<JSONObject> entries() {
         synchronized (LOCK) {
+            if (!module("lunch")) return Collections.emptyList();
             TreeMap<String,JSONObject> result = new TreeMap<>(Collections.reverseOrder());
             String first = LocalDate.now(ZoneId.of("Europe/Berlin")).minusDays(13).toString();
             for (String section : new String[]{"entries","pending"}) {
@@ -533,7 +683,7 @@ final class Store {
 
     private void edit(String date,String meal,String comment,String photo,boolean delete,String expected) {
         synchronized (LOCK) {
-            if (!paired()) throw new IllegalStateException("Bitte zuerst koppeln.");
+            if (!module("lunch")) throw new IllegalStateException("Mittagessen derzeit nicht verfügbar.");
             if (conflict(date)) throw new IllegalStateException("Bitte zuerst den Konflikt klären.");
             try {
                 JSONObject rows = copy(object(state,"pending"));
@@ -568,16 +718,56 @@ final class Store {
             if (paired()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
+                String token = reply.getString("token");
+                JSONObject profile = profile(token);
                 synchronized (LOCK) {
-                    commit(copy(state).put("token",reply.getString("token")).put("waterLatest", (Object)null));
+                    String account = profile.getString("account");
+                    JSONObject parked = copy(object(state, "parked"));
+                    JSONObject restored = copy(object(parked, account));
+                    parked.remove(account);
+                    commit(restored.put("parked", parked).put("token", token).put("account", account)
+                            .put("scope", restored.optString("scope", "-" + account))
+                            .put("notification_scope", UUID.randomUUID().toString())
+                            .put("modules", profile.getJSONArray("modules")));
                 }
                 message = "";
                 SyncJob.schedule(context);
+                broadcastProfile();
             } catch (Exception e) {
                 message = e instanceof ApiError ? e.getMessage() : "Kopplung fehlgeschlagen. Verbindung zum Heimnetz prüfen.";
                 throw e;
             }
         }
+    }
+
+    void unpair() throws Exception {
+        synchronized (NETWORK) {
+            synchronized (CACHE) {
+                synchronized (LOCK) {
+                    JSONObject parked = copy(object(state, "parked"));
+                    String account = state.optString("account");
+                    if (!account.isEmpty()) {
+                        JSONObject local = new JSONObject().put("scope", scope());
+                        for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
+                                "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "vehicles",
+                                "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
+                            if (state.has(key)) local.put(key, state.get(key));
+                        }
+                        JSONObject reminders = readCache("reminders");
+                        if (reminders.has("pending")) local.put("remindersOutbox",reminders.getJSONArray("pending"));
+                        parked.put(account, local);
+                    } else if (paired()) {
+                        // Keep unverified legacy data sealed, with nothing available to the next account.
+                        parked.put("legacy", copy(state).put("parked", (Object)null));
+                    }
+                    commit(new JSONObject().put("parked", parked));
+                    message = "";
+                }
+            }
+            Reminders.revoke(context);
+            SyncJob.cancel(context);
+        }
+        broadcastProfile();
     }
 
     int queued() {
@@ -607,6 +797,7 @@ final class Store {
 
     void saveRest(JSONObject draft, boolean complete,String network) throws Exception {
         synchronized (LOCK) {
+            if (!module("timeline")) return;
             // A retry after a process interruption is safe: the server deduplicates by ID.
             if (complete) DiaryQueue.get(context).addRest(key(),draft);
             JSONObject next=copy(state);
@@ -622,6 +813,7 @@ final class Store {
     }
 
     static void addEvent(Context c, JSONObject event) throws Exception {
+        if (!new Store(c).module("timeline")) return;
         DiaryQueue.get(c).addEvent(key(),event);
         // Wait for the measurement and its point to be committed together.
         if (!event.optString("kind").startsWith("sample_")) DiaryUpload.offer(c);
@@ -632,6 +824,7 @@ final class Store {
     int measurements() { return DiaryQueue.get(context).count("measurements"); }
 
     void enqueue(android.location.Location fix, boolean missed, JSONObject measurement) throws Exception {
+        if (!module("timeline")) return;
         JSONObject point=null;
         if (fix!=null) {
             String id=UUID.randomUUID().toString();
@@ -687,12 +880,12 @@ final class Store {
 
     void syncDiaryIfDue() throws Exception {
         synchronized (NETWORK) {
-            if (!paired() || (queued()==0 && rests()==0 && measurements()==0 && events()==0
+            if (!module("timeline") || (queued()==0 && rests()==0 && measurements()==0 && events()==0
                     && overnightReceipt(restDraft(),System.currentTimeMillis())==null)
                     || !DiaryUpload.begin(context)) return;
-            String token;
-            synchronized (LOCK) { token=state.getString("token"); }
-            uploadTracking(token,true);
+            String token = pairing();
+            applyProfile(profile(token), token);
+            if (module("timeline")) uploadTracking(token,true);
         }
     }
 
@@ -763,47 +956,35 @@ final class Store {
                 return;
             }
             try {
-                String token;
-                ArrayList<String> dates = new ArrayList<>();
-                synchronized (LOCK) {
-                    token = state.getString("token");
-                    object(state,"pending").keys().forEachRemaining(dates::add);
-                }
+                String token = pairing();
+                applyProfile(profile(token), token);
                 Exception remindersFailure = null;
-                try {
-                    if (cacheAllowed()) Reminders.sync(context, this, body -> request("reminders",body,token));
-                } catch (ApiError unavailable) {
-                    // Mobile clients can be upgraded before the matching server route.
-                    if (unavailable.code != 404) remindersFailure = unavailable;
-                } catch (Exception unavailable) {
-                    remindersFailure = unavailable;
+                if (module("tasks")) {
+                    try { Reminders.sync(context, this, body -> request("reminders",body,token)); }
+                    catch (Exception unavailable) { remindersFailure = unavailable; }
                 }
-                for (String date : dates) send(date,token);
-                JSONArray entries = request("daten",null,token).getJSONArray("entries");
-                JSONObject snapshot = new JSONObject();
-                for (int i=0; i<entries.length(); i++) {
-                    JSONObject row = entries.getJSONObject(i);
-                    snapshot.put(row.getString("date"),row);
+                if (module("lunch")) syncLunch(token);
+                if (module("vacations")) {
+                    sendTrips(token);
+                    cache("trips",request("reisen",null,token));
                 }
+                if (module("timeline") && SyncJob.locationReachable(context)) {
+                    uploadTracking(token,false);
+                    syncPlaces(token);
+                    VehicleStore.sync(this,context);
+                }
+                if (module("tracks") && (SyncJob.locationReachable(context) || !module("timeline")))
+                    TrackStore.upload(context,body -> request("tracks",body,token));
+                if (module("water")) {
+                    try { waterClient().previousReading(); }
+                    catch (Exception offline) { /* Keep the last confirmed reading for this account. */ }
+                }
+                if (remindersFailure != null) throw remindersFailure;
                 synchronized (LOCK) {
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
-                    commit(copy(state).put("entries",snapshot).put("last",now));
+                    commit(copy(state).put("last",now));
                     message = "";
                 }
-                uploadTracking(token,false);
-                boolean changed=travelPending().length()>0;
-                sendTrips(token);
-                // Refresh the offline trip list once per day or after an edit.
-                if (changed || System.currentTimeMillis()-cacheFile("trips").getBaseFile().lastModified()>=86_400_000L) {
-                    try { cache("trips",request("reisen",null,token)); }
-                    catch (Exception offline) { /* retain the most recent usable list */ }
-                }
-                syncPlaces(token);
-                TrackStore.upload(context,body -> request("tracks",body,token));
-                VehicleStore.sync(this,context);
-                try { waterClient().previousReading(); }
-                catch (Exception ignored) { /* Optional water module. Keep last confirmed value offline. */ }
-                if (remindersFailure != null) throw remindersFailure;
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
                 message = e instanceof ApiError && ((ApiError)e).code < 500
@@ -812,6 +993,19 @@ final class Store {
                 throw new IOException(message,e);
             }
         }
+    }
+
+    private void syncLunch(String token) throws Exception {
+        ArrayList<String> dates = new ArrayList<>();
+        synchronized (LOCK) { object(state,"pending").keys().forEachRemaining(dates::add); }
+        for (String date : dates) send(date, token);
+        JSONArray entries = request("daten", null, token).getJSONArray("entries");
+        JSONObject snapshot = new JSONObject();
+        for (int i=0; i<entries.length(); i++) {
+            JSONObject row = entries.getJSONObject(i);
+            snapshot.put(row.getString("date"), row);
+        }
+        synchronized (LOCK) { commit(copy(state).put("entries", snapshot)); }
     }
 
     private void send(String date,String token) throws Exception {
@@ -859,6 +1053,9 @@ final class Store {
     }
 
     private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token) throws Exception {
+        String module = endpointModule(endpoint);
+        if (module != null && (!token.equals(pairing()) || !module(module)))
+            throw new IOException("Modul derzeit nicht verfügbar.");
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null);
         try (InputStream pem=context.getAssets().open("ca.pem")) {
@@ -871,6 +1068,7 @@ final class Store {
         String address;
         switch (endpoint) {
             case "reminders": address = REMINDERS; break;
+            case "shared-trips": address = BASE + "reisen/?shared=1"; break;
             case "water-photo": address = WATER + "foto/"; break;
             case "water-previous": address = WATER + "vortag/"; break;
             case "water-confirm": address = WATER + "speichern/"; break;
@@ -882,6 +1080,7 @@ final class Store {
             http.setInstanceFollowRedirects(false);
             http.setConnectTimeout(6000);
             http.setReadTimeout(jpeg == null ? 20000 : 45000);
+            http.setRequestProperty("X-Rainer-App-Version", Diary.appVersion(context));
             if (!token.isEmpty()) http.setRequestProperty("Authorization","Bearer "+token);
             if (jpeg != null) {
                 http.setRequestMethod("POST");
@@ -918,14 +1117,18 @@ final class Store {
             }
             int code=http.getResponseCode();
             if (code==401 && !token.isEmpty()) revokeCaches(token);
+            if (code==403 && module!=null && token.equals(pairing())) applyProfile(profile(token), token);
             if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
-                code==401 || code==403 ? "Kopplung ungültig oder widerrufen" : "Abgleich fehlgeschlagen ("+code+")");
+                code==401 ? "Kopplung ungültig oder widerrufen" :
+                code==403 ? "Modul derzeit nicht verfügbar" : "Abgleich fehlgeschlagen ("+code+")");
             try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
                 byte[] buffer=new byte[16384];
                 for (int n;(n=in.read(buffer))!=-1;) {
                     if (data.size()+n>16*1024*1024) throw new IOException("Antwort zu groß");
                     data.write(buffer,0,n);
                 }
+                if (module != null && (!token.equals(pairing()) || !module(module)))
+                    throw new IOException("Modul derzeit nicht verfügbar.");
                 return new JSONObject(data.toString("UTF-8"));
             }
         } finally { http.disconnect(); }

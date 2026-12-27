@@ -7,6 +7,7 @@ class VacationsConfig(AppConfig):
     name = "vacations"
     assistant_module = Module(
         "vacations", "Urlaubshistorie", "vacations:overview", "urlaubshistorie/", "vacations.urls",
+        offline=False,
     )
 
 

@@ -1,8 +1,7 @@
 """Installierbare Web-App: Manifest, Service Worker und Offline-Seite.
 
-Jedes registrierte Modul ist automatisch enthalten: Das Manifest bietet es als
-Verknüpfung an, und der Service Worker hält zuletzt besuchte Seiten unter dem
-URL-Präfix des Moduls offline bereit (siehe docs/pwa.md).
+Das öffentliche Manifest bietet nur kontounabhängige Ziele an. Der Worker
+verwirft den persönlichen Vorrat bei einem Wechsel von Konto oder Modulen.
 """
 import hashlib
 import json
@@ -54,7 +53,7 @@ def manifest(request):
         "id": "/",
         "name": "Rainer · Persönliche Assistenz",
         "short_name": "Rainer",
-        "description": "Einkäufe, Gesundheit, Mittagessen, Reisen und Alltagsdaten.",
+        "description": "Deine persönliche Assistenz.",
         "lang": "de",
         "dir": "ltr",
         "start_url": reverse("home"),
@@ -64,10 +63,7 @@ def manifest(request):
         "background_color": "#f5f5f7",
         "theme_color": "#ededf0",
         "icons": icons,
-        "shortcuts": [
-            {"name": module.title, "url": reverse(module.url_name), "icons": icons[:1]}
-            for module in enabled_modules()
-        ],
+        "shortcuts": [{"name": "Einstellungen", "url": reverse("app_settings"), "icons": icons[:1]}],
     }
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Content-Type"] = "application/manifest+json"
