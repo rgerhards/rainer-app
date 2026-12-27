@@ -60,8 +60,9 @@ async function prune(name, limit) {
   }
   entries.sort((a, b) => b.saved - a.saved);
   const now = Date.now();
+  // Auch Seiten von Modulen löschen, die nicht mehr offline bereitstehen sollen.
   await Promise.all(entries
-    .filter((entry, index) => index >= limit || now - entry.saved > MAX_AGE)
+    .filter((entry, index) => !offlineAllowed(new URL(entry.request.url).pathname) || index >= limit || now - entry.saved > MAX_AGE)
     .map(entry => cache.delete(entry.request)));
 }
 

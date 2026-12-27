@@ -13,17 +13,22 @@
       <div class="finance-field">{{ form.date.label_tag }}{{ form.date }}{{ form.date.errors }}</div>
       <div class="finance-field">{{ form.source.label_tag }}{{ form.source }}{{ form.source.errors }}</div>
     </div>
-    <p class="field-help">Nur ausgefüllte Felder werden gespeichert. Ein vorhandener Wert am selben Tag wird ersetzt.</p>
+    <p class="field-help">Nur ausgefüllte Felder werden gespeichert. Ein vorhandener Wert am selben Tag wird ersetzt. Die Stückzahl ist mit dem letzten bekannten Stand vorbelegt. Bitte nach Käufen und Verkäufen anpassen.</p>
   </section>
   {% regroup form.rows by 0.account as by_account %}
   {% for group in by_account %}
     <fieldset class="card finance-bulk">
       <legend>{{ group.grouper }}</legend>
-      {% for asset, field in group.list %}
+      {% for asset, field, quantity in group.list %}
         <div class="finance-bulk-row">
           <label for="{{ field.auto_id }}">{{ asset.name }}<small>{% if asset.last_date %}Letzter Wert am {{ asset.last_date|date:"d.m.Y" }}{% else %}Noch kein Wert{% endif %}</small></label>
           {{ field }}
           {{ field.errors }}
+          {% if quantity %}
+            <label class="finance-bulk-quantity" for="{{ quantity.auto_id }}">Stück<span class="visually-hidden"> von {{ asset.name }}</span></label>
+            {{ quantity }}
+            {{ quantity.errors }}
+          {% endif %}
         </div>
       {% endfor %}
     </fieldset>

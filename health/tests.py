@@ -50,6 +50,12 @@ class WeightOutlierTests(SimpleTestCase):
                 self.assertEqual(find_outliers(points), expected)
 
 
+class OfflineTests(SimpleTestCase):
+    def test_health_pages_are_not_cached_offline(self):
+        from core.modules import offline_prefixes
+        self.assertNotIn("/gesundheit/", offline_prefixes())
+
+
 @override_settings(WEBAUTHN_ORIGIN="https://app.example.com")
 class HealthTests(TestCase):
     @classmethod
