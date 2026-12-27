@@ -151,6 +151,7 @@
               <span class="finance-row-main">
                 <strong>{{ position.asset.name }}</strong>
                 <small>{{ position.asset.get_asset_class_display }}{% if position.asset.isin %} · {{ position.asset.isin }}{% endif %}{% if position.valued_on %} · Stand {{ position.valued_on|date:"d.m.Y" }}{% endif %}{% if position.closed %} · aufgelöst{% endif %}</small>
+                <small>{% include "investments/entry_date.html" with asset=position.asset only %}</small>
               </span>
               <span class="finance-row-value">
                 <strong>{% if position.valued_on or position.closed %}{{ position.value|euro }}{% else %}—{% endif %}</strong>

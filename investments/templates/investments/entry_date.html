@@ -1,0 +1,1 @@
+Einstandsdatum {% if asset.entry_date %}<time datetime="{{ asset.entry_date|date:'Y-m-d' }}">{{ asset.entry_date|date:"d.m.Y" }}</time> ({{ asset.get_entry_date_status_display }}){% else %}unbekannt{% endif %}

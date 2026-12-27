@@ -35,6 +35,10 @@
        aria-orientation="horizontal" aria-valuemin="1" data-chart-plot>
     <svg aria-hidden="true" focusable="false" data-chart-svg></svg>
   </div>
+  {% if chart_entries %}
+    {% with entries_id=chart_id|add:"-entries" %}{{ chart_entries|json_script:entries_id }}{% endwith %}
+    <div class="asset-chart-legend" data-entry-legend hidden></div>
+  {% endif %}
   <p class="asset-chart-note" id="{{ chart_id }}-help">
     {% if market_chart %}
       Die Zeiträume enden am jüngsten verfügbaren Handelstag. Pfeiltasten wählen einen Handelstag.

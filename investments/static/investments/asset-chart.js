@@ -9,6 +9,8 @@ document.querySelectorAll("[data-asset-chart]").forEach((section) => {
     unit_price: market || row.unit_price === null ? null : Number(row.unit_price),
   }));
   const lastDate = new Date(rows.at(-1).timestamp);
+  const legend = section.querySelector("[data-entry-legend]");
+  const entries = legend ? JSON.parse(legend.previousElementSibling.textContent) : null;
   const metrics = [...section.querySelectorAll("[data-chart-metric]")];
   const ranges = [...section.querySelectorAll("[data-chart-range]")];
 
@@ -100,6 +102,15 @@ document.querySelectorAll("[data-asset-chart]").forEach((section) => {
       low = Math.min(low, point[metric]);
       high = Math.max(high, point[metric]);
     }
+    const first = period[0].timestamp;
+    const last = period.at(-1).timestamp;
+    const start = entries?.entry ? Math.max(first, Date.parse(entries.entry)) : first;
+    const showCost = entries && entries.price !== null && metric !== "value" && start < last;
+    const cost = Number(entries?.price);
+    if (showCost) {
+      low = Math.min(low, cost);
+      high = Math.max(high, cost);
+    }
     const pad = (high - low || high || 1) * 0.12;
     const bottom = Math.max(0, low - pad);
     const top = high + pad;
@@ -113,8 +124,6 @@ document.querySelectorAll("[data-asset-chart]").forEach((section) => {
     const right = width - 8;
     const topMargin = axisFont;
     height = fullHeight - axisFont - 12;
-    const first = period[0].timestamp;
-    const last = period.at(-1).timestamp;
     axisX = (instant) => first === last ? (left + right) / 2 : left + (instant - first) / (last - first) * (right - left);
     axisY = (value) => height - (value - bottom) / (top - bottom) * (height - topMargin);
 
@@ -141,6 +150,33 @@ document.querySelectorAll("[data-asset-chart]").forEach((section) => {
       if (labelLeft() < priorRight) continue;
       graph.append(shape("text", "asset-chart-axis", {x, y: fullHeight - 4, "text-anchor": anchor}, label));
       priorRight = labelLeft() + measure.measureText(label).width + 6;
+    }
+
+    if (entries) {
+      const labels = [];
+      const label = (style, text) => {
+        const item = document.createElement("span");
+        item.className = style;
+        item.textContent = text;
+        labels.push(item);
+      };
+      if (showCost) {
+        const y = axisY(cost);
+        graph.append(shape("line", "asset-chart-cost", {x1: axisX(start), x2: right, y1: y, y2: y}));
+        label("cost-key", `Ø Einstand heute ${unit.format(cost)}${entries.estimated ? " (geschätzt)" : ""}`);
+      }
+      for (const marker of entries.markers) {
+        const instant = Date.parse(marker.date);
+        if (instant < first || instant > last) continue;
+        const x = axisX(instant);
+        const estimated = marker.status === "estimated";
+        const suffix = estimated ? " estimated" : "";
+        graph.append(shape("line", "asset-chart-purchase" + suffix, {x1: x, x2: x, y1: topMargin, y2: height}));
+        const status = estimated ? "geschätzt" : marker.status === "confirmed" ? "belegt" : "gebucht";
+        label("purchase-key" + suffix, `${marker.label} ${date.format(instant)} (${status})`);
+      }
+      legend.replaceChildren(...labels);
+      legend.hidden = !labels.length;
     }
 
     // Missing per-unit data breaks the line. Isolated observations remain visible as dots.
@@ -176,6 +212,7 @@ document.querySelectorAll("[data-asset-chart]").forEach((section) => {
     metrics.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.chartMetric === metric)));
     ranges.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.chartRange === range)));
     plot.hidden = !points.length;
+    if (legend) legend.hidden = true;
     noData.hidden = points.length > 0;
     if (basis) {
       basis.textContent = metric === "value"

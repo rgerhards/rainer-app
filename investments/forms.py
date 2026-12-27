@@ -6,10 +6,11 @@ from django.utils import timezone
 
 from . import access
 from .importer import MAX_BYTES
-from .models import Depot, Asset, Institution, Transaction, Valuation
+from .models import AdditionalPurchase, Asset, Depot, EntryDateStatus, Institution, Transaction, Valuation
 
 DATE = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
 MONEY = {"inputmode": "decimal", "step": "0.01", "min": "0"}
+DATE_STATUS_HELP = "Wähle „geschätzt“ oder „belegt“, wenn du ein Datum angibst. Bei „unbekannt“ bleibt das Datum frei."
 
 
 class OwnedForm(forms.ModelForm):
@@ -67,14 +68,15 @@ class AssetForm(OwnedForm):
     class Meta:
         model = Asset
         fields = ["account", "name", "asset_class", "isin", "entry_price", "entry_total",
-                  "entry_estimated", "monthly_rate", "closed_on", "notes"]
+                  "entry_estimated", "entry_date", "entry_date_status", "monthly_rate", "closed_on", "notes"]
         widgets = {
-            "closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3}),
+            "entry_date": DATE, "closed_on": DATE, "notes": forms.Textarea(attrs={"rows": 3}),
             "entry_price": forms.NumberInput(attrs={**MONEY, "step": "any"}),
             "entry_total": forms.NumberInput(attrs=MONEY),
             "monthly_rate": forms.NumberInput(attrs=MONEY),
             "isin": forms.TextInput(attrs={"autocapitalize": "characters", "spellcheck": "false"}),
         }
+        help_texts = {"entry_date_status": DATE_STATUS_HELP}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -82,10 +84,17 @@ class AssetForm(OwnedForm):
         self.fields["account"].empty_label = None
 
         self.fields["entry_price"].help_text = "Durchschnittspreis für den aktuellen Bestand. Alternativ den Gesamtbetrag angeben."
+        self.fields["entry_estimated"].label = "Einstandsbetrag geschätzt"
         self.fields["entry_total"].help_text = "Für den aktuellen Bestand. Bei Käufen und Verkäufen bitte aktualisieren."
+        self.fields["entry_date_status"].required = False
 
     def clean(self):
         data = super().clean()
+        if self.add_prefix("entry_date") not in self.data and self.add_prefix("entry_date_status") not in self.data:
+            data["entry_date"] = self.instance.entry_date
+            data["entry_date_status"] = self.instance.entry_date_status
+        elif "entry_date_status" in data and not data["entry_date_status"]:
+            data["entry_date_status"] = EntryDateStatus.UNKNOWN
         if data.get("entry_price") is not None and data.get("entry_total") is not None:
             self.add_error("entry_total", "Bitte nur den Stückpreis oder den Gesamtbetrag eingeben.")
         elif data.get("entry_estimated") and data.get("entry_price") is None and data.get("entry_total") is None:
@@ -94,6 +103,18 @@ class AssetForm(OwnedForm):
 
     def clean_isin(self):
         return self.cleaned_data["isin"].strip().upper()
+
+
+class AdditionalPurchaseForm(forms.ModelForm):
+    class Meta:
+        model = AdditionalPurchase
+        fields = ["date", "date_status"]
+        widgets = {"date": DATE}
+        help_texts = {"date_status": DATE_STATUS_HELP}
+
+    def __init__(self, *args, asset, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.asset = asset
 
 
 class ValuationForm(forms.ModelForm):

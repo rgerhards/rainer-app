@@ -1,5 +1,5 @@
 """Abfragen für eigene Anlagedaten und gesonderte Depotfreigaben."""
-from .models import Depot, Asset, ImportRun, Institution, Transaction, Valuation
+from .models import AdditionalPurchase, Asset, Depot, ImportRun, Institution, Transaction, Valuation
 
 
 def institutions(user):
@@ -16,6 +16,10 @@ def shared_depots(user):
 
 def assets(user):
     return Asset.objects.filter(owner=user).select_related("account__institution")
+
+
+def additional_purchases(user):
+    return AdditionalPurchase.objects.filter(asset__owner=user).select_related("asset")
 
 
 def valuations(user):

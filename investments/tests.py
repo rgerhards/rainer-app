@@ -5,6 +5,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -14,7 +15,10 @@ from core.agents import digest
 from core.models import AgentToken, DashboardPreferences
 
 from . import importer
-from .models import Asset, Depot, DepotShare, ImportRun, Institution, Transaction, Valuation, validate_isin
+from .models import (
+    AdditionalPurchase, Asset, Depot, DepotShare, EntryDateStatus, ImportRun, Institution, Transaction, Valuation,
+    validate_isin,
+)
 from .stats import Portfolio, chart
 
 D = Decimal
@@ -123,6 +127,111 @@ class HoldingTests(Data):
         a.refresh_from_db()
         self.assertEqual(a.entry_price, 10)
         self.assertIsNone(a.entry_total)
+
+
+class PurchaseDateTests(Data):
+    def test_owner_can_set_and_clear_entry_date_independently_of_cost(self):
+        asset = self.asset()
+        self.assertIsNone(asset.entry_date)
+        self.assertEqual(asset.entry_date_status, EntryDateStatus.UNKNOWN)
+        self.sign_in()
+        edit = reverse("investments:asset_edit", args=[asset.pk])
+        detail = reverse("investments:asset_detail", args=[asset.pk])
+        overview = reverse("investments:overview")
+        base = {"account": asset.account_id, "name": asset.name, "asset_class": asset.asset_class}
+        day = "2018-03-15"
+
+        for invalid in (
+            {"entry_date": day, "entry_date_status": EntryDateStatus.UNKNOWN},
+            {"entry_date": "", "entry_date_status": EntryDateStatus.ESTIMATED},
+        ):
+            self.assertContains(self.client.post(edit, {**base, **invalid}), "lass das Datum frei")
+        self.assertContains(self.client.post(edit, {
+            **base, "entry_date": (timezone.localdate() + timedelta(days=1)).isoformat(),
+            "entry_date_status": EntryDateStatus.CONFIRMED,
+        }), "Das Datum darf nicht in der Zukunft liegen.")
+
+        self.assertRedirects(self.client.post(edit, {
+            **base, "entry_date": day, "entry_date_status": EntryDateStatus.ESTIMATED,
+        }), detail)
+        asset.refresh_from_db()
+        self.assertIsNone(asset.entry_price)
+        self.assertIsNone(asset.entry_total)
+        self.assertFalse(asset.entry_estimated)
+        self.assertEqual(asset.entry_date, date.fromisoformat(day))
+        self.assertEqual(asset.entry_date_status, EntryDateStatus.ESTIMATED)
+        for url in (detail, overview):
+            self.assertContains(self.client.get(url), 'Einstandsdatum <time datetime="2018-03-15">15.03.2018</time> (geschätzt)')
+
+        # A form opened before the date fields were added can still save the cost.
+        self.assertRedirects(self.client.post(edit, {**base, "entry_total": "50", "entry_estimated": "on"}), detail)
+        asset.refresh_from_db()
+        self.assertEqual(asset.entry_date, date.fromisoformat(day))
+        self.assertEqual(asset.entry_date_status, EntryDateStatus.ESTIMATED)
+        self.assertTrue(asset.entry_estimated)
+
+        self.assertRedirects(self.client.post(edit, {
+            **base, "entry_date": "", "entry_date_status": EntryDateStatus.UNKNOWN, "entry_total": "50",
+        }), detail)
+        asset.refresh_from_db()
+        self.assertIsNone(asset.entry_date)
+        self.assertEqual(asset.entry_date_status, EntryDateStatus.UNKNOWN)
+        self.assertEqual(asset.entry_total, 50)
+        self.assertContains(self.client.get(detail), "Einstandsdatum unbekannt")
+
+    def test_additional_purchase_routes_only_allow_the_owner(self):
+        asset = self.asset(entry_date=date(2018, 3, 15), entry_date_status=EntryDateStatus.CONFIRMED)
+        DepotShare.objects.create(depot=asset.account, recipient=self.other)
+        self.sign_in()
+        detail = reverse("investments:asset_detail", args=[asset.pk])
+        create = reverse("investments:additional_purchase_create", args=[asset.pk])
+
+        self.assertContains(self.client.post(create, {"date": "", "date_status": EntryDateStatus.CONFIRMED}),
+                            "lass das Datum frei")
+        self.assertContains(self.client.post(create, {"date": "2018-03-14", "date_status": EntryDateStatus.CONFIRMED}),
+                            "Das Kaufdatum darf nicht vor dem Einstandsdatum liegen.")
+        self.assertRedirects(self.client.post(create, {"date": "2019-10-12", "date_status": EntryDateStatus.ESTIMATED}),
+                             detail)
+        purchase = asset.additional_purchases.get()
+        edit = reverse("investments:additional_purchase_edit", args=[purchase.pk])
+        delete = reverse("investments:additional_purchase_delete", args=[purchase.pk])
+        self.assertContains(self.client.post(edit, {"date": "2018-03-14", "date_status": EntryDateStatus.ESTIMATED}),
+                            "Das Kaufdatum darf nicht vor dem Einstandsdatum liegen.")
+        self.assertRedirects(self.client.post(edit, {"date": "2020-06-08", "date_status": EntryDateStatus.CONFIRMED}),
+                             detail)
+        self.assertContains(self.client.post(reverse("investments:asset_edit", args=[asset.pk]), {
+            "account": asset.account_id, "name": asset.name, "asset_class": asset.asset_class,
+            "entry_date": "2020-06-09", "entry_date_status": EntryDateStatus.CONFIRMED,
+        }), "Das Einstandsdatum darf nicht nach einem Nachkauf liegen.")
+        self.assertContains(self.client.get(detail), '<time datetime="2020-06-08">08.06.2020</time> (belegt)')
+        self.assertFalse(asset.transactions.exists())
+
+        self.sign_in(self.other_account)
+        for url in (create, edit, delete):
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url).status_code, 404)
+        for url in (
+            reverse("investments:shared_depot", args=[asset.account_id]),
+            reverse("investments:shared_asset", args=[asset.account_id, asset.pk]),
+        ):
+            response = self.client.get(url)
+            self.assertNotContains(response, "15.03.2018")
+            self.assertNotContains(response, "08.06.2020")
+            self.assertNotContains(response, "Nachkauf eintragen")
+
+        self.sign_in()
+        self.assertContains(self.client.get(delete), "Der Nachkauf vom 08.06.2020 wird entfernt.")
+        self.assertTrue(asset.additional_purchases.exists())
+        self.assertRedirects(self.client.post(delete), detail)
+        self.assertFalse(asset.additional_purchases.exists())
+        self.assertContains(self.client.get(detail), '<time datetime="2018-03-15">15.03.2018</time> (belegt)')
+
+    def test_database_rejects_an_inconsistent_date_status(self):
+        asset = self.asset()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Asset.objects.filter(pk=asset.pk).update(entry_date_status=EntryDateStatus.CONFIRMED)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            AdditionalPurchase.objects.create(asset=asset, date=date(2018, 3, 15))
 
 
 class PortfolioTests(Data):
@@ -256,6 +365,29 @@ class IsolationTests(Data):
 
 
 class AssetChartTests(Data):
+    def test_owner_chart_cost_and_private_purchase_dates(self):
+        asset = self.asset(entry_total=D("120.30"), entry_date=date(2022, 1, 1),
+                           entry_date_status="estimated")
+        Valuation.objects.create(asset=asset, date=date(2024, 1, 1), value=D("140"), quantity=D("3"))
+        asset.additional_purchases.create(date=date(2023, 5, 6), date_status="confirmed")
+        asset.additional_purchases.create(date=date(2023, 5, 6), date_status="estimated")
+        asset.additional_purchases.create()
+        for day in (date(2023, 5, 6), date(2023, 8, 1)):
+            Transaction.objects.create(asset=asset, kind=Transaction.Kind.DEPOSIT, date=day, amount=D("12"))
+        self.sign_in()
+        response = self.client.get(reverse("investments:asset_detail", args=[asset.pk]))
+        self.assertContains(response, 'id="asset-chart-entries"')
+        entries = response.context["chart_entries"]
+        self.assertEqual(entries["price"], D("40.10"))
+        self.assertFalse(entries["estimated"])
+        self.assertEqual([m["status"] for m in entries["markers"]],
+                         ["estimated", "confirmed", "estimated", "booked"])
+        DepotShare.objects.create(depot=asset.account, recipient=self.other)
+        self.sign_in(self.other_account)
+        shared = self.client.get(reverse("investments:shared_asset", args=[asset.account_id, asset.pk]))
+        self.assertNotContains(shared, "asset-chart-entries")
+        self.assertNotContains(shared, "2023-05-06")
+
     def test_owner_chart_includes_all_actual_stichtage_and_calculates_only_valid_unit_prices(self):
         asset = self.asset()
         first = date(2024, 1, 1)

@@ -1,19 +1,37 @@
 """Geldanlagen: Banken, Depots/Verträge, Anlagen, Stichtagswerte und Buchungen.
 
-Banken, Depots und Anlagen gehören einem Konto (``owner``). Werte und Buchungen
+Banken, Depots und Anlagen gehören einem Konto (``owner``). Werte, Buchungen und Nachkäufe
 erben den Eigentümer über ihre Anlage. Eine Depotfreigabe gibt einem anderen
 Konto Lesezugriff auf genau dieses Depot. Börsenkurse sind über die ISIN
 zugeordnet.
 """
 import re
+from datetime import date
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 MONEY = {"max_digits": 14, "decimal_places": 2}
+
+
+class EntryDateStatus(models.TextChoices):
+    UNKNOWN = "unknown", "unbekannt"
+    ESTIMATED = "estimated", "geschätzt"
+    CONFIRMED = "confirmed", "belegt"
+
+
+PURCHASE_DATE_STATUS_ERROR = (
+    "Für ein geschätztes oder belegtes Datum gib ein Datum an. Wähle sonst „unbekannt“ und lass das Datum frei."
+)
+
+
+def validate_purchase_date(value):
+    if value > timezone.localdate():
+        raise ValidationError("Das Datum darf nicht in der Zukunft liegen.")
 
 
 def validate_isin(value):
@@ -101,6 +119,10 @@ class Asset(models.Model):
                                       null=True, blank=True, validators=[MinValueValidator(0)])
     entry_total = models.DecimalField("Einstand gesamt in € (optional)", null=True, blank=True,
                                       validators=[MinValueValidator(0)], **MONEY)
+    entry_date = models.DateField("Einstandsdatum (optional)", null=True, blank=True,
+                                  validators=[validate_purchase_date])
+    entry_date_status = models.CharField("Status des Einstandsdatums", max_length=9, choices=EntryDateStatus,
+                                         default=EntryDateStatus.UNKNOWN, db_default=EntryDateStatus.UNKNOWN)
     isin = models.CharField("ISIN (optional)", max_length=12, blank=True, validators=[validate_isin])
     monthly_rate = models.DecimalField("Monatliche Sparrate (optional)", null=True, blank=True,
                                        validators=[MinValueValidator(0)], **MONEY)
@@ -112,10 +134,46 @@ class Asset(models.Model):
         ordering = ["account__institution__name", "account__name", "name", "pk"]
         constraints = [
             models.UniqueConstraint(fields=["account", "name"], name="investments_asset_account_name"),
+            models.CheckConstraint(
+                condition=Q(entry_date__isnull=True, entry_date_status=EntryDateStatus.UNKNOWN)
+                | Q(entry_date__isnull=False, entry_date_status__in=[EntryDateStatus.ESTIMATED, EntryDateStatus.CONFIRMED]),
+                name="investments_asset_entry_date_status",
+                violation_error_message=PURCHASE_DATE_STATUS_ERROR,
+            ),
         ]
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        if self.pk and isinstance(self.entry_date, date) and self.additional_purchases.filter(
+            date__lt=self.entry_date
+        ).exists():
+            raise ValidationError({"entry_date": "Das Einstandsdatum darf nicht nach einem Nachkauf liegen."})
+
+
+class AdditionalPurchase(models.Model):
+    """Ein weiterer Kaufzeitpunkt ohne Buchungsbetrag."""
+
+    asset = models.ForeignKey(Asset, on_delete=models.CASCADE, related_name="additional_purchases")
+    date = models.DateField("Kaufdatum (optional)", null=True, blank=True, validators=[validate_purchase_date])
+    date_status = models.CharField("Status des Kaufdatums", max_length=9, choices=EntryDateStatus,
+                                   default=EntryDateStatus.UNKNOWN, db_default=EntryDateStatus.UNKNOWN)
+
+    class Meta:
+        ordering = [models.F("date").asc(nulls_last=True), "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(date__isnull=True, date_status=EntryDateStatus.UNKNOWN)
+                | Q(date__isnull=False, date_status__in=[EntryDateStatus.ESTIMATED, EntryDateStatus.CONFIRMED]),
+                name="investments_purchase_date_status",
+                violation_error_message=PURCHASE_DATE_STATUS_ERROR,
+            ),
+        ]
+
+    def clean(self):
+        if self.asset_id and isinstance(self.date, date) and self.asset.entry_date and self.date < self.asset.entry_date:
+            raise ValidationError({"date": "Das Kaufdatum darf nicht vor dem Einstandsdatum liegen."})
 
 
 class ImportRun(models.Model):

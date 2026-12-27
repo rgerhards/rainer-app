@@ -319,6 +319,32 @@ def _nice_step(span):
     return 10 * power
 
 
+def chart_entries(position, additional_purchases):
+    """Private, current cost basis and dated markers, independent of price history."""
+    asset = position.asset
+    price = asset.entry_price
+    if price is None and asset.entry_total is not None and position.quantity and position.quantity > 0:
+        price = asset.entry_total / position.quantity
+    markers = []
+    if asset.entry_date:
+        markers.append((asset.entry_date, "Einstand", asset.entry_date_status))
+    for purchase in additional_purchases:
+        if purchase.date:
+            markers.append((purchase.date, "Nachkauf", purchase.date_status))
+    dated = {day for day, _, _ in markers}
+    for day in asset.transactions.filter(kind=Transaction.Kind.DEPOSIT).values_list("date", flat=True):
+        if day not in dated:
+            markers.append((day, "Einzahlung/Kauf", "booked"))
+            dated.add(day)
+    return {
+        "price": price,
+        "estimated": asset.entry_estimated,
+        "entry": asset.entry_date,
+        "markers": [{"date": day, "label": label, "status": status}
+                    for day, label, status in sorted(markers, key=lambda item: item[0])],
+    }
+
+
 def chart(points, width=720, height=260):
     """Koordinaten für ein serverseitig gerendertes SVG-Liniendiagramm."""
     if len(points) < 2:
