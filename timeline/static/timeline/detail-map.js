@@ -157,6 +157,12 @@
     diary: {color: "#b64c19"},
     aircraft: {color: aircraftColor},
   };
+  // Keep matched lines above every raw source, even after reloading a saved
+  // mode. SVG only captures clicks on paths, leaving diary points accessible.
+  map.createPane("timelineMatches").style.zIndex = "420";
+  const overlay = {pane: "timelineMatches", renderer: L.svg({pane: "timelineMatches"})};
+  const corrections = new Map();
+
   function drawRemaining(original, matched, start, end, raw, foot) {
     if (start >= end) return;
     if (!matched) {
@@ -193,6 +199,8 @@
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
+      corrections.delete(source);
+      const result = {shift: 0};
       const mode = pathMode?.value;
       const showRoads = mode === "roads" || mode === "both";
       const showFoot = mode === "foot" || mode === "both";
@@ -204,25 +212,38 @@
         // Diary replacements keep their original indices for mixed foot/car segments.
         const matched = path?.length > 1 && (!roadSections.length || path.length === original.length)
           ? unwrapLine(path, original[0][1]) : null;
+        if (matched?.length === original.length) {
+          matched.forEach((point, i) => {
+            const shift = map.distance(point, original[i]);
+            if (shift > result.shift) {
+              result.shift = shift;
+              result.point = point;
+            }
+          });
+        }
         let start = 0;
         for (const section of roadSections) {
           drawRemaining(original, matched, start, section.from_index, raw, foot);
           const shape = unwrapLine(section.geometry, original[section.from_index][1]);
-          L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
-          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
+          result.road ??= shape;
+          L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
+          L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
             "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }
         drawRemaining(original, matched, start, original.length - 1, raw, foot);
       });
-      rawOutline.setLatLngs([...raw, ...foot]);
+      rawOutline.setLatLngs(raw);
       rawLines.setLatLngs(raw);
       if (foot.length) {
-        L.polyline(foot, {color: "#94235b", weight: 4, dashArray: "2 6", timelinePathKind: "foot"}).bindPopup(
+        result.point ??= foot[0][0];
+        L.polyline(foot, {...overlay, color: "#fff", weight: 9, interactive: false}).addTo(estimated);
+        L.polyline(foot, {...overlay, color: "#94235b", weight: 5, dashArray: "10 4", timelinePathKind: "foot"}).bindPopup(
           "Geschätzter Spazierweg",
         ).addTo(estimated);
       }
+      if (result.road || foot.length) corrections.set(source, result);
     }
     if (roads.size || Object.keys(footSegments).length) pathMode?.addEventListener("change", draw);
     draw();
@@ -358,6 +379,34 @@
       }).addTo(map);
     });
   });
+
+  if (pathMode) {
+    const status = document.getElementById("timeline-path-status");
+    const focus = document.getElementById("timeline-path-focus");
+    function describe() {
+      const mode = pathMode.value;
+      const active = [...corrections.values()];
+      const road = active.find(item => item.road)?.road;
+      const foot = active.filter(item => item.point).sort((a, b) => b.shift - a.shift)[0];
+      const labels = [];
+      if (mode === "roads" || mode === "both") {
+        labels.push(road ? "Straßen angepasst (blau)" : "Straßen ohne sichere Zuordnung");
+      }
+      if (mode === "foot" || mode === "both") {
+        labels.push(foot ? "Spazierwege angepasst (pink)" : "Spazierwege ohne sichere Zuordnung");
+      }
+      if (!road && !foot) labels.push("Originalspur sichtbar");
+      status.textContent = labels.join(" · ");
+      focus.hidden = !road && !foot;
+      focus.onclick = () => {
+        if (foot) map.setView(foot.point, Math.max(18, map.getZoom()), {animate: false});
+        else if (road) map.fitBounds(road, {padding: [24, 24], maxZoom: 18, animate: false});
+      };
+    }
+    // Register after every source so feedback reflects the newly drawn layers.
+    pathMode.addEventListener("change", describe);
+    describe();
+  }
 
   if (editableGaps.length) {
     document.getElementById("timeline-source-gap").hidden = false;

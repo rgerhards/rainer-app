@@ -163,7 +163,7 @@
 }
 
 .timeline-source-foot::before {
-  border-block-start: 4px dotted #94235b;
+  border-block-start: 4px dashed #94235b;
 }
 
 .timeline-source-road-preview::before {
@@ -387,6 +387,16 @@
   gap: 0.5rem;
   margin-block-end: 0.5rem;
 }
+.timeline-path-feedback {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+  font-size: .9rem;
+}
+.timeline-path-feedback:has(button[hidden]):has(span:empty),
+#timeline-path-focus[hidden] { display: none; }
 .timeline-map-toolbar > button {
   margin-inline-start: auto;
 }
