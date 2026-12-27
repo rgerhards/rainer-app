@@ -34,6 +34,7 @@ final class Diary {
 
     static void reset() {
         anchor = null;
+        reusablePoint = null;
         liveScreen = false;
         LastAltitude.clearPreview();
     }

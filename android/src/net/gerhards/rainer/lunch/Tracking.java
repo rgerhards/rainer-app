@@ -364,6 +364,7 @@ public final class Tracking extends Service {
     }
 
     private boolean vehicleEnabled(VehicleFix.Request request) {
+        if (!new Store(this).module("timeline")) return false;
         if (!request.trigger.bluetooth) return ActivityTransitions.measure(this);
         if (!BluetoothDiagnostics.allowed(this)) return false;
         boolean log=settings(this).getBoolean(BluetoothDiagnostics.ENABLED,false);

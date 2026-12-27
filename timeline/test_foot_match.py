@@ -160,3 +160,17 @@ class FootIndexTests(TestCase):
         self.assertEqual(index.sparse_edges([point(1, 10), point(250, 10)]), {})
         self.assertEqual(index.sparse_edges([point(1, 10), None, point(260, 10)]), {})
         self.assertEqual(index.sparse_edges([point(1, 10), point(500, 10)]), {})
+
+    def test_bend_needs_matching_neighbors_time_and_unique_path(self):
+        points = [point(x, 0) for x in (0, 150, 300, 450)]
+        trail = way([(0, 0), (75, 9), (150, 0), (225, 100), (300, 0), (375, 9), (450, 0)])
+        index = FootIndex({"elements": [trail]})
+        self.assertEqual(set(index.sparse_edges(points)), {0, 2})
+        paths = index.sparse_edges(points, intervals=[120, 165, 120])
+        self.assertEqual(set(paths), {0, 1, 2})
+        self.assertGreater(max(p[0] for p in paths[1]), point(225, 95)[0])
+        for intervals in ([120, 60, 120], [None, 165, 120], [120, None, 120]):
+            self.assertNotIn(1, index.sparse_edges(points, intervals=intervals))
+        fork = way([(150, 0), (225, -100), (300, 0)], nodes=[2, 10, 4])
+        ambiguous = FootIndex({"elements": [trail, fork]})
+        self.assertNotIn(1, ambiguous.sparse_edges(points, intervals=[120, 165, 120]))

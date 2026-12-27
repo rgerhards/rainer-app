@@ -353,43 +353,47 @@ class FootIndex:
         paths = {}
         ends = {}
         coordinates = [_coordinate(point) for point in points]
-        for index, (start, end) in enumerate(pairwise(coordinates)):
-            if start is None or end is None or (intervals is not None and not intervals[index]):
-                continue
+
+        def match_edge(index, bend=False):
+            start, end = coordinates[index:index + 2]
+            seconds = intervals[index] if intervals is not None else None
+            if start is None or end is None or (intervals is not None and not seconds):
+                return False
             raw_start, raw_end = self._to_meters(start), self._to_meters(end)
             distance = _distance(raw_start, raw_end)
             if not MAX_SAMPLE_STEP < distance <= MAX_SPARSE_STEP:
-                continue
-            route = self._sparse_edge(raw_start, raw_end, distance, endpoints=ends, index=index)
-            if route:
-                paths[index] = [list(start), *map(self._to_coordinate, route), list(end)]
+                return False
+            result = self._sparse_edge(raw_start, raw_end, distance, seconds if bend else None)
+            if not result:
+                return False
+            route, first, last = result
+            if seconds:
+                line = [raw_start, *route, raw_end]
+                if not 0.45 <= sum(_distance(a, b) for a, b in pairwise(line)) / seconds <= 2.4:
+                    return False
+            if bend:
+                for neighbor, endpoint, side in ((index - 1, first, 1), (index + 1, last, 0)):
+                    if neighbor in ends and _distance(ends[neighbor][side], endpoint) > MAX_OFFSET:
+                        return False
+            ends[index] = first, last
+            paths[index] = [list(start), *map(self._to_coordinate, route), list(end)]
+            return True
+
+        for i in range(len(coordinates) - 1):
+            match_edge(i)
         if intervals is not None:
-            # Only fill a bounded hole between two independently matched edges.
-            # Use a common projection at every join, even at a hairpin bend.
+            # Search inwards from independently verified edges around a gap.
+            # Stop at an ambiguous join rather than guessing across it.
             for left, right in pairwise(sorted(paths)):
                 if not 1 < right - left <= 6 or not all(intervals[left:right + 1]):
                     continue
-                previous = ends[left][1]
-                fill = {}
-                for i in range(left + 1, right):
-                    start, end = coordinates[i:i + 2]
-                    if start is None or end is None:
-                        break
-                    a, b = self._to_meters(start), self._to_meters(end)
-                    distance = _distance(a, b)
-                    if not MAX_SAMPLE_STEP < distance <= MAX_SPARSE_STEP:
-                        break
-                    route = self._sparse_edge(a, b, distance, endpoints=ends, index=i, seconds=intervals[i])
-                    if not route or _distance(previous, ends[i][0]) > 6:
-                        break
-                    previous = ends[i][1]
-                    fill[i] = [list(start), *map(self._to_coordinate, route), list(end)]
-                else:
-                    if _distance(previous, ends[right][0]) <= 6:
-                        paths.update(fill)
+                for order in (range(left + 1, right), range(right - 1, left, -1)):
+                    for i in order:
+                        if i in paths or not match_edge(i, bend=True):
+                            break
         return paths
 
-    def _sparse_edge(self, start, end, distance, *, endpoints, index, seconds=None):
+    def _sparse_edge(self, start, end, distance, seconds=None):
         heading = start, end
         bend = seconds is not None
         starts = self._sparse_candidates(start, heading, bend)
@@ -399,15 +403,17 @@ class FootIndex:
 
         def in_corridor(point):
             _, projection = _project(point, start, end)
-            return _distance(point, projection) <= (min(120, distance * .85) if bend else SPARSE_CORRIDOR)
+            return _distance(point, projection) <= (min(150, distance) if bend else SPARSE_CORRIDOR)
 
         budget = min(distance * 1.23 + 14, distance + 65)
         if bend:
-            budget = min(distance * 2.1, distance + 165, seconds * 2.4 + 30)
+            budget = min(distance * 2.4, distance + 190, seconds * 2.4 + 30)
         route = self._search_sparse(starts, ends, heading, in_corridor, budget, bend=bend)
         if not route:
             return None
         score, path = route
+        if bend and min(_distance(start, path[0]), _distance(end, path[-1])) > MAX_OFFSET:
+            return None
 
         def deviates(point):
             # Nearby projections on adjacent edges can end a few metres
@@ -432,12 +438,11 @@ class FootIndex:
             return None
         display = [start, *interior, end]
         length = sum(_distance(a, b) for a, b in pairwise(display))
-        if length > (min(distance * 2, seconds * 2.4) if bend else distance * 1.2 + 5):
+        if length > (min(distance * 2.3, seconds * 2.4) if bend else distance * 1.2 + 5):
             return None
         if not any(_distance(point, _project(point, start, end)[1]) >= 2 for point in interior):
             return None
-        endpoints[index] = path[0], path[-1]
-        return interior
+        return interior, path[0], path[-1]
 
     def _sparse_candidates(self, point, heading, bend=False):
         candidates = sorted(
@@ -453,7 +458,7 @@ class FootIndex:
         return plausible
 
     def _search_sparse(self, starts, ends, heading, in_corridor, budget, *, deviates=None, bend=False):
-        """Find a bounded, forward route. False indicates search exhaustion."""
+        """Bounded search, normally forward only. False indicates search exhaustion."""
         origin, end = heading
         dx, dy = end[0] - origin[0], end[1] - origin[1]
         distance = _distance(origin, end)
