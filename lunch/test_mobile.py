@@ -855,6 +855,25 @@ class MobileLunchTests(TestCase):
         self.assertEqual(saved.missed_intervals, 1)
         self.assertIsNone(LocationMeasurement.objects.get(measurement_id=measurements[-1]["id"]).end_idle_mode)
 
+    def test_measurements_accept_and_acknowledge_car_triggers_on_retry(self):
+        token = self._pair()
+        triggers = ("car_start", "car_end", "bt_start", "bt_end")
+        measurements = [
+            self._timed_measurement(trigger=trigger, target_m=5, accuracy=5.0)
+            for trigger in triggers
+        ]
+        payload = {"measurements": measurements}
+        expected = {"measurement_ids": [measurement["id"] for measurement in measurements]}
+        for _ in range(2):
+            response = self._post("measurements", payload, token)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), expected)
+
+        self.assertCountEqual(
+            LocationMeasurement.objects.filter(account=self.owner).values_list("trigger", "target_m", "accuracy"),
+            [(trigger, 5, 5.0) for trigger in triggers],
+        )
+
     def test_measurements_reject_invalid_or_incomplete_timing_diagnostics(self):
         token = self._pair()
         measurement = self._timed_measurement()

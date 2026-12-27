@@ -287,6 +287,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
       close();
       target.gap.waypoints = result.waypoints;
       renderSaved(target);
+      pathMode?.dispatchEvent(new Event("change"));
       refreshRoad(target);
       focusGap(target, deleting ? null : result.id);
       announce(deleting ? "Wegpunkt entfernt." : "Wegpunkt gespeichert.");
@@ -313,6 +314,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     let candidate = null;
     let closest = 12;
     for (const target of gaps) {
+      if (!map.hasLayer(target.line)) continue;
       const vertices = geometry(target).map((vertex) => map.latLngToLayerPoint(vertex));
       for (let i = 1; i < vertices.length; i++) {
         const distance = L.LineUtil.pointToSegmentDistance(point, vertices[i - 1], vertices[i]);
