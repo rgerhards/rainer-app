@@ -118,6 +118,11 @@ class WifiPlacesWebTests(TestCase):
         self.assertEqual(snapshot.json(), {"revision": revision, "places": [home, sibling], "conflict": False})
 
         edit_area = reverse("timeline:wifi_area_edit", kwargs={"poi": home["poi"], "area_id": home["id"]})
+        for url in (self.create, add_area, edit_area):
+            page = self.client.get(url)
+            self.assertContains(page, "wifi-position.js")
+            self.assertIn("https://tile.openstreetmap.org", page.headers["Content-Security-Policy"])
+        self.assertNotIn("https://tile.openstreetmap.org", self.client.get(self.overview).headers["Content-Security-Policy"])
         self.assertRedirects(self.client.post(edit_area, {
             "revision": revision, "area": home["area"], "lat": "50,123409", "lon": home["lon"],
             "radius": home["radius"],
