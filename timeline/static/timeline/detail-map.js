@@ -12,14 +12,14 @@
   function wrapLongitude(longitude, reference) {
     return longitude + 360 * Math.round((reference - longitude) / 360);
   }
-  const segments = rawSegments.map((segment) => {
-    let previousLongitude = referenceLongitude;
+  function unwrapLine(segment, previousLongitude = referenceLongitude) {
     return segment.map(([latitude, longitude]) => {
       const wrapped = wrapLongitude(longitude, previousLongitude);
       previousLongitude = wrapped;
       return [latitude, wrapped];
     });
-  });
+  }
+  const segments = rawSegments.map((segment) => unwrapLine(segment));
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
   const eventData = document.getElementById("timeline-events-data");
@@ -75,15 +75,34 @@
       map.whenReady(() => selectEvent(markers.keys().next().value, false, true));
     }
   }
-  const roadLegend = document.getElementById("timeline-source-road");
-  if (roadLegend) {
-    const roadLayers = new Set();
+  for (const kind of ["road", "foot", "road-preview"]) {
+    const legend = document.getElementById("timeline-source-" + kind);
+    if (!legend) continue;
+    const layers = new Set();
     map.on("layeradd layerremove", ({type, layer}) => {
-      if (!layer.options?.timelineEstimatedRoad) return;
-      if (type === "layeradd") roadLayers.add(layer);
-      else roadLayers.delete(layer);
-      roadLegend.hidden = !roadLayers.size;
+      if (layer.options?.timelinePathKind !== kind) return;
+      if (type === "layeradd") layers.add(layer);
+      else layers.delete(layer);
+      legend.hidden = layers.size === 0;
     });
+  }
+  const pathMode = document.getElementById("timeline-path-mode");
+  if (pathMode) {
+    const key = "rainer.timeline.path-mode." + pathMode.dataset.user;
+    try {
+      const saved = localStorage.getItem(key);
+      if (Array.from(pathMode.options).some(({value}) => value === saved)) pathMode.value = saved;
+    } catch {
+      // The control still works when storage is disabled.
+    }
+    pathMode.addEventListener("change", () => {
+      try {
+        localStorage.setItem(key, pathMode.value);
+      } catch {
+        // Changing the current view does not require persistent storage.
+      }
+    });
+    document.getElementById("timeline-path-choice").hidden = false;
   }
   const bounds = L.latLngBounds(segments.flat());
   const wifiMarkers = new Map();
@@ -114,6 +133,9 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  if (sources.some(source => source.footSegments || source.movement?.some(item => item.map_kind === "road"))) {
+    map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
+  }
   const aircraftColor = "#006a80";
   const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
   const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
@@ -135,52 +157,74 @@
     diary: {color: "#b64c19"},
     aircraft: {color: aircraftColor},
   };
-  function drawDiaryLines(group, movement, style) {
-    const matched = movement.filter((section) => section.geometry);
-    const toggle = document.getElementById("timeline-road-matching");
+  function drawRemaining(original, matched, start, end, raw, foot) {
+    if (start >= end) return;
+    if (!matched) {
+      raw.push(original.slice(start, end + 1));
+      return;
+    }
+    if (matched.length !== original.length) {
+      foot.push(matched);
+      return;
+    }
+    const changed = (i) => matched[i].some((value, axis) => Math.abs(value - original[i][axis]) > 1e-8);
+    let first = start;
+    let footEdge = changed(first) || changed(first + 1);
+    for (let i = first + 1; i < end; i++) {
+      const nextFootEdge = changed(i) || changed(i + 1);
+      if (nextFootEdge === footEdge) continue;
+      (footEdge ? foot : raw).push(matched.slice(first, i + 1));
+      first = i;
+      footEdge = nextFootEdge;
+    }
+    (footEdge ? foot : raw).push(matched.slice(first, end + 1));
+  }
 
+  function drawSourceLines(group, source, style) {
+    const roads = new Map();
+    for (const section of source.movement ?? []) {
+      if (section.map_kind !== "road" || section.map_uncertain || !section.geometry) continue;
+      if (!roads.has(section.segment)) roads.set(section.segment, []);
+      roads.get(section.segment).push(section);
+    }
+    const footSegments = source.footSegments ?? {};
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
-      if (!matched.length || !toggle?.checked) {
-        const continuous = group.filter((segment) => segment.length > 1);
-        rawOutline.setLatLngs(continuous);
-        rawLines.setLatLngs(continuous);
-        return;
-      }
-
-      const bySegment = new Map();
-      for (const section of matched) {
-        if (!bySegment.has(section.segment)) bySegment.set(section.segment, []);
-        bySegment.get(section.segment).push(section);
-      }
-      const raw = group.flatMap((segment, segmentIndex) => {
+      const mode = pathMode?.value;
+      const showRoads = mode === "roads" || mode === "both";
+      const showFoot = mode === "foot" || mode === "both";
+      const raw = [];
+      const foot = [];
+      group.forEach((original, segmentIndex) => {
+        const path = showFoot ? footSegments[segmentIndex] : null;
+        const roadSections = showRoads ? roads.get(segmentIndex) ?? [] : [];
+        // Diary replacements keep their original indices for mixed foot/car segments.
+        const matched = path?.length > 1 && (!roadSections.length || path.length === original.length)
+          ? unwrapLine(path, original[0][1]) : null;
         let start = 0;
-        const lines = [];
-        for (const section of bySegment.get(segmentIndex) ?? []) {
-          if (start < section.from_index) lines.push(segment.slice(start, section.from_index + 1));
-          let previousLongitude = segment[section.from_index][1];
-          const shape = section.geometry.map(([latitude, longitude]) => {
-            const wrapped = wrapLongitude(longitude, previousLongitude);
-            previousLongitude = wrapped;
-            return [latitude, wrapped];
-          });
+        for (const section of roadSections) {
+          drawRemaining(original, matched, start, section.from_index, raw, foot);
+          const shape = unwrapLine(section.geometry, original[section.from_index][1]);
           L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
-          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelineEstimatedRoad: true}).bindPopup(
-            "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label +
-            (section.map_uncertain ? " · geringe Sicherheit" : ""),
+          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
+            "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }
-        if (start < segment.length - 1) lines.push(segment.slice(start));
-        return lines;
+        drawRemaining(original, matched, start, original.length - 1, raw, foot);
       });
-      rawOutline.setLatLngs(raw);
+      rawOutline.setLatLngs([...raw, ...foot]);
       rawLines.setLatLngs(raw);
+      if (foot.length) {
+        L.polyline(foot, {color: "#94235b", weight: 4, dashArray: "2 6", timelinePathKind: "foot"}).bindPopup(
+          "Geschätzter Spazierweg",
+        ).addTo(estimated);
+      }
     }
-    toggle?.addEventListener("change", draw);
+    if (roads.size || Object.keys(footSegments).length) pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -189,13 +233,7 @@
     const style = styles[source.key] ?? {color: "#235ba8"};
     const group = segments.slice(offset, offset + source.segments);
     offset += source.segments;
-    const lines = group.filter((segment) => segment.length > 1);
-    if (source.key === "diary") {
-      drawDiaryLines(group, source.movement ?? [], style);
-    } else if (lines.length) {
-      L.polyline(lines, {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
-      L.polyline(lines, {...style, weight: 4, interactive: false}).addTo(map);
-    }
+    if (group.some((segment) => segment.length > 1)) drawSourceLines(group, source, style);
     if (source.key === "diary") {
       // Bridges are display-only. Never add interpolated fixes to the time cursor.
       source.gaps.forEach((gap, i) => {
@@ -325,7 +363,7 @@
     document.getElementById("timeline-source-gap").hidden = false;
     document.getElementById("timeline-road-info").hidden = false;
   }
-  window.enableTimelineWaypoints?.(map, editableGaps);
+  window.enableTimelineWaypoints?.(map, editableGaps, pathMode);
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const panel = document.getElementById("timeline-map-panel");

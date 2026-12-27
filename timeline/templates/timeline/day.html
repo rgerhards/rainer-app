@@ -72,6 +72,17 @@
     <dialog id="timeline-map-dialog" aria-label="Vergrößerte Tageskarte"></dialog>
     <div id="timeline-map-panel">
     <div class="timeline-map-toolbar">
+      {% if map_segments %}
+        <label id="timeline-path-choice" hidden>
+          Streckenverlauf
+          <select id="timeline-path-mode" data-user="{{ request.user.pk }}">
+            <option value="original">Original</option>
+            <option value="roads" selected>Straßen</option>
+            <option value="foot">Spazierwege</option>
+            <option value="both">Beides</option>
+          </select>
+        </label>
+      {% endif %}
       <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
     </div>
     {{ map_sources|json_script:"timeline-map-sources" }}
@@ -91,6 +102,8 @@
       {% endfor %}
       {% if diary.gaps %}<li id="timeline-source-gap" class="timeline-source-gap" hidden>Verbindung über Messlücke</li>{% endif %}
       {% if diary %}<li id="timeline-source-road" class="timeline-source-road" hidden>Geschätzte Autofahrt</li>{% endif %}
+      <li id="timeline-source-foot" class="timeline-source-foot" hidden>Geschätzter Spazierweg</li>
+      {% if diary.gaps %}<li id="timeline-source-road-preview" class="timeline-source-road-preview" hidden>Straßenvorschau über Messlücke</li>{% endif %}
       {% if wifi_visits %}
         <li class="timeline-source-wifi"><img src="{% static 'vendor/leaflet/images/marker-icon.png' %}" width="25" height="41" alt="">Bekannte WLAN-Orte</li>
       {% endif %}
@@ -104,12 +117,6 @@
     <summary>Kartenebenen und Datenschutz</summary>
     <div class="timeline-map-actions">
       <button id="timeline-map-reset" class="button secondary" type="button" hidden>Ansicht zurücksetzen</button>
-      {% if diary %}
-        <label id="timeline-road-choice" title="Geschätzten Straßenverlauf zeigen">
-          <input type="checkbox" id="timeline-road-matching" checked>
-          An Straßennetz anpassen
-        </label>
-      {% endif %}
       {% include "map_background.html" with control_id="timeline-map-tiles" name="timeline-map-background" describedby="timeline-map-privacy" remember="timeline-day-background" only %}
     </div>
     {% if diary %}

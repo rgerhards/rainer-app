@@ -262,6 +262,7 @@ def diary_map(owner, day, *, flights_enabled=True):
     flight_links, flight_bridges = _flights(plotted_points, intersects_rest) if flights_enabled else (set(), {})
     usable = _usable_points(plotted_points, set(chain.from_iterable(flight_links)))
     segments, rejected = _partition(usable, intersects_rest, flight_links.difference(flight_bridges))
+    from .foot_display import add_diary_paths
     from .modes import map_movement
 
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
@@ -281,4 +282,5 @@ def diary_map(owner, day, *, flights_enabled=True):
         "movement": map_movement(owner, day, segments),
         "starts": [segment[0].recorded_at.isoformat() for segment in segments],
     }
+    add_diary_paths(summary, segments)
     return geometry, len(points) > POINT_LIMIT, summary

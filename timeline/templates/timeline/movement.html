@@ -1,6 +1,6 @@
 <details class="timeline-movement">
   <summary>Geschätzte Fortbewegung ({{ sections|length }})</summary>
-  <p>Die Schätzung beruht auf Abstand, Zeit und Genauigkeit der Messungen. Blaue gestrichelte Linien zeigen plausible Straßenverläufe. Die Messpunkte bleiben auf der Karte sichtbar.</p>
+  <p>Die Schätzung beruht auf Abstand, Zeit und Genauigkeit der Messungen. Die Messpunkte bleiben in allen Kartenansichten sichtbar.</p>
   <ul>
     {% for section in sections %}
       <li>
@@ -13,7 +13,7 @@
           unklar
         {% endif %}
         {% if section.distance_m %} · ca. {{ section.distance_m|floatformat:"0g" }} m Luftlinie{% endif %}
-        {% if section.geometry %} · Straßenverlauf geschätzt{% if section.map_uncertain %}, geringe Sicherheit{% endif %}{% endif %}
+        {% if section.geometry and section.map_kind == "road" and not section.map_uncertain %} · Straßenverlauf geschätzt{% endif %}
       </li>
     {% endfor %}
   </ul>
