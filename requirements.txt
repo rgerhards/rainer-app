@@ -9,3 +9,4 @@ openpyxl>=3.1.5,<3.2
 -r requirements-auth.txt
 -r requirements-purchases.txt
 -r requirements-health.txt
+markdown-it-py>=3,<5

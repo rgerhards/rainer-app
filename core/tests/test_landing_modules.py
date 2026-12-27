@@ -11,7 +11,7 @@ from core.models import DashboardPreferences
 
 MODULES = (
     ("lunch", "Mittagessen", "/mittagessen/"),
-    ("vacations", "Reisen", "/urlaubshistorie/"),
+    ("vacations", "Reisen &amp; Ausflüge", "/urlaubshistorie/"),
 )
 
 

@@ -1,10 +1,16 @@
 from django.urls import include, path
 
-from . import detail_views, lodging, sharing_views, views
+from . import atlas, atlas_agent, detail_views, lodging, sharing_views, views
 
 
 app_name = "vacations"
 urlpatterns = [
+    path("atlas/", atlas.atlas, name="atlas"),
+    path("atlas/ziel/<int:goal>/", atlas.atlas, name="atlas_goal"),
+    path("atlas/plan/<int:trip>/", atlas.atlas, name="atlas_plan"),
+    path("atlas/api/catalog/", atlas_agent.catalog, name="atlas_agent_catalog"),
+    path("atlas/api/entries/create/", atlas_agent.create, name="atlas_agent_create"),
+    path("atlas/api/entries/<int:pk>/", atlas_agent.update, name="atlas_agent_update"),
     path("", views.overview, name="overview"),
     path("neu/", views.create, name="create"),
     path("tagebuch/", sharing_views.private_journal, name="private_journal"),

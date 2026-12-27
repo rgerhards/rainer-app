@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/atlas.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back }}">Zurück ohne Speichern</a>
+<h1>{{ title }}</h1>
+<form class="card atlas-editor" method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="{{ request.GET.action }}">
+  <input type="hidden" name="entry" value="{{ request.GET.entry }}">
+  {% if form.instance.vacation_id %}<p>Alle mit Reisefreigabe sehen diesen Eintrag.</p>
+  {% elif form.instance.destination_id and form.instance.pk and form.instance.links.exists %}<p>Deine Änderungen sind auch in allen verknüpften Reiseplänen sichtbar.</p>{% endif %}
+  <input type="hidden" name="version" value="{{ form.instance.version }}">
+  {{ form.as_p }}
+  <button class="button primary" type="submit">Speichern</button>
+</form>
+{% endblock %}
