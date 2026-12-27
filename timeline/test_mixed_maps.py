@@ -23,7 +23,7 @@ class MixedDayMapTests(TestCase):
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_user(username="mixed-map-owner")
 
-    def test_local_extract_overlays_tracks_and_health_without_changing_originals(self):
+    def test_local_extract_never_matches_tracks_or_health(self):
         points = [[49.0 + i * 0.00006, 9.00004] for i in range(20)]
         part = [(_time(0) + timedelta(seconds=5 * i), p) for i, p in enumerate(points)]
         way = {"type": "way", "nodes": [1, 2], "tags": {"highway": "track"},
@@ -38,10 +38,9 @@ class MixedDayMapTests(TestCase):
                 self.assertEqual(raw, [points, points])
                 self.assertEqual([s["key"] for s in sources], ["tracks", "health"])
                 for source in sources:
-                    self.assertAlmostEqual(source["footSegments"]["0"][10][1], 9)
-                    self.assertEqual(points[10][1], 9.00004)
-                path.write_text('{"remark":"incomplete"}')
-                self.assertFalse(any("footSegments" in s for s in mixed_day_map(self.owner, DAY)[2]))
+                    self.assertNotIn("footSegments", source)
+                    self.assertNotIn("footEdges", source)
+                self.assertEqual(points[10][1], 9.00004)
 
     def google_path(self, minutes, ordinals=None):
         record = TimelineRecord.objects.create(

@@ -9,7 +9,6 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .flight_geometry import aircraft_map
-from .foot_display import add_foot_segments
 from .health_fallback import timed_health_segments
 from .inspect_google import _field, _local_time, _timestamp
 from .location_diary import diary_map
@@ -281,8 +280,6 @@ def mixed_day_map(owner, day, *, flights_enabled=True):
                 legend[-1]["flightGaps"] = reception_gaps
             if key == "aircraft":
                 legend[-1]["flightPoints"] = aircraft_points
-            if key in ("tracks", "health"):
-                add_foot_segments(legend[-1], tracks if key == "tracks" else health)
             segments.extend(geometry)
     diary, diary_limited, diary_source = diary_map(owner, day, flights_enabled=flights_enabled)
     if diary_source is not None:

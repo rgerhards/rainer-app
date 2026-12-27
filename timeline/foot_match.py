@@ -19,6 +19,10 @@ AMBIGUITY_MARGIN = 4
 DISTINCT_ALIGNMENT = 3
 TRANSITION_CORRIDOR = 4
 TAPER_METERS = 18
+MAX_SPARSE_STEP = 400
+SPARSE_OFFSET = 27
+SPARSE_CORRIDOR = 48
+SPARSE_ALTERNATE_SEPARATION = 3
 
 FOOT_HIGHWAYS = {"footway", "path", "pedestrian", "steps", "track"}
 ROAD_HIGHWAYS = {
@@ -166,32 +170,33 @@ class FootIndex:
         }
         for cell in cells:
             self._grid[cell].append(segment)
-        if foot:
-            self._positions[start_id] = start
-            self._positions[end_id] = end
-            self._links[start_id].append((end_id, length))
-            self._links[end_id].append((start_id, length))
+        self._positions[start_id] = start
+        self._positions[end_id] = end
+        self._links[start_id].append((end_id, length, foot))
+        self._links[end_id].append((start_id, length, foot))
 
-    def _candidate(self, point, heading):
+    def _candidates(self, point, heading, max_offset, min_alignment):
         cell_x, cell_y = _cell(point)
+        cells = ceil((max_offset + CELL_METERS / 4) / CELL_METERS)
         nearby = {
             segment
-            for x in range(cell_x - 1, cell_x + 2)
-            for y in range(cell_y - 1, cell_y + 2)
+            for x in range(cell_x - cells, cell_x + cells + 1)
+            for y in range(cell_y - cells, cell_y + cells + 1)
             for segment in self._grid.get((x, y), ())
         }
-        candidates = []
         for segment in nearby:
             fraction, position = _project(point, segment.start, segment.end)
             offset = _distance(point, position)
-            if offset > MAX_OFFSET:
+            if offset > max_offset:
                 continue
             alignment = abs(_direction_cosine(*heading, segment.start, segment.end))
-            if alignment < MIN_HEADING_COSINE:
+            if alignment < min_alignment:
                 continue
             score = offset + 5 * (1 - alignment)
-            candidates.append(_Candidate(segment, fraction, position, score))
+            yield _Candidate(segment, fraction, position, score)
 
+    def _candidate(self, point, heading):
+        candidates = list(self._candidates(point, heading, MAX_OFFSET, MIN_HEADING_COSINE))
         foot_candidates = [candidate for candidate in candidates if candidate.segment.foot]
         if not foot_candidates:
             return None
@@ -257,7 +262,9 @@ class FootIndex:
             visited.add(node)
             if node in targets and length + targets[node] <= limit:
                 return True
-            for neighbor, edge in self._links[node]:
+            for neighbor, edge, foot in self._links[node]:
+                if not foot:
+                    continue
                 full_length = length + edge
                 if neighbor not in visited and full_length <= limit and allowed(neighbor):
                     heappush(frontier, (full_length, neighbor))
@@ -338,3 +345,191 @@ class FootIndex:
                 start = index + (point is None)
         self._match_block(result, raw_xy, start, len(raw_xy))
         return result
+
+    def sparse_edges(self, points):
+        """Return display paths for locally unambiguous edges of a walking trace."""
+        if not self._grid:
+            return {}
+        paths = {}
+        coordinates = [_coordinate(point) for point in points]
+        for index, (start, end) in enumerate(pairwise(coordinates)):
+            if start is None or end is None:
+                continue
+            raw_start, raw_end = self._to_meters(start), self._to_meters(end)
+            distance = _distance(raw_start, raw_end)
+            if not MAX_SAMPLE_STEP < distance <= MAX_SPARSE_STEP:
+                continue
+            route = self._sparse_edge(raw_start, raw_end, distance)
+            if route:
+                paths[index] = [list(start), *map(self._to_coordinate, route), list(end)]
+        return paths
+
+    def _sparse_edge(self, start, end, distance):
+        heading = start, end
+        starts = self._sparse_candidates(start, heading)
+        ends = self._sparse_candidates(end, heading)
+        if not starts or not ends:
+            return None
+
+        def in_corridor(point):
+            _, projection = _project(point, start, end)
+            return _distance(point, projection) <= SPARSE_CORRIDOR
+
+        budget = min(distance * 1.23 + 14, distance + 65)
+        route = self._search_sparse(starts, ends, heading, in_corridor, budget)
+        if not route:
+            return None
+        score, path = route
+
+        def deviates(point):
+            # Nearby projections on adjacent edges can end a few metres
+            # earlier or later along the same way. Compare the shared span.
+            fraction, _ = _project(point, start, end)
+            if min(fraction, 1 - fraction) * distance < min(25, distance / 6):
+                return False
+            return all(
+                _distance(point, _project(point, a, b)[1]) >= SPARSE_ALTERNATE_SEPARATION
+                for a, b in pairwise(path)
+            )
+
+        competitive_budget = min(budget, score + max(14, distance * 0.08))
+        alternate = self._search_sparse(
+            starts, ends, heading, in_corridor, competitive_budget, deviates=deviates,
+        )
+        if alternate is not None:
+            return None
+
+        interior = self._trim_sparse(path, start, end)
+        if not interior:
+            return None
+        display = [start, *interior, end]
+        if sum(_distance(a, b) for a, b in pairwise(display)) > distance * 1.2 + 5:
+            return None
+        if not any(_distance(point, _project(point, start, end)[1]) >= 2 for point in interior):
+            return None
+        return interior
+
+    def _sparse_candidates(self, point, heading):
+        candidates = sorted(
+            self._candidates(point, heading, SPARSE_OFFSET, 0.45),
+            key=lambda candidate: (candidate.score, candidate.segment),
+        )
+        if not candidates:
+            return []
+        best_score = candidates[0].score
+        plausible = [candidate for candidate in candidates if candidate.score <= best_score + 14]
+        if len(plausible) > 24:
+            return []
+        return plausible
+
+    def _search_sparse(self, starts, ends, heading, in_corridor, budget, *, deviates=None):
+        """Find a bounded, forward route. False indicates search exhaustion."""
+        origin, end = heading
+        dx, dy = end[0] - origin[0], end[1] - origin[1]
+        distance = _distance(origin, end)
+
+        def advances(start, end):
+            return (dx * (end[0] - start[0]) + dy * (end[1] - start[1])) / distance >= -4
+
+        def is_distinct(start, end):
+            if deviates is None:
+                return False
+            midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+            return deviates(start) or deviates(midpoint) or deviates(end)
+
+        def allowed(candidate):
+            return candidate.segment.foot or deviates is not None
+
+        ends_by_node = defaultdict(list)
+        for candidate in ends:
+            if allowed(candidate):
+                for node, length in self._endpoints(candidate):
+                    ends_by_node[node].append((length + candidate.score, candidate))
+
+        queue = []
+        costs = {}
+        prior = {}
+        start_positions = {}
+
+        def enqueue(key, cost, previous, start_position=None):
+            if cost <= budget and cost < costs.get(key, float("inf")):
+                costs[key] = cost
+                prior[key] = previous
+                start_positions[key] = start_position
+                heappush(queue, (cost, key))
+
+        best = None
+        best_score = budget
+        for candidate in starts:
+            if not allowed(candidate):
+                continue
+            position = candidate.position
+            for other in ends:
+                if candidate.segment != other.segment or not advances(position, other.position):
+                    continue
+                total = candidate.score + other.score + _distance(position, other.position)
+                if total <= best_score and (deviates is None or is_distinct(position, other.position)):
+                    best = [position, other.position]
+                    best_score = total
+            for node, length in self._endpoints(candidate):
+                node_position = self._positions[node]
+                if in_corridor(node_position) and advances(position, node_position):
+                    distinct = is_distinct(position, node_position)
+                    enqueue((node, distinct), length + candidate.score, None, position)
+
+        examined = 0
+        while queue:
+            cost, key = heappop(queue)
+            if cost > best_score:
+                break
+            if cost != costs[key]:
+                continue
+            examined += 1
+            if examined > 600:
+                return False
+            node, distinct = key
+            position = self._positions[node]
+            for last_cost, last in ends_by_node[node]:
+                total = cost + last_cost
+                if total > best_score or not advances(position, last.position):
+                    continue
+                if deviates is not None and not (distinct or is_distinct(position, last.position)):
+                    continue
+                best_score = total
+                path = [last.position, position]
+                previous = key
+                while prior[previous] is not None:
+                    previous = prior[previous]
+                    path.append(self._positions[previous[0]])
+                path.append(start_positions[previous])
+                best = path[::-1]
+            for neighbor, length, foot in self._links[node]:
+                if cost + length > best_score or (not foot and deviates is None):
+                    continue
+                target = self._positions[neighbor]
+                if in_corridor(target) and advances(position, target):
+                    different = distinct or is_distinct(position, target)
+                    enqueue((neighbor, different), cost + length, key)
+
+        return (best_score, best) if best is not None else None
+
+    @staticmethod
+    def _trim_sparse(path, raw_start, raw_end):
+        distances = list(accumulate((_distance(a, b) for a, b in pairwise(path)), initial=0.0))
+        length = distances[-1]
+        lower = min(32, length / 4, 1.5 * _distance(path[0], raw_start))
+        upper = length - min(32, length / 4, 1.5 * _distance(path[-1], raw_end))
+        interior = []
+        for index, (start, end) in enumerate(pairwise(path)):
+            before, after = distances[index:index + 2]
+            if after <= before or after < lower or before > upper:
+                continue
+            for offset in (max(before, lower), min(after, upper)):
+                weight = (offset - before) / (after - before)
+                point = tuple(a + weight * (b - a) for a, b in zip(start, end))
+                if not interior or _distance(point, interior[-1]) >= 0.1:
+                    interior.append(point)
+        return [
+            point for point in interior
+            if _distance(point, raw_start) >= 0.5 and _distance(point, raw_end) >= 0.5
+        ]

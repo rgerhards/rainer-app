@@ -133,7 +133,7 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
-  if (sources.some(source => source.footSegments || source.movement?.some(item => item.map_kind === "road"))) {
+  if (sources.some(source => source.key === "diary" && (source.footSegments || source.footEdges || source.movement?.some(item => item.map_kind === "road")))) {
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
   const aircraftColor = "#006a80";
@@ -157,6 +157,12 @@
     diary: {color: "#b64c19"},
     aircraft: {color: aircraftColor},
   };
+  // Keep matched lines above every raw source, even after reloading a saved
+  // mode. SVG only captures clicks on paths, leaving diary points accessible.
+  map.createPane("timelineMatches").style.zIndex = "420";
+  const overlay = {pane: "timelineMatches", renderer: L.svg({pane: "timelineMatches"})};
+  const corrections = new Map();
+
   function drawRemaining(original, matched, start, end, raw, foot) {
     if (start >= end) return;
     if (!matched) {
@@ -182,17 +188,20 @@
 
   function drawSourceLines(group, source, style) {
     const roads = new Map();
-    for (const section of source.movement ?? []) {
+    for (const section of source.key === "diary" ? source.movement ?? [] : []) {
       if (section.map_kind !== "road" || section.map_uncertain || !section.geometry) continue;
       if (!roads.has(section.segment)) roads.set(section.segment, []);
       roads.get(section.segment).push(section);
     }
-    const footSegments = source.footSegments ?? {};
+    const footSegments = source.key === "diary" ? source.footSegments ?? {} : {};
+    const footEdges = source.key === "diary" ? source.footEdges ?? {} : {};
     const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
     const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
+      corrections.delete(source);
+      const result = {shift: 0};
       const mode = pathMode?.value;
       const showRoads = mode === "roads" || mode === "both";
       const showFoot = mode === "foot" || mode === "both";
@@ -200,31 +209,57 @@
       const foot = [];
       group.forEach((original, segmentIndex) => {
         const path = showFoot ? footSegments[segmentIndex] : null;
-        const roadSections = showRoads ? roads.get(segmentIndex) ?? [] : [];
+        const sections = showRoads ? [...(roads.get(segmentIndex) ?? [])] : [];
+        if (showFoot) {
+          for (const [key, geometry] of Object.entries(footEdges[segmentIndex] ?? {})) {
+            const i = Number(key);
+            sections.push({from_index: i, to_index: i + 1, geometry, walking: true});
+          }
+          sections.sort((a, b) => a.from_index - b.from_index);
+        }
         // Diary replacements keep their original indices for mixed foot/car segments.
-        const matched = path?.length > 1 && (!roadSections.length || path.length === original.length)
+        const matched = path?.length > 1 && (!sections.length || path.length === original.length)
           ? unwrapLine(path, original[0][1]) : null;
+        if (matched?.length === original.length) {
+          matched.forEach((point, i) => {
+            const shift = map.distance(point, original[i]);
+            if (shift > result.shift) {
+              result.shift = shift;
+              result.point = point;
+            }
+          });
+        }
         let start = 0;
-        for (const section of roadSections) {
+        for (const section of sections) {
           drawRemaining(original, matched, start, section.from_index, raw, foot);
           const shape = unwrapLine(section.geometry, original[section.from_index][1]);
-          L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
-          L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
+          if (section.walking) {
+            foot.push(shape);
+            result.walk ??= shape;
+            start = section.to_index;
+            continue;
+          }
+          result.road ??= shape;
+          L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
+          L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
             "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }
         drawRemaining(original, matched, start, original.length - 1, raw, foot);
       });
-      rawOutline.setLatLngs([...raw, ...foot]);
+      rawOutline.setLatLngs(raw);
       rawLines.setLatLngs(raw);
       if (foot.length) {
-        L.polyline(foot, {color: "#94235b", weight: 4, dashArray: "2 6", timelinePathKind: "foot"}).bindPopup(
+        result.point ??= foot[0][0];
+        L.polyline(foot, {...overlay, color: "#fff", weight: 9, interactive: false}).addTo(estimated);
+        L.polyline(foot, {...overlay, color: "#94235b", weight: 5, dashArray: "10 4", timelinePathKind: "foot"}).bindPopup(
           "Geschätzter Spazierweg",
         ).addTo(estimated);
       }
+      if (result.road || foot.length) corrections.set(source, result);
     }
-    if (roads.size || Object.keys(footSegments).length) pathMode?.addEventListener("change", draw);
+    if (roads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -358,6 +393,35 @@
       }).addTo(map);
     });
   });
+
+  if (pathMode) {
+    const status = document.getElementById("timeline-path-status");
+    const focus = document.getElementById("timeline-path-focus");
+    function describe() {
+      const mode = pathMode.value;
+      const active = [...corrections.values()];
+      const road = active.find(item => item.road)?.road;
+      const foot = active.filter(item => item.point).sort((a, b) => b.shift - a.shift)[0];
+      const labels = [];
+      if (mode === "roads" || mode === "both") {
+        labels.push(road ? "Straßen angepasst (blau)" : "Straßen ohne sichere Zuordnung");
+      }
+      if (mode === "foot" || mode === "both") {
+        labels.push(foot ? "Spazierwege angepasst (rot gestrichelt)" : "Spazierwege ohne sichere Zuordnung");
+      }
+      if (!road && !foot) labels.push("Originalspur sichtbar");
+      status.textContent = "Standorttagebuch · " + labels.join(" · ");
+      focus.hidden = !road && !foot;
+      focus.onclick = () => {
+        if (foot?.walk) map.fitBounds(foot.walk, {padding: [24, 24], maxZoom: 18, animate: false});
+        else if (foot) map.setView(foot.point, Math.max(18, map.getZoom()), {animate: false});
+        else if (road) map.fitBounds(road, {padding: [24, 24], maxZoom: 18, animate: false});
+      };
+    }
+    // Register after every source so feedback reflects the newly drawn layers.
+    pathMode.addEventListener("change", describe);
+    describe();
+  }
 
   if (editableGaps.length) {
     document.getElementById("timeline-source-gap").hidden = false;

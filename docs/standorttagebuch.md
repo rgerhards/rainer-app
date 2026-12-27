@@ -107,7 +107,7 @@ Mit „Karte vergrößern“ öffnet sich die Tageskarte im ganzen Fenster. „V
 
 ### Lokale Wegedaten für Spazierwege
 
-Die Tageskarte vergleicht zeitlich plausible Fußstrecken aus Health, Tracks und den als Fußweg erkannten Tagebuchabschnitten lokal mit einem regionalen OpenStreetMap-Auszug. Unsichere Bereiche bleiben im Original. Ohne Auszug funktioniert die Straßenoption weiter.
+Die Tageskarte vergleicht ausschließlich als Fußweg erkannte Abschnitte des Android-Standorttagebuchs lokal mit einem regionalen OpenStreetMap-Auszug. Bei größeren Messabständen werden nur eindeutige Verbindungen über zusammenhängende Wege gezeichnet. Unsichere Bereiche bleiben im Original. Google Health und Outdooractive bleiben in allen vier Ansichten unverändert sichtbar. Ohne Auszug funktioniert die Straßenoption weiter.
 
 1. Im Voraus einen regionalen Auszug mit allen Straßen und Wegen vorbereiten. Beispiel für Overpass Turbo (Kartenausschnitt wählen, keine GPS-Daten hochladen): `[out:json][timeout:60];way[highway]({{bbox}});out geom;`. Rund um den gewünschten Bereich einen großzügigen Rand mitnehmen, damit benachbarte Wege als Alternativen bekannt sind. Vollständiges JSON mit Knoten-IDs und Geometrie exportieren, kein GeoJSON. © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright).
 2. Den geprüften Auszug (maximal 16 MiB unkomprimiert) in einem schreibgeschützt in die Web-App eingebundenen Verzeichnis ablegen. Zum Beispiel `FOOT_OSM_FILE=/maps/wege.json` setzen, Verzeichnis nach `/maps:ro` einbinden und Web-App neu erstellen. Änderungen der Datei per atomarem Austausch im Verzeichnis werden beim nächsten Aufruf erkannt. Der Index wird pro Worker im Speicher gehalten. Die App fragt keine externen Routingdienste für Fußwege ab.

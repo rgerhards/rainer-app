@@ -77,6 +77,23 @@ def add_diary_paths(source, segments):
         segment = segments[number]
         start, end = section["from_index"], section["to_index"] + 1
         support = segment[start:end]
+        # Diary fixes can be minutes apart. Reconstruct only verified edges,
+        # without touching the actual observations or crossing section boundaries.
+        if len(support) >= 3 and any(
+            (b.recorded_at - a.recorded_at).total_seconds() > 30 for a, b in pairwise(support)
+        ):
+            index = _index()
+            if index is None:
+                continue
+            points = [[p.latitude, p.longitude] for p in support]
+            for i, shape in index.sparse_edges(points).items():
+                a, b = support[i:i + 2]
+                seconds = (b.recorded_at - a.recorded_at).total_seconds()
+                if not 30 < seconds <= 240 or max(a.accuracy, b.accuracy) > 25:
+                    continue
+                length = sum(distance_between(x, y) for x, y in pairwise(shape))
+                if 0.45 <= length / seconds <= 2.4:
+                    source.setdefault("footEdges", {}).setdefault(str(number), {})[str(start + i)] = shape
         if any(point.accuracy > 15 for point in support):
             continue
         result = {}

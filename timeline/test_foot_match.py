@@ -111,3 +111,52 @@ class FootIndexTests(TestCase):
             for element in (way([(0, 0), (80, 0)]), geometry):
                 index = FootIndex({"elements": [element]})
                 self.assertEqual(index.match(points), points)
+
+    def test_sparse_route_uses_actual_ordered_vertices_and_raw_endpoints(self):
+        points = [point(5, 23), point(250, -20), point(505, 21)]
+        vertices = [(0, 0), (40, 0), (110, 22), (158, 21), (210, 0), (250, 0)]
+        index = FootIndex({"elements": [
+            way(vertices, nodes=[0, 1, 2, 3, 4, 5]),
+            way([(250, 0), (305, -19), (398, -21), (465, 2), (513, 0)], nodes=[5, 6, 7, 8, 9]),
+        ]})
+        original = deepcopy(points)
+        routes = index.sparse_edges(points)
+        self.assertEqual(points, original)
+        self.assertEqual(set(routes), {0, 1})
+        for edge, route in routes.items():
+            self.assertEqual((route[0], route[-1]), tuple(points[edge:edge + 2]))
+            self.assertEqual(route, sorted(route, key=lambda coord: coord[1]))
+        self.assertIn(list(map(lambda value: round(value, 7), point(110, 22))), routes[0])
+        self.assertIn(list(map(lambda value: round(value, 7), point(398, -21))), routes[1])
+
+    def test_sparse_similarly_plausible_parallel_footway_and_road_veto(self):
+        points = [point(0, 6), point(242, 6)]
+        path = way([(0, 0), (100, 0), (247, 0)])
+        for highway in ("footway", "residential"):
+            alternative = way([(0, 12), (100, 12), (247, 12)], nodes=[3, 4, 5], highway=highway)
+            with self.subTest(highway=highway):
+                index = FootIndex({"elements": [path, alternative]})
+                self.assertEqual(index.sparse_edges(points), {})
+
+    def test_close_parallel_ways_leave_the_diary_unchanged(self):
+        points = [point(0, 3), point(242, 3)]
+        path = way([(0, 0), (100, 0), (247, 0)])
+        self.assertIn(0, FootIndex({"elements": [path]}).sparse_edges(points))
+        other = way([(0, 6), (100, 6), (247, 6)], nodes=[3, 4, 5])
+        self.assertEqual(FootIndex({"elements": [path, other]}).sparse_edges(points), {})
+
+    def test_sparse_fork_that_rejoins_vetoes_both_routes(self):
+        points = [point(0, 7), point(252, 7)]
+        index = FootIndex({"elements": [
+            way([(0, 0), (35, 0), (85, 15), (150, 15), (220, 0), (252, 0)]),
+            way([(35, 0), (85, -15), (150, -15), (220, 0)], nodes=[1, 6, 7, 4]),
+        ]})
+        self.assertEqual(index.sparse_edges(points), {})
+
+    def test_sparse_detour_and_gaps_are_unmodified(self):
+        index = FootIndex({"elements": [
+            way([(0, 0), (50, 0), (50, 120), (180, 120), (180, 0), (265, 0)]),
+        ]})
+        self.assertEqual(index.sparse_edges([point(1, 10), point(250, 10)]), {})
+        self.assertEqual(index.sparse_edges([point(1, 10), None, point(260, 10)]), {})
+        self.assertEqual(index.sparse_edges([point(1, 10), point(500, 10)]), {})

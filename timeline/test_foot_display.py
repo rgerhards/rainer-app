@@ -47,3 +47,22 @@ class FootDisplayTests(SimpleTestCase):
         segment[4].accuracy = 40
         add_diary_paths(diary, [segment])
         self.assertNotIn("footSegments", diary)
+
+    @patch("timeline.foot_display._index")
+    def test_sparse_diary_preserves_indices_and_rejects_bad_fixes(self, index):
+        start = datetime(2026, 12, 26, tzinfo=timezone.utc)
+        fixes = [SimpleNamespace(latitude=49 + i * 0.002, longitude=9, accuracy=12,
+                                 recorded_at=start + timedelta(seconds=i * 150)) for i in range(5)]
+        shape = [[49.002, 9], [49.003, 9.0001], [49.004, 9]]
+        index.return_value.sparse_edges.return_value = {0: shape}
+        section = {"mode": "foot", "segment": 0, "from_index": 1, "to_index": 4}
+        diary = {"movement": [section]}
+        add_diary_paths(diary, [fixes])
+        self.assertEqual(diary.pop("footEdges"), {"0": {"1": shape}})
+        fixes[1].accuracy = 40
+        add_diary_paths(diary, [fixes])
+        self.assertNotIn("footEdges", diary)
+        fixes[1].accuracy = 12
+        fixes[1].recorded_at -= timedelta(minutes=3)
+        add_diary_paths(diary, [fixes])
+        self.assertNotIn("footEdges", diary)

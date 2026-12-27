@@ -84,6 +84,12 @@
         </label>
       {% endif %}
       <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
+      {% if map_segments %}
+        <div class="timeline-path-feedback">
+          <span id="timeline-path-status" role="status"></span>
+          <button type="button" class="button secondary" id="timeline-path-focus" hidden>Änderung zeigen</button>
+        </div>
+      {% endif %}
     </div>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
