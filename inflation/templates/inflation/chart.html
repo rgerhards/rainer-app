@@ -1,0 +1,28 @@
+<figure class="card inflation-chart">
+  <figcaption>{{ heading }}</figcaption>
+  {% if chart %}
+    <p>
+      <time datetime="{{ latest.month|date:'Y-m' }}">{{ latest.month|date:"F Y" }}</time>
+      {% if value is not None %}<strong>{{ value|floatformat:precision }} {{ unit }}</strong>
+      {% else %}<span>Kein Wert</span>{% endif %}
+    </p>
+    <div class="inflation-axis" aria-hidden="true">
+      <div class="inflation-axis-values">
+        <span>{{ chart.upper|floatformat:"-2" }}</span>
+        <span>{{ chart.lower|floatformat:"-2" }}</span>
+      </div>
+      <svg viewBox="0 0 360 120" preserveAspectRatio="none" focusable="false">
+        {% if chart.zero_y is not None %}
+          <line class="inflation-chart-zero" x1="4" x2="356" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}"/>
+        {% endif %}
+        <path class="inflation-chart-line" d="{{ chart.path }}"/>
+      </svg>
+      <div class="inflation-axis-months">
+        <span>{{ chart.first|date:"m/Y" }}</span>
+        {% if chart.last != chart.first %}<span>{{ chart.last|date:"m/Y" }}</span>{% endif %}
+      </div>
+    </div>
+  {% else %}
+    <p>Für diesen Zeitraum liegen keine Werte vor.</p>
+  {% endif %}
+</figure>

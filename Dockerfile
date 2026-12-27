@@ -24,6 +24,7 @@ COPY vacations/ vacations/
 COPY tracks/ tracks/
 COPY timeline/ timeline/
 COPY investments/ investments/
+COPY inflation/ inflation/
 COPY tasks/ tasks/
 COPY water/ water/
 COPY static/ static/
