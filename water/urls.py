@@ -26,6 +26,7 @@ if apps.is_installed("lunch"):
     from . import mobile
 
     urlpatterns += [
+        path("mobil/vortag/", mobile.previous, name="mobile_previous"),
         path("mobil/foto/", mobile.photo, name="mobile_photo"),
         path("mobil/speichern/", mobile.save_photo, name="mobile_save_photo"),
     ]

@@ -244,7 +244,7 @@ final class Store {
         synchronized (CACHE) {
             synchronized (LOCK) {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
-                commit(copy(state).put("revoked",true));
+                commit(copy(state).put("revoked",true).put("waterLatest", (Object)null));
             }
             for (String name:new String[]{"drive","drives","trips","today","reminders"}) cacheFile(name).delete();
             File[] files=context.getNoBackupFilesDir().listFiles();
@@ -299,6 +299,27 @@ final class Store {
         return request(endpoint,null,token);
     }
 
+    private static long waterGeneration;
+
+    String cachedWaterLabel() {
+        synchronized (LOCK) {
+            JSONObject row = state.optJSONObject("waterLatest");
+            if (row != null && waterClient().available()) {
+                ZoneId zone = ZoneId.of("Europe/Berlin");
+                ZonedDateTime now = ZonedDateTime.now(zone);
+                ZonedDateTime at = Instant.parse(row.optString("measured_at")).atZone(zone);
+                if (!at.isAfter(now) && (row.isNull("removed_at")
+                        || now.toInstant().isBefore(Instant.parse(row.optString("removed_at"))))) {
+                    boolean yesterday = at.toLocalDate().equals(now.toLocalDate().minusDays(1));
+                    String date = at.format(DateTimeFormatter.ofPattern(yesterday ? "dd.MM., HH:mm" : "dd.MM.yyyy, HH:mm"));
+                    return (yesterday ? "Vortag" : "Letzter Stand") + " (" + date + "): "
+                            + row.optString("value").replace('.', ',') + " m³";
+                }
+            }
+            return "Kein Vergleichsstand auf diesem Gerät";
+        }
+    }
+
     WaterClient waterClient() {
         synchronized (LOCK) {
             return new WaterClient(state.optString("token"));
@@ -323,11 +344,40 @@ final class Store {
             return send("water-photo", new JSONObject().put("capture",capture), jpeg);
         }
 
+        String previousReading() throws Exception {
+            long generation;
+            synchronized (LOCK) { generation = waterGeneration; }
+            JSONObject reply = send("water-previous", new JSONObject(), null);
+            synchronized (LOCK) {
+                if (!available()) throw new IOException("Kopplung aufgehoben.");
+                if (generation == waterGeneration) remember(reply);
+            }
+            return reply.getString("label");
+        }
+
+        // Called under LOCK. A late refresh must not overwrite a newer confirmation.
+        private void remember(JSONObject reply) throws Exception {
+            if (!reply.has("latest") || !available()) return;
+            JSONObject row = reply.optJSONObject("latest");
+            if (row != null) {
+                Instant.parse(row.getString("measured_at"));
+                if (!row.isNull("removed_at")) Instant.parse(row.getString("removed_at"));
+                row.getString("value");
+            }
+            waterGeneration++;
+            commit(copy(state).put("waterLatest", row));
+        }
+
         JSONObject confirm(String ticket, String value, boolean pool, boolean cistern,
                            boolean watering, String note) throws Exception {
-            return send("water-confirm", new JSONObject().put("ticket", ticket).put("value", value)
+            JSONObject reply = send("water-confirm", new JSONObject().put("ticket", ticket).put("value", value)
                     .put("pool", pool).put("cistern", cistern).put("watering", watering)
                     .put("note", note), null);
+            synchronized (LOCK) {
+                try { remember(reply); }
+                catch (Exception ignored) { /* Already saved on server. Retry cache on sync. */ }
+            }
+            return reply;
         }
 
         private JSONObject send(String endpoint, JSONObject body, byte[] jpeg) throws Exception {
@@ -518,7 +568,9 @@ final class Store {
             if (paired()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
-                synchronized (LOCK) { commit(copy(state).put("token",reply.getString("token"))); }
+                synchronized (LOCK) {
+                    commit(copy(state).put("token",reply.getString("token")).put("waterLatest", (Object)null));
+                }
                 message = "";
                 SyncJob.schedule(context);
             } catch (Exception e) {
@@ -749,6 +801,8 @@ final class Store {
                 syncPlaces(token);
                 TrackStore.upload(context,body -> request("tracks",body,token));
                 VehicleStore.sync(this,context);
+                try { waterClient().previousReading(); }
+                catch (Exception ignored) { /* Optional water module. Keep last confirmed value offline. */ }
                 if (remindersFailure != null) throw remindersFailure;
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
@@ -818,6 +872,7 @@ final class Store {
         switch (endpoint) {
             case "reminders": address = REMINDERS; break;
             case "water-photo": address = WATER + "foto/"; break;
+            case "water-previous": address = WATER + "vortag/"; break;
             case "water-confirm": address = WATER + "speichern/"; break;
             default: address = BASE + endpoint + "/";
         }

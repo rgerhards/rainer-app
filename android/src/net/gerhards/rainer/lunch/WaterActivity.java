@@ -1,6 +1,7 @@
 package net.gerhards.rainer.lunch;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -10,6 +11,7 @@ import android.widget.CheckBox;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ResultReceiver;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
@@ -33,14 +35,18 @@ public final class WaterActivity extends Activity {
     private CheckBox pool, cistern, watering;
 
     private AppStyle ui;
-    private TextView status;
+    private TextView status, previous;
     private LinearLayout details;
+    private AlertDialog enlarged;
     private Session session;
     private String captureName;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        if (saved != null) captureName = saved.getString("capture");
+        if (saved != null) {
+            captureName = saved.getString("capture");
+            external = saved.getBoolean("external");
+        }
         Object retained = getLastNonConfigurationInstance();
         session = retained instanceof Session ? (Session) retained : new Session(getApplicationContext());
 
@@ -50,15 +56,21 @@ public final class WaterActivity extends Activity {
         status = ui.text("", 16, AppStyle.MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         ui.add(panel, status, 0);
+        previous = ui.text("", 17, AppStyle.INK, true);
+        previous.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        ui.add(panel, previous, 8);
         details = ui.column();
         ui.add(panel, details, 0);
 
         session.updated = this::render;
+        session.previousUpdated = this::renderPreviousReading;
         render();
+        session.refreshPreviousReading();
     }
 
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putString("capture", captureName);
+        saved.putBoolean("external", external);
         rememberReview();
         super.onSaveInstanceState(saved);
     }
@@ -69,6 +81,8 @@ public final class WaterActivity extends Activity {
 
     @Override protected void onDestroy() {
         session.updated = null;
+        session.previousUpdated = null;
+        if (enlarged != null) enlarged.dismiss();
         if (!isChangingConfigurations()) {
             Photo.clearCapture(this, captureName);
             session.close();
@@ -105,7 +119,9 @@ public final class WaterActivity extends Activity {
         captureName = Photo.captureName();
         try {
             Intent camera=external ? Photo.waterCameraIntent(this,captureName)
-                    : new Intent(this,WaterCamera.class).putExtra("capture",captureName);
+                    : new Intent(this,WaterCamera.class).putExtra("capture",captureName)
+                            .putExtra(WaterCamera.PREVIOUS, session.previousReading)
+                            .putExtra(WaterCamera.PREVIOUS_SOURCE, session.previousSource());
             startActivityForResult(camera, TAKE_PHOTO);
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             Photo.clearCapture(this, captureName);
@@ -120,6 +136,7 @@ public final class WaterActivity extends Activity {
         if (requestCode != TAKE_PHOTO) return;
         String name = captureName;
         captureName = null;
+        session.cameraPrevious = null;
         if (resultCode == RESULT_OK && !isFinishing()) {
             session.prepare(name);
         } else {
@@ -136,6 +153,7 @@ public final class WaterActivity extends Activity {
         input = note = null;
         pool = cistern = watering = null;
         details.removeAllViews();
+        renderPreviousReading();
         if (!session.client.available() && session.phase != Phase.SAVED) {
             status.setText("Für die Fotoablesung muss das Gerät auf der Startseite gekoppelt sein.");
             return;
@@ -255,6 +273,13 @@ public final class WaterActivity extends Activity {
         }
     }
 
+    private void renderPreviousReading() {
+        boolean show = session.phase == Phase.SAVED || session.client.available();
+        previous.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) previous.setText(session.previousReading);
+        if (enlarged != null) enlarged.setTitle(show ? session.previousReading : null);
+    }
+
     private CheckBox extra(String label, boolean checked) {
         CheckBox option = new CheckBox(this);
         option.setText(label);
@@ -277,8 +302,9 @@ public final class WaterActivity extends Activity {
         int height=width*session.preview.getHeight()/session.preview.getWidth();
         down.addView(zoom,new android.widget.FrameLayout.LayoutParams(width,height));
         across.addView(down);
-        new android.app.AlertDialog.Builder(this).setView(across)
+        enlarged = new AlertDialog.Builder(this).setTitle(session.previousReading).setView(across)
                 .setPositiveButton("Schließen",null).show();
+        enlarged.setOnDismissListener(dialog -> enlarged = null);
         across.post(()->{ across.scrollTo((width-across.getWidth())/2,0);
             down.scrollTo(0,(height-down.getHeight())/2); });
     }
@@ -308,10 +334,14 @@ public final class WaterActivity extends Activity {
     private static final class Session {
         private final Context context;
         private final Store.WaterClient client;
-        private final ExecutorService worker = Executors.newSingleThreadExecutor();
+        private final ExecutorService worker = Executors.newFixedThreadPool(2);
         private final Handler main = new Handler(Looper.getMainLooper());
         private boolean closed;
         private Runnable updated;
+        private Runnable previousUpdated;
+        private String previousReading;
+        private boolean previousStarted, previousFinished;
+        private ResultReceiver cameraPrevious;
         private Phase phase = Phase.READY;
         private String error = "";
         private byte[] jpeg;
@@ -324,11 +354,56 @@ public final class WaterActivity extends Activity {
 
         Session(Context context) {
             this.context = context;
-            client = new Store(context).waterClient();
+            Store store = new Store(context);
+            client = store.waterClient();
+            previousReading = store.cachedWaterLabel();
+        }
+
+        ResultReceiver previousSource() {
+            if (previousFinished) return null;
+            // The camera subscribes after creating its views, even if the request has already finished.
+            return new ResultReceiver(main) {
+                @Override protected void onReceiveResult(int code, Bundle data) {
+                    if (closed) return;
+                    cameraPrevious = data.getParcelable(WaterCamera.PREVIOUS_SOURCE);
+                    if (previousFinished) sendPreviousToCamera();
+                }
+            };
+        }
+
+        private void sendPreviousToCamera() {
+            if (cameraPrevious == null) return;
+            Bundle result = new Bundle();
+            result.putString(WaterCamera.PREVIOUS, previousReading);
+            cameraPrevious.send(0, result);
+            cameraPrevious = null;
+        }
+
+        void refreshPreviousReading() {
+            if (previousStarted || !client.available()) return;
+            previousStarted = true;
+            worker.execute(() -> {
+                try {
+                    String label = client.previousReading();
+                    deliver(() -> {
+                        previousReading = label;
+                        finishPreviousReading();
+                    });
+                } catch (Exception unavailable) {
+                    deliver(this::finishPreviousReading);
+                }
+            });
+        }
+
+        private void finishPreviousReading() {
+            previousFinished = true;
+            if (previousUpdated != null) previousUpdated.run();
+            sendPreviousToCamera();
         }
 
         void close() {
             closed = true;
+            cameraPrevious = null;
             worker.shutdown();
             clearPhoto();
         }

@@ -19,10 +19,12 @@ import java.util.Arrays;
 /** Private rear camera preview. No light, sensor or camera session survives onPause. */
 public final class WaterCamera extends Activity implements SurfaceHolder.Callback {
     static final String TORCH="water_torch";
+    static final String PREVIOUS = "previousReading";
+    static final String PREVIOUS_SOURCE = "previousReadingSource";
     private final Handler main=new Handler(Looper.getMainLooper());
     private SurfaceView view;
     private Button light, shutter;
-    private TextView hint;
+    private TextView previous;
     private boolean lit, flash, resumed, opening, capturing;
     private int rotation, generation;
     private CameraDevice device;
@@ -47,7 +49,7 @@ public final class WaterCamera extends Activity implements SurfaceHolder.Callbac
                     i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
             return i;
         });
-        hint=ui.text("Den ganzen Zähler aus etwa 50 cm möglichst gerade aufnehmen.",16,Color.WHITE,false);
+        TextView hint=ui.text("Den ganzen Zähler aus etwa 50 cm möglichst gerade aufnehmen.",16,Color.WHITE,false);
         hint.setPadding(24,16,24,16);
         page.addView(hint);
         FrameLayout frame=new FrameLayout(this);
@@ -55,6 +57,12 @@ public final class WaterCamera extends Activity implements SurfaceHolder.Callbac
         view=new SurfaceView(this);
         frame.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         view.getHolder().addCallback(this);
+        String label = state == null ? getIntent().getStringExtra(PREVIOUS) : state.getString(PREVIOUS);
+        previous = ui.text(label, 17, Color.WHITE, true);
+        previous.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        previous.setBackgroundColor(Color.BLACK);
+        previous.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
+        frame.addView(previous, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         light=ui.button("Fotolicht",false,v->{lit=!lit; preview();});
         shutter=ui.button("Aufnehmen",true,v->shoot());
         shutter.setEnabled(false);
@@ -63,11 +71,22 @@ public final class WaterCamera extends Activity implements SurfaceHolder.Callbac
         page.addView(shutter);
         page.addView(ui.button("Abbrechen",false,v->finish()));
         setContentView(page);
+        ResultReceiver source = getIntent().getParcelableExtra(PREVIOUS_SOURCE);
+        if (source != null) {
+            Bundle subscription = new Bundle();
+            subscription.putParcelable(PREVIOUS_SOURCE, new ResultReceiver(main) {
+                @Override protected void onReceiveResult(int code, Bundle result) {
+                    if (!isDestroyed()) previous.setText(result.getString(PREVIOUS));
+                }
+            });
+            source.send(0, subscription);
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("lit",lit);
+        if (previous != null) out.putString(PREVIOUS, previous.getText().toString());
     }
     @Override protected void onResume() { super.onResume(); resumed=true; open(); }
     @Override protected void onPause() { resumed=false; release(); super.onPause(); }

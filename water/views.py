@@ -21,6 +21,7 @@ from accounts.models import Account
 from .forms import MeterForm, PeriodForm, PhotoReadingForm, ReadingForm, format_value
 from .models import Reading, WaterMeter, WaterPhoto
 from .retention import plan
+from .reference import previous_label
 from .stats import daily_use, default_period
 
 PERIODS = ((30, "30 Tage"), (180, "180 Tage"), (365, "1 Jahr"))
@@ -160,7 +161,10 @@ def reading_photo(request, pk):
         else:
             messages.success(request, "Ablesung gespeichert.")
             return redirect("water:reading_photo", pk=photo.pk)
-    return render(request, "water/reading_photo.html", {"photo": photo, "form": form})
+    return render(request, "water/reading_photo.html", {
+        "photo": photo, "form": form,
+        "previous": previous_label(request.user.pk, photo.meter, photo.measured_at),
+    })
 
 
 @login_required
@@ -282,7 +286,11 @@ def _form_page(request, reading, title, success):
         return redirect("water:overview")
     photo = (WaterPhoto.objects.filter(owner=request.user, reading=reading).only("pk").first()
              if reading.pk else None)
-    return render(request, "water/form.html", {"form": form, "title": title, "reading": reading, "photo": photo})
+    meter = WaterMeter.for_time(request.user.pk, reading.measured_at)
+    return render(request, "water/form.html", {
+        "form": form, "title": title, "reading": reading, "photo": photo,
+        "previous": previous_label(request.user.pk, meter, reading.measured_at),
+    })
 
 
 @login_required

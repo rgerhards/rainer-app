@@ -20,6 +20,16 @@ Die Kappung begrenzt nur die Grafik auf das Doppelte des
 unteren Medians positiver Balken, auf volle Liter aufgerundet. Ein Dreieck
 kennzeichnet gekappte Balken. Die Detailanzeige behält den vollen Wert.
 
+## Vergleichsstand ab Android 0.7.11
+
+Vor der Aufnahme, in der integrierten Kamera und beim Prüfen des Fotos
+steht die letzte Ablesung des lokalen Vortags für denselben Zähler.
+Die externe Systemkamera hat eine eigene Oberfläche. Der reguläre Abgleich,
+der Aufruf der Ablesung und das Bestätigen aktualisieren einen einzelnen
+verschlüsselt gespeicherten Stand. Offline wird dieser mit Datum angezeigt.
+Nur ein Wert von gestern heißt „Vortag“. Fotoerkennung und Bestätigung
+benötigen weiterhin Heimnetz oder VPN.
+
 ## Ablesefotos ab Android 0.7.9
 
 Zuerst den Server mit der Migration `water.0003_waterphoto` aktualisieren.
