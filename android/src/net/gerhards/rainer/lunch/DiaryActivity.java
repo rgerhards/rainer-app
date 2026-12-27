@@ -226,7 +226,7 @@ public final class DiaryActivity extends ModuleActivity {
             } else setBluetoothLog(bluetoothLog.isChecked());
         });
         body.addView(bluetoothLog);
-        label("Nur während der Aufzeichnung. Bei gekoppelten Geräten werden Verbindung und Trennung mit Uhrzeit, Geräteklasse und einer Kennung pro Gerät synchronisiert. Namen und Bluetooth-Adressen werden nicht gespeichert.",14);
+        label("Nur während der Aufzeichnung. Bei gekoppelten Geräten werden Verbindung und Trennung mit Uhrzeit, Geräteklasse und einer Kennung pro Gerät synchronisiert. Bei Autoradios lösen sie auch eine Standortmessung aus. Namen und Bluetooth-Adressen werden nicht gespeichert.",14);
         activityLog = new CheckBox(this);
         activityLog.setText("Aktivitätswechsel protokollieren");
         activityLog.setTextColor(INK);
@@ -241,7 +241,7 @@ public final class DiaryActivity extends ModuleActivity {
         });
         body.addView(activityLog);
         activityFix = new CheckBox(this);
-        activityFix.setText("Bei Bewegungsbeginn Standort messen");
+        activityFix.setText("Bei Bewegungsbeginn und Fahrtende Standort messen");
         activityFix.setTextColor(INK);
         activityFix.setMinHeight(dp(48));
         activityFix.setOnClickListener(v -> {
@@ -249,6 +249,7 @@ public final class DiaryActivity extends ModuleActivity {
             refresh();
         });
         body.addView(activityFix);
+        label("Bei erkanntem Fahrtbeginn und Fahrtende wird auch an bestätigten WLAN-Orten eine möglichst genaue GPS-Position erfasst.",14);
         deepFix = new CheckBox(this);
         deepFix.setText("Einzelmessung bei Bewegung auch in Deep Doze");
         deepFix.setTextColor(INK);
@@ -257,9 +258,9 @@ public final class DiaryActivity extends ModuleActivity {
             prefs.edit().putBoolean(ActivityTransitions.DEEP,deepFix.isChecked()).apply());
         body.addView(deepFix);
         label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
-            "Ein Versuch bei neu erkanntem Bewegungsbeginn. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
+            "Erlaubt auch Messungen bei Bewegung und Fahrzeugereignissen in Deep Doze. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
         activityStatus = label("",14);
-        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. WLAN-Pausen haben Vorrang.",14);
+        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an bestätigten WLAN-Orten.",14);
         samples=new CheckBox(this);
         samples.setText("Aktivität passiv protokollieren");
         samples.setTextColor(INK);

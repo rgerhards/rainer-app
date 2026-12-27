@@ -234,6 +234,10 @@ class LocationMeasurement(models.Model):
         MOTION = "motion"
         RESUME = "resume"
         ACTIVITY = "activity"
+        CAR_START = "car_start"
+        CAR_END = "car_end"
+        BT_START = "bt_start"
+        BT_END = "bt_end"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     app_version = models.CharField(max_length=11, blank=True, null=True)

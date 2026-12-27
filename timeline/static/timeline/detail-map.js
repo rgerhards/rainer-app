@@ -133,7 +133,7 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
-  if (sources.some(source => source.key === "diary" && (source.footSegments || source.footEdges || source.movement?.some(item => item.map_kind === "road")))) {
+  if (sources.some(source => source.key === "diary" && (source.footSegments || source.footEdges || source.movement?.some(item => ["road", "drive"].includes(item.map_kind))))) {
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
   const aircraftColor = "#006a80";
@@ -189,7 +189,7 @@
   function drawSourceLines(group, source, style) {
     const roads = new Map();
     for (const section of source.key === "diary" ? source.movement ?? [] : []) {
-      if (section.map_kind !== "road" || section.map_uncertain || !section.geometry) continue;
+      if (!section.geometry || !(section.map_kind === "drive" || (section.map_kind === "road" && !section.map_uncertain))) continue;
       if (!roads.has(section.segment)) roads.set(section.segment, []);
       roads.get(section.segment).push(section);
     }
@@ -209,7 +209,9 @@
       const foot = [];
       group.forEach((original, segmentIndex) => {
         const path = showFoot ? footSegments[segmentIndex] : null;
-        const sections = showRoads ? [...(roads.get(segmentIndex) ?? [])] : [];
+        const sections = showRoads ? (roads.get(segmentIndex) ?? []).filter(section =>
+          !section.from_stay || !source.gaps[segmentIndex - 1]?.waypoints?.length
+        ) : [];
         if (showFoot) {
           for (const [key, geometry] of Object.entries(footEdges[segmentIndex] ?? {})) {
             const i = Number(key);
@@ -242,7 +244,7 @@
           result.road ??= shape;
           L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
           L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
-            "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label,
+            (section.from_stay ? "Geschätzte Fahrt ab WLAN-Ort · " : "Geschätzter Straßenverlauf · ") + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }
@@ -280,6 +282,16 @@
         const line = L.polyline([before, endpoint], {
           color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
+        const replacesGap = source.movement?.some(s => s.segment === i + 1 && s.from_stay && s.geometry && s.map_kind === "drive");
+        if (replacesGap) {
+          const updateBridge = () => {
+            const hidden = ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length;
+            if (hidden) line.remove();
+            else if (!map.hasLayer(line)) line.addTo(map);
+          };
+          pathMode?.addEventListener("change", updateBridge);
+          updateBridge();
+        }
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];

@@ -198,10 +198,10 @@ def _accepted_context_shape(route, projections, intervals, direct_distance):
         or distance_between(shape[-1], projections[-1]) > 5
     ):
         return None
-    if len(projections) == 3 and not any(
-        distance_between(coord, projections[1]) <= 5 for coord in shape[1:-1]
-    ):
-        return None
+    interior = iter(shape[1:-1])
+    for via in projections[1:-1]:
+        if not any(distance_between(coord, via) <= 5 for coord in interior):
+            return None
     shape_distance = sum(distance_between(a, b) for a, b in pairwise(shape))
     if abs(shape_distance - distance) > max(25, distance * 0.05):
         return None
@@ -211,7 +211,7 @@ def _accepted_context_shape(route, projections, intervals, direct_distance):
 @sensitive_variables()
 def context_route(base, points):
     """Estimate a short drive supported by independently confirmed activity."""
-    if len(points) not in {2, 3} or any(not 0 <= p.accuracy <= 65 for p in points):
+    if not 2 <= len(points) <= 6 or any(not 0 <= p.accuracy <= 65 for p in points):
         return None
     intervals = [(b.recorded_at - a.recorded_at).total_seconds() for a, b in pairwise(points)]
     if min(intervals) < 1 or sum(intervals) > MAX_CONTEXT_SECONDS:
@@ -228,8 +228,8 @@ def context_route(base, points):
         "geometries": "geojson",
         "overview": "full",
         "radiuses": ";".join(f"{radius:.1f}" for radius in radiuses),
-        # OSRM computes alternatives for two waypoints. The intermediate
-        # fix constrains a three-waypoint route and must be visited in order.
+        # OSRM computes alternatives for two waypoints. Intermediate fixes
+        # constrain longer routes and must be visited in order.
         "alternatives": "true" if len(points) == 2 else "false",
         "continue_straight": "true",
     })

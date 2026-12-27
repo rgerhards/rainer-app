@@ -10,13 +10,14 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .location_diary import POINT_LIMIT, _distance, _segments
+from .drive_context import departure_index, short_drives
 from .location_rests import _bounds, rest_intersections
 from .mode_models import MovementDay
 from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, RoutingUnavailable, context_route, road_match
 from .parking import activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 6
+ALGORITHM_VERSION = 7
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -70,20 +71,27 @@ def _sections(segments):
                 yield mode, confidence, segment[run[0][0]:run[-1][0] + 2], sum(row[3] for row in run)
 
 
-def _trips(segments, index):
+def _trips(segments, index, departures):
     parked = {}
-    for segment in segments:
+    for number, segment in enumerate(segments):
         first = segment[0]
         events = index.get((first.account_id, first.session_id))
         cursor = 0
         if events and first.session_id and all(p.account_id == first.account_id for p in segment):
-            for left, right, anchors in parking_legs(segment, events, _classify, parked):
+            prior = segments[number - 1][-1] if number else None
+            drives = list(short_drives(segment, events, departures, _classify, prior))
+            legs = [(a, b, points, origin, "high") for a, b, points, origin in drives]
+            for left, right, points in parking_legs(segment, events, _classify, parked):
+                if not any(a < right and b > left for a, b, _, _ in drives):
+                    legs.append((left, right, points, None, "medium"))
+            for left, right, anchors, origin, confidence in sorted(legs, key=lambda row: row[0]):
                 for part in _sections([segment[cursor:left + 1]]):
-                    yield *part, False
-                yield "car", "medium", anchors, sum(_distance(a, b) for a, b in pairwise(anchors)), True
+                    yield *part, False, None
+                yield ("car", confidence, anchors,
+                       sum(_distance(a, b) for a, b in pairwise(anchors)), True, origin)
                 cursor = right
         for part in _sections([segment[cursor:]]):
-            yield *part, False
+            yield *part, False, None
 
 
 def _can_match_car_section(points, distance):
@@ -112,8 +120,9 @@ def _snapshot(owner, day, use_osrm, *, with_activity=False):
                 _point_ref(p), _epoch_ms(p), p.latitude, p.longitude, p.accuracy, str(p.session_id),
             ]).encode())
     events = activity_index(owner, start, end, fingerprint)
+    departures = departure_index(owner, start, end, fingerprint)
     if with_activity:
-        return segments, fingerprint.hexdigest(), events, bool(points)
+        return segments, fingerprint.hexdigest(), events, bool(points), departures
     return segments, fingerprint.hexdigest()
 
 
@@ -122,7 +131,7 @@ def analyze_day(owner, day):
     if not apps.is_installed("lunch"):
         return "idle"
     osrm_url = getattr(settings, "OSRM_URL", "")
-    segments, fingerprint, events, has_points = _snapshot(owner, day, bool(osrm_url), with_activity=True)
+    segments, fingerprint, events, has_points, departures = _snapshot(owner, day, bool(osrm_url), with_activity=True)
     old = MovementDay.objects.filter(owner=owner, day=day).first()
     current = old and old.algorithm_version == ALGORITHM_VERSION and old.source_fingerprint == fingerprint
     if current and not old.match_pending:
@@ -135,10 +144,10 @@ def analyze_day(owner, day):
     stored = []
     pending = False
     attempts = 0
-    for mode, confidence, points, distance, parking in _trips(segments, events):
+    for mode, confidence, points, distance, parking, origin in _trips(segments, events, departures):
         refs = [_point_ref(point) for point in points]
         section = {
-            "start": _epoch_ms(points[0]),
+            "start": _epoch_ms(origin or points[0]),
             "end": _epoch_ms(points[-1]),
             "mode": mode,
             "confidence": confidence,
@@ -153,7 +162,8 @@ def analyze_day(owner, day):
         ):
             attempts += 1
             try:
-                match = context_route(osrm_url, points) if parking else road_match(osrm_url, points, distance)
+                routing_points = [origin, *points] if origin else points
+                match = context_route(osrm_url, routing_points) if parking else road_match(osrm_url, points, distance)
             except RoutingUnavailable:
                 pending = True
             else:
@@ -163,7 +173,10 @@ def analyze_day(owner, day):
                         geometry=shape, matched_distance_m=length, map_score=round(score, 2),
                         map_uncertain=score < STRONG_MATCH_CONFIDENCE,
                     )
-                    if confidence == "high" and score >= DISPLAY_CONFIDENCE and len(points) >= 3:
+                    if parking and confidence == "high":
+                        section["map_kind"] = "drive"
+                        section["from_stay"] = origin is not None
+                    elif confidence == "high" and score >= DISPLAY_CONFIDENCE and len(points) >= 3:
                         section["map_kind"] = "road"
         stored.append(section)
         if len(stored) == MAX_DAY_SECTIONS:

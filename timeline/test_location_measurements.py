@@ -187,6 +187,24 @@ class LocationMeasurementDayTests(TestCase):
         self.assertLess(rendered.index("Gehen 82 von 100"), rendered.index("Im Fahrzeug 10 von 100"))
         self.assertLess(rendered.index("Im Fahrzeug 10 von 100"), rendered.index("Stillstand 0 von 100"))
 
+    def test_car_trigger_labels_and_target_accuracy_are_visible(self):
+        triggers = {
+            "car_start": "Fahrtbeginn erkannt",
+            "car_end": "Fahrtende erkannt",
+            "bt_start": "Bluetooth-Verbindung zum Auto hergestellt",
+            "bt_end": "Bluetooth-Verbindung zum Auto getrennt",
+        }
+        for trigger in triggers:
+            self.measurement(
+                START + timedelta(seconds=2), planned_at=START, started_at=START,
+                idle_mode="active", trigger=trigger, missed_intervals=0, target_m=5,
+            )
+
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        for label in triggers.values():
+            self.assertContains(response, f"<dt>Auslöser</dt><dd>{label}</dd>", count=1)
+        self.assertContains(response, "<dt>Zielgenauigkeit</dt><dd>5 m</dd>", count=4)
+
     def test_movement_diagnostics_show_reason_and_service_restart(self):
         self.power_event(START, "activity_deep", deep_idle=True)
         self.power_event(START + timedelta(seconds=1), "service_recovered")

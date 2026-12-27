@@ -7,9 +7,10 @@ import android.bluetooth.BluetoothDevice;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.SystemClock;
 import javax.crypto.SecretKey;
 
-/** Passive ACL events only. No discovery, polling, location requests or alarms. */
+/** Passive ACL events only. Reports opted-in vehicle edges to the active diary. */
 final class BluetoothDiagnostics extends BroadcastReceiver {
     static final String ENABLED="bluetooth_diagnostics";
     private static final String TAG_ALIAS="diary-bluetooth-tag-v1";
@@ -95,8 +96,9 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
             String tag=tag(device);
             if (tag==null) return;
             if (!connected || Vehicles.owns(c,tag)) AdaptiveTrack.connection(tag,connected);
-            if (log) diagnostics.recordBluetooth(connected ? "bt_connected" : "bt_disconnected",tag,
-                category(device.getBluetoothClass()));
+            String type=log ? category(device.getBluetoothClass()) : null;
+            if (log) diagnostics.recordBluetooth(connected ? "bt_connected" : "bt_disconnected",tag,type);
+            Tracking.vehicleBluetooth(connected,SystemClock.elapsedRealtime(),tag,"car_audio".equals(type));
         } catch (Exception unavailable) { AdaptiveTrack.clearConnections(); failed(); }
     }
 }

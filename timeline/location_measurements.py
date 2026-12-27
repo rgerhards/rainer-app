@@ -29,6 +29,10 @@ TRIGGER_LABELS = {
     "motion": "Bewegung erkannt",
     "resume": "Aufzeichnung fortgesetzt",
     "activity": "Android-Aktivität erkannt",
+    "car_start": "Fahrtbeginn erkannt",
+    "car_end": "Fahrtende erkannt",
+    "bt_start": "Bluetooth-Verbindung zum Auto hergestellt",
+    "bt_end": "Bluetooth-Verbindung zum Auto getrennt",
 }
 LIVE_DURATION_LABELS = {
     "first_fix": "Zeit bis zum ersten Fix",

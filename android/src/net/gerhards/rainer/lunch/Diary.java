@@ -29,6 +29,7 @@ final class Diary {
     // All callbacks arrive on the main looper. Share the distance anchor with
     // regular samples, even if a sync has already drained the queue.
     private static Location anchor;
+    private static String reusablePoint;
     private static boolean liveScreen;
 
     static void reset() {
@@ -80,6 +81,7 @@ final class Diary {
     static void begin(Context c) {
         if (new Store(c).paired()) SyncJob.watch(c);
         anchor = null;
+        reusablePoint = null;
         prefs(c).edit().putLong("session",System.currentTimeMillis())
             .remove("last_point").putString("recording",java.util.UUID.randomUUID().toString())
             .putBoolean("miss",false).apply();
@@ -88,14 +90,30 @@ final class Diary {
 
     static void record(Context c, Location fix, long durationMs, String result,
                        int intervalSeconds, int targetMeters,
-                       SampleSchedule attempt, SampleSchedule.Idle endIdle) {
-        boolean keep=fix!=null && ("timeout".equals(result) || !liveScreen || due(fix));
-        save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters,attempt,endIdle);
+                       SampleSchedule attempt, SampleSchedule.Idle endIdle, boolean vehicle) {
+        boolean keep=fix!=null && (vehicle || "timeout".equals(result) || !liveScreen || due(fix));
+        save(c,fix,keep,durationMs,"periodic",result,intervalSeconds,targetMeters,attempt,endIdle,vehicle,null);
+    }
+
+    static boolean recordRecentVehicleFix(Context c,long now,long eventAt,int intervalSeconds,SampleSchedule attempt) {
+        if (reusablePoint==null || anchor==null || !VehicleFix.reusable(now,eventAt,
+                anchor.getElapsedRealtimeNanos()/1_000_000L,anchor.getAccuracy())) return false;
+        if (!save(c,anchor,false,0,"periodic","fix",intervalSeconds,VehicleFix.TARGET_METERS,
+                attempt,attempt.idle,true,reusablePoint)) return false;
+        reusablePoint=null;
+        return true;
     }
 
     private static void save(Context c, Location fix, boolean keep, long durationMs,
                              String mode, String result, int intervalSeconds, int targetMeters,
                        SampleSchedule attempt, SampleSchedule.Idle endIdle) {
+        save(c,fix,keep,durationMs,mode,result,intervalSeconds,targetMeters,attempt,endIdle,false,null);
+    }
+
+    private static boolean save(Context c, Location fix, boolean keep, long durationMs,
+                             String mode, String result, int intervalSeconds, int targetMeters,
+                             SampleSchedule attempt, SampleSchedule.Idle endIdle, boolean vehicle,
+                             String existingPoint) {
         SharedPreferences p=prefs(c);
         long now=System.currentTimeMillis();
         boolean periodic="periodic".equals(mode);
@@ -117,7 +135,7 @@ final class Diary {
                 .put("battery",percent<0?JSONObject.NULL:percent)
                 .put("plugged",charge==null || !charge.hasExtra(BatteryManager.EXTRA_PLUGGED)
                     ?JSONObject.NULL:charge.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0)
-                .put("mode",mode).put("result",result).put("point",JSONObject.NULL)
+                .put("mode",mode).put("result",result).put("point",existingPoint==null?JSONObject.NULL:existingPoint)
                 .put("accuracy",valid?fix.getAccuracy():JSONObject.NULL)
                 .put("interval_s",intervalSeconds).put("target_m",targetMeters);
             if (periodic) {
@@ -137,11 +155,12 @@ final class Diary {
             if (keep) {
                 anchor=new Location(fix);
                 String point=measurement.getString("point");
+                reusablePoint=vehicle?null:point;
                 edit.putString("last_point",point);
                 RestMonitor.after(c,point);
                 edit.putLong("fix",fix.getTime()).putFloat("radius",fix.getAccuracy())
                     .putBoolean("miss",false);
-            } else if (periodic && fix==null && !"cancelled".equals(result)) {
+            } else if (periodic && !vehicle && fix==null && !"cancelled".equals(result)) {
                 edit.putBoolean("miss",true);
             }
             if (store.paired() && now-p.getLong("job",0)>=3600000L && !SyncJob.reachable(c)) {
@@ -151,8 +170,11 @@ final class Diary {
         } catch (Exception e) {
             edit.putString("error","Messdaten konnten nicht gespeichert werden.");
             if (keep) edit.putBoolean("miss",true);
+            edit.apply();
+            return false;
         }
         edit.apply();
+        return true;
     }
 
     static Intent readBattery(Context c) {
