@@ -2,7 +2,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from heapq import heapify, heappop, heappush
-from itertools import pairwise
+from itertools import accumulate, pairwise
 from math import ceil, cos, floor, hypot, isfinite, radians
 from typing import NamedTuple
 
@@ -18,6 +18,7 @@ MIN_HEADING_COSINE = 0.72
 AMBIGUITY_MARGIN = 4
 DISTINCT_ALIGNMENT = 3
 TRANSITION_CORRIDOR = 4
+TAPER_METERS = 18
 
 FOOT_HIGHWAYS = {"footway", "path", "pedestrian", "steps", "track"}
 ROAD_HIGHWAYS = {
@@ -270,9 +271,27 @@ class FootIndex:
             return
         if sum(_distance(raw_xy[index], candidate.position) for index, candidate in run) > 8 * len(run):
             return
-        # Leave the original endpoints where the matching loses confidence.
-        for index, candidate in run[1:-1]:
-            result[index] = self._to_coordinate(candidate.position)
+        original = raw_xy[first:last + 1]
+        steps = [_distance(start, end) for start, end in pairwise(original)]
+        traveled = list(accumulate(steps, initial=0.0))
+        length = traveled[-1]
+        adjusted = []
+        # Fade the displacement back to the original geometry before the
+        # ends of a run instead of creating a lateral jump at either boundary.
+        for distance, raw, (_, candidate) in zip(traveled, original, run):
+            weight = min(distance, length - distance, TAPER_METERS) / TAPER_METERS
+            adjusted.append(tuple(
+                coordinate + (target - coordinate) * weight
+                for coordinate, target in zip(raw, candidate.position)
+            ))
+        adjusted_steps = [_distance(start, end) for start, end in pairwise(adjusted)]
+        if any(new > 1.4 * raw + 1.5 for raw, new in zip(steps, adjusted_steps)):
+            return
+        adjusted_length = sum(adjusted_steps)
+        if not 0.35 * length <= adjusted_length <= max(1.12 * length, length + 3):
+            return
+        for index, point in enumerate(adjusted[1:-1], start=first + 1):
+            result[index] = self._to_coordinate(point)
 
     def _heading(self, raw_xy, index, start, stop):
         point = raw_xy[index]

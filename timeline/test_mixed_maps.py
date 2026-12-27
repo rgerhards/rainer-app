@@ -1,4 +1,7 @@
-from datetime import date, datetime, timezone
+import json
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -19,6 +22,26 @@ class MixedDayMapTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.owner = get_user_model().objects.create_user(username="mixed-map-owner")
+
+    def test_local_extract_overlays_tracks_and_health_without_changing_originals(self):
+        points = [[49.0 + i * 0.00006, 9.00004] for i in range(20)]
+        part = [(_time(0) + timedelta(seconds=5 * i), p) for i, p in enumerate(points)]
+        way = {"type": "way", "nodes": [1, 2], "tags": {"highway": "track"},
+               "geometry": [{"lat": 49, "lon": 9}, {"lat": 49.002, "lon": 9}]}
+        with TemporaryDirectory() as tmp, patch(
+            "timeline.maps.timed_health_segments", return_value=([part], False)
+        ), patch("timeline.maps.timed_track_segments", return_value=([part], False)):
+            path = Path(tmp) / "paths.json"
+            path.write_text(json.dumps({"elements": [way]}))
+            with self.settings(FOOT_OSM_FILE=str(path)):
+                raw, _, sources = mixed_day_map(self.owner, DAY)
+                self.assertEqual(raw, [points, points])
+                self.assertEqual([s["key"] for s in sources], ["tracks", "health"])
+                for source in sources:
+                    self.assertAlmostEqual(source["footSegments"]["0"][10][1], 9)
+                    self.assertEqual(points[10][1], 9.00004)
+                path.write_text('{"remark":"incomplete"}')
+                self.assertFalse(any("footSegments" in s for s in mixed_day_map(self.owner, DAY)[2]))
 
     def google_path(self, minutes, ordinals=None):
         record = TimelineRecord.objects.create(

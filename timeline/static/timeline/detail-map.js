@@ -154,6 +154,29 @@
     diary: {color: "#b64c19"},
     aircraft: {color: aircraftColor},
   };
+  function drawRemaining(original, matched, start, end, raw, foot) {
+    if (start >= end) return;
+    if (!matched) {
+      raw.push(original.slice(start, end + 1));
+      return;
+    }
+    if (matched.length !== original.length) {
+      foot.push(matched);
+      return;
+    }
+    const changed = (i) => matched[i].some((value, axis) => Math.abs(value - original[i][axis]) > 1e-8);
+    let first = start;
+    let footEdge = changed(first) || changed(first + 1);
+    for (let i = first + 1; i < end; i++) {
+      const nextFootEdge = changed(i) || changed(i + 1);
+      if (nextFootEdge === footEdge) continue;
+      (footEdge ? foot : raw).push(matched.slice(first, i + 1));
+      first = i;
+      footEdge = nextFootEdge;
+    }
+    (footEdge ? foot : raw).push(matched.slice(first, end + 1));
+  }
+
   function drawSourceLines(group, source, style) {
     const roads = new Map();
     for (const section of source.movement ?? []) {
@@ -173,23 +196,22 @@
       const raw = [];
       const foot = [];
       group.forEach((original, segmentIndex) => {
-        const matched = showFoot ? footSegments[segmentIndex] : null;
+        const path = showFoot ? footSegments[segmentIndex] : null;
         const roadSections = showRoads ? roads.get(segmentIndex) ?? [] : [];
         // Diary replacements keep their original indices for mixed foot/car segments.
-        const useFoot = matched?.length > 1 && (!roadSections.length || matched.length === original.length);
-        const segment = useFoot ? unwrapLine(matched, original[0][1]) : original;
-        const lines = useFoot ? foot : raw;
+        const matched = path?.length > 1 && (!roadSections.length || path.length === original.length)
+          ? unwrapLine(path, original[0][1]) : null;
         let start = 0;
         for (const section of roadSections) {
-          if (start < section.from_index) lines.push(segment.slice(start, section.from_index + 1));
-          const shape = unwrapLine(section.geometry, segment[section.from_index][1]);
+          drawRemaining(original, matched, start, section.from_index, raw, foot);
+          const shape = unwrapLine(section.geometry, original[section.from_index][1]);
           L.polyline(shape, {color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
           L.polyline(shape, {color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
             "Geschätzter Straßenverlauf · " + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }
-        if (start < segment.length - 1) lines.push(segment.slice(start));
+        drawRemaining(original, matched, start, original.length - 1, raw, foot);
       });
       rawOutline.setLatLngs([...raw, ...foot]);
       rawLines.setLatLngs(raw);

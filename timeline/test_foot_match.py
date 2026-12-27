@@ -38,8 +38,19 @@ class FootIndexTests(TestCase):
         self.assertEqual(len(matched), len(points))
         self.assertEqual(points, original)
         self.assertEqual((matched[0], matched[-1]), (points[0], points[-1]))
-        for snapped in matched[1:-1]:
+        for snapped in matched[20:-20]:
             self.assertOnPath(snapped, 0)
+
+    def test_run_boundaries_fade_over_distance(self):
+        points = [point(x, 7) for x in range(0, 101)]
+        index = FootIndex({"elements": [way([(0, 0), (100, 0)])]})
+        matched = index.match(points)
+        self.assertEqual((matched[0], matched[-1]), (points[0], points[-1]))
+        self.assertGreater(matched[1][0], matched[7][0])
+        self.assertGreater(matched[7][0], matched[14][0])
+        self.assertOnPath(matched[19], 0)
+        self.assertOnPath(matched[-20], 0)
+        self.assertGreater(matched[-2][0], matched[-8][0])
 
     def test_sparse_walk_across_many_short_straight_edges(self):
         points = [point(x, 5) for x in range(5, 131, 25)]
