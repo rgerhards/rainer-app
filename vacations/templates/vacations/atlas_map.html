@@ -3,9 +3,8 @@
   <h2 id="atlas-map-title">Karte</h2>
   <div id="atlas-map" class="atlas-map" role="group" aria-label="Karte der Atlas-Orte" data-atlas-map hidden></div>
   <div class="atlas-map-options" data-atlas-map-options hidden>
-    <button class="button secondary" type="button" aria-controls="atlas-map"
-            aria-describedby="atlas-map-privacy" aria-pressed="false" data-atlas-map-toggle>Kartenhintergrund anzeigen</button>
-    <p id="atlas-map-privacy">Beim Einschalten erhält OpenStreetMap deine IP-Adresse und die angezeigten Kartenausschnitte.</p>
+    {% include "map_background.html" with control_id="atlas-map-tiles" name="atlas-map-background" describedby="atlas-map-privacy" only %}
+    <p id="atlas-map-privacy">Die Karte von OpenStreetMap ist beim Öffnen aktiv. Das Luftbild kommt von Esri oder EOX. Beim Laden erhält der jeweilige Anbieter deine IP-Adresse und den angezeigten Kartenausschnitt.</p>
     <p role="status" data-atlas-map-status></p>
   </div>
   <p data-atlas-map-empty hidden>Für diese Einträge sind keine Koordinaten hinterlegt.</p>

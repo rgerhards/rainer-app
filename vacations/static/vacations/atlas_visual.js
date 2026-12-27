@@ -13,10 +13,9 @@
     }
 
     const status = panel.querySelector("[data-atlas-map-status]");
-    if (!L) {
+    if (!L || !window.enableOptionalMapBackground) {
       status.textContent = "Die Karte konnte nicht geladen werden.";
       panel.querySelector("[data-atlas-map-options]").hidden = false;
-      panel.querySelector("[data-atlas-map-toggle]").hidden = true;
       panel.querySelector("#atlas-map-privacy").hidden = true;
       return;
     }
@@ -24,15 +23,15 @@
     const container = panel.querySelector("[data-atlas-map]");
     container.hidden = false;
     const map = L.map(container, {
-      attributionControl: false,
       zoomControl: false,
-      scrollWheelZoom: false,
+      scrollWheelZoom: true,
       fadeAnimation: false,
       markerZoomAnimation: false,
       zoomAnimation: false,
       minZoom: 0,
       maxZoom: 19,
     });
+    map.attributionControl.setPrefix(false);
     L.control.zoom({
       zoomInTitle: "Vergrößern",
       zoomOutTitle: "Verkleinern",
@@ -62,28 +61,7 @@
     }
     map.fitBounds(markers.getBounds(), {padding: [30, 30], maxZoom: places.length === 1 ? 7 : 12});
 
-    const toggle = panel.querySelector("[data-atlas-map-toggle]");
-    const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>',
-    });
-    const credits = L.control.attribution({prefix: false});
-    streets.on("tileerror", () => {
-      if (map.hasLayer(streets)) {
-        status.textContent = "Der Kartenhintergrund konnte nicht vollständig geladen werden.";
-      }
-    });
-    toggle.addEventListener("click", () => {
-      const enabled = !map.hasLayer(streets);
-      toggle.setAttribute("aria-pressed", String(enabled));
-      status.textContent = "";
-      if (enabled) {
-        credits.addTo(map);
-        streets.addTo(map);
-      } else {
-        streets.remove();
-        credits.remove();
-      }
-    });
+    window.enableOptionalMapBackground(map, panel.querySelector("[data-map-background]"), status);
     panel.querySelector("[data-atlas-map-options]").hidden = false;
   }
 
