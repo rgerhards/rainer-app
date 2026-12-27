@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Gerichte · Rainer{% endblock %}
+{% block title %}Gerichte · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'lunch/lunch.css' %}"><link rel="stylesheet" href="{% static 'lunch/dishes.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'lunch:overview' %}">Mittagessen</a>

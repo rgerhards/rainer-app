@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Anmeldung verwalten · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/app-settings.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'app_settings' %}">Einstellungen</a>
+<header class="page-heading"><h1>Anmeldung verwalten</h1></header>
+<section class="card personal-settings" aria-labelledby="policy-title">
+  <h2 id="policy-title">Anmeldung mit Passwort</h2>
+  <p>Normalerweise ist zusätzlich ein App-Code erforderlich. Wenn du das Passwort allein erlaubst, kann sich jeder anmelden, der die User-ID und das Passwort kennt. Passkeys bleiben verwendbar.</p>
+  {% if not confirmed %}
+    <p>Bestätige für Änderungen deine Anmeldung mit Passkey, Sicherheitsschlüssel oder Passwort und App-Code. Öffne anschließend wieder „Anmeldung verwalten“.</p>
+    <div><a class="button primary" href="{% url 'accounts:login' %}">Anmeldung bestätigen</a></div>
+  {% endif %}
+  {% for person in people %}
+    <div class="share-row">
+      <div>
+        <strong>{{ person.user.username }}</strong>{% if person.manages_installation %} · Administration{% endif %}
+        <br>{% if person.password_only_allowed %}Passwort genügt{% else %}Passwort und App-Code{% endif %}
+        {% if person.password_only_allowed and person.user.is_active and not person.totp %}
+          <p>Vor dem Umschalten muss die Person unter Kontosicherheit eine Authenticator-App koppeln.</p>
+        {% endif %}
+      </div>
+      {% if confirmed %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="account" value="{{ person.handle }}">
+          <input type="hidden" name="revision" value="{{ person.login_revision }}">
+          {% if person.password_only_allowed %}
+            <button type="submit" class="button secondary" name="action" value="require" {% if person.user.is_active and not person.totp %}disabled{% endif %}>App-Code verlangen<span class="visually-hidden"> für {{ person.user.username }}</span></button>
+          {% else %}
+            <button type="submit" class="button secondary" name="action" value="allow">Passwort allein erlauben<span class="visually-hidden"> für {{ person.user.username }}</span></button>
+          {% endif %}
+        </form>
+      {% endif %}
+    </div>
+  {% endfor %}
+</section>
+{% endblock %}

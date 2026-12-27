@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static finance %}
-{% block title %}{{ asset.name }} · Geldanlagen · Rainer{% endblock %}
+{% block title %}{{ asset.name }} · Geldanlagen · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'investments/investments.css' %}">
 <link rel="stylesheet" href="{% static 'investments/asset-chart.css' %}">

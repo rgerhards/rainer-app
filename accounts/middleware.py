@@ -83,7 +83,10 @@ class AccountAccessMiddleware:
 
         if request.user.is_authenticated:
             account = Account.objects.filter(user=request.user).first()
-            if account and request.session.get("account_epoch") == account.epoch:
+            if (account and request.session.get("account_epoch") == account.epoch
+                    and (request.session.get("auth_method") != "password_only" or (
+                        account.password_only_allowed and request.session.get("login_revision") == account.login_revision
+                    ))):
                 request.account = account
                 if account.emergency and view_name not in self.emergency_views:
                     if request.method == "GET":

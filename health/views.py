@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_POST, require_safe
 
 from accounts.models import Account
 from accounts.services import digest
+from core.branding import APP_NAME
 
 from .archive_api import STREAMS, archive_key
 from .archive_charts import CHART_PERIODS, archive_chart, chart_metrics
@@ -189,7 +190,7 @@ def disclosure(request):
 @sensitive_variables()
 def connect(request):
     if request.POST.get("archive_consent") != "1":
-        messages.error(request, "Bitte bestätige zuerst, dass Rainer die beschriebenen Gesundheitsdaten archivieren darf.")
+        messages.error(request, f"Bitte bestätige zuerst, dass {APP_NAME} die beschriebenen Gesundheitsdaten archivieren darf.")
         return redirect("health:disclosure")
     try:
         client = Client.from_env()
@@ -245,10 +246,10 @@ def save_connection(request, authorization, client, google_user_id, encrypted_to
     if not Account.objects.filter(
         user=request.user, user__is_active=True, emergency=False, epoch=request.session.get("account_epoch"),
     ).exists():
-        return "Der Rainer-Anmeldestatus hat sich geändert. Bitte erneut anmelden."
+        return f"Dein Anmeldestatus bei {APP_NAME} hat sich geändert. Bitte erneut anmelden."
     connection = GoogleHealthConnection.objects.select_for_update().filter(owner=request.user).first()
     if connection and decrypt(client.cipher, connection.encrypted_google_user_id) != google_user_id:
-        return "Dieses Rainer-Konto ist bereits mit einem anderen Google-Health-Konto verbunden."
+        return f"Dieses {APP_NAME}-Konto ist bereits mit einem anderen Google-Health-Konto verbunden."
     if connection is None:
         connection = GoogleHealthConnection(owner=request.user)
     grant_routes = pending.routes_consent and not connection.routes_authorized

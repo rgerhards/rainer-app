@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load timeline_labels %}
-{% block title %}Zeitachseneinträge · Rainer{% endblock %}
+{% block title %}Zeitachseneinträge · {{ app_name }}{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'timeline:overview' %}">Tageskarte</a>
 <header class="page-heading">

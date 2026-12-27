@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{% if hike %}Wanderung bearbeiten{% else %}Track zuordnen{% endif %} · Rainer{% endblock %}
+{% block title %}{% if hike %}Wanderung bearbeiten{% else %}Track zuordnen{% endif %} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">{% endblock %}
 {% block content %}
 {% if hike %}

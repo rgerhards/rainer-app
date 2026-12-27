@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Ladekarten · Rainer{% endblock %}
+{% block title %}Ladekarten · {{ app_name }}{% endblock %}
 {% block content %}
 {% url 'timeline:ev' as planner %}
 {% if planner %}<a class="back-link" href="{{ planner }}">Zur Ladeplanung</a>{% endif %}

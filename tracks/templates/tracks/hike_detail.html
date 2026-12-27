@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ hike.name }} · Rainer{% endblock %}
+{% block title %}{{ hike.name }} · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">
 <link rel="stylesheet" href="{% static 'tracks/hike-photos.css' %}">

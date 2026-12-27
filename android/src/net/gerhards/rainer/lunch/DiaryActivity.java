@@ -135,7 +135,7 @@ public final class DiaryActivity extends ModuleActivity {
         action("GPS live · nur anzeigen",()->startActivity(new Intent(this,GpsActivity.class)));
         body=ui.card(page,"Messprotokoll");
         status = label("",16);
-        label("Die App speichert Standorte, Messdauer, Akkustand und Stromanschluss verschlüsselt in der Warteschlange und überträgt sie bei Kopplung an dein Rainer-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
+        label("Die App speichert Standorte, Messdauer, Akkustand und Stromanschluss verschlüsselt in der Warteschlange und überträgt sie bei Kopplung an dein Family-Konto. Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm.",14);
         body=ui.card(page,"Telefonakku");
         charge = label("",16);
         chart = new BatteryChart();

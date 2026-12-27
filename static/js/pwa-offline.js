@@ -18,6 +18,8 @@
     if (!list || !("caches" in window) || !(await caches.has("rainer-pages"))) {
       return;
     }
+    // Keep titles readable for pages cached before the rename too.
+    const titleSuffixes = [` · ${list.dataset.appName}`, " · Rainer"];
     const cache = await caches.open("rainer-pages");
     const groups = new Map();
     for (const request of await cache.keys()) {
@@ -48,7 +50,8 @@
         const item = document.createElement("li");
         const link = document.createElement("a");
         link.href = page.url;
-        link.textContent = page.title.replace(/\s*·\s*Rainer.*$/, "");
+        const suffix = titleSuffixes.find(value => page.title.endsWith(value));
+        link.textContent = suffix ? page.title.slice(0, -suffix.length) : page.title;
         const time = document.createElement("small");
         time.textContent = page.saved ? `Stand ${formatter.format(new Date(page.saved))}` : "";
         item.append(link, time);

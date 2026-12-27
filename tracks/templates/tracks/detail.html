@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ track.title|default:"Track" }} · Rainer{% endblock %}
+{% block title %}{{ track.title|default:"Track" }} · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'tracks/tracks.css' %}">
 {% if track.valid_point_count %}
@@ -125,7 +125,7 @@
   <summary>Quelle</summary>
   <dl class="track-metrics">
     {% if android_track %}
-      <div><dt>Aufgenommen mit</dt><dd>Rainer-App für Android</dd></div>
+      <div><dt>Aufgenommen mit</dt><dd>{{ app_name }} für Android</dd></div>
       {% if android_recording.started_at %}
         <div><dt>Aufzeichnung gestartet</dt><dd>{{ android_recording.started_at|date:"j. F Y, H:i:s" }} Uhr</dd></div>
       {% endif %}

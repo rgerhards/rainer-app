@@ -45,6 +45,10 @@
   {% endif %}
 {% endif %}
 {% if request.account.manages_installation %}
+<section class="card personal-settings" aria-labelledby="admin-title">
+  <h2 id="admin-title">Administration</h2>
+  <div><a class="button secondary" href="{% url 'accounts:login_policies' %}">Anmeldung verwalten</a></div>
+</section>
 {% if usage %}
 <section class="card esri-usage" aria-labelledby="esri-usage-heading">
   <h2 id="esri-usage-heading">Esri-Nutzung</h2>
@@ -105,7 +109,7 @@
     </details>
   </figure>
   <div class="esri-usage-source">
-    <p>Die Rainer-App zählt eingeleitete Abrufe seit Beginn der Erfassung. Dazu können auch Kacheln aus dem Browser-Cache und fehlgeschlagene Abrufe gehören. Esris Abrechnung kann von dieser Schätzung abweichen.</p>
+    <p>{{ app_name }} zählt eingeleitete Abrufe seit Beginn der Erfassung. Dazu können auch Kacheln aus dem Browser-Cache und fehlgeschlagene Abrufe gehören. Esris Abrechnung kann von dieser Schätzung abweichen.</p>
     <a class="button secondary" href="https://location.arcgis.com/usage/#basemap-tiles">Verbrauch bei Esri ansehen</a>
   </div>
 </section>

@@ -3,6 +3,9 @@
 {% block extra_head %}{% include "accounts/scripts.html" %}{% endblock %}
 {% block content %}
 <h1>Kontosicherheit</h1>
+{% if request.account.manages_installation and not request.account.emergency %}
+  <a class="button secondary" href="{% url 'accounts:login_policies' %}">Anmeldung verwalten</a>
+{% endif %}
 {% if agent_access_available and not request.account.emergency %}
   <a class="button secondary" href="{% url 'agent_tokens' %}">{% include "icon.html" with name="agent" only %} Agent-Zugänge</a>
 {% endif %}
@@ -26,22 +29,27 @@
 </section>
 <section>
   <h2>Passwort und Authenticator-App</h2>
+  {% if request.account.password_only_allowed %}
+    <p>Du kannst dich mit User-ID und Passwort anmelden. Auch nach dem Koppeln bleibt der App-Code optional, bis die Administration ihn verlangt.</p>
+  {% endif %}
   {% if webauthn_verified %}
   <form method="post">
     {% csrf_token %}
     {{ password_form.as_p }}
     <button type="submit" name="action" value="password">Passwort ändern</button>
   </form>
+  {% endif %}
+  {% if can_pair_totp %}
   {% if seed %}
     {% include "accounts/totp_form.html" %}
   {% else %}
     <form method="post">
       {% csrf_token %}
-      <button type="submit" name="action" value="totp_start">Neue Authenticator-App koppeln</button>
+      <button type="submit" name="action" value="totp_start">{% if request.account.totp %}Neue {% endif %}Authenticator-App koppeln</button>
     </form>
   {% endif %}
   {% else %}
-    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut {% if request.account.emergency %}mit Sicherheitsschlüssel{% else %}mit Passkey oder Sicherheitsschlüssel{% endif %} anmelden</a></p>
+    <p><a href="{% url 'accounts:login' %}">Für diese Änderungen erneut {% if request.account.emergency %}mit Sicherheitsschlüssel{% elif request.account.password_only_allowed and not request.account.totp %}mit Passwort{% else %}mit Passkey oder Sicherheitsschlüssel{% endif %} anmelden</a></p>
   {% endif %}
 </section>
 {% endblock %}

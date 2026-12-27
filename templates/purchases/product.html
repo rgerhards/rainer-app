@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ product.name }} · Preisverlauf · Rainer{% endblock %}
+{% block title %}{{ product.name }} · Preisverlauf · {{ app_name }}{% endblock %}
 {% block extra_head %}<script src="{% static 'js/price-chart.js' %}" defer></script>{% endblock %}
 {% block content %}
 <a href="{{ back_url }}" class="back-link">Einkäufe</a>

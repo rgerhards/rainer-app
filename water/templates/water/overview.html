@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static l10n %}
-{% block title %}Wasserverbrauch · Rainer{% endblock %}
+{% block title %}Wasserverbrauch · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'water/water.css' %}">
 {% if not empty %}<script src="{% static 'water/water-chart.js' %}" defer></script>{% endif %}

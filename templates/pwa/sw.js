@@ -1,4 +1,4 @@
-/* Service Worker der Rainer-App. Wird von core/pwa.py mit Konfiguration ausgeliefert. */
+/* Service Worker. Wird von core/pwa.py mit Konfiguration ausgeliefert. */
 "use strict";
 
 const CONFIG = {{ config|safe }};

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Persönlicher Eintrag · Rainer{% endblock %}
+{% block title %}Persönlicher Eintrag · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
 {% block content %}
 {% if vacation %}

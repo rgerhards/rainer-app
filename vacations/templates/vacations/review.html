@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{% if additional %}Weitere Reise erfassen{% else %}Reise prüfen{% endif %} · Rainer{% endblock %}
+{% block title %}{% if additional %}Weitere Reise erfassen{% else %}Reise prüfen{% endif %} · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/history.css' %}">{% endblock %}
 {% block content %}
 {% if additional %}

@@ -1,6 +1,6 @@
 # Installierbare Web-App (PWA)
 
-Die Rainer-App ist zugleich eine installierbare Web-App. Es gibt nur eine
+Family ist zugleich eine installierbare Web-App. Es gibt nur eine
 Anwendung: Im Browser funktioniert alles wie bisher, ob die App installiert ist
 oder nicht. Die Installation (Chrome/Android: „App installieren“, iOS Safari:
 „Zum Home-Bildschirm“) fügt ein Startsymbol, ein eigenes Fenster, eine Verknüpfung zu den Einstellungen am Symbol und Offline-Lesen hinzu. Die Android-APK für

@@ -4,6 +4,8 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
+from core.branding import APP_NAME
+
 from . import access
 from .importer import MAX_BYTES
 from .models import AdditionalPurchase, Asset, Depot, EntryDateStatus, Institution, Transaction, Valuation
@@ -60,7 +62,7 @@ class DepotShareForm(forms.Form):
             username=self.cleaned_data["username"], is_active=True, account__emergency=False,
         ).exclude(pk=self.owner.pk).first()
         if recipient is None:
-            raise forms.ValidationError("Gib den Benutzernamen eines anderen aktiven Rainer-App-Kontos ein.")
+            raise forms.ValidationError(f"Gib den Benutzernamen eines anderen aktiven {APP_NAME}-Kontos ein.")
         return recipient
 
 

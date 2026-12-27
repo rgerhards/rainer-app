@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Freigaben · Rainer{% endblock %}
+{% block title %}Freigaben · {{ app_name }}{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/app-settings.css' %}">{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'app_settings' %}">Einstellungen</a>

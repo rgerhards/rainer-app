@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Trainings und GPS-Tracks · Rainer{% endblock %}
+{% block title %}Trainings und GPS-Tracks · {{ app_name }}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'health/training.css' %}">
 {% if has_route_maps %}
@@ -27,7 +27,7 @@
     <h2>{{ counts.archived }} {% if counts.archived == 1 %}GPS-Track{% else %}GPS-Tracks{% endif %} im Archiv</h2>
     {% if connection.routes_authorized %}
       <p>Der Abruf ergänzt ältere Trainings schrittweise. Noch offen: {{ counts.pending }}.</p>
-      {% if counts.failed %}<p>Bei {{ counts.failed }} Abrufen gab es Probleme. Rainer versucht es später erneut.</p>{% endif %}
+      {% if counts.failed %}<p>Bei {{ counts.failed }} Abrufen gab es Probleme. {{ app_name }} versucht es später erneut.</p>{% endif %}
     {% else %}
       <p>Für neue GPS-Tracks Google Health erneut verbinden und die zusätzliche Freigabe für Trainingsrouten auswählen.</p>
     {% endif %}
