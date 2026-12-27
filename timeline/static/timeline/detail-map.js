@@ -133,6 +133,9 @@
   };
   const sourceData = document.getElementById("timeline-map-sources");
   const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  if (sources.some(source => source.footSegments || source.movement?.some(item => item.map_kind === "road"))) {
+    map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
+  }
   const aircraftColor = "#006a80";
   const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
   const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
