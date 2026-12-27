@@ -10,13 +10,14 @@ EXAMPLES = [
         "entries": [
             {
                 "title": "Anreise mit dem Auto",
-                "kind": "route",
+                "kind": "car",
                 "body": (
                     "Für den Start an der Bucht von Kotor bietet sich ab Süddeutschland "
                     "die Route über Österreich, Slowenien und Kroatien an. Ab Dalmatien "
                     "führt die Küstenroute über die Pelješac-Brücke Richtung Dubrovnik und "
-                    "weiter zur montenegrinischen Grenze. Ein Zwischenstopp in Slowenien "
-                    "oder Kroatien macht die Anfahrt planbarer.\n\n"
+                    "weiter über den Grenzübergang Debeli Brijeg nach Herceg Novi. "
+                    "Ab dort erreicht man Kotor über Risan und Perast am Nordufer der Bucht. "
+                    "Für die Anfahrt einen Zwischenstopp in Slowenien oder Kroatien einplanen.\n\n"
                     "Vor der Abfahrt die Maut und Vignetten der Transitländer, die aktuelle "
                     "Grenzlage sowie [Einreisepapiere](https://www.gov.me/en/article/visas) "
                     "und Kfz-Versicherungsschutz prüfen. "
@@ -26,19 +27,36 @@ EXAMPLES = [
             },
             {
                 "title": "Anreise per Flug",
-                "kind": "route",
+                "kind": "flight",
                 "body": (
                     "**Tivat (TIV)** bietet sich für den Einstieg an der Bucht von Kotor "
-                    "an. **Podgorica (TGD)** passt für einen Start Richtung Skutarisee oder "
-                    "für eine Rundreise mit dem Mietwagen. Die Auswahl an Verbindungen "
-                    "hängt vom Abflugort und Reisedatum ab. Vor der Buchung die Weiterfahrt "
-                    "ab Flughafen und die Öffnungszeiten der Mietwagenstation vergleichen."
+                    "an. Für Kotor und Perast zuerst Flug und Transfer zur Unterkunft "
+                    "vergleichen. **Podgorica (TGD)** bietet sich für den Skutarisee "
+                    "und als Startpunkt für eine Rundreise mit dem Mietwagen an.\n\n"
+                    "Für eine Rundreise Abholung und Rückgabe am selben Flughafen mit "
+                    "einer Rückgabe am jeweils anderen Flughafen vergleichen. Bei später "
+                    "Ankunft die Übergabe bestätigen lassen. Für Abstecher über die Grenze "
+                    "vorab die Erlaubnis des Vermieters und den Versicherungsschutz klären."
                 ),
                 "source": "https://montenegroairports.com/en/",
             },
             {
-                "title": "Reisezeit und Klima in Podgorica",
+                "title": "Ortsrecherche",
                 "kind": "guide",
+                "body": (
+                    "- **Kotor und Perast:** Die [Tourist-Information Kotor](https://kotor.travel/) "
+                    "ist die erste Anlaufstelle für die Bucht und Veranstaltungen.\n"
+                    "- **Cetinje:** Beim [Nationalmuseum](https://en.narodnimuzej.me/kako-do-nas/) "
+                    "die Lage der einzelnen Häuser und die Anreise prüfen.\n"
+                    "- **Žabljak:** Die Stadt eignet sich als Standort für Ausflüge in den "
+                    "[Durmitor-Nationalpark](https://www.montenegro.travel/en/unique-montenegro/national-parks-of-montenegro/durmitor-national-park). "
+                    "Vor Ort Auskunft zu den Wegen am Schwarzen See einholen."
+                ),
+                "source": "https://kotor.travel/",
+            },
+            {
+                "title": "Reisezeit und Klima in Podgorica",
+                "kind": "climate",
                 "body": (
                     "Die Kurve zeigt die mittleren Tageshöchstwerte von Januar bis Dezember "
                     "für die Rasterzelle um Podgorica (Klimanormal 1991–2020). "
@@ -48,6 +66,44 @@ EXAMPLES = [
                 ),
                 "source": "https://cities.ginc.org/city/podgorica/",
                 "climate": [9.1, 10.6, 14.2, 18.1, 22.6, 27.1, 30.1, 30.5, 24.9, 20.0, 14.8, 10.2],
+            },
+            {
+                "title": "Reisezeit und Klima an der Bucht von Kotor",
+                "kind": "climate",
+                "body": (
+                    "Mittlere Tageshöchstwerte von Januar bis Dezember für die "
+                    "Küstenregion um Kotor (1991–2020). Die Werte beruhen auf "
+                    "ERA5-Rasterdaten. Im Juli und August liegen sie um 30 °C, "
+                    "im Mai und Oktober bei rund 22 bis 23 °C."
+                ),
+                "source": "https://montenegrofacts.org/destinations/kotor",
+                "climate": [10.9, 12.1, 15.2, 18.8, 23.3, 27.4, 30.1, 30.6, 25.8, 21.5, 16.5, 12.1],
+            },
+            {
+                "title": "Reisezeit und Klima im Durmitor bei Žabljak",
+                "kind": "climate",
+                "body": (
+                    "Mittlere Tageshöchstwerte von Januar bis Dezember an der "
+                    "Wetterstation Žabljak auf 1.450 m (WMO-Klimanormal 1991–2020). "
+                    "Im Juli und August liegen sie bei 21 bis 22 °C. Höher gelegene "
+                    "Wege nach den aktuellen Bedingungen vor Ort auswählen."
+                ),
+                "source": "https://www.nodc.noaa.gov/archive/arc0216/0253808/2.2/data/0-data/Region-6-WMO-Normals-9120/Montenegro/CSV/Zabljak_13361.csv",
+                "climate": [2.2, 2.6, 5.5, 9.7, 14.7, 18.8, 21.4, 22.1, 16.5, 12.8, 7.8, 3.2],
+            },
+            {
+                "title": "Was tun?",
+                "kind": "activity",
+                "body": (
+                    "- **Ein kurzer Besuch in der Bucht:** Altstadtgassen in Kotor und ein "
+                    "Spaziergang am Wasser in Perast. Bei Regen bietet sich in Kotor das "
+                    "[Maritime Museum](https://www.kotor.me/en/culture-institutions/) an.\n"
+                    "- **Ein halber Tag auf dem Wasser:** Ab Virpazar eine Bootsfahrt "
+                    "oder eine Kajaktour auf dem Skutarisee wählen.\n"
+                    "- **Ein Tag in den Bergen:** Ab Žabljak den Schwarzen See besuchen "
+                    "und bei guter Sicht Zeit für einen längeren Spaziergang einplanen."
+                ),
+                "source": "https://www.montenegro.travel/en/inspiration-for-a-dream-trip/en167/top-10-attractions-of-montenegro",
             },
             {
                 "title": "Kotor · Altstadt am Seetor",
@@ -64,7 +120,7 @@ EXAMPLES = [
             },
             {
                 "title": "Perast · Uferpromenade und Inselbesuch",
-                "kind": "activity",
+                "kind": "outing",
                 "body": (
                     "An der Uferpromenade von Perast liegen die Anlegestellen für die Boote "
                     "zur Kircheninsel Gospa od Škrpjela. Für den Ausflug am Ort nach "
@@ -102,7 +158,7 @@ EXAMPLES = [
             },
             {
                 "title": "Virpazar · Bootsfahrt auf dem Skutarisee",
-                "kind": "activity",
+                "kind": "outing",
                 "body": (
                     "Virpazar ist ein Ausgangspunkt für Boots- und Kajaktouren im "
                     "Nationalpark Skutarisee. Für einen ruhigen Vormittag bietet sich "
@@ -115,7 +171,7 @@ EXAMPLES = [
             },
             {
                 "title": "Durmitor · Rundgang am Schwarzen See",
-                "kind": "activity",
+                "kind": "outing",
                 "body": (
                     "Der Crno jezero liegt bei Žabljak im Durmitor-Nationalpark. "
                     "Die markierten Wege am Gletschersee eignen sich für einen ersten "
@@ -172,7 +228,7 @@ EXAMPLES = [
             },
             {
                 "title": "Reisezeit und Klima in Tauberbischofsheim",
-                "kind": "guide",
+                "kind": "climate",
                 "body": (
                     "Die Kurve zeigt die mittleren Tageshöchstwerte für Tauberbischofsheim "
                     "von Januar bis Dezember (1991–2021). Im Mai und September liegen "
@@ -185,7 +241,7 @@ EXAMPLES = [
             },
             {
                 "title": "Großrinderfelder Panorama-Tour (LT 8)",
-                "kind": "activity",
+                "kind": "outing",
                 "body": (
                     "Die rund 16 km lange Rundwanderung startet am Rathaus. Sie führt "
                     "über den Häusemer Berg ins Welzbachtal und über den Lindenberg "
@@ -261,7 +317,7 @@ EXAMPLES = [
             },
             {
                 "title": "Radeln auf dem Klassiker · ab Tauberbischofsheim",
-                "kind": "activity",
+                "kind": "outing",
                 "body": (
                     "Der Radweg Liebliches Taubertal führt von Rothenburg ob der Tauber "
                     "bis Wertheim. Als Tagesetappe ab Tauberbischofsheim kann man dem "
@@ -282,7 +338,7 @@ EXAMPLES = [
             },
             {
                 "title": "Tagesausflug · Tauberbischofsheim, Bronnbach und Wertheim",
-                "kind": "idea",
+                "kind": "outing",
                 "body": (
                     "- **Vormittags:** In Tauberbischofsheim vom Marktplatz zum "
                     "Schlossplatz und Türmersturm spazieren.\n"

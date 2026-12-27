@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from core.modules import module_active
 
 from .bases import accommodation_bases
+from .atlas_forms import QuickLinkForm
 from .forms import VacationCommentForm, VacationPhotoForm, VacationStopForm
 from .models import Accommodation, Vacation, VacationComment, VacationPhoto
 from .sharing import owned_comments, visible_comments
@@ -266,6 +267,7 @@ def detail(request, pk):
     common = list(vacation.shared_texts.filter(day__isnull=False).order_by("kind", "pk"))
     assignments = linked_tracks(vacation, request.user) if tracks_enabled else []
     return render(request, "vacations/detail.html", {
+        "quick": QuickLinkForm(),
         **trip_days(vacation, request.GET, [*common, *visible], assignments, flights, history,
                     timeline_enabled=timeline_enabled),
         "trip_note": next((item.text for item in comments if item.day is None), ""),

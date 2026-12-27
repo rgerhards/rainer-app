@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 from urllib.parse import urlencode
 
+from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -16,8 +17,11 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 from core.modules import module_active
 
+from .atlas_forms import QuickLinkForm
 from .forms import VacationCreateForm, VacationReviewForm
-from .models import Stay, Vacation, VacationComment, VacationPhoto, VacationShare, VacationSource, VacationWorldMap
+from .models import (
+    AtlasLink, PlanningDraft, Stay, Vacation, VacationComment, VacationPhoto, VacationShare, VacationSource, VacationWorldMap,
+)
 from .places import linked_tracks
 from .sharing import accessible_trips
 from .world_map import land_outline, overview_map
@@ -100,6 +104,7 @@ def overview(request):
                    for status in Vacation.Status)
     world_map, world_map_places = overview_map(request.user)
     return render(request, "vacations/overview.html", {
+        "quick": QuickLinkForm(overview_user=request.user),
         "entries": entries,
         "received": received,
         "purchases_enabled": module_active(request.user, "purchases"),
@@ -126,7 +131,7 @@ def overview(request):
 
 
 @transaction.atomic
-def _save_manual_entry(owner, form):
+def _save_manual_entry(owner, form, *, draft=None):
     data = form.cleaned_data
     latitude, longitude = data["latitude"], data["longitude"]
     picked = latitude is not None and longitude is not None
@@ -143,6 +148,8 @@ def _save_manual_entry(owner, form):
     # field boundaries unambiguous when a value contains a line break.
     # Imported hashes are hexadecimal. This prefix preserves the existing unique constraint.
     fingerprint = (*details, ("Notizen", f"\n{data['notes']}"))
+    if draft is not None:
+        fingerprint = (*fingerprint, ("Planungsentwurf", draft.pk))
     checksum = "m:" + sha256(json.dumps(fingerprint, ensure_ascii=False).encode("utf-8")).hexdigest()[:62]
     source, created = VacationSource.objects.get_or_create(
         owner=owner, manual=True, checksum=checksum, defaults={"title": "Manuelle Erfassung", "text": text},
@@ -170,13 +177,47 @@ def _save_manual_entry(owner, form):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 @never_cache
+@transaction.atomic
 def create(request):
-    form = VacationCreateForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST" and form.is_valid():
-        entry = _save_manual_entry(request.user, form)
+    saving = request.method == "POST"
+    draft_id = request.GET.get("draft")
+    draft = None
+    initial = None
+    if draft_id is not None:
+        if not draft_id.isascii() or not draft_id.isdigit() or len(draft_id) > 18:
+            raise Http404
+        drafts = PlanningDraft.objects.filter(space__owner=request.user).filter(
+            Q(guide__isnull=True) | Q(guide__owner=request.user)
+        )
+        if saving:
+            drafts = drafts.select_for_update(of=("self",))
+        draft = get_object_or_404(drafts.select_related("space"), pk=int(draft_id))
+        if draft.vacation_id:
+            if not Vacation.objects.filter(pk=draft.vacation_id, source__owner=request.user).exists():
+                raise Http404
+            return redirect("vacations:atlas_plan", trip=draft.vacation_id)
+        initial = {"destination": draft.space.title}
+    form = VacationCreateForm(request.POST if saving else None, initial=initial)
+    if draft:
+        form.fields["links"] = forms.MultipleChoiceField(
+            label="Im Reiseplan verknüpfen", required=False, widget=forms.CheckboxSelectMultiple,
+            choices=list(draft.visible_entries().order_by("title").values_list("pk", "title")),
+        )
+    if saving and form.is_valid():
+        entry = _save_manual_entry(request.user, form, draft=draft)
         messages.success(request, "Reise gespeichert.")
+        if draft:
+            AtlasLink.objects.bulk_create([
+                AtlasLink(entry_id=int(pk), vacation=entry) for pk in set(form.cleaned_data["links"])
+            ])
+            entry.atlas_destinations.add(draft.space_id)
+            if draft.guide_id:
+                entry.atlas_destinations.add(draft.guide_id)
+            draft.vacation = entry
+            draft.save(update_fields=["vacation"])
+            return redirect("vacations:atlas_plan", trip=entry.pk)
         return redirect("vacations:detail", pk=entry.pk)
-    return render(request, "vacations/create.html", {"form": form})
+    return render(request, "vacations/create.html", {"form": form, "draft": draft})
 
 
 @login_required

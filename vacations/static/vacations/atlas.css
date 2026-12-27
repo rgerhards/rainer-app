@@ -24,3 +24,9 @@
 .atlas select { width:min(100%,20rem); }
 .atlas button { white-space:normal; }
 .atlas-photo { width:100%; height:auto; border-radius:.75rem; }
+.planning-topics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:.4rem 1rem; }
+.planning-topics > div { display:flex; gap:.5rem; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line); }
+.planning-topics form { margin:0; }
+.planning-topics button { width:44px; height:44px; border:0; background:transparent; color:var(--green); font-size:1.35rem; border-radius:50%; cursor:pointer; }
+.planning-topics button[aria-pressed=true] { background:var(--mint); color:var(--green-deep); }
+#topics { scroll-margin-top:5rem; }

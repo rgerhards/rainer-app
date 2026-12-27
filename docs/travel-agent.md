@@ -20,6 +20,30 @@ einschließlich Gastfreigaben liegen außerhalb dieser Schnittstelle.
 
 ## Einträge schreiben
 
+Eine eigene Reiseidee steht im Katalog als Ziel mit `is_idea=true`.
+`as_guide` gibt an, ob sie zusätzlich bei den Reiseführern erscheint.
+`focus` enthält die parallel markierten Themen. Die Liste darf leer sein.
+Die Markierungen geben keine Reihenfolge vor. Ein Agent kann die gespeicherten
+Links mit `PATCH` um Titel, Recherche und Ortsangaben ergänzen. Änderungen
+an Originalen sind auch in freigegebenen Sammlungen sichtbar.
+
+| Bereich | `kind` |
+|---|---|
+| Ortsrecherche | `guide` |
+| Was tun? | `activity` |
+| Orte zum Besuchen | `place` |
+| Wanderungen und Ausflüge | `outing` |
+| Klima und Reisezeit | `climate` |
+| Unterkunft | `lodging` |
+| Auto | `car` |
+| Flug und Mietwagen | `flight` |
+| Weitere Anreiseoptionen | `route` |
+| Sonstige Idee | `idea` |
+
+Für Klima pro Region einen eigenen Eintrag mit Ort, Quelle und Bezugszeitraum
+anlegen. `climate` enthält zwölf mittlere Tageshöchstwerte in °C von Januar
+bis Dezember.
+
 Zum Anlegen eines Eintrags gibt der Agent entweder `destination_id` oder
 `vacation_id` an. Die bearbeitbaren Felder sind `title`, `kind`, `body`,
 `source`, `latitude`, `longitude`, `climate` und `day`. Koordinaten

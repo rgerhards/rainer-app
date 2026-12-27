@@ -1,0 +1,70 @@
+{% if owner and draft.guide_id %} / <a href="{% url 'vacations:atlas_goal' draft.guide_id %}">{{ draft.guide.title }}</a>{% endif %}
+<h1>{{ dest.title }}</h1>
+<p>{% if draft.show_as_guide %}Reiseführer{% else %}Reiseidee{% endif %}
+ · {% if not owner %}{% if write %}Mitplanen{% else %}Nur lesen{% endif %}{% elif draft.shares.exists %}Geteilt{% else %}Privat{% endif %}</p>
+{{ dest.description|linebreaks }}
+<details id="topics"{% if request.GET.topics %} open{% endif %}>
+  <summary>Planungsthemen{% if draft.focus %} · {{ draft.focus|length }} im Fokus{% endif %}</summary>
+  {% if write %}<p>Markiert, woran ihr gerade arbeitet. Mehrere Themen sind gleichzeitig möglich.</p>{% endif %}
+  <div class="planning-topics">
+  {% for key,label,count,active in topics %}
+    <div>
+      <a href="?kind={{ key }}">{{ label }} ({{ count }})</a>
+      {% if write %}
+        <form method="post">{% csrf_token %}
+          <input type="hidden" name="action" value="focus">
+          <input type="hidden" name="topic" value="{{ key }}">
+          <button type="submit" name="active" value="{% if active %}no{% else %}yes{% endif %}" aria-label="{{ label }} im Fokus" aria-pressed="{{ active|yesno:'true,false' }}">{% if active %}✓{% else %}+{% endif %}</button>
+        </form>
+      {% elif active %}<span>Im Fokus</span>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</details>
+{% if draft.focus %}
+<div class="atlas-nav" aria-label="Aktuelle Themen">
+  {% for key,label,count,active in topics %}{% if active %}<a href="?kind={{ key }}">{{ label }} ({{ count }})</a>{% endif %}{% endfor %}
+</div>
+{% endif %}
+{% if owner %}
+<details>
+  <summary>Idee bearbeiten und freigeben</summary>
+  <p><a href="?action=edit_idea">Titel und Beschreibung bearbeiten</a></p>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="guide">
+    {% if draft.show_as_guide %}
+      <button class="button secondary" name="show" value="no">Nur als Idee anzeigen</button>
+    {% else %}
+      <button class="button secondary" name="show" value="yes">Als Reiseführer anzeigen</button>
+    {% endif %}
+    <small>Alle Einträge und Freigaben bleiben erhalten.</small>
+  </form>
+  <h2>Gemeinsam planen</h2>
+  <p>Wer Zugriff erhält, sieht diese Idee mit allen verknüpften Einträgen und künftigen Ergänzungen. Eine spätere Reise hat eigene Freigaben.</p>
+  {% for share in draft.shares.all %}
+    <form method="post">{% csrf_token %}
+      {{ share.recipient.username }} · {{ share.get_role_display }}
+      <input type="hidden" name="share" value="{{ share.pk }}">
+      <button class="button secondary" name="action" value="withdraw">Zugriff entziehen</button>
+    </form>
+  {% endfor %}
+  <form method="post">{% csrf_token %}
+    <label>Benutzername <input name="username" required maxlength="150"></label>
+    <select name="role" aria-label="Berechtigung"><option value="read">Nur lesen</option><option value="write">Lesen und Bearbeiten</option></select>
+    <button class="button secondary" name="action" value="invite">Zugriff speichern</button>
+  </form>
+</details>
+{% if draft.vacation_id %}
+  <a class="button secondary" href="{% url 'vacations:atlas_plan' draft.vacation_id %}">Reiseplan öffnen</a>
+{% else %}
+  <a class="button secondary" href="{% url 'vacations:create' %}?draft={{ draft.pk }}">Als Reise anlegen</a>
+{% endif %}
+{% if not dest.entries.exists and not draft.vacation_id %}
+<details><summary>Idee entfernen</summary>
+  <form method="post">{% csrf_token %}
+    <button class="button secondary" name="action" value="delete_goal">Idee löschen, verknüpfte Originale behalten</button>
+  </form>
+</details>
+{% endif %}
+{% endif %}
+{% if write and draft.shares.exists %}<small>Neue Einträge sehen alle mit Zugriff auf diese Idee.</small>{% endif %}

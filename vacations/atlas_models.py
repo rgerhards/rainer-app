@@ -33,12 +33,16 @@ class Destination(models.Model):
 
 class AtlasEntry(models.Model):
     class Kind(models.TextChoices):
-        GUIDE = "guide", "Reiseführer"
-        PLACE = "place", "Sehenswürdigkeit"
-        ACTIVITY = "activity", "Unternehmung"
+        GUIDE = "guide", "Ortsrecherche"
+        ACTIVITY = "activity", "Was tun?"
+        PLACE = "place", "Orte zum Besuchen"
+        OUTING = "outing", "Wanderungen und Ausflüge"
+        CLIMATE = "climate", "Klima und Reisezeit"
         LODGING = "lodging", "Unterkunft"
+        CAR = "car", "Anreise mit dem Auto"
+        FLIGHT = "flight", "Flug und Mietwagen"
+        ROUTE = "route", "Weitere Anreiseoptionen"
         IDEA = "idea", "Idee"
-        ROUTE = "route", "Anreise"
 
     destination = models.ForeignKey(Destination, on_delete=models.CASCADE, null=True, related_name="entries")
     vacation = models.ForeignKey("Vacation", on_delete=models.CASCADE, null=True, related_name="plan_entries")
@@ -74,3 +78,26 @@ class AtlasLink(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["entry", "vacation"], name="atlas_link_once")]
+
+
+class PlanningDraft(models.Model):
+    space = models.OneToOneField(Destination, on_delete=models.CASCADE, related_name="draft")
+    guide = models.ForeignKey(
+        Destination, on_delete=models.SET_NULL, null=True, blank=True, related_name="drafts"
+    )
+    show_as_guide = models.BooleanField(default=False)
+    focus = models.JSONField(default=list, blank=True)
+    vacation = models.OneToOneField(
+        "Vacation",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="origin_draft",
+    )
+    selections = models.ManyToManyField(AtlasEntry, related_name="selected_by_drafts", blank=True)
+
+    def visible_entries(self):
+        return AtlasEntry.objects.filter(
+            Q(destination_id=self.space_id)
+            | Q(pk__in=self.selections.values("pk"), destination__owner_id=self.space.owner_id)
+        )

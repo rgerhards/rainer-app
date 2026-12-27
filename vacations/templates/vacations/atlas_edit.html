@@ -10,7 +10,7 @@
   <input type="hidden" name="action" value="{{ request.GET.action }}">
   <input type="hidden" name="entry" value="{{ request.GET.entry }}">
   {% if form.instance.vacation_id %}<p>Alle mit Reisefreigabe sehen diesen Eintrag.</p>
-  {% elif form.instance.destination_id and form.instance.pk and form.instance.links.exists %}<p>Deine Änderungen sind auch in allen verknüpften Reiseplänen sichtbar.</p>{% endif %}
+  {% elif form.instance.destination_id %}<p>Änderungen sind in allen verknüpften Reiseideen und Reiseplänen sichtbar.</p>{% endif %}
   <input type="hidden" name="version" value="{{ form.instance.version }}">
   {{ form.as_p }}
   <button class="button primary" type="submit">Speichern</button>
