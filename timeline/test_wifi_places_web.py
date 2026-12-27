@@ -94,6 +94,46 @@ class WifiPlacesWebTests(TestCase):
         self.assertRedirects(self.client.post(delete_place, {"revision": rev}), self.overview)
         self.assertEqual([row["name"] for row in self.places()[1]], ["Zweiter Ort"])
 
+    def test_small_home_area_coordinate_edit_syncs_without_changing_other_fields(self):
+        from lunch.test_wifi_places import create_device
+
+        self.assertRedirects(self.client.post(self.create, self.new_place_data(0)), self.overview)
+        revision, (home,) = self.places()
+        add_area = reverse("timeline:wifi_area_new", kwargs={"poi": home["poi"]})
+        self.assertRedirects(self.client.post(add_area, {
+            "revision": revision, "area": "Anbau", "lat": 50.1238, "lon": 7.12, "radius": 25,
+        }), self.overview)
+        revision, (home, sibling) = self.places()
+
+        _, token = create_device(self.account)
+        api = Client(enforce_csrf_checks=True)
+        api_url = reverse("lunch:mobile_wifi_places")
+        api_options = {
+            "content_type": "application/json",
+            "headers": {"Authorization": f"Bearer {token}"},
+            "secure": True,
+        }
+        snapshot = api.post(api_url, {}, **api_options)
+        self.assertEqual(snapshot.status_code, 200)
+        self.assertEqual(snapshot.json(), {"revision": revision, "places": [home, sibling], "conflict": False})
+
+        edit_area = reverse("timeline:wifi_area_edit", kwargs={"poi": home["poi"], "area_id": home["id"]})
+        self.assertRedirects(self.client.post(edit_area, {
+            "revision": revision, "area": home["area"], "lat": "50,123409", "lon": home["lon"],
+            "radius": home["radius"],
+        }), self.overview)
+        expected_rows = [{**home, "lat": 50.123409}, sibling]
+        self.assertEqual(self.places(), (revision + 1, expected_rows))
+
+        updated = api.post(api_url, {}, **api_options)
+        self.assertEqual(updated.status_code, 200)
+        expected = {"revision": revision + 1, "places": expected_rows, "conflict": False}
+        self.assertEqual(updated.json(), expected)
+        stale = api.post(api_url, {"revision": revision, "places": [home, sibling]}, **api_options)
+        self.assertEqual(stale.status_code, 200)
+        self.assertEqual(stale.json(), {**expected, "conflict": True})
+        self.assertEqual(self.places(), (revision + 1, expected_rows))
+
     def test_stale_create_edit_and_delete_leave_db_unchanged(self):
         self.client.post(self.create, self.new_place_data(0))
         rev, (first,) = self.places()

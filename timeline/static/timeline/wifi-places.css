@@ -120,3 +120,28 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: .75rem;
 }
+
+#wifi-map {
+  height: clamp(16rem, 45vh, 26rem);
+  border-radius: var(--radius-control);
+  isolation: isolate;
+}
+
+#wifi-position, #wifi-tiles {
+  min-width: 0;
+}
+
+#wifi-tiles, .wifi-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .5rem;
+}
+
+.wifi-steps .button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: .25rem;
+  font-size: 1.25rem;
+}
