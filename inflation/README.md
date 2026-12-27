@@ -39,7 +39,7 @@ erfordern HTTPS-Zugriff auf Eurostat und Destatis, aber keine Zugangsdaten.
 | Neue Länder und Berlin-Ost, alle privaten Haushalte | 07/1990–12/1999 | 1995 = 100 | Aus Monatsindizes berechnet |
 | Früheres Bundesgebiet, Vier-Personen-Haushalte mit mittlerem Einkommen | 06/1948–12/1999 | 1995 = 100 | Aus Monatsindizes berechnet |
 
-Eurostat liefert Monatsdaten aus [prc_hicp_minr](https://ec.europa.eu/eurostat/databrowser/product/page/prc_hicp_minr)
+Eurostat liefert Monatsdaten aus [prc_hicp_minr](https://ec.europa.eu/eurostat/databrowser/product/view/prc_hicp_minr)
 mit `freq=M`, `geo=EA`, `coicop18=TOTAL`, `unit=I25` (Index) und `unit=RCH_A`
 (Vorjahresrate). Eurostat beschreibt die Verkettung bei Beitritten und den
 Wechsel der Klassifikation und Indexbasis mit Januar 2026 in den

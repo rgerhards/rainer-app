@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+from contextlib import nullcontext
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
@@ -14,7 +15,7 @@ from django.db.models import Max
 from openpyxl import load_workbook
 
 from inflation.models import InflationObservation
-from inflation.sources import GERMANY_REPORT, HISTORICAL_REPORT
+from inflation.sources import GERMANY_REPORT, HISTORICAL_REPORT, SERIES
 
 
 EUROSTAT_URL = (
@@ -173,7 +174,8 @@ def destatis_observations():
             west_sheet, "west_middle_income",
             (statistic, west, "4-Personen-Haushalte von Arbeitern und Angestellten "
              "mit mittlerem Einkommen", "1995=100"),
-            date(1948, 6, 1), historical_end, rate_breaks=(1960, 1962),
+            date(1948, 6, 1), historical_end,
+            rate_breaks={period.year for period in SERIES["west_middle_income"].index_breaks},
         ))
     finally:
         regional.close()
@@ -188,34 +190,39 @@ class Command(BaseCommand):
         parser.add_argument("--eurostat-only", action="store_true", help="Nur den Euroraum aktualisieren.")
 
     def handle(self, *args, **options):
+        dry_run = options["dry_run"]
         try:
-            payload = json.loads(fetch(EUROSTAT_URL), parse_float=Decimal)
-            euro_area = eurostat_observations(payload)
-            rows = euro_area if options["eurostat_only"] else euro_area + destatis_observations()
-        except (URLError, OSError, ArithmeticError, ValueError, TypeError, KeyError) as exc:
-            raise CommandError(f"Inflationsimport abgebrochen: {exc}") from exc
-
-        if not options["dry_run"]:
-            with transaction.atomic():
-                # The PostgreSQL coverage check and upsert must see the same stored state.
-                if connection.vendor == "postgresql":
+            archived = [] if options["eurostat_only"] else destatis_observations()
+            with nullcontext() if dry_run else transaction.atomic():
+                if not dry_run and connection.vendor == "postgresql":
+                    # Serialize the live download and write, including revisions to the same month.
                     with connection.cursor() as cursor:
                         table = connection.ops.quote_name(InflationObservation._meta.db_table)
                         cursor.execute(f"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE")
-                latest = InflationObservation.objects.filter(series="euro_area").aggregate(
-                    latest=Max("month"),
-                )["latest"]
-                if latest is not None and latest > euro_area[-1].month:
-                    raise CommandError("Eurostat-Quelle endet vor dem bereits gespeicherten Stand.")
-                InflationObservation.objects.bulk_create(
-                    rows,
-                    update_conflicts=True,
-                    unique_fields=["series", "month"],
-                    update_fields=["index_value", "yoy_percent", "source_flag"],
-                    batch_size=500,
-                )
+                payload = json.loads(fetch(EUROSTAT_URL), parse_float=Decimal)
+                euro_area = eurostat_observations(payload)
+                rows = euro_area + archived
+                if not dry_run:
+                    self.save(euro_area[-1].month, rows)
+        except (URLError, OSError, ArithmeticError, ValueError, TypeError, KeyError) as exc:
+            raise CommandError(f"Inflationsimport abgebrochen: {exc}") from exc
+
         for series in dict.fromkeys(row.series for row in rows):
             months = [row.month for row in rows if row.series == series]
             self.stdout.write(f"{series}: {len(months)} Monate ({min(months):%Y-%m} bis {max(months):%Y-%m})")
-        status = "geprüft, ohne zu speichern" if options["dry_run"] else "gespeichert"
+        status = "geprüft, ohne zu speichern" if dry_run else "gespeichert"
         self.stdout.write(self.style.SUCCESS(f"{len(rows)} Monatswerte {status}. Eurostat: {payload.get('updated', '–')}"))
+
+    def save(self, last_month, rows):
+        latest = InflationObservation.objects.filter(series="euro_area").aggregate(
+            latest=Max("month"),
+        )["latest"]
+        if latest is not None and latest > last_month:
+            raise CommandError("Eurostat-Quelle endet vor dem bereits gespeicherten Stand.")
+        InflationObservation.objects.bulk_create(
+            rows,
+            update_conflicts=True,
+            unique_fields=["series", "month"],
+            update_fields=["index_value", "yoy_percent", "source_flag"],
+            batch_size=500,
+        )
