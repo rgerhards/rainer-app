@@ -86,6 +86,13 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     drawPreview(latitude, longitude);
   }
 
+  function showEditor(focus) {
+    form.querySelector("details").open = focus;
+    form.hidden = false;
+    if (focus) lat.focus({preventScroll: true});
+    form.scrollIntoView({block: "nearest"});
+  }
+
   function open(target, index, id, point, focus = false) {
     if (saving) return;
     close();
@@ -127,9 +134,9 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       ? active.left.slice(11, 19) + " – " + active.right.slice(11, 19)
       : target.gap.start + " – " + target.gap.end;
     remove.hidden = id === null;
-    form.hidden = false;
     preview(initial);
-    if (focus) lat.focus();
+    // Keep the map under the pointer until the drop position is final.
+    if (!press) showEditor(focus);
   }
 
   function action(label, callback) {
@@ -476,8 +483,16 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       L.circleMarker(p, {color: "#005aa3", fillColor: "#fff", fillOpacity: 1,
         weight: 3, radius: 6, interactive: false}).addTo(highlight);
     }
-    L.tooltip({direction: "top", offset: [0, -10]}).setContent(edge.label)
-      .setLatLng(map.layerPointToLatLng(edge.a.add(edge.b).divideBy(2))).addTo(highlight);
+    // At street zoom both fixes can be far outside the viewport.
+    const viewport = L.bounds(map.containerPointToLayerPoint([0, 0]),
+      map.containerPointToLayerPoint(map.getSize()));
+    const visible = L.LineUtil.clipSegment(edge.a, edge.b, viewport);
+    if (visible) {
+      const middle = visible[0].add(visible[1]).divideBy(2);
+      const below = middle.y - viewport.min.y < 55;
+      L.tooltip({direction: below ? "bottom" : "top", offset: [0, below ? 10 : -10]})
+        .setContent(edge.label).setLatLng(map.layerPointToLatLng(middle)).addTo(highlight);
+    }
   }
 
   if (editMap && diary) {
@@ -545,7 +560,13 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     const choices = editing ? hits(point, event.pointerType === "touch" ? 16 : 9) : [];
     const segment = choices.length ? edgeTarget(choices[0]) : segmentNear(point);
     if (!segment) return;
-    if (active && editing) return;
+    if (active && editing) {
+      event.preventDefault();
+      event.stopPropagation();
+      form.scrollIntoView({block: "nearest"});
+      submit.focus({preventScroll: true});
+      return;
+    }
     clearHighlight();
     event.preventDefault();
     event.stopPropagation();
@@ -598,7 +619,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       open(target, index, null, map.layerPointToLatLng(point));
     } else if (moved) {
       preview(map.mouseEventToLatLng(event));
-      announce("Speichere den neuen Wegpunkt im Formular unter der Karte.");
+      showEditor(false);
     } else {
       const position = map.layerPointToLatLng(point);
       const content = document.createElement("div");

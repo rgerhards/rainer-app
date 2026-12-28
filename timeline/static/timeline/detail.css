@@ -400,6 +400,34 @@
 .timeline-map-toolbar > button {
   margin-inline-start: auto;
 }
+.timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden])) > :is(#diary-map-edit, #timeline-path-choice, .timeline-path-feedback) {
+  display: none;
+}
+.timeline-waypoint-editor {
+  flex: 1 1 31rem;
+  min-width: 0;
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+.waypoint-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+  font-size: .9rem;
+}
+.timeline-waypoint-editor .timeline-map-actions {
+  align-items: flex-end;
+  margin-block: .4rem;
+}
+.timeline-waypoint-editor [data-manual-clock][hidden],
+#timeline-waypoint-error:empty {
+  display: none;
+}
+.timeline-waypoint-editor summary {
+  cursor: pointer;
+  font-size: .9rem;
+}
 html:has(#timeline-map-dialog[open]) { overflow: hidden; }
 #timeline-map-dialog {
   box-sizing: border-box;
@@ -427,6 +455,9 @@ html:has(#timeline-map-dialog[open]) { overflow: hidden; }
   z-index: 1100;
   background: Canvas;
   padding: 4px 8px;
+}
+#timeline-map-dialog .timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden])) {
+  position: static;
 }
 #timeline-map-dialog .timeline-map {
   order: 1;

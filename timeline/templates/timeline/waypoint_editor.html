@@ -3,21 +3,26 @@
       data-delete-url="{% url 'timeline:waypoint_delete' %}" data-road-url="{% url 'timeline:road_gap' %}">
   {% csrf_token %}
   <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
-  <h3 data-waypoint-title>Manueller Wegpunkt</h3>
-  <p id="timeline-waypoint-interval"></p>
-  <label hidden data-manual-clock>Uhrzeit · Manuell eingefügt
-    <input type="time" name="recorded_at" step="0.001" required disabled>
-  </label>
-  <p>Ziehe den Wegpunkt auf der Karte oder gib seine Koordinaten ein.</p>
-  <div class="timeline-waypoint-coordinates">
-    <label>Breitengrad <input type="number" name="latitude" step="any" min="-90" max="90" required inputmode="decimal"></label>
-    <label>Längengrad <input type="number" name="longitude" step="any" min="-180" max="180" required inputmode="decimal"></label>
+  <div class="waypoint-summary">
+    <strong data-waypoint-title>Manueller Wegpunkt</strong>
+    <span id="timeline-waypoint-interval"></span>
+    <strong>Noch nicht gespeichert</strong>
   </div>
   <div class="timeline-map-actions">
+  <label hidden data-manual-clock>Uhrzeit
+    <input type="time" name="recorded_at" step="0.001" required disabled>
+  </label>
     <button class="button" type="submit">Wegpunkt speichern</button>
     <button class="button secondary" type="button" data-waypoint-cancel>Abbrechen</button>
     <button class="button secondary" type="button" data-waypoint-delete hidden>Wegpunkt entfernen</button>
   </div>
   <p id="timeline-waypoint-error" role="alert"></p>
+  <details>
+  <summary>Koordinaten bearbeiten</summary>
+  <div class="timeline-waypoint-coordinates">
+    <label>Breitengrad <input type="number" name="latitude" step="any" min="-90" max="90" required inputmode="decimal"></label>
+    <label>Längengrad <input type="number" name="longitude" step="any" min="-180" max="180" required inputmode="decimal"></label>
+  </div>
+  </details>
 </form>
 <p id="timeline-waypoint-status" role="status" hidden></p>
