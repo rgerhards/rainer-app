@@ -8,7 +8,7 @@ from django.views.decorators.debug import sensitive_variables
 from tracks.gpx import distance_between
 
 from .location_rests import rest_intersections
-from .waypoints import manual_waypoints
+from .waypoints import chronological_waypoints, manual_waypoints
 
 
 # Even a 25-hour day at one fix per second fits. Marker density is capped separately.
@@ -206,9 +206,8 @@ def _clock(point):
     return timezone.localtime(point.recorded_at).strftime("%H:%M:%S %Z")
 
 
-def _gaps(owner, day, segments, intersects_rest, flight_bridges):
+def _gaps(segments, intersects_rest, flight_bridges, waypoints):
     gaps = []
-    waypoints = None
     for before, after in pairwise(segments):
         a, b = before[-1], after[0]
         if (a.pk, b.pk) in flight_bridges:
@@ -228,8 +227,6 @@ def _gaps(owner, day, segments, intersects_rest, flight_bridges):
         )
         gap["connected"] = connected or gap["doze_bridge"]
         if gap["connected"]:
-            if waypoints is None:
-                waypoints = manual_waypoints(owner, day)
             before_id, after_id = str(a.point_id), str(b.point_id)
             gap.update(before=before_id, after=after_id, waypoints=waypoints.get((before_id, after_id), []))
         gaps.append(gap)
@@ -237,10 +234,32 @@ def _gaps(owner, day, segments, intersects_rest, flight_bridges):
 
 
 def _map_sample(point, departures):
-    sample = {"time": _clock(point), "accuracy": point.accuracy}
+    sample = {
+        "id": str(point.point_id), "at": timezone.localtime(point.recorded_at).isoformat(),
+        "time": _clock(point), "accuracy": point.accuracy,
+    }
     if (point.account_id, point.point_id) in departures:
         sample["departure"] = str(point.point_id)
     return sample
+
+
+def _map_samples(segments, departures, flight_links, waypoints):
+    samples = []
+    saved = {}
+    editable = False
+    for segment in segments:
+        group = [_map_sample(point, departures) for point in segment]
+        for index, (before, after) in enumerate(pairwise(segment)):
+            if before.recorded_at >= after.recorded_at or (before.pk, after.pk) in flight_links:
+                continue
+            group[index]["editableAfter"] = True
+            editable = True
+            before_id, after_id = group[index]["id"], group[index + 1]["id"]
+            if via := waypoints.get((before_id, after_id)):
+                if timed := chronological_waypoints(via):
+                    saved[before_id] = timed
+        samples.append(group)
+    return samples, saved, editable
 
 
 @sensitive_variables()
@@ -266,17 +285,18 @@ def diary_map(owner, day, *, flights_enabled=True):
     from .modes import map_movement
 
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
+    waypoints = manual_waypoints(owner, day)
+    samples, saved, editable = _map_samples(segments, departures, flight_links, waypoints)
     summary = {
         "key": "diary",
         "label": "Android · Standorttagebuch",
         "segments": len(segments),
         "excluded": len(plotted_points) - len(usable) + rejected,
-        "points": [
-            [_map_sample(point, departures) for point in segment]
-            for segment in segments
-        ],
+        "points": samples,
+        "segmentWaypoints": saved,
+        "editableSegments": editable,
         "stays": [stay for segment in segments for stay in _stays(segment)],
-        "gaps": _gaps(owner, day, segments, intersects_rest, flight_bridges),
+        "gaps": _gaps(segments, intersects_rest, flight_bridges, waypoints),
         "flightDetected": bool(flight_links),
         "flightGaps": list(flight_bridges.values()),
         "movement": map_movement(owner, day, segments),

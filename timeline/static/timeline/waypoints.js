@@ -1,6 +1,8 @@
-window.enableTimelineWaypoints = (map, gaps, pathMode) => {
+window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   const form = document.getElementById("timeline-waypoint-editor");
-  if (!form || !gaps.length) return;
+  if (!form) return;
+  const intervalList = document.getElementById("diary-interval");
+  let selected;
 
   const container = map.getContainer();
   const status = document.getElementById("timeline-waypoint-status");
@@ -12,6 +14,11 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   const submit = form.querySelector('button[type="submit"]');
   const lat = form.elements.latitude;
   const lon = form.elements.longitude;
+  const clock = form.elements.recorded_at;
+  const localClock = new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+  });
+  const clockValue = instant => localClock.format(instant).replace(",", ".");
   const lists = new Map(
     Array.from(document.querySelectorAll("[data-waypoint-gap]"), (list) => [Number(list.dataset.waypointGap), list]),
   );
@@ -41,7 +48,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   }
 
   function focusGap(target, id) {
-    const list = lists.get(target.index);
+    const list = target.continuous ? (target === selected && intervalList) : lists.get(target.index);
     if (list && (!list.closest("details") || list.closest("details").open)) {
       (list.querySelector(`[data-waypoint-id="${id}"]`) ?? list.querySelector("button"))?.focus();
     } else {
@@ -53,6 +60,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     if (!active) return;
     const {target, index, id} = active;
     target.line.setLatLngs(geometry(target));
+    if (target.continuous && !target.gap.waypoints.length) target.line.remove();
     if (id !== null) target.markers[index].addTo(map);
     marker.remove();
     form.hidden = true;
@@ -85,11 +93,28 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     announce("");
     error.textContent = "";
     const vertices = geometry(target);
+    if (target.continuous) {
+      target.line.addTo(map);
+      map.fitBounds(vertices, {padding: [32, 32], maxZoom: 18, animate: false});
+    }
     const initial = point ?? (id === null
       ? map.layerPointToLatLng(map.latLngToLayerPoint(vertices[index])
         .add(map.latLngToLayerPoint(vertices[index + 1])).divideBy(2))
       : L.latLng(vertices[index + 1]));
     active = {target, index, id};
+    clock.disabled = !target.continuous;
+    form.querySelector("[data-manual-clock]").hidden = clock.disabled;
+    if (target.continuous) {
+      const points = target.gap.waypoints;
+      const left = points[index - 1]?.recorded_at ?? target.startAt;
+      const right = points[index + (id === null ? 0 : 1)]?.recorded_at ?? target.endAt;
+      const instant = id === null ? Math.floor((Date.parse(left) + Date.parse(right)) / 2)
+        : Date.parse(points[index].recorded_at);
+      active.left = left;
+      active.right = right;
+      active.initial = instant;
+      clock.value = clockValue(instant);
+    }
     deactivateRoad(target);
     roadSummary();
     if (id !== null) target.markers[index].remove();
@@ -98,7 +123,9 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     }).addTo(map);
     marker.on("drag", () => preview(marker.getLatLng()));
     title.textContent = id === null ? "Wegpunkt hinzufügen" : "Wegpunkt " + (index + 1) + " bearbeiten";
-    interval.textContent = target.gap.start + " – " + target.gap.end;
+    interval.textContent = target.continuous
+      ? active.left.slice(11, 19) + " – " + active.right.slice(11, 19)
+      : target.gap.start + " – " + target.gap.end;
     remove.hidden = id === null;
     form.hidden = false;
     preview(initial);
@@ -214,10 +241,17 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     target.line.setLatLngs(vertices);
     target.markers?.forEach((pin) => pin.remove());
     target.markers = points.map(({id}, index) => {
-      const label = "Wegpunkt " + (index + 1) + " bearbeiten";
+      const label = target.continuous ? points[index].time + " · Manuell eingefügt · Wegpunkt bearbeiten"
+        : "Wegpunkt " + (index + 1) + " bearbeiten";
       return L.marker(vertices[index + 1], {icon: savedIcon, title: label, alt: label})
         .on("click", () => open(target, index, id, null, true)).addTo(map);
     });
+    if (target.continuous) {
+      if (points.length) target.line.addTo(map);
+      else target.line.remove();
+      if (target === selected) showInterval();
+      return;
+    }
     const list = lists.get(target.index);
     if (!list) return;
     const add = action("Wegpunkt hinzufügen", () => open(target, points.length, null, null, true));
@@ -233,6 +267,53 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   }
 
   for (const target of gaps) renderSaved(target);
+  // Only saved corrections and the interval being edited need Leaflet layers.
+  function continuousTarget(index) {
+    const before = diary.track[index];
+    const points = diary.saved?.[before.id] ?? [];
+    const after = diary.track[index + points.length + 1];
+    return before.correction ??= {
+      continuous: true,
+      startAt: before.at, endAt: after.at,
+      before: before.point, after: after.point,
+      gap: {
+        before: before.id, after: after.id, start: before.time, end: after.time,
+        waypoints: points,
+      },
+      line: L.polyline([], {color: "#b64c19", weight: 4, interactive: false}),
+    };
+  }
+
+  function showInterval() {
+    const index = Number(diary.slider.value);
+    const fix = diary.track[index];
+    const parent = fix.parentIndex ?? index;
+    selected = diary.track[parent].correction;
+    if (!fix.editableAfter && !fix.manual) {
+      intervalList.textContent = index === diary.track.length - 1
+        ? "Letzter Messpunkt des Tages. Gehe eine Messung zurück, um den vorherigen Abschnitt zu wählen."
+        : "Hier endet der bearbeitbare Abschnitt.";
+      return;
+    }
+    intervalList.replaceChildren(fix.time + " – " + diary.track[index + 1].time,
+      action("Wegpunkt hinzufügen", () => {
+        selected = continuousTarget(parent);
+        open(selected, index - parent, null, null, true);
+      }));
+    if (fix.manual) {
+      const edit = action("Wegpunkt bearbeiten", () => open(selected, fix.position, fix.id, null, true));
+      edit.dataset.waypointId = fix.id;
+      intervalList.append(edit);
+    }
+  }
+
+  if (diary && intervalList) {
+    diary.track.forEach((fix, index) => {
+      if (fix.editableAfter && diary.saved?.[fix.id]?.length) renderSaved(continuousTarget(index));
+    });
+    map.on("diaryselect", showInterval);
+    showInterval();
+  }
   pathMode?.addEventListener("change", () => {
     if (roadsEnabled()) return;
     for (const target of gaps) {
@@ -253,6 +334,21 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     const data = requestData(target);
     if (id !== null) data.set("waypoint", id);
     if (!deleting) {
+      if (target.continuous) {
+        // Use the offsets at both boundaries, including a daylight saving transition.
+        const {left, right, initial} = active;
+        const choices = [left, right].map(at => at.slice(0, 10) + "T" + clock.value + at.slice(-6));
+        const normalized = new Date(clock.valueAsNumber).toISOString().slice(11, 23);
+        const instant = choices.sort((a, b) => Math.abs(Date.parse(a) - initial) - Math.abs(Date.parse(b) - initial))
+          .find(at => Date.parse(left) < Date.parse(at) && Date.parse(at) < Date.parse(right)
+            && clockValue(Date.parse(at)) === normalized);
+        if (!instant) {
+          error.textContent = "Wähle eine Uhrzeit zwischen den beiden benachbarten Punkten.";
+          clock.focus();
+          return;
+        }
+        data.set("recorded_at", instant);
+      }
       data.set("latitude", lat.value);
       data.set("longitude", lon.value);
       if (id === null) {
@@ -262,6 +358,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
       }
     }
     saving = true;
+    clock.disabled = true;
     announce("");
     error.textContent = "";
     for (const control of [lat, lon, submit, remove, cancel]) control.disabled = true;
@@ -276,14 +373,23 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
       }
       if (!response.ok) {
         const messages = {
-          400: "Bitte prüfe die Koordinaten und das Datum.",
-          404: "Messlücke oder Wegpunkt nicht mehr verfügbar. Lade den Tag neu.",
+          400: "Bitte prüfe die Koordinaten und die Zeitangaben.",
+          404: "Abschnitt oder Wegpunkt nicht mehr verfügbar. Lade den Tag neu.",
           409: "Die Wegpunkte wurden inzwischen geändert. Kopiere die Koordinaten und lade den Tag neu.",
         };
         error.textContent = messages[response.status] || "Speichern fehlgeschlagen (HTTP " + response.status + "). Bitte erneut versuchen.";
         return;
       }
       const result = await response.json();
+      if (target.continuous) {
+        try {
+          sessionStorage.setItem("diary-selection:" + location.pathname + location.search,
+            String(deleting ? target.gap.before : result.id));
+        } catch { /* Reload even when storage is disabled. */ }
+        history.replaceState(null, "", "#diary-track");
+        location.reload();
+        return;
+      }
       close();
       target.gap.waypoints = result.waypoints;
       renderSaved(target);
@@ -294,6 +400,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     } catch {
       error.textContent = "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.";
     } finally {
+      clock.disabled = !target.continuous;
       for (const control of [lat, lon, submit, remove, cancel]) control.disabled = false;
       if (active) marker.dragging.enable();
       saving = false;

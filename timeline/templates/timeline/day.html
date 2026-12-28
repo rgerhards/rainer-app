@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'timeline/waypoints.js' %}?v=7" defer></script>
-  <script src="{% static 'timeline/detail-map.js' %}?v=7" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}?v=8" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}?v=8" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -118,7 +118,7 @@
     {% for source in map_sources %}
       {% if source.key == "aircraft" %}<p class="timeline-flight-attribution">{% include "timeline/flight_attribution.html" %}</p>{% endif %}
     {% endfor %}
-    {% if diary.gaps %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
+    {% if diary.gaps or diary.editableSegments %}{% include "timeline/waypoint_editor.html" with day=day csrf_token=csrf_token only %}{% endif %}
     <details id="kartenebenen">
     <summary>Kartenebenen und Datenschutz</summary>
     <div class="timeline-map-actions">
@@ -159,6 +159,7 @@
 <div class="timeline-day-column">
   <section class="card timeline-events" aria-labelledby="timeline-events-heading">
     <h2 id="timeline-events-heading">Tagesverlauf</h2>
+    {% if diary.segments %}<a class="text-link" href="#diary-track">Messpunkte{% if diary.editableSegments %} und Wegpunkte{% endif %}</a>{% endif %}
     {% if events %}
       <ol class="timeline-event-list">
         {% for event in events %}
@@ -175,7 +176,6 @@
       {{ events|json_script:"timeline-events-data" }}
       {% if events_limited %}<p>Der Tagesverlauf zeigt die ersten {{ events|length }} Einträge.</p>{% endif %}
     {% else %}<p>Für diesen Tag sind keine Einträge im Tagesverlauf vorhanden.</p>{% endif %}
-    {% if diary.segments %}<a class="text-link" href="#diary-track">Messpunkte</a>{% endif %}
   </section>
   <section class="card timeline-selection" id="timeline-selection" aria-labelledby="timeline-selection-heading" hidden>
     <h2 id="timeline-selection-heading">Ausgewählt</h2>
@@ -198,6 +198,10 @@
         <input id="diary-position" aria-label="Messpunkt im Tagesverlauf" type="range" min="0" value="0" step="1">
         <button type="button" class="button secondary" id="diary-next" aria-label="Nächster Messpunkt">→</button>
       </div>
+      {% if diary.editableSegments %}
+        <p>Wähle den Punkt vor dem fehlenden Standort. Die Strecke führt dann über den neuen Punkt. Du kannst die vorgeschlagene Uhrzeit ändern.</p>
+        <div id="diary-interval" class="diary-visits"></div>
+      {% endif %}
       <p id="diary-location"></p>
       <div id="diary-visits" class="diary-visits"></div>
       <p>Die Uhrzeiten zeigen Messungen im Umkreis von 60 Metern. Erst ein Punkt außerhalb zählt beim Zurückkommen als neuer Besuch. In Messlücken bleibt der Verlauf offen.</p>

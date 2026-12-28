@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime
 from itertools import pairwise
 import math
 from uuid import UUID
@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
@@ -17,15 +18,40 @@ from .forms import FIRST_MAP_DAY, LAST_MAP_DAY
 
 
 def manual_waypoints(owner, day):
-    """Return this owner's saved shape points indexed by measured gap endpoints."""
-    gaps = defaultdict(list)
+    """Return this owner's saved shape points indexed by measured endpoints."""
+    intervals = defaultdict(list)
     for row in DiaryWaypoint.objects.filter(owner=owner, day=day).order_by("position"):
-        gaps[str(row.before_point), str(row.after_point)].append(_serialize(row))
-    return gaps
+        intervals[str(row.before_point), str(row.after_point)].append(_serialize(row))
+    return intervals
 
 
 def _serialize(row):
-    return {"id": row.pk, "latitude": row.latitude, "longitude": row.longitude}
+    result = {"id": row.pk, "latitude": row.latitude, "longitude": row.longitude}
+    if row.recorded_at is not None:
+        local = timezone.localtime(row.recorded_at)
+        result.update(manual=True, recorded_at=local.isoformat(), time=local.strftime("%H:%M:%S %Z"))
+    return result
+
+
+def chronological_waypoints(via):
+    return sorted(
+        (point for point in via if point.get("manual")),
+        key=lambda point: datetime.fromisoformat(point["recorded_at"]),
+    )
+
+
+def _recorded_at(value, bounds):
+    if bounds == (None, None):
+        if value:
+            raise ValueError
+        return None
+    recorded_at = datetime.fromisoformat(value)
+    if timezone.is_naive(recorded_at):
+        raise ValueError
+    recorded_at = recorded_at.astimezone(UTC)
+    if not bounds[0] < recorded_at < bounds[1]:
+        raise ValueError
+    return recorded_at
 
 
 def _day(value):
@@ -65,19 +91,26 @@ def _locked_gap(owner, day, before, after):
     ).order_by("position")
 
 
-def _is_connected_gap(owner, day, before, after):
+def _editable_interval(owner, day, before, after):
     # Import locally: location_diary calls manual_waypoints for its render data.
     from .location_diary import diary_map
 
     _, _, summary = diary_map(owner, day)
     if not summary:
-        return False
-    return any(
+        return None
+    before_id, after_id = str(before), str(after)
+    if any(
         gap.get("connected") is True
-        and gap.get("before") == str(before)
-        and gap.get("after") == str(after)
+        and gap.get("before") == before_id
+        and gap.get("after") == after_id
         for gap in summary.get("gaps", ())
-    )
+    ):
+        return None, None
+    for segment in summary["points"]:
+        for left, right in pairwise(segment):
+            if left.get("editableAfter") and left["id"] == before_id and right["id"] == after_id:
+                return datetime.fromisoformat(left["at"]), datetime.fromisoformat(right["at"])
+    return None
 
 
 @login_required
@@ -97,22 +130,36 @@ def waypoint_save(request):
         right = _waypoint_id(request.POST.get("right"))
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    if before == after or not _is_connected_gap(request.user, day, before, after):
+    bounds = _editable_interval(request.user, day, before, after) if before != after else None
+    if bounds is None:
         return JsonResponse({"error": "gap_unavailable"}, status=404)
+    try:
+        recorded_at = _recorded_at(request.POST.get("recorded_at"), bounds)
+    except (TypeError, ValueError, OverflowError):
+        return JsonResponse({"error": "invalid_time"}, status=400)
     gap = _locked_gap(request.user, day, before, after)
     points = list(gap)
+    if recorded_at is not None and any(
+        point.pk != waypoint_id and point.recorded_at == recorded_at for point in points
+    ):
+        return JsonResponse({"error": "time_conflict"}, status=409)
     if waypoint_id is not None:
         point = next((point for point in points if point.pk == waypoint_id), None)
         if point is None:
             return JsonResponse({"error": "waypoint_unavailable"}, status=404)
         point.latitude = latitude
         point.longitude = longitude
-        point.save(update_fields=["latitude", "longitude", "updated_at"])
+        if recorded_at is not None:
+            point.recorded_at = recorded_at
+        point.save(update_fields=["latitude", "longitude", "recorded_at", "updated_at"])
     else:
-        boundaries = pairwise([None, *(point.pk for point in points), None])
-        index = next((i for i, pair in enumerate(boundaries) if pair == (left, right)), None)
-        if index is None:
-            return JsonResponse({"error": "segment_changed"}, status=409)
+        if recorded_at is not None:
+            index = len(points)
+        else:
+            boundaries = pairwise([None, *(point.pk for point in points), None])
+            index = next((i for i, pair in enumerate(boundaries) if pair == (left, right)), None)
+            if index is None:
+                return JsonResponse({"error": "segment_changed"}, status=409)
         position = points[index - 1].position + 1 if index else 0
         # Move higher positions first so the uniqueness constraint holds throughout.
         for point in reversed(points[index:]):
@@ -120,10 +167,13 @@ def waypoint_save(request):
             point.save(update_fields=["position"])
         point = gap.create(
             owner=request.user, day=day, before_point=before, after_point=after,
-            latitude=latitude, longitude=longitude, position=position,
+            latitude=latitude, longitude=longitude, position=position, recorded_at=recorded_at,
         )
         points.insert(index, point)
-    return JsonResponse({"id": point.pk, "waypoints": [_serialize(point) for point in points]})
+    waypoints = [_serialize(point) for point in points]
+    return JsonResponse({
+        "id": point.pk, "waypoints": chronological_waypoints(waypoints) if recorded_at is not None else waypoints,
+    })
 
 
 @login_required
@@ -141,10 +191,12 @@ def waypoint_delete(request):
             raise ValueError
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    if before == after or not _is_connected_gap(request.user, day, before, after):
+    bounds = _editable_interval(request.user, day, before, after) if before != after else None
+    if bounds is None:
         return JsonResponse({"error": "gap_unavailable"}, status=404)
     gap = _locked_gap(request.user, day, before, after)
     deleted, _ = gap.filter(pk=waypoint_id).delete()
     if not deleted:
         return JsonResponse({"error": "waypoint_unavailable"}, status=404)
-    return JsonResponse({"waypoints": [_serialize(point) for point in gap]})
+    waypoints = [_serialize(point) for point in gap]
+    return JsonResponse({"waypoints": chronological_waypoints(waypoints) if bounds[0] is not None else waypoints})

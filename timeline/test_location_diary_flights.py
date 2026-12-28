@@ -58,6 +58,7 @@ class LocationDiaryFlightTests(TestCase):
         self.assertEqual(source["flightGaps"], [])
         self.assertEqual(source["gaps"], [])
         self.assertEqual(geometry, [[[0, 0], [0, 0.12], [0, 0.24], [0, 0.36]]])
+        self.assertFalse(source["editableSegments"])
 
         # Movement inference still uses the ground-only paths, so it cannot classify these links as drives.
         ground_segments, _ = _segments(points, lambda *_: None)
