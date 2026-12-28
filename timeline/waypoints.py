@@ -17,11 +17,11 @@ from .forms import FIRST_MAP_DAY, LAST_MAP_DAY
 
 
 def manual_waypoints(owner, day):
-    """Return this owner's saved shape points indexed by measured gap endpoints."""
-    gaps = defaultdict(list)
+    """Return this owner's saved shape points indexed by measured endpoints."""
+    intervals = defaultdict(list)
     for row in DiaryWaypoint.objects.filter(owner=owner, day=day).order_by("position"):
-        gaps[str(row.before_point), str(row.after_point)].append(_serialize(row))
-    return gaps
+        intervals[str(row.before_point), str(row.after_point)].append(_serialize(row))
+    return intervals
 
 
 def _serialize(row):
@@ -65,18 +65,25 @@ def _locked_gap(owner, day, before, after):
     ).order_by("position")
 
 
-def _is_connected_gap(owner, day, before, after):
+def _is_editable_interval(owner, day, before, after):
     # Import locally: location_diary calls manual_waypoints for its render data.
     from .location_diary import diary_map
 
     _, _, summary = diary_map(owner, day)
     if not summary:
         return False
-    return any(
+    before_id, after_id = str(before), str(after)
+    if any(
         gap.get("connected") is True
-        and gap.get("before") == str(before)
-        and gap.get("after") == str(after)
+        and gap.get("before") == before_id
+        and gap.get("after") == after_id
         for gap in summary.get("gaps", ())
+    ):
+        return True
+    return any(
+        left.get("editableAfter") and left["id"] == before_id and right["id"] == after_id
+        for segment in summary["points"]
+        for left, right in pairwise(segment)
     )
 
 
@@ -97,7 +104,7 @@ def waypoint_save(request):
         right = _waypoint_id(request.POST.get("right"))
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    if before == after or not _is_connected_gap(request.user, day, before, after):
+    if before == after or not _is_editable_interval(request.user, day, before, after):
         return JsonResponse({"error": "gap_unavailable"}, status=404)
     gap = _locked_gap(request.user, day, before, after)
     points = list(gap)
@@ -141,7 +148,7 @@ def waypoint_delete(request):
             raise ValueError
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    if before == after or not _is_connected_gap(request.user, day, before, after):
+    if before == after or not _is_editable_interval(request.user, day, before, after):
         return JsonResponse({"error": "gap_unavailable"}, status=404)
     gap = _locked_gap(request.user, day, before, after)
     deleted, _ = gap.filter(pk=waypoint_id).delete()

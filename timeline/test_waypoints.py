@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest import skipUnless
 import re
 import uuid
@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from core.tests.profiles import full_account
 
+from .location_diary import diary_map
 from .models import DiaryWaypoint
 
 
@@ -80,6 +81,49 @@ class DiaryWaypointTests(TestCase):
         )
         self.assertFalse(DiaryWaypoint.objects.filter(owner=self.other).exists())
         self.assertEqual(apps.get_model("lunch", "LocationDiaryPoint").objects.count(), 2)
+
+    def test_waypoint_between_continuous_samples_keeps_original_geometry(self):
+        self.after.missed = False
+        self.after.recorded_at = self.before.recorded_at + timedelta(seconds=5)
+        self.after.save(update_fields=["missed", "recorded_at"])
+        original, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(diary["gaps"], [])
+        self.assertTrue(diary["editableSegments"])
+        first, last = diary["points"][0]
+        self.assertEqual(first["id"], str(self.before.point_id))
+        self.assertEqual(last["at"], self.after.recorded_at.isoformat())
+        self.assertTrue(first["editableAfter"])
+        self.assertFalse(last.get("editableAfter"))
+        self.assertEqual(diary["segmentWaypoints"], {})
+
+        url = reverse("timeline:waypoint_save")
+        added = self.client.post(url, self.payload())
+        self.assertEqual(added.status_code, 200)
+        waypoint_id = added.json()["id"]
+        edited = self.client.post(url, self.payload(waypoint=waypoint_id, longitude="9.0007"))
+        self.assertEqual(edited.status_code, 200)
+        geometry, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(geometry, original)
+        self.assertEqual(diary["segmentWaypoints"], {
+            str(self.before.point_id): [{"id": waypoint_id, "latitude": 49.0005, "longitude": 9.0007}],
+        })
+
+        deleted = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=waypoint_id))
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(diary_map(self.owner, DAY)[2]["segmentWaypoints"], {})
+        self.assertEqual(type(self.before).objects.count(), 2)
+
+    def test_continuous_waypoint_requires_adjacent_points_with_distinct_times(self):
+        self.after.missed = False
+        self.after.save(update_fields=["missed"])
+        mid = type(self.before).objects.create(
+            account=self.account, point_id=uuid.uuid4(), session_id=self.session_id,
+            recorded_at=self.before.recorded_at, latitude=49, longitude=9, accuracy=8,
+        )
+        url = reverse("timeline:waypoint_save")
+        self.assertEqual(self.client.post(url, self.payload()).status_code, 404)
+        self.assertEqual(self.client.post(url, self.payload(after=str(mid.point_id))).status_code, 404)
+        self.assertEqual(self.client.post(url, self.payload(before=str(mid.point_id))).status_code, 200)
 
     def test_delete_is_owner_scoped_and_leaves_measured_points_untouched(self):
         waypoint = DiaryWaypoint.objects.create(

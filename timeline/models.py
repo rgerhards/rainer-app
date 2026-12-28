@@ -68,7 +68,7 @@ class TimelinePoint(models.Model):
 
 
 class DiaryWaypoint(models.Model):
-    """A user placed shape point for one measured diary gap, with no claimed time."""
+    """A user-placed shape point between two diary measurements, with no claimed time."""
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     day = models.DateField()
     before_point = models.UUIDField()

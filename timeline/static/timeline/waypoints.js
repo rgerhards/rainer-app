@@ -1,6 +1,8 @@
-window.enableTimelineWaypoints = (map, gaps, pathMode) => {
+window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   const form = document.getElementById("timeline-waypoint-editor");
-  if (!form || !gaps.length) return;
+  if (!form) return;
+  const intervalList = document.getElementById("diary-interval");
+  let selected;
 
   const container = map.getContainer();
   const status = document.getElementById("timeline-waypoint-status");
@@ -41,7 +43,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   }
 
   function focusGap(target, id) {
-    const list = lists.get(target.index);
+    const list = target.continuous ? (target === selected && intervalList) : lists.get(target.index);
     if (list && (!list.closest("details") || list.closest("details").open)) {
       (list.querySelector(`[data-waypoint-id="${id}"]`) ?? list.querySelector("button"))?.focus();
     } else {
@@ -53,6 +55,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     if (!active) return;
     const {target, index, id} = active;
     target.line.setLatLngs(geometry(target));
+    if (target.continuous && !target.gap.waypoints.length) target.line.remove();
     if (id !== null) target.markers[index].addTo(map);
     marker.remove();
     form.hidden = true;
@@ -85,6 +88,10 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
     announce("");
     error.textContent = "";
     const vertices = geometry(target);
+    if (target.continuous) {
+      target.line.addTo(map);
+      map.fitBounds(vertices, {padding: [32, 32], maxZoom: 18, animate: false});
+    }
     const initial = point ?? (id === null
       ? map.layerPointToLatLng(map.latLngToLayerPoint(vertices[index])
         .add(map.latLngToLayerPoint(vertices[index + 1])).divideBy(2))
@@ -218,6 +225,12 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
       return L.marker(vertices[index + 1], {icon: savedIcon, title: label, alt: label})
         .on("click", () => open(target, index, id, null, true)).addTo(map);
     });
+    if (target.continuous) {
+      if (points.length) target.line.addTo(map);
+      else target.line.remove();
+      if (target === selected) showInterval();
+      return;
+    }
     const list = lists.get(target.index);
     if (!list) return;
     const add = action("Wegpunkt hinzufügen", () => open(target, points.length, null, null, true));
@@ -233,6 +246,52 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
   }
 
   for (const target of gaps) renderSaved(target);
+  // Only saved corrections and the interval being edited need Leaflet layers.
+  function continuousTarget(index) {
+    const before = diary.track[index];
+    const after = diary.track[index + 1];
+    return before.correction ??= {
+      continuous: true,
+      before: before.point, after: after.point,
+      gap: {
+        before: before.id, after: after.id, start: before.time, end: after.time,
+        waypoints: diary.saved?.[before.id] ?? [],
+      },
+      line: L.polyline([], {color: "#aa460a", weight: 4, dashArray: "8 5", interactive: false}),
+    };
+  }
+
+  function showInterval() {
+    const index = Number(diary.slider.value);
+    const fix = diary.track[index];
+    selected = fix.correction;
+    if (!fix.editableAfter) {
+      intervalList.textContent = index === diary.track.length - 1
+        ? "Letzter Messpunkt des Tages. Gehe eine Messung zurück, um den vorherigen Abschnitt zu wählen."
+        : "Hier endet der bearbeitbare Abschnitt.";
+      return;
+    }
+    const points = selected?.gap.waypoints ?? [];
+    intervalList.replaceChildren(fix.time + " – " + diary.track[index + 1].time,
+      action("Wegpunkt hinzufügen", () => {
+        selected = continuousTarget(index);
+        open(selected, points.length, null, null, true);
+      }));
+    points.forEach(({id}, position) => {
+      const edit = action("Wegpunkt " + (position + 1) + " bearbeiten",
+        () => open(fix.correction, position, id, null, true));
+      edit.dataset.waypointId = id;
+      intervalList.append(edit);
+    });
+  }
+
+  if (diary && intervalList) {
+    diary.track.forEach((fix, index) => {
+      if (fix.editableAfter && diary.saved?.[fix.id]?.length) renderSaved(continuousTarget(index));
+    });
+    map.on("diaryselect", showInterval);
+    showInterval();
+  }
   pathMode?.addEventListener("change", () => {
     if (roadsEnabled()) return;
     for (const target of gaps) {
@@ -277,7 +336,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode) => {
       if (!response.ok) {
         const messages = {
           400: "Bitte prüfe die Koordinaten und das Datum.",
-          404: "Messlücke oder Wegpunkt nicht mehr verfügbar. Lade den Tag neu.",
+          404: "Abschnitt oder Wegpunkt nicht mehr verfügbar. Lade den Tag neu.",
           409: "Die Wegpunkte wurden inzwischen geändert. Kopiere die Koordinaten und lade den Tag neu.",
         };
         error.textContent = messages[response.status] || "Speichern fehlgeschlagen (HTTP " + response.status + "). Bitte erneut versuchen.";

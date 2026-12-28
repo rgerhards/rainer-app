@@ -44,6 +44,7 @@
       marker.getElement().classList.add("is-selected");
       marker.setZIndexOffset(1000);
       const {title, url} = events[index];
+      if (!initial) map.fire("timelineevent", {instant: Date.parse(events[index].at)});
       selectionTitle.textContent = title;
       selectionLink.hidden = !url;
       if (url) selectionLink.href = url;
@@ -126,6 +127,7 @@
       .addTo(map);
   }
   const editableGaps = [];
+  let diaryTrack;
   const fitPoints = () => {
     const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
     editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
@@ -339,6 +341,7 @@
       }
       function select(index, focus = true, summarize = true) {
         const fix = track[index];
+        map.fire("diaryselect", {index});
         slider.value = index;
         prev.disabled = index === 0;
         next.disabled = index === track.length - 1;
@@ -368,6 +371,13 @@
           .addTo(map);
       }));
       if (track.length && control) {
+        diaryTrack = {track, saved: source.segmentWaypoints, slider};
+        if (document.getElementById("diary-interval")) {
+          map.on("timelineevent", ({instant}) => {
+            const index = track.findLastIndex(fix => Date.parse(fix.at) <= instant);
+            if (index >= 0 && instant <= Date.parse(track.at(-1).at)) select(index, false);
+          });
+        }
         slider.max = track.length - 1;
         slider.addEventListener("input", () => { map.closePopup(); select(Number(slider.value), true, false); });
         slider.addEventListener("change", () => nearby(Number(slider.value)));
@@ -439,7 +449,7 @@
     document.getElementById("timeline-source-gap").hidden = false;
     document.getElementById("timeline-road-info").hidden = false;
   }
-  window.enableTimelineWaypoints?.(map, editableGaps, pathMode);
+  window.enableTimelineWaypoints?.(map, editableGaps, pathMode, diaryTrack);
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const panel = document.getElementById("timeline-map-panel");
