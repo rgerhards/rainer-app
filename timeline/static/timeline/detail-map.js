@@ -341,8 +341,8 @@
       }
       function select(index, focus = true, summarize = true) {
         const fix = track[index];
-        map.fire("diaryselect", {index});
         slider.value = index;
+        map.fire("diaryselect", {index});
         prev.disabled = index === 0;
         next.disabled = index === track.length - 1;
         time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
