@@ -483,8 +483,16 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       L.circleMarker(p, {color: "#005aa3", fillColor: "#fff", fillOpacity: 1,
         weight: 3, radius: 6, interactive: false}).addTo(highlight);
     }
-    L.tooltip({direction: "top", offset: [0, -10]}).setContent(edge.label)
-      .setLatLng(map.layerPointToLatLng(edge.a.add(edge.b).divideBy(2))).addTo(highlight);
+    // At street zoom both fixes can be far outside the viewport.
+    const viewport = L.bounds(map.containerPointToLayerPoint([0, 0]),
+      map.containerPointToLayerPoint(map.getSize()));
+    const visible = L.LineUtil.clipSegment(edge.a, edge.b, viewport);
+    if (visible) {
+      const middle = visible[0].add(visible[1]).divideBy(2);
+      const below = middle.y - viewport.min.y < 55;
+      L.tooltip({direction: below ? "bottom" : "top", offset: [0, below ? 10 : -10]})
+        .setContent(edge.label).setLatLng(map.layerPointToLatLng(middle)).addTo(highlight);
+    }
   }
 
   if (editMap && diary) {
