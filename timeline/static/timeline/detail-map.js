@@ -97,6 +97,7 @@
       // The control still works when storage is disabled.
     }
     pathMode.addEventListener("change", () => {
+      if (pathMode.disabled) return;
       try {
         localStorage.setItem(key, pathMode.value);
       } catch {

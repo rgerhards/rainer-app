@@ -95,7 +95,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     const vertices = geometry(target);
     if (target.continuous) {
       target.line.addTo(map);
-      map.fitBounds(vertices, {padding: [32, 32], maxZoom: 18, animate: false});
+      if (!point) map.fitBounds(vertices, {padding: [32, 32], maxZoom: 18, animate: false});
     }
     const initial = point ?? (id === null
       ? map.layerPointToLatLng(map.latLngToLayerPoint(vertices[index])
@@ -385,8 +385,12 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
         try {
           sessionStorage.setItem("diary-selection:" + location.pathname + location.search,
             String(deleting ? target.gap.before : result.id));
+          if (editing) {
+            const {lat, lng} = map.getCenter();
+            sessionStorage.setItem(viewKey, JSON.stringify([lat, lng, map.getZoom()]));
+          }
         } catch { /* Reload even when storage is disabled. */ }
-        history.replaceState(null, "", "#diary-track");
+        history.replaceState(null, "", editing ? "#timeline-map-panel" : "#diary-track");
         location.reload();
         return;
       }
@@ -417,6 +421,106 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   cancel.addEventListener("click", () => close(true));
   remove.addEventListener("click", () => persist(true));
 
+  const editMap = document.getElementById("diary-map-edit");
+  const viewKey = "diary-map-edit:" + location.pathname + location.search;
+  const hint = document.getElementById("diary-map-hint");
+  const highlight = L.layerGroup();
+  let editing = false;
+  let previousMode;
+  let edges = [];
+  let hovered;
+
+  function clearHighlight() {
+    hovered = null;
+    highlight.clearLayers();
+    container.style.cursor = "";
+  }
+
+  function projectEdges() {
+    clearHighlight();
+    edges = [];
+    if (!editing) return;
+    // The cursor already includes saved manual points in chronological order.
+    const projected = diary.track.map(fix => map.latLngToLayerPoint(fix.point));
+    diary.track.forEach((fix, i) => {
+      if (!fix.editableAfter && !fix.manual) return;
+      const a = projected[i];
+      const b = projected[i + 1];
+      edges.push({i, a, b, label: fix.time + " – " + diary.track[i + 1].time,
+        left: Math.min(a.x, b.x), right: Math.max(a.x, b.x),
+        top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y)});
+    });
+  }
+
+  function hits(point, radius) {
+    const matches = [];
+    for (const edge of edges) {
+      if (point.x < edge.left - radius || point.x > edge.right + radius ||
+          point.y < edge.top - radius || point.y > edge.bottom + radius) continue;
+      const distance = L.LineUtil.pointToSegmentDistance(point, edge.a, edge.b);
+      if (distance <= radius) matches.push({edge, distance});
+    }
+    matches.sort((a, b) => a.distance - b.distance);
+    return matches.filter(hit => hit.distance <= matches[0].distance + 2).map(hit => hit.edge);
+  }
+
+  function showEdge(edge) {
+    if (edge === hovered) return;
+    clearHighlight();
+    if (!edge) return;
+    hovered = edge;
+    container.style.cursor = "crosshair";
+    const points = [diary.track[edge.i].point, diary.track[edge.i + 1].point];
+    L.polyline(points, {color: "#005aa3", weight: 6, interactive: false}).addTo(highlight);
+    for (const p of points) {
+      L.circleMarker(p, {color: "#005aa3", fillColor: "#fff", fillOpacity: 1,
+        weight: 3, radius: 6, interactive: false}).addTo(highlight);
+    }
+    L.tooltip({direction: "top", offset: [0, -10]}).setContent(edge.label)
+      .setLatLng(map.layerPointToLatLng(edge.a.add(edge.b).divideBy(2))).addTo(highlight);
+  }
+
+  if (editMap && diary) {
+    editMap.hidden = false;
+    editMap.addEventListener("click", () => {
+      if (saving || press) return;
+      editing = !editing;
+      map.closePopup();
+      editMap.setAttribute("aria-pressed", String(editing));
+      editMap.textContent = editing ? "Bearbeiten beenden" : "Strecke bearbeiten";
+      hint.hidden = !editing;
+      if (editing) previousMode = pathMode.value;
+      pathMode.disabled = editing;
+      pathMode.value = editing ? "original" : previousMode;
+      pathMode.dispatchEvent(new Event("change"));
+      if (editing) highlight.addTo(map);
+      else highlight.remove();
+      projectEdges();
+    });
+    map.on("moveend resize", projectEdges);
+    container.addEventListener("pointerleave", clearHighlight);
+    // Continue placing points in the same viewport after the saved route reloads.
+    try {
+      const saved = sessionStorage.getItem(viewKey);
+      sessionStorage.removeItem(viewKey);
+      if (saved && location.hash === "#timeline-map-panel") {
+        const [lat, lng, zoom] = JSON.parse(saved);
+        if ([lat, lng, zoom].every(Number.isFinite)) {
+          requestAnimationFrame(() => {
+            editMap.click();
+            map.setView([lat, lng], zoom, {animate: false});
+            document.getElementById("timeline-map-panel").scrollIntoView({block: "start"});
+          });
+        }
+      }
+    } catch { /* Storage is optional. */ }
+  }
+
+  function edgeTarget(edge) {
+    const parent = diary.track[edge.i].parentIndex ?? edge.i;
+    return {target: continuousTarget(parent), index: edge.i - parent};
+  }
+
   function segmentNear(point) {
     let candidate = null;
     let closest = 12;
@@ -438,16 +542,23 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     if (saving || press || !event.isPrimary || event.button !== 0 ||
         event.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon")) return;
     const point = map.mouseEventToLayerPoint(event);
-    const segment = segmentNear(point);
+    const choices = editing ? hits(point, event.pointerType === "touch" ? 16 : 9) : [];
+    const segment = choices.length ? edgeTarget(choices[0]) : segmentNear(point);
     if (!segment) return;
+    if (active && editing) return;
+    clearHighlight();
     event.preventDefault();
     event.stopPropagation();
-    press = {...segment, point, pointerId: event.pointerId, moved: false, pan: map.dragging.enabled()};
+    press = {...segment, choices, point, pointerId: event.pointerId, moved: false, pan: map.dragging.enabled()};
     if (press.pan) map.dragging.disable();
     container.setPointerCapture(event.pointerId);
   }, {capture: true});
 
   container.addEventListener("pointermove", (event) => {
+    if (editing && !press && !active && event.pointerType === "mouse" && !event.buttons) {
+      showEdge(event.target.closest(".leaflet-control, .leaflet-popup, .leaflet-marker-icon")
+        ? null : hits(map.mouseEventToLayerPoint(event), 9)[0]);
+    }
     if (!press || event.pointerId !== press.pointerId) return;
     const point = map.mouseEventToLayerPoint(event);
     if (!press.moved && point.distanceTo(press.point) < 4) return;
@@ -462,11 +573,29 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
 
   function endPress(event) {
     if (!press || event.pointerId !== press.pointerId) return;
-    const {target, index, point, moved, pan} = press;
+    const {target, index, point, moved, pan, choices} = press;
     press = null;
     if (pan) map.dragging.enable();
     if (event.type === "pointercancel") {
       if (moved) close();
+    } else if (choices.length > 1) {
+      if (moved) close();
+      const position = map.mouseEventToLatLng(event);
+      const content = document.createElement("div");
+      content.textContent = "Wann warst du hier?";
+      for (const edge of choices) {
+        const button = action(edge.label, () => {
+          const choice = edgeTarget(edge);
+          open(choice.target, choice.index, null, position);
+        });
+        button.addEventListener("mouseenter", () => showEdge(edge));
+        button.addEventListener("focus", () => showEdge(edge));
+        content.append(document.createElement("br"), button);
+      }
+      L.popup({maxHeight: 220}).setLatLng(position).setContent(content)
+        .on("remove", clearHighlight).openOn(map);
+    } else if (target.continuous && !moved) {
+      open(target, index, null, map.layerPointToLatLng(point));
     } else if (moved) {
       preview(map.mouseEventToLatLng(event));
       announce("Speichere den neuen Wegpunkt im Formular unter der Karte.");

@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'timeline/waypoints.js' %}?v=8" defer></script>
-  <script src="{% static 'timeline/detail-map.js' %}?v=8" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}?v=9" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}?v=9" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -83,10 +83,14 @@
           </select>
         </label>
       {% endif %}
+      {% if diary.editableSegments %}
+        <button type="button" class="button secondary" id="diary-map-edit" aria-pressed="false" aria-controls="timeline-map" hidden>Strecke bearbeiten</button>
+      {% endif %}
       <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
       {% if map_segments %}
         <div class="timeline-path-feedback">
           <span id="timeline-path-status" role="status"></span>
+          <span id="diary-map-hint" hidden>Ziehe die orange Linie zum fehlenden Ort oder tippe sie an. Prüfe danach die Uhrzeit und speichere unter der Karte.</span>
           <button type="button" class="button secondary" id="timeline-path-focus" hidden>Änderung zeigen</button>
         </div>
       {% endif %}
