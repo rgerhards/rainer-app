@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from itertools import pairwise
 import math
+from time import monotonic
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
@@ -38,6 +39,34 @@ def chronological_waypoints(via):
         (point for point in via if point.get("manual")),
         key=lambda point: datetime.fromisoformat(point["recorded_at"]),
     )
+
+
+@sensitive_variables()
+def _shapes(owner, start, via, end, deadline):
+    from . import manual_routing
+
+    if not via:
+        return {}
+    points = [start, *([p["latitude"], p["longitude"]] for p in via), end]
+    return manual_routing.manual_shapes(owner.pk, points, deadline=deadline)
+
+
+@sensitive_variables()
+def add_manual_routes(owner, geometry, source):
+    """Apply manual anchors after automatic estimates, including older edits."""
+    deadline = monotonic() + 3
+    saved = source.get("segmentWaypoints", {})
+    if saved:
+        routes = {}
+        for segment, samples in zip(geometry, source["points"]):
+            for i, sample in enumerate(samples[:-1]):
+                key = sample["id"]
+                if key in saved:
+                    routes[key] = _shapes(owner, segment[i], saved[key], segment[i + 1], deadline)
+        source["manualRoutes"] = routes
+    for i, gap in enumerate(source.get("gaps", [])):
+        if gap.get("connected") and gap.get("waypoints"):
+            gap["routes"] = _shapes(owner, geometry[i][-1], gap["waypoints"], geometry[i + 1][0], deadline)
 
 
 def _recorded_at(value, bounds):
@@ -95,29 +124,36 @@ def _editable_interval(owner, day, before, after):
     # Import locally: location_diary calls manual_waypoints for its render data.
     from .location_diary import diary_map
 
-    _, _, summary = diary_map(owner, day)
+    geometry, _, summary = diary_map(owner, day)
     if not summary:
         return None
     before_id, after_id = str(before), str(after)
-    if any(
-        gap.get("connected") is True
-        and gap.get("before") == before_id
-        and gap.get("after") == after_id
-        for gap in summary.get("gaps", ())
-    ):
-        return None, None
-    for segment in summary["points"]:
-        for left, right in pairwise(segment):
+    for i, gap in enumerate(summary.get("gaps", ())):
+        if gap.get("connected") and gap["before"] == before_id and gap["after"] == after_id:
+            return (None, None), geometry[i][-1], geometry[i + 1][0]
+    for coords, segment in zip(geometry, summary["points"]):
+        for i, (left, right) in enumerate(pairwise(segment)):
             if left.get("editableAfter") and left["id"] == before_id and right["id"] == after_id:
-                return datetime.fromisoformat(left["at"]), datetime.fromisoformat(right["at"])
+                bounds = datetime.fromisoformat(left["at"]), datetime.fromisoformat(right["at"])
+                return bounds, coords[i], coords[i + 1]
     return None
+
+
+def _route_response(owner, interval, result):
+    # Routing must never hold the account row lock or roll back a saved point.
+    if isinstance(result, JsonResponse):
+        return result
+    _, start, end = interval
+    routes = _shapes(owner, start, result["waypoints"], end, monotonic() + 3)
+    if routes:
+        result["routes"] = routes
+    return JsonResponse(result)
 
 
 @login_required
 @require_POST
 @never_cache
 @sensitive_variables()
-@transaction.atomic
 def waypoint_save(request):
     try:
         day = _day(request.POST.get("day", ""))
@@ -130,14 +166,21 @@ def waypoint_save(request):
         right = _waypoint_id(request.POST.get("right"))
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    bounds = _editable_interval(request.user, day, before, after) if before != after else None
-    if bounds is None:
+    interval = _editable_interval(request.user, day, before, after) if before != after else None
+    if interval is None:
         return JsonResponse({"error": "gap_unavailable"}, status=404)
     try:
-        recorded_at = _recorded_at(request.POST.get("recorded_at"), bounds)
+        recorded_at = _recorded_at(request.POST.get("recorded_at"), interval[0])
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_time"}, status=400)
-    gap = _locked_gap(request.user, day, before, after)
+    result = _save(request.user, day, before, after, waypoint_id, recorded_at, latitude, longitude, left, right)
+    return _route_response(request.user, interval, result)
+
+
+@sensitive_variables()
+@transaction.atomic
+def _save(owner, day, before, after, waypoint_id, recorded_at, latitude, longitude, left, right):
+    gap = _locked_gap(owner, day, before, after)
     points = list(gap)
     if recorded_at is not None and any(
         point.pk != waypoint_id and point.recorded_at == recorded_at for point in points
@@ -166,21 +209,20 @@ def waypoint_save(request):
             point.position += 1
             point.save(update_fields=["position"])
         point = gap.create(
-            owner=request.user, day=day, before_point=before, after_point=after,
+            owner=owner, day=day, before_point=before, after_point=after,
             latitude=latitude, longitude=longitude, position=position, recorded_at=recorded_at,
         )
         points.insert(index, point)
     waypoints = [_serialize(point) for point in points]
-    return JsonResponse({
+    return {
         "id": point.pk, "waypoints": chronological_waypoints(waypoints) if recorded_at is not None else waypoints,
-    })
+    }
 
 
 @login_required
 @require_POST
 @never_cache
 @sensitive_variables()
-@transaction.atomic
 def waypoint_delete(request):
     try:
         day = _day(request.POST.get("day", ""))
@@ -191,12 +233,15 @@ def waypoint_delete(request):
             raise ValueError
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_request"}, status=400)
-    bounds = _editable_interval(request.user, day, before, after) if before != after else None
-    if bounds is None:
+    interval = _editable_interval(request.user, day, before, after) if before != after else None
+    if interval is None:
         return JsonResponse({"error": "gap_unavailable"}, status=404)
-    gap = _locked_gap(request.user, day, before, after)
-    deleted, _ = gap.filter(pk=waypoint_id).delete()
-    if not deleted:
-        return JsonResponse({"error": "waypoint_unavailable"}, status=404)
-    waypoints = [_serialize(point) for point in gap]
-    return JsonResponse({"waypoints": chronological_waypoints(waypoints) if bounds[0] is not None else waypoints})
+    with transaction.atomic():
+        gap = _locked_gap(request.user, day, before, after)
+        deleted, _ = gap.filter(pk=waypoint_id).delete()
+        if not deleted:
+            return JsonResponse({"error": "waypoint_unavailable"}, status=404)
+        waypoints = [_serialize(point) for point in gap]
+    if interval[0][0] is not None:
+        waypoints = chronological_waypoints(waypoints)
+    return _route_response(request.user, interval, {"waypoints": waypoints})

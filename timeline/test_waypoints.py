@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from unittest import skipUnless
+from unittest.mock import patch
 import re
 import uuid
 
@@ -49,6 +50,44 @@ class DiaryWaypointTests(TestCase):
             "day": DAY.isoformat(), "before": str(self.before.point_id), "after": str(self.after.point_id),
             "latitude": "49.0005", "longitude": "9.0005", **overrides,
         }
+
+    @patch("timeline.manual_routing.manual_shapes")
+    def test_save_routes_immediately_and_reloads_all_anchors_in_order(self, route):
+        self.after.missed = False
+        self.after.recorded_at = self.before.recorded_at + timedelta(seconds=90)
+        self.after.save(update_fields=["missed", "recorded_at"])
+        url = reverse("timeline:waypoint_save")
+        route.side_effect = lambda owner, points, **kw: {"road": points, "foot": points}
+        late = self.client.post(url, self.payload(recorded_at="2026-03-29T08:01:00Z")).json()
+        route.assert_called_once()
+        self.assertEqual(route.call_args.args[0], self.owner.pk)
+        early = self.client.post(url, self.payload(
+            latitude="49.0002", recorded_at="2026-03-29T08:00:20Z",
+        )).json()
+        expected = [[49, 9], [49.0002, 9.0005], [49.0005, 9.0005], [49.001, 9.001]]
+        self.assertEqual(early["routes"]["road"], expected)
+        updated = self.client.post(url, self.payload(
+            waypoint=late["id"], latitude="49.0007", recorded_at="2026-03-29T08:01:01Z",
+        )).json()
+        expected[2][0] = 49.0007
+        self.assertEqual(updated["routes"]["foot"], expected)
+        page = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        routes = page.context["diary"]["manualRoutes"][str(self.before.point_id)]
+        self.assertEqual(routes["road"], expected)
+        remove = reverse("timeline:waypoint_delete")
+        result = self.client.post(remove, self.payload(waypoint=early["id"])).json()
+        self.assertEqual(result["routes"]["road"], [expected[0], *expected[2:]])
+        route.reset_mock()
+        self.assertNotIn("routes", self.client.post(remove, self.payload(waypoint=late["id"])).json())
+        route.assert_not_called()
+
+    @patch("timeline.manual_routing.manual_shapes")
+    def test_gap_routes_use_only_own_saved_points(self, route):
+        route.return_value = {"road": [[49, 9], [49.0005, 9.0005], [49.001, 9.001]]}
+        result = self.client.post(reverse("timeline:waypoint_save"), self.payload()).json()
+        self.assertEqual(route.call_args.args, (self.owner.pk, result["routes"]["road"]))
+        page = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        self.assertEqual(page.context["diary"]["gaps"][0]["routes"], result["routes"])
 
     def test_insert_into_any_segment_and_edit_independently(self):
         url = reverse("timeline:waypoint_save")

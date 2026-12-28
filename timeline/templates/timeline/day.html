@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'timeline/waypoints.js' %}?v=10" defer></script>
-  <script src="{% static 'timeline/detail-map.js' %}?v=9" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}?v=11" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}?v=11" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -91,7 +91,7 @@
       {% if map_segments %}
         <div class="timeline-path-feedback">
           <span id="timeline-path-status" role="status"></span>
-          <span id="diary-map-hint" hidden>Ziehe die orange Linie zum fehlenden Ort oder tippe sie an. Speichere den Punkt oben auf der Karte.</span>
+          <span id="diary-map-hint" hidden>Ziehe die orange Linie oder tippe sie an. Nach dem Speichern zeigt „Bearbeiten beenden“ wieder die gewählte Ansicht.</span>
           <button type="button" class="button secondary" id="timeline-path-focus" hidden>Änderung zeigen</button>
         </div>
       {% endif %}
