@@ -83,6 +83,9 @@ class DiaryWaypointTests(TestCase):
         self.assertEqual(apps.get_model("lunch", "LocationDiaryPoint").objects.count(), 2)
 
     def test_waypoint_between_continuous_samples_keeps_original_geometry(self):
+        url = reverse("timeline:waypoint_save")
+        untimed = self.client.post(url, self.payload())
+        self.assertEqual(untimed.status_code, 200)
         self.after.missed = False
         self.after.recorded_at = self.before.recorded_at + timedelta(seconds=5)
         self.after.save(update_fields=["missed", "recorded_at"])
@@ -96,7 +99,6 @@ class DiaryWaypointTests(TestCase):
         self.assertFalse(last.get("editableAfter"))
         self.assertEqual(diary["segmentWaypoints"], {})
 
-        url = reverse("timeline:waypoint_save")
         recorded_at = "2026-03-29T08:00:02Z"
         added = self.client.post(url, self.payload(recorded_at=recorded_at))
         self.assertEqual(added.status_code, 200)
@@ -122,6 +124,7 @@ class DiaryWaypointTests(TestCase):
         deleted = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=waypoint_id))
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(diary_map(self.owner, DAY)[2]["segmentWaypoints"], {})
+        self.assertTrue(DiaryWaypoint.objects.filter(pk=untimed.json()["id"], recorded_at__isnull=True).exists())
         self.assertEqual(type(self.before).objects.count(), 2)
 
     def test_continuous_waypoint_requires_adjacent_points_with_distinct_times(self):

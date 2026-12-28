@@ -256,7 +256,8 @@ def _map_samples(segments, departures, flight_links, waypoints):
             editable = True
             before_id, after_id = group[index]["id"], group[index + 1]["id"]
             if via := waypoints.get((before_id, after_id)):
-                saved[before_id] = chronological_waypoints(via)
+                if timed := chronological_waypoints(via):
+                    saved[before_id] = timed
         samples.append(group)
     return samples, saved, editable
 

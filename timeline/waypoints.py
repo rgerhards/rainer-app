@@ -34,10 +34,10 @@ def _serialize(row):
 
 
 def chronological_waypoints(via):
-    # Keep older untimed shape points in their original order.
-    return sorted(via, key=lambda point: (
-        datetime.fromisoformat(point["recorded_at"]) if "recorded_at" in point else datetime.min.replace(tzinfo=UTC)
-    ))
+    return sorted(
+        (point for point in via if point.get("manual")),
+        key=lambda point: datetime.fromisoformat(point["recorded_at"]),
+    )
 
 
 def _recorded_at(value, bounds):
