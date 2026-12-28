@@ -86,6 +86,13 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     drawPreview(latitude, longitude);
   }
 
+  function showEditor(focus) {
+    form.querySelector("details").open = focus;
+    form.hidden = false;
+    if (focus) lat.focus({preventScroll: true});
+    form.scrollIntoView({block: "nearest"});
+  }
+
   function open(target, index, id, point, focus = false) {
     if (saving) return;
     close();
@@ -127,9 +134,9 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       ? active.left.slice(11, 19) + " – " + active.right.slice(11, 19)
       : target.gap.start + " – " + target.gap.end;
     remove.hidden = id === null;
-    form.hidden = false;
     preview(initial);
-    if (focus) lat.focus();
+    // Keep the map under the pointer until the drop position is final.
+    if (!press) showEditor(focus);
   }
 
   function action(label, callback) {
@@ -545,7 +552,13 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     const choices = editing ? hits(point, event.pointerType === "touch" ? 16 : 9) : [];
     const segment = choices.length ? edgeTarget(choices[0]) : segmentNear(point);
     if (!segment) return;
-    if (active && editing) return;
+    if (active && editing) {
+      event.preventDefault();
+      event.stopPropagation();
+      form.scrollIntoView({block: "nearest"});
+      submit.focus({preventScroll: true});
+      return;
+    }
     clearHighlight();
     event.preventDefault();
     event.stopPropagation();
@@ -598,7 +611,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       open(target, index, null, map.layerPointToLatLng(point));
     } else if (moved) {
       preview(map.mouseEventToLatLng(event));
-      announce("Speichere den neuen Wegpunkt im Formular unter der Karte.");
+      showEditor(false);
     } else {
       const position = map.layerPointToLatLng(point);
       const content = document.createElement("div");
