@@ -385,8 +385,12 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
         try {
           sessionStorage.setItem("diary-selection:" + location.pathname + location.search,
             String(deleting ? target.gap.before : result.id));
+          if (editing) {
+            const {lat, lng} = map.getCenter();
+            sessionStorage.setItem(viewKey, JSON.stringify([lat, lng, map.getZoom()]));
+          }
         } catch { /* Reload even when storage is disabled. */ }
-        history.replaceState(null, "", "#diary-track");
+        history.replaceState(null, "", editing ? "#timeline-map-panel" : "#diary-track");
         location.reload();
         return;
       }
@@ -418,6 +422,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   remove.addEventListener("click", () => persist(true));
 
   const editMap = document.getElementById("diary-map-edit");
+  const viewKey = "diary-map-edit:" + location.pathname + location.search;
   const hint = document.getElementById("diary-map-hint");
   const highlight = L.layerGroup();
   let editing = false;
@@ -494,6 +499,21 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     });
     map.on("moveend resize", projectEdges);
     container.addEventListener("pointerleave", clearHighlight);
+    // Continue placing points in the same viewport after the saved route reloads.
+    try {
+      const saved = sessionStorage.getItem(viewKey);
+      sessionStorage.removeItem(viewKey);
+      if (saved && location.hash === "#timeline-map-panel") {
+        const [lat, lng, zoom] = JSON.parse(saved);
+        if ([lat, lng, zoom].every(Number.isFinite)) {
+          requestAnimationFrame(() => {
+            editMap.click();
+            map.setView([lat, lng], zoom, {animate: false});
+            document.getElementById("timeline-map-panel").scrollIntoView({block: "start"});
+          });
+        }
+      }
+    } catch { /* Storage is optional. */ }
   }
 
   function edgeTarget(edge) {
