@@ -382,7 +382,10 @@
         const sample = source.points[segmentIndex][pointIndex];
         const index = track.length;
         const gap = pointIndex === 0 ? source.gaps[segmentIndex - 1] : null;
-        track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest), wifi: Boolean(gap?.wifi)});
+        const routes = source.manualRoutes?.[sample.id];
+        const walking = routes && source.movement.some(s => s.mode === "foot" && s.segment === segmentIndex
+          && s.from_index <= pointIndex && s.to_index > pointIndex);
+        track.push({...sample, point, routes, walking, gap: Boolean(gap), rest: Boolean(gap?.rest), wifi: Boolean(gap?.wifi)});
         const inserted = source.segmentWaypoints?.[sample.id] ?? [];
         inserted.forEach((entry, position) => {
           track.push({...entry, at: entry.recorded_at, parentIndex: index, position,
@@ -455,9 +458,16 @@
   if (pathMode) {
     const status = document.getElementById("timeline-path-status");
     const focus = document.getElementById("timeline-path-focus");
+    const manual = {};
+    map.on("manualroutes", ({routes}) => {
+      manual.road = routes.road;
+      manual.walk = routes.foot;
+      manual.point = routes.foot?.[0];
+      describe();
+    });
     function describe() {
       const mode = pathMode.value;
-      const active = [...corrections.values()];
+      const active = [...corrections.values(), manual];
       const road = active.find(item => item.road)?.road;
       const foot = active.filter(item => item.point).sort((a, b) => b.shift - a.shift)[0];
       const labels = [];

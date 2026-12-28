@@ -24,6 +24,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   );
   const savedIcon = L.divIcon({className: "timeline-waypoint-marker", iconSize: [14, 14]});
   const roadStatus = document.getElementById("timeline-road-status");
+  const anchored = new Set();
   let queue = Promise.resolve();
   let active;
   let marker;
@@ -66,6 +67,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     form.hidden = true;
     if (restoreFocus) focusGap(target, id);
     active = null;
+    drawAnchored();
     syncRoadControls(target);
     if (!saving) refreshRoad(target);
   }
@@ -109,6 +111,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
         .add(map.latLngToLayerPoint(vertices[index + 1])).divideBy(2))
       : L.latLng(vertices[index + 1]));
     active = {target, index, id};
+    drawAnchored();
     clock.disabled = !target.continuous;
     form.querySelector("[data-manual-clock]").hidden = clock.disabled;
     if (target.continuous) {
@@ -159,6 +162,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
   function syncRoadControls(target) {
     for (const button of [target.roadButton, target.popupRoadButton]) {
       if (!button) continue;
+      button.hidden = Boolean(target.gap.waypoints.length);
       button.textContent = target.roadRequested
         ? "Straßenvorschau ausblenden"
         : "Geschätzten Straßenverlauf zeigen (Autoprofil)";
@@ -242,8 +246,45 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     }
   }
 
+  function drawAnchored() {
+    const displayed = {};
+    for (const target of anchored) {
+      target.matched?.remove();
+      target.matched = null;
+      const {routes = {}} = target.gap;
+      let kind;
+      if (active?.target !== target) {
+        if (pathMode?.value === "foot") kind = "foot";
+        if (pathMode?.value === "roads") kind = "road";
+        if (pathMode?.value === "both") kind = target.walking ? "foot" : "road";
+      }
+      if (!routes[kind]) {
+        if (!map.hasLayer(target.line)) target.line.addTo(map);
+        continue;
+      }
+      target.line.remove();
+      let longitude = target.before[1];
+      const vertices = routes[kind].map(([latitude, lng]) => {
+        longitude = unwrap(longitude, lng);
+        return [latitude, longitude];
+      });
+      displayed[kind] ??= vertices;
+      target.matched = L.polyline(vertices, {
+        color: kind === "foot" ? "#94235b" : "#3158ab", weight: kind === "foot" ? 5 : 4,
+        dashArray: kind === "foot" ? "10 4" : "10 6",
+        smoothFactor: 0, interactive: false, timelinePathKind: kind,
+      }).addTo(map);
+    }
+    if (pathMode) map.fire("manualroutes", {routes: displayed});
+  }
+
   function renderSaved(target) {
     const points = target.gap.waypoints;
+    if (points.length) anchored.add(target);
+    else {
+      target.matched?.remove();
+      anchored.delete(target);
+    }
     const vertices = geometry(target);
     target.line.setLatLngs(vertices);
     target.markers?.forEach((pin) => pin.remove());
@@ -281,11 +322,12 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     const after = diary.track[index + points.length + 1];
     return before.correction ??= {
       continuous: true,
+      walking: before.walking,
       startAt: before.at, endAt: after.at,
       before: before.point, after: after.point,
       gap: {
         before: before.id, after: after.id, start: before.time, end: after.time,
-        waypoints: points,
+        waypoints: points, routes: before.routes,
       },
       line: L.polyline([], {color: "#b64c19", weight: 4, interactive: false}),
     };
@@ -321,7 +363,9 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     map.on("diaryselect", showInterval);
     showInterval();
   }
+  drawAnchored();
   pathMode?.addEventListener("change", () => {
+    drawAnchored();
     if (roadsEnabled()) return;
     for (const target of gaps) {
       target.manualRoad = false;
@@ -403,6 +447,8 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       }
       close();
       target.gap.waypoints = result.waypoints;
+      target.gap.routes = result.routes;
+      target.manualRoad = false;
       renderSaved(target);
       pathMode?.dispatchEvent(new Event("change"));
       refreshRoad(target);
