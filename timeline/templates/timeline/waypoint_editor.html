@@ -5,6 +5,9 @@
   <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
   <h3 data-waypoint-title>Manueller Wegpunkt</h3>
   <p id="timeline-waypoint-interval"></p>
+  <label hidden data-manual-clock>Uhrzeit · Manuell eingefügt
+    <input type="time" name="recorded_at" step="0.001" required disabled>
+  </label>
   <p>Ziehe den Wegpunkt auf der Karte oder gib seine Koordinaten ein.</p>
   <div class="timeline-waypoint-coordinates">
     <label>Breitengrad <input type="number" name="latitude" step="any" min="-90" max="90" required inputmode="decimal"></label>

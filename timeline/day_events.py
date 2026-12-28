@@ -28,6 +28,11 @@ def day_events(owner, day, segments, sources, rests, flights):
         for at, segment in zip(source["starts"], group):
             events.append({"at": at, "point": segment[0], "title": "Standortspur",
                            "detail": source["label"], "url": "#diary-track"})
+        for waypoints in source["segmentWaypoints"].values():
+            events.extend({
+                "at": waypoint["recorded_at"], "point": [waypoint["latitude"], waypoint["longitude"]],
+                "title": "Manuell eingefügt", "detail": "Standorttagebuch", "url": "#diary-track",
+            } for waypoint in waypoints if waypoint.get("manual"))
         for section in source["movement"]:
             title = {"foot": "Zu Fuß", "car": "Autofahrt"}.get(section["mode"])
             if title:

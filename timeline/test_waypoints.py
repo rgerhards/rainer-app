@@ -91,22 +91,33 @@ class DiaryWaypointTests(TestCase):
         self.assertTrue(diary["editableSegments"])
         first, last = diary["points"][0]
         self.assertEqual(first["id"], str(self.before.point_id))
-        self.assertEqual(last["at"], self.after.recorded_at.isoformat())
+        self.assertEqual(last["at"], "2026-03-29T10:00:05+02:00")
         self.assertTrue(first["editableAfter"])
         self.assertFalse(last.get("editableAfter"))
         self.assertEqual(diary["segmentWaypoints"], {})
 
         url = reverse("timeline:waypoint_save")
-        added = self.client.post(url, self.payload())
+        recorded_at = "2026-03-29T08:00:02Z"
+        added = self.client.post(url, self.payload(recorded_at=recorded_at))
         self.assertEqual(added.status_code, 200)
         waypoint_id = added.json()["id"]
-        edited = self.client.post(url, self.payload(waypoint=waypoint_id, longitude="9.0007"))
+        edited = self.client.post(url, self.payload(
+            waypoint=waypoint_id, longitude="9.0007", recorded_at=recorded_at,
+        ))
         self.assertEqual(edited.status_code, 200)
         geometry, _, diary = diary_map(self.owner, DAY)
         self.assertEqual(geometry, original)
         self.assertEqual(diary["segmentWaypoints"], {
-            str(self.before.point_id): [{"id": waypoint_id, "latitude": 49.0005, "longitude": 9.0007}],
+            str(self.before.point_id): [{
+                "id": waypoint_id, "latitude": 49.0005, "longitude": 9.0007,
+                "manual": True, "recorded_at": "2026-03-29T10:00:02+02:00", "time": "10:00:02 CEST",
+            }],
         })
+        page = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
+        manual_event, = [event for event in page.context["events"] if event["title"] == "Manuell eingefügt"]
+        self.assertEqual(manual_event["point"], [49.0005, 9.0007])
+        self.assertEqual(manual_event["at"], "2026-03-29T10:00:02+02:00")
+        self.assertEqual(manual_event["clock"], "10:00")
 
         deleted = self.client.post(reverse("timeline:waypoint_delete"), self.payload(waypoint=waypoint_id))
         self.assertEqual(deleted.status_code, 200)
@@ -121,9 +132,41 @@ class DiaryWaypointTests(TestCase):
             recorded_at=self.before.recorded_at, latitude=49, longitude=9, accuracy=8,
         )
         url = reverse("timeline:waypoint_save")
-        self.assertEqual(self.client.post(url, self.payload()).status_code, 404)
-        self.assertEqual(self.client.post(url, self.payload(after=str(mid.point_id))).status_code, 404)
-        self.assertEqual(self.client.post(url, self.payload(before=str(mid.point_id))).status_code, 200)
+        recorded_at = "2026-03-29T08:00:03Z"
+        self.assertEqual(self.client.post(url, self.payload(recorded_at=recorded_at)).status_code, 404)
+        self.assertEqual(self.client.post(url, self.payload(
+            after=str(mid.point_id), recorded_at=recorded_at,
+        )).status_code, 404)
+        self.assertEqual(self.client.post(url, self.payload(
+            before=str(mid.point_id), recorded_at=recorded_at,
+        )).status_code, 200)
+
+    def test_continuous_waypoints_are_ordered_by_time_and_require_unique_interior_instants(self):
+        self.after.missed = False
+        self.after.save(update_fields=["missed"])
+        url = reverse("timeline:waypoint_save")
+        for value in ("", "2026-03-29T08:00:01", "2026-03-29T08:00:00Z", "2026-03-29T08:10:00Z"):
+            with self.subTest(value=value):
+                result = self.client.post(url, self.payload(recorded_at=value))
+                self.assertEqual(result.status_code, 400)
+                self.assertEqual(result.json()["error"], "invalid_time")
+        self.assertFalse(DiaryWaypoint.objects.exists())
+
+        later = self.client.post(url, self.payload(recorded_at="2026-03-29T08:00:04Z"))
+        self.assertEqual(later.status_code, 200)
+        later_id = later.json()["id"]
+        earlier = self.client.post(url, self.payload(recorded_at="2026-03-29T08:00:02Z"))
+        self.assertEqual(earlier.status_code, 200)
+        earlier_id = earlier.json()["id"]
+        self.assertEqual([point["id"] for point in earlier.json()["waypoints"]], [earlier_id, later_id])
+        duplicate = self.client.post(url, self.payload(recorded_at="2026-03-29T10:00:02+02:00"))
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertEqual(duplicate.json()["error"], "time_conflict")
+        moved = self.client.post(url, self.payload(waypoint=later_id, recorded_at="2026-03-29T08:00:01Z"))
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual([point["id"] for point in moved.json()["waypoints"]], [later_id, earlier_id])
+        self.assertEqual(diary_map(self.owner, DAY)[2]["segmentWaypoints"][str(self.before.point_id)],
+                         moved.json()["waypoints"])
 
     def test_delete_is_owner_scoped_and_leaves_measured_points_untouched(self):
         waypoint = DiaryWaypoint.objects.create(

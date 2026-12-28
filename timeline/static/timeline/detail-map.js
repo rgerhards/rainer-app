@@ -210,8 +210,8 @@
       const raw = [];
       const foot = [];
       group.forEach((original, segmentIndex) => {
-        const path = showFoot ? footSegments[segmentIndex] : null;
-        const sections = showRoads ? (roads.get(segmentIndex) ?? []).filter(section =>
+        let path = showFoot ? footSegments[segmentIndex] : null;
+        let sections = showRoads ? (roads.get(segmentIndex) ?? []).filter(section =>
           !section.from_stay || !source.gaps[segmentIndex - 1]?.waypoints?.length
         ) : [];
         if (showFoot) {
@@ -219,6 +219,24 @@
             const i = Number(key);
             sections.push({from_index: i, to_index: i + 1, geometry, walking: true});
           }
+          sections.sort((a, b) => a.from_index - b.from_index);
+        }
+        // A manual line replaces its measured edge. Never draw a competing
+        // estimate through it, or guess indices within a resampled path.
+        if (source.segmentWaypoints) {
+          source.points[segmentIndex].forEach((sample, i) => {
+            if (!source.segmentWaypoints[sample.id]?.length) return;
+            sections = sections.filter(s => s.to_index <= i || s.from_index > i);
+            sections.push({from_index: i, to_index: i + 1, manual: true});
+            if (path) {
+              if (path.length !== original.length) path = null;
+              else {
+                path = path.slice();
+                path[i] = original[i];
+                path[i + 1] = original[i + 1];
+              }
+            }
+          });
           sections.sort((a, b) => a.from_index - b.from_index);
         }
         // Diary replacements keep their original indices for mixed foot/car segments.
@@ -236,6 +254,10 @@
         let start = 0;
         for (const section of sections) {
           drawRemaining(original, matched, start, section.from_index, raw, foot);
+          if (section.manual) {
+            start = section.to_index;
+            continue;
+          }
           const shape = unwrapLine(section.geometry, original[section.from_index][1]);
           if (section.walking) {
             foot.push(shape);
@@ -345,11 +367,12 @@
         map.fire("diaryselect", {index});
         prev.disabled = index === 0;
         next.disabled = index === track.length - 1;
-        time.textContent = fix.time + " · ±" + Math.round(fix.accuracy) + " m · Punkt " +
+        time.textContent = fix.time + (fix.manual ? " · Manuell eingefügt" : " · ±" + Math.round(fix.accuracy) + " m") + " · Punkt " +
           (index + 1) + " von " + track.length +
           (fix.wifi ? " · nach WLAN-Aufenthalt" : fix.rest ? " · nach Ruhephase" : fix.gap ? " · nach Messlücke" : "");
         slider.setAttribute("aria-valuetext", time.textContent);
-        uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
+        if (fix.manual) uncertainty.remove();
+        else uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
         cursor.setLatLng(fix.point).addTo(map).bringToFront();
         if (focus && !map.getBounds().pad(-0.1).contains(fix.point)) map.panTo(fix.point, {animate: false});
         if (summarize) nearby(index);
@@ -359,6 +382,11 @@
         const index = track.length;
         const gap = pointIndex === 0 ? source.gaps[segmentIndex - 1] : null;
         track.push({...sample, point, gap: Boolean(gap), rest: Boolean(gap?.rest), wifi: Boolean(gap?.wifi)});
+        const inserted = source.segmentWaypoints?.[sample.id] ?? [];
+        inserted.forEach((entry, position) => {
+          track.push({...entry, at: entry.recorded_at, parentIndex: index, position,
+            point: [entry.latitude, wrapLongitude(entry.longitude, point[1])]});
+        });
         if (index % stride && pointIndex !== segment.length - 1) return;
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
@@ -384,7 +412,14 @@
         prev.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) - 1); });
         next.addEventListener("click", () => { map.closePopup(); select(Number(slider.value) + 1); });
         control.hidden = false;
-        select(0, false);
+        let resume = 0;
+        try {
+          const key = "diary-selection:" + window.location.pathname + window.location.search;
+          const saved = sessionStorage.getItem(key);
+          sessionStorage.removeItem(key);
+          if (saved) resume = Math.max(0, track.findIndex(fix => String(fix.id) === saved));
+        } catch { /* Storage is optional. */ }
+        select(resume, resume > 0);
         const departures = new Map();
         track.forEach((fix, index) => {
           if (fix.departure) departures.set(fix.departure, index);

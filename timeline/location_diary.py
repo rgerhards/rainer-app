@@ -8,7 +8,7 @@ from django.views.decorators.debug import sensitive_variables
 from tracks.gpx import distance_between
 
 from .location_rests import rest_intersections
-from .waypoints import manual_waypoints
+from .waypoints import chronological_waypoints, manual_waypoints
 
 
 # Even a 25-hour day at one fix per second fits. Marker density is capped separately.
@@ -235,7 +235,7 @@ def _gaps(segments, intersects_rest, flight_bridges, waypoints):
 
 def _map_sample(point, departures):
     sample = {
-        "id": str(point.point_id), "at": point.recorded_at.isoformat(),
+        "id": str(point.point_id), "at": timezone.localtime(point.recorded_at).isoformat(),
         "time": _clock(point), "accuracy": point.accuracy,
     }
     if (point.account_id, point.point_id) in departures:
@@ -256,7 +256,7 @@ def _map_samples(segments, departures, flight_links, waypoints):
             editable = True
             before_id, after_id = group[index]["id"], group[index + 1]["id"]
             if via := waypoints.get((before_id, after_id)):
-                saved[before_id] = via
+                saved[before_id] = chronological_waypoints(via)
         samples.append(group)
     return samples, saved, editable
 

@@ -68,12 +68,13 @@ class TimelinePoint(models.Model):
 
 
 class DiaryWaypoint(models.Model):
-    """A user-placed shape point between two diary measurements, with no claimed time."""
+    """A manually inserted diary point, or an untimed shape point across a gap."""
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     day = models.DateField()
     before_point = models.UUIDField()
     after_point = models.UUIDField()
     position = models.PositiveIntegerField(default=0, db_default=0)
+    recorded_at = models.DateTimeField(null=True, blank=True)
     latitude = models.FloatField()
     longitude = models.FloatField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -84,6 +85,10 @@ class DiaryWaypoint(models.Model):
             models.UniqueConstraint(
                 fields=["owner", "day", "before_point", "after_point", "position"],
                 name="timeline_unique_waypoint_position",
+            ),
+            models.UniqueConstraint(
+                fields=["owner", "day", "before_point", "after_point", "recorded_at"],
+                name="timeline_unique_waypoint_time",
             ),
         ]
         indexes = [models.Index(fields=["owner", "day"], name="timeline_waypoint_day")]
