@@ -61,6 +61,8 @@ sind Gerätebenachrichtigungen voreingestellt. Wer sie ausdrücklich ausgeschalt
 hat, behält diese Einstellung. Startseite und **Aufgaben & Hinweise** zeigen,
 wenn die Funktion ausgeschaltet ist, Android Meldungen blockiert oder der
 Abgleich fehlt, fehlgeschlagen oder mindestens zwei Stunden alt ist.
+Von 22 bis 7 Uhr (Gerätezeit) pausieren nur die Warnungen zum Abgleich.
+Der Abgleich selbst und fällige Erinnerungen bleiben aktiv.
 Unter **Aufgaben & Hinweise** kannst du die Android-Freigabe erteilen,
 die Benachrichtigungseinstellungen öffnen oder den Abgleich erneut anstoßen.
 Die vollständige Aufgabenverwaltung bleibt in der Web-App. Deren private

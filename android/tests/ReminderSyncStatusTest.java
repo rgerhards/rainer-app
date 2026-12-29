@@ -13,5 +13,10 @@ public final class ReminderSyncStatusTest {
         assert ReminderSyncStatus.state(now,true,now + 1,false) == State.STALE;
         assert ReminderSyncStatus.state(now,false,0,true) == State.FAILED;
         assert ReminderSyncStatus.state(now,true,now,true) == State.FAILED;
+        for (State state : State.values()) {
+            assert !state.warnAt(22) && !state.warnAt(0) && !state.warnAt(6);
+            assert state.warnAt(7) == (state != State.CURRENT);
+            assert state.warnAt(21) == (state != State.CURRENT);
+        }
     }
 }

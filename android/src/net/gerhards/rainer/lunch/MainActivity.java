@@ -450,7 +450,7 @@ public class MainActivity extends Activity {
                 : "Gerätebenachrichtigungen für Aufgaben und Hinweise sind ausgeschaltet.";
         if (!warning.contentEquals(reminderPermissionWarning.getText())) reminderPermissionWarning.setText(warning);
         ReminderSyncStatus.State state = Reminders.syncStatus(Reminders.snapshot(store));
-        boolean syncWarning = state != ReminderSyncStatus.State.CURRENT;
+        boolean syncWarning = state.warnNow();
         reminderPermissionWarning.setVisibility(blocked ? View.VISIBLE : View.GONE);
         reminderSyncWarning.setVisibility(syncWarning ? View.VISIBLE : View.GONE);
         if (!state.label.contentEquals(reminderSyncWarning.getText())) reminderSyncWarning.setText(state.label);

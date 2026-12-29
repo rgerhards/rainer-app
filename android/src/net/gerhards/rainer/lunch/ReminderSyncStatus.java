@@ -14,6 +14,14 @@ final class ReminderSyncStatus {
         final String label;
 
         State(String label) { this.label = label; }
+
+        boolean warnAt(int localHour) {
+            return this != CURRENT && localHour >= 7 && localHour < 22;
+        }
+
+        boolean warnNow() {
+            return warnAt(java.time.LocalTime.now().getHour());
+        }
     }
 
     static State state(long now, boolean cached, long lastSuccess, boolean failed) {

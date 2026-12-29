@@ -211,10 +211,12 @@ public final class RemindersActivity extends ModuleActivity {
 
     private void renderSyncStatus(JSONObject snapshot) {
         ReminderSyncStatus.State state = Reminders.syncStatus(snapshot);
-        boolean attention = state != ReminderSyncStatus.State.CURRENT;
+        boolean attention = state.warnNow();
         syncing.setBackground(style.surface(attention ? AppStyle.AMBER_PAPER : AppStyle.CARD,19,AppStyle.LINE));
         syncStatus.setTextColor(attention ? AppStyle.AMBER : AppStyle.INK);
-        if (!state.label.contentEquals(syncStatus.getText())) syncStatus.setText(state.label);
+        String label = attention || state == ReminderSyncStatus.State.CURRENT
+                ? state.label : "Abgleich von Aufgaben und Hinweisen";
+        if (!label.contentEquals(syncStatus.getText())) syncStatus.setText(label);
         long last = Reminders.lastSync(snapshot);
         String detail = last > 0 ? "Letzter erfolgreicher Abgleich am " + DATE.format(Instant.ofEpochSecond(last)) + "."
                 : "Ein erfolgreicher Abgleich ist über WLAN oder VPN möglich.";
