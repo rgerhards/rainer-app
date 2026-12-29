@@ -56,7 +56,7 @@ Erledigte Aufgaben verschwinden dabei. Bei Aufgaben mit Erinnerung kannst
 du wie bisher „Erledigt“ oder „Auf morgen verschieben“ wählen. Aufgaben
 ohne Erinnerung bearbeitest du in der Web-App.
 
-Nur Erinnerungen und Hinweise können einen Alarm auslösen. Ab APK 0.7.18
+Nur Erinnerungen und Hinweise können einen Alarm auslösen. Ab APK 0.7.19
 sind Gerätebenachrichtigungen voreingestellt. Wer sie ausdrücklich ausgeschaltet
 hat, behält diese Einstellung. Startseite und **Aufgaben & Hinweise** zeigen,
 wenn die Funktion ausgeschaltet ist, Android Meldungen blockiert oder der
