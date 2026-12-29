@@ -29,6 +29,30 @@ class TaskViewsTests(TestCase):
         self.index_url = reverse("tasks:index")
         self.inbox_url = reverse("tasks:inbox")
 
+    def test_global_notice_is_private_and_tracks_due_unread_items(self):
+        now = timezone.now()
+        url = reverse("tasks:due_summary")
+        for owner, title, extra in (
+            (self.other, "Fremd", {}),
+            (self.owner, "Später", {"at": now + timedelta(minutes=1)}),
+            (self.owner, "Gelesen", {"read_at": now}),
+            (self.owner, "Abgelaufen", {"expires": now}),
+        ):
+            Notification.objects.create(owner=owner, title=title, **extra)
+        self.assertEqual(self.client.get(url).json(), {"total": 0})
+        Notification.objects.create(owner=self.owner, title="Erster Hinweis", at=now)
+        note = Notification.objects.create(owner=self.owner, title="Notartermin", at=now)
+        response = self.client.get(url)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"total": 2, "title": "Notartermin"})
+        for page in [reverse("app_settings"), self.inbox_url, self.index_url]:
+            self.assertContains(self.client.get(page), f'data-summary="{url}"')
+        note.read_at = now
+        note.save()
+        self.assertEqual(self.client.get(url).json(), {"total": 1, "title": "Erster Hinweis"})
+        self.client.logout()
+        self.assertNotEqual(self.client.get(url).status_code, 200)
+
     def section_url(self, section):
         return f"{self.index_url}?liste={section}"
 

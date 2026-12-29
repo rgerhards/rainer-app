@@ -82,6 +82,12 @@
       {% endif %}
     </aside>
     <main id="main" class="workspace{% if request.resolver_match.namespace == 'accounts' %} account-workspace{% endif %}" tabindex="-1">
+      {% if 'tasks' in module_keys %}
+        <div class="due-notices" role="status" aria-atomic="true" data-summary="{% url 'tasks:due_summary' %}">
+          <a hidden href="{% url 'tasks:inbox' %}"><strong></strong><span></span><b>Öffnen →</b></a>
+        </div>
+        <script src="{% static 'js/due-notices.js' %}" defer></script>
+      {% endif %}
       {% if messages %}
         <ul class="messages" role="status">
           {% for message in messages %}<li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>{% endfor %}

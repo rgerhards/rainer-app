@@ -37,6 +37,11 @@ Beispiel für einen Bibliotheksbesuch
   Die Uhrzeiten für Fälligkeit und Wiedervorlage bleiben erhalten.
 
 Unter **Benachrichtigungen** findest du aktuelle Meldungen, auch solche ohne Aufgabe.
+Bei aktivem Aufgabenmodul zeigt jede angemeldete Web-Seite oben den neuesten
+fälligen, ungelesenen Hinweis und bei mehreren deren Anzahl. Antippen öffnet
+den Posteingang. Die sichtbare Seite prüft alle 30 Sekunden und bei Rückkehr
+in den Tab auf Änderungen. Das erfordert JavaScript und eine Verbindung.
+Bei geschlossenem Browser gibt es keine Web-Benachrichtigung.
 Lesen lässt die Aufgabe offen. Beim Erledigen entfällt ihre Erinnerung.
 Bei Änderungen ersetzt die neue Erinnerung die alte. Erledigte Aufgaben
 bleiben unter **Erledigt** sichtbar.
@@ -51,8 +56,15 @@ Erledigte Aufgaben verschwinden dabei. Bei Aufgaben mit Erinnerung kannst
 du wie bisher „Erledigt“ oder „Auf morgen verschieben“ wählen. Aufgaben
 ohne Erinnerung bearbeitest du in der Web-App.
 
-Nur Erinnerungen und Hinweise können einen Alarm auslösen. Gerätebenachrichtigungen
-dort einschalten und bei Bedarf die Android-Berechtigung erteilen.
+Nur Erinnerungen und Hinweise können einen Alarm auslösen. Ab APK 0.7.19
+sind Gerätebenachrichtigungen voreingestellt. Wer sie ausdrücklich ausgeschaltet
+hat, behält diese Einstellung. Startseite und **Aufgaben & Hinweise** zeigen,
+wenn die Funktion ausgeschaltet ist, Android Meldungen blockiert oder der
+Abgleich fehlt, fehlgeschlagen oder mindestens zwei Stunden alt ist.
+Von 22 bis 7 Uhr (Gerätezeit) pausieren nur die Warnungen zum Abgleich.
+Der Abgleich selbst und fällige Erinnerungen bleiben aktiv.
+Unter **Aufgaben & Hinweise** kannst du die Android-Freigabe erteilen,
+die Benachrichtigungseinstellungen öffnen oder den Abgleich erneut anstoßen.
 Die vollständige Aufgabenverwaltung bleibt in der Web-App. Deren private
 Aufgabenseiten sind vom Offline-Seitencache ausgeschlossen.
 

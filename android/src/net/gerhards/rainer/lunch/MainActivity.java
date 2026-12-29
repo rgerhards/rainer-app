@@ -83,9 +83,17 @@ public class MainActivity extends Activity {
             diaryStatusTimer.postDelayed(this, 5_000L);
         }
     };
+    private final Runnable updateReminderStatus = new Runnable() {
+        @Override public void run() {
+            renderReminderStatus();
+            diaryStatusTimer.postDelayed(this,60_000L);
+        }
+    };
     private final BroadcastReceiver profileChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (!isFinishing()) renderHome();
+            if (isFinishing()) return;
+            if (Reminders.UPDATED.equals(intent.getAction())) renderReminderStatus();
+            else renderHome();
         }
     };
     private final ConnectivityManager.NetworkCallback connectivity =
@@ -106,6 +114,9 @@ public class MainActivity extends Activity {
     private ConnectivityManager connections;
     private LinearLayout home;
     private LinearLayout status;
+    private LinearLayout reminderWarning;
+    private TextView reminderPermissionWarning, reminderSyncWarning;
+    private Button remindersShortcut;
     private TextView diaryStatus, altitude, todayLabel;
     private AppStyle ui;
     private boolean meals;
@@ -169,6 +180,7 @@ public class MainActivity extends Activity {
         super.onStart();
         started = true;
         IntentFilter filter = new IntentFilter(Store.PROFILE_CHANGED);
+        filter.addAction(Reminders.UPDATED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(profileChanges,filter,Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(profileChanges,filter);
         if (connections != null) {
@@ -191,6 +203,7 @@ public class MainActivity extends Activity {
         }
         renderHome();
         updateDiaryStatus.run();
+        if (!meals) diaryStatusTimer.postDelayed(updateReminderStatus,60_000L);
         Reminders.refresh(this);
         long now = System.currentTimeMillis();
         long lastSync = store.lastFullSync();
@@ -201,6 +214,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         diaryStatusTimer.removeCallbacks(updateDiaryStatus);
+        diaryStatusTimer.removeCallbacks(updateReminderStatus);
         super.onPause();
     }
 
@@ -254,11 +268,23 @@ public class MainActivity extends Activity {
         renderedModules = modules();
         home=ui.page(meals?"Mittagessen":null);
         status=vertical();
+        reminderWarning = null;
         if (!meals) {
             todayLabel=text("",15,MUTED,false);
             add(home,todayLabel,2);
             add(home,text("Mein Tag",34,INK,true),0);
 
+            if (store.module("tasks")) {
+                reminderWarning = ui.card(home,"Aufgaben & Hinweise");
+                reminderWarning.setBackground(ui.surface(AppStyle.AMBER_PAPER,19,LINE));
+                reminderPermissionWarning = text(Reminders.NOTIFICATIONS_BLOCKED,16,AMBER,true);
+                reminderPermissionWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                add(reminderWarning,reminderPermissionWarning,4);
+                reminderSyncWarning = text("",16,AMBER,true);
+                reminderSyncWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                add(reminderWarning,reminderSyncWarning,4);
+                add(reminderWarning,button("Aufgaben & Hinweise öffnen",false,v -> open(RemindersActivity.class)),8);
+            }
             diaryStatus = null;
             if (store.module("timeline")) {
                 LinearLayout panel=vertical();
@@ -288,7 +314,10 @@ public class MainActivity extends Activity {
                           "Reisen","Reisejournal",VacationActivity.class,2);
             else if (lunch) add(home,button("Mittagessen",false,v -> open(MainActivity.class)),12);
             else if (travel) add(home,button("Reisen",false,v -> open(VacationActivity.class)),12);
-            if (store.module("tasks")) add(home,button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class)),12);
+            if (reminderWarning != null) {
+                remindersShortcut = button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class));
+                add(home,remindersShortcut,12);
+            }
             if (store.module("water")) add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
             if (store.module("timeline")) add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
             add(home,status,14);
@@ -390,6 +419,7 @@ public class MainActivity extends Activity {
         }
         if (status == null) return;
         renderSync();
+        renderReminderStatus();
         if (!meals) return;
         renderDays();
         List<JSONObject> latestEntries = store.entries();
@@ -405,6 +435,27 @@ public class MainActivity extends Activity {
             TextView empty = text("Für diesen Zeitraum gibt es noch keine Einträge.", 15, MUTED, false);
             add(history, empty, 3);
         }
+    }
+
+    private void renderReminderStatus() {
+        if (reminderWarning == null) return;
+        if (!store.module("tasks")) {
+            reminderWarning.setVisibility(View.GONE);
+            remindersShortcut.setVisibility(View.GONE);
+            return;
+        }
+        boolean enabled = Reminders.enabled(this);
+        boolean blocked = !enabled || !Reminders.systemAllows(this);
+        String warning = enabled ? Reminders.NOTIFICATIONS_BLOCKED
+                : "Gerätebenachrichtigungen für Aufgaben und Hinweise sind ausgeschaltet.";
+        if (!warning.contentEquals(reminderPermissionWarning.getText())) reminderPermissionWarning.setText(warning);
+        ReminderSyncStatus.State state = Reminders.syncStatus(Reminders.snapshot(store));
+        boolean syncWarning = state.warnNow();
+        reminderPermissionWarning.setVisibility(blocked ? View.VISIBLE : View.GONE);
+        reminderSyncWarning.setVisibility(syncWarning ? View.VISIBLE : View.GONE);
+        if (!state.label.contentEquals(reminderSyncWarning.getText())) reminderSyncWarning.setText(state.label);
+        reminderWarning.setVisibility(blocked || syncWarning ? View.VISIBLE : View.GONE);
+        remindersShortcut.setVisibility(blocked || syncWarning ? View.GONE : View.VISIBLE);
     }
 
     private void renderSync() {
