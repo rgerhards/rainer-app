@@ -1,5 +1,7 @@
 package net.gerhards.rainer.lunch;
 
+import java.util.List;
+
 /** A draft before 0.7.7 contains only the POI and its geographic area.
  * Accept that legacy association only if it resolves to exactly one network. */
 final class WifiResume {
@@ -29,8 +31,10 @@ final class WifiResume {
         network=ssid;
     }
 
-    boolean accepts(boolean exact,String id,String label,double latitude,double longitude,int meters,String ssid) {
-        return exact && !conflict && network!=null && !network.isEmpty() && network.equals(ssid)
+    boolean accepts(boolean exact,String id,String label,double latitude,double longitude,int meters,
+            List<String> networks,String current) {
+        return exact && !conflict && network!=null && current!=null
+            && networks.contains(network) && networks.contains(current)
             && matches(id,label,latitude,longitude,meters);
     }
 }

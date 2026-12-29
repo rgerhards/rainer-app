@@ -54,7 +54,8 @@ final class RestMonitor {
                 || Tracking.flightPaused(monitor.context) || Tracking.flying(monitor.context)) return;
         long now = System.currentTimeMillis();
         WifiPlaces.Place place = WifiStay.confirmedPlace(monitor.context);
-        if (place != null) new Store(monitor.context).checkpointWifiStay(id, place, WifiStay.exactArea(), now);
+        if (place != null) new Store(monitor.context).checkpointWifiStay(id, place,
+            WifiStay.exactArea(), WifiStay.confirmedNetwork(place), now);
     }
 
     private boolean resume(WifiPlaces.Place place) {
@@ -66,11 +67,13 @@ final class RestMonitor {
                 waiting.optDouble("poi_lat"),waiting.optDouble("poi_lon"),waiting.optInt("poi_radius"),network);
             if (network==null) {
                 for (WifiPlaces.Place p:WifiPlaces.list(context))
-                    prior.legacy(p.poi,p.area,p.lat,p.lon,p.radius,p.ssid);
+                    for (String ssid : p.ssids) prior.legacy(p.poi,p.area,p.lat,p.lon,p.radius,ssid);
             }
+            String currentNetwork = WifiStay.confirmedNetwork(place);
             if (waiting.getLong("start")<=System.currentTimeMillis() &&
-                    prior.accepts(WifiStay.exactArea(),place.poi,place.area,place.lat,place.lon,place.radius,place.ssid)) {
-                store.saveRest(waiting,false,place.ssid);
+                    prior.accepts(WifiStay.exactArea(),place.poi,place.area,place.lat,place.lon,place.radius,
+                        place.ssids,currentNetwork)) {
+                store.saveRest(waiting,false,currentNetwork);
                 draft=waiting;
                 waiting=null;
                 started=draft.getLong("start");
@@ -402,7 +405,7 @@ final class RestMonitor {
             if (prior!=null && prior.has("end")) store.saveRest(prior,true);
             JSONObject row=newPhase(place==null?"stationary_motion":"wifi");
             if (place!=null) place.describeVisit(row,WifiStay.exactArea());
-            store.saveRest(row,false,place==null?null:place.ssid);
+            store.saveRest(row,false,place==null?null:WifiStay.confirmedNetwork(place));
             draft=row;
             started=row.getLong("start");
         } catch (Exception failure) {

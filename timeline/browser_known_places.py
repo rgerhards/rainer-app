@@ -44,6 +44,7 @@ class Browser(StaticLiveServerTestCase):
             page.get_by_role("button", name=name, exact=True).press("Enter")
         self.assertEqual(saved.value.status, 302)
         expect(page).to_have_url(self.live_server_url + reverse("timeline:wifi_places"))
+        page.wait_for_load_state("networkidle")
 
     def edit_location(self, page, place, tile_requests):
         place.get_by_role("link", name="Standort bearbeiten", exact=True).press("Enter")

@@ -841,7 +841,7 @@ public final class Tracking extends Service {
         if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
         if (idle.pausesGps()) return text.append("\n").append(deepStatus()).toString();
         if (idle == SampleSchedule.Idle.LIGHT) text.append("\nLight Doze");
-        if (!WifiStay.label().isEmpty()) return text.append("\nWLAN · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
+        if (!WifiStay.label().isEmpty()) return text.append("\nBekannter Ort · ").append(WifiStay.label()).append(" · GPS pausiert").toString();
         if (resting()) return text.append("\nRuhepause · startet bei Bewegung").toString();
         if (listener != null) return text.append("\nStandortmessung läuft").toString();
         long next = nextFix(this);
