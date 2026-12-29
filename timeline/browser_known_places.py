@@ -48,6 +48,7 @@ class Browser(StaticLiveServerTestCase):
 
     def edit_location(self, page, place, tile_requests):
         place.get_by_role("link", name="Standort bearbeiten", exact=True).press("Enter")
+        page.wait_for_load_state("networkidle")
         latitude = page.get_by_label("Breitengrad")
         longitude = page.get_by_label("Längengrad")
         radius = page.get_by_label("Radius in Metern")
@@ -76,18 +77,22 @@ class Browser(StaticLiveServerTestCase):
         self.save(page, "Standort speichern")
 
         place.get_by_role("link", name="Standort bearbeiten", exact=True).press("Enter")
+        page.wait_for_load_state("networkidle")
         self.assertEqual(float(latitude.input_value()), float(updated_latitude))
         self.assertEqual(float(longitude.input_value()), float(map_longitude))
         expect(radius).to_have_value("175")
         page.get_by_role("link", name="Abbrechen", exact=True).press("Enter")
+        page.wait_for_load_state("networkidle")
 
     def check_known_places(self, page, tile_requests):
         page.goto(self.live_server_url + reverse("master_data"))
         page.get_by_role("link", name="Bekannte Orte", exact=False).press("Enter")
+        page.wait_for_load_state("networkidle")
         heading = page.get_by_role("heading", name="Bekannte Orte", exact=True)
         expect(heading).to_be_visible()
         add_place = page.get_by_role("link", name="Ort anlegen", exact=True)
         add_place.press("Enter")
+        page.wait_for_load_state("networkidle")
 
         name = page.get_by_label("Name des Orts")
         ssids = page.get_by_label("WLAN-Namen (SSIDs)")
@@ -114,6 +119,7 @@ class Browser(StaticLiveServerTestCase):
         edit_place = place.get_by_role("link", name="Ort bearbeiten", exact=True)
         expect(place.get_by_text("Standort von Testhaus", exact=True)).to_be_visible()
         edit_place.press("Enter")
+        page.wait_for_load_state("networkidle")
         expect(ssids).to_have_value("Testnetz-Haus")
         ssids.press("End")
         ssids.press("Enter")
@@ -122,6 +128,7 @@ class Browser(StaticLiveServerTestCase):
         self.save(page, "Ort speichern")
 
         edit_place.press("Enter")
+        page.wait_for_load_state("networkidle")
         expect(ssids).to_have_value("Testnetz-Haus\nTestnetz-Gast")
         name.fill("Testhaus am Park")
         self.assert_layout(page, page.locator("form.wifi-form"), name, ssids, save_place)
@@ -133,6 +140,7 @@ class Browser(StaticLiveServerTestCase):
 
         add_area = place.get_by_role("link", name="Bereich hinzufügen", exact=True)
         add_area.press("Enter")
+        page.wait_for_load_state("networkidle")
         page.get_by_label("Name des Bereichs").fill("Garten")
         latitude.fill("50,1239")
         longitude.fill("7.121")
