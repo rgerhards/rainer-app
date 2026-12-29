@@ -123,7 +123,7 @@
       row.textContent = name + (area ? " · " + area : "") + " · " + start + " – " + end;
       popup.append(row);
     }
-    L.marker(point, {title: visits[0].name, alt: "WLAN-Ort · " + visits[0].name})
+    L.marker(point, {title: visits[0].name, alt: "Bekannter Ort · " + visits[0].name})
       .bindPopup(popup)
       .addTo(map);
   }
@@ -277,7 +277,7 @@
           result.road ??= shape;
           L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
           L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
-            (section.from_stay ? "Geschätzte Fahrt ab WLAN-Ort · " : "Geschätzter Straßenverlauf · ") + section.start_label + " – " + section.end_label,
+            (section.from_stay ? "Geschätzte Fahrt ab bekanntem Ort · " : "Geschätzter Straßenverlauf · ") + section.start_label + " – " + section.end_label,
           ).addTo(estimated);
           start = section.to_index;
         }

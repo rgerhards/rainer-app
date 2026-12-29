@@ -7,8 +7,10 @@
   align-items: flex-start;
 }
 
-.wifi-sync {
-  margin-bottom: 1.25rem;
+.wifi-explanation {
+  display: grid;
+  gap: .5rem;
+  margin-bottom: 1.5rem;
 }
 
 .wifi-place {
@@ -37,11 +39,38 @@
   white-space: pre-wrap;
 }
 
+.wifi-place-details {
+  display: grid;
+  gap: 1rem;
+}
+
+.wifi-networks,
+.wifi-location {
+  display: grid;
+  gap: .5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.wifi-location {
+  min-width: 0;
+}
+
+.wifi-form > .wifi-location {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.wifi-ssids,
 .wifi-areas {
   display: grid;
+  margin: 0;
   padding: 0;
   list-style: none;
-  border-block: 1px solid var(--line);
+}
+
+.wifi-ssids {
+  gap: .25rem;
 }
 
 .wifi-area {
@@ -50,6 +79,11 @@
 
 .wifi-area + .wifi-area {
   border-top: 1px solid var(--line);
+}
+
+.wifi-area h4 {
+  margin: 0;
+  line-height: 1.18;
 }
 
 .wifi-area p,
@@ -88,7 +122,8 @@
   font-weight: 700;
 }
 
-.wifi-form input:not([type="checkbox"]):not([type="hidden"]) {
+.wifi-form input:not([type="checkbox"]):not([type="hidden"]),
+.wifi-form textarea {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -97,6 +132,11 @@
   border-radius: var(--radius-control);
   color: var(--ink);
   background: var(--surface);
+}
+
+.wifi-form textarea {
+  resize: vertical;
+  white-space: pre-wrap;
 }
 
 .wifi-check {

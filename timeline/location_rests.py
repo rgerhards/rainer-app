@@ -41,7 +41,7 @@ REASONS = {
     "interrupted": "Aufzeichnung unterbrochen",
     "disconnected": "WLAN verlassen",
     "ongoing": "WLAN-Aufenthalt bis zum letzten Abgleich bestätigt",
-    "changed": "WLAN-Ort geändert",
+    "changed": "Bekannter Ort geändert",
     "awake": "Android hat Doze beendet",
     "transition": "Android hat die Doze-Stufe gewechselt",
 }

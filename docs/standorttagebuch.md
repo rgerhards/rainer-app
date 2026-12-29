@@ -1,6 +1,6 @@
 # Standorttagebuch auf Android
 
-Unter „Standort & Akku“ → „WLAN-Orte einrichten“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „WLAN-Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Erweiterte Android-Diagnose ab 0.5.5
 
@@ -30,7 +30,7 @@ Ab Version 0.5.3 unterscheidet die App die von Android gemeldeten Doze-Stufen. B
 
 In Deep Doze pausiert der periodische Messtakt. Standardmäßig endet eine laufende Abfrage beim Wechsel in Deep Doze. Die App behält eine bereits verfügbare Position und gibt die CPU-Sperre frei.
 
-Ab APK 0.6.3 gibt es ab Android 12 zusätzlich „Einzelmessung bei Bewegung auch in Deep Doze“. Die Option ist zunächst aus und setzt beide Aktivitätsschalter voraus. Ein frischer Bewegungsbeginn darf dann auch in Deep Doze einen einzelnen Versuch auslösen. Eine laufende Messung bei erkannter Bewegung darf innerhalb ihres ursprünglichen Limits fertig werden. Android begrenzt die Standortanfrage auf 40 Sekunden, beim Verlassen eines bestätigten WLAN-Orts auf 80 Sekunden. Während Deep Doze setzt die App dafür keine CPU-Sperre und keinen zusätzlichen Wecker. Das Ergebnis kann fehlen. Wenn Android die App erst später wieder ausführt, kann das Protokoll eine längere Zeit bis zum Abschluss anzeigen. Unterdrückte Versuche erscheinen mit Grund im Android-Diagnoseprotokoll. Ein bereits geplanter Messalarm darf nach einem Prozessverlust bei weiterhin gültiger Aufzeichnung versuchen, den Dienst wiederherzustellen. Android kann den Start ablehnen.
+Ab APK 0.6.3 gibt es ab Android 12 zusätzlich „Einzelmessung bei Bewegung auch in Deep Doze“. Die Option ist zunächst aus und setzt beide Aktivitätsschalter voraus. Ein frischer Bewegungsbeginn darf dann auch in Deep Doze einen einzelnen Versuch auslösen. Eine laufende Messung bei erkannter Bewegung darf innerhalb ihres ursprünglichen Limits fertig werden. Android begrenzt die Standortanfrage auf 40 Sekunden, beim Verlassen eines bestätigten Orts auf 80 Sekunden. Während Deep Doze setzt die App dafür keine CPU-Sperre und keinen zusätzlichen Wecker. Das Ergebnis kann fehlen. Wenn Android die App erst später wieder ausführt, kann das Protokoll eine längere Zeit bis zum Abschluss anzeigen. Unterdrückte Versuche erscheinen mit Grund im Android-Diagnoseprotokoll. Ein bereits geplanter Messalarm darf nach einem Prozessverlust bei weiterhin gültiger Aufzeichnung versuchen, den Dienst wiederherzustellen. Android kann den Start ablehnen.
 
 Vor dem Einsatz der APK den Server bis einschließlich Migration 0020 aktualisieren. Ab 0.6.3 speichern Standortpunkte, Messungen, Ruhephasen und Diagnoseereignisse die APK-Version bei ihrer Entstehung. Ältere Datensätze bleiben ohne Versionsangabe.
 
@@ -40,13 +40,21 @@ Unter „Messdauer & Akku“ stehen für periodische Versuche der geplante und t
 
 Beim Ende der Einschränkung prüft die App, ob eine Messung fällig ist oder der letzte Standort mindestens eine Minute alt ist. Eine aktive WLAN- oder Sensorpause hat weiterhin Vorrang. Ein im Schlaf erkannter WLAN-Austritt wird beim Aufwachen nachgemessen. Android kann während eines Wartungsfensters kurz den aktiven Zustand melden. Das Tagebuch zeigt die beobachteten Phasen mit Akkustand separat, auch innerhalb eines WLAN-Aufenthalts. Eine unterbrochene Aufzeichnung belegt keine weitere Schlafdauer.
 
-## WLAN-Orte im Web und auf Android
+## Bekannte Orte im Web und auf Android
 
-Ab 0.7.2 zuerst den Server mit den Migrationen bis einschließlich 0025 aktualisieren. Unter „Zeitachse“ → „WLAN-Orte“ lassen sich Orte und ihre Bereiche anlegen, bearbeiten und löschen. Der nächste vollständige Abgleich über das bestätigte Heimnetz oder VPN übernimmt vorhandene Android-Orte und verteilt Änderungen. Der kleine Diagnoseabgleich überträgt keine Stammdaten. Beim Ändern oder Entfernen des Heimnetzes kann für den nächsten Abgleich ein VPN nötig sein.
+Ab Android 0.7.18 lässt sich ein Ort unabhängig von seinen WLANs benennen. „Als Zuhause festlegen“ bestimmt das Heimnetz für den Abgleich. Der Name kann beispielsweise „Haus im Grünen“ sein. Umbenennen erhält die Zuordnung der Bereiche. Vergangene Aufenthalte zeigen weiterhin die damaligen Namen und Positionen.
+
+Die App bestätigt den Ort, wenn das Handy mit einem seiner WLANs verbunden ist und eine ausreichend genaue, aktuelle Position in mindestens einem seiner Kreise liegt. Für Haus und Garten im selben WLAN können zwei kleine Kreise sinnvoller sein als ein großer, der auch eine Straße erfasst. Ein einzelner Kreis braucht keinen Namen. Für einen anderen Ort mit gleichem WLAN-Namen, etwa eine Wohnung in München, einen eigenen Ort anlegen. Passen mehrere Orte zur Messung, bleibt die Zuordnung offen. Bei mehreren möglichen Bereichen desselben bestätigten Orts wird nur der Ort vermerkt.
+
+Je Ort sind bis zu acht WLAN-Namen möglich. Jeder Name steht in einer eigenen Zeile. Groß- und Kleinschreibung und Leerzeichen zählen. Beim Wechsel in ein anderes WLAN prüft die App den Standort erneut. Die Einstellung zur Aufzeichnungspause gilt für alle WLANs und Bereiche des Orts. Während einer solchen Pause wird ein Wechsel zwischen Kreisen im selben WLAN nicht laufend vermessen.
+
+Vor dem Einrichten mehrerer WLANs alle Telefone aktualisieren. Ältere Versionen kennen nur den ersten WLAN-Namen. Beim Abgleich solcher Geräte erhält der Server weitere Namen und verhindert das Löschen eines Orts mit mehreren WLANs oder das Ersetzen seines ersten Namens. Für diese Änderungen die Webansicht oder die neue App verwenden.
+
+Unter „Zeitachse“ → „Bekannte Orte“ lassen sich Orte und ihre Bereiche anlegen, bearbeiten und löschen. Der nächste vollständige Abgleich über das bestätigte Heimnetz oder VPN übernimmt vorhandene Android-Orte und verteilt Änderungen. Der kleine Diagnoseabgleich überträgt keine Stammdaten. Beim Ändern oder Entfernen des Heimnetzes kann für den nächsten Abgleich ein VPN nötig sein.
 
 Nur ausdrücklich eingerichtete Orte werden einschließlich WLAN-Name, Koordinaten, Radius, Messpause und Heimnetzkennzeichnung im Webkonto gespeichert. Keine WLAN-Passwörter eingeben. Die Liste enthält keine automatisch beobachteten Netze. Vergangene Besuche behalten ihre damaligen Angaben.
 
-Unabhängige Änderungen verschiedener Orte werden zusammengeführt. Bei konkurrierenden Änderungen eines Orts oder zwei verschiedenen Heimnetzen zeigt Android unter „WLAN-Orte einrichten“ beide Listen zur Auswahl an. Erst die bestätigte Entscheidung ersetzt eine Liste. Bei gleichzeitigen Webänderungen schützt die angezeigte Version vor versehentlichem Überschreiben.
+Unabhängige Änderungen verschiedener Orte werden zusammengeführt. Bei konkurrierenden Änderungen eines Orts oder zwei verschiedenen Heimnetzen zeigt Android unter „Bekannte Orte“ beide Listen zur Auswahl an. Erst die bestätigte Entscheidung ersetzt eine Liste. Bei gleichzeitigen Webänderungen schützt die angezeigte Version vor versehentlichem Überschreiben.
 
 ## Optionale WLAN-Diagnose
 
@@ -62,7 +70,7 @@ Während der Aufzeichnung prüft die App bei einer bekannten SSID die frische Po
 
 Für mehrere Räume im Rathaus denselben Ort öffnen und „Bereich hinzufügen“ wählen. Für verschiedene Filialen mit gleichem WLAN jeweils einen eigenen Ort anlegen. „Standortmessung an diesem Ort pausieren“ ist auch für bisherige Orte standardmäßig aktiv. Den Schalter über einen bestehenden Bereich ändern. Er gilt für den gesamten Ort. Ausgeschaltet bleibt der normale Messbetrieb einschließlich der Stillstandserkennung aktiv und es entsteht keine WLAN-Ruhephase. Die Heimnetzfreigabe für den Abgleich bleibt unabhängig davon. Nur ein bestätigtes Heimnetz oder eine VPN-Verbindung ermöglicht die Synchronisation. Weitere Orte wie eine Ferienwohnung pausieren lediglich die Messungen.
 
-Bei bestätigter Ankunft wird der letzte Punkt mit dem Beginn des Aufenthalts verknüpft. Der Vordergrunddienst pausiert die regulären GPS-Abfragen bis zum WLAN-Austritt. Seit APK 0.7.2 wartet die App bei einem Verbindungsverlust an einem bestätigten WLAN-Ort bis zu 15 Sekunden. Kehrt dasselbe WLAN vor Ablauf zurück, läuft der Aufenthalt ohne neue Messung weiter. Ein anderes WLAN oder ein erkannter Fahrtbeginn bei getrennter Verbindung beendet die Wartezeit sofort. Für die Fahrt gilt die Option „Bei Bewegungsbeginn und Fahrtende Standort messen“ und ein höchstens zwei Minuten alter Fahrzeugbeginn ohne nachfolgendes Ende oder andere Aktivität. Die Wartezeit weckt das Telefon nicht. Android kann die Ausführung im Schlaf verzögern. Die bisherigen Doze-Regeln gelten weiterhin.
+Bei bestätigter Ankunft wird der letzte Punkt mit dem Beginn des Aufenthalts verknüpft. Der Vordergrunddienst pausiert die regulären GPS-Abfragen bis zum WLAN-Austritt. Seit APK 0.7.2 wartet die App bei einem Verbindungsverlust an einem bestätigten Ort bis zu 15 Sekunden. Kehrt dasselbe WLAN vor Ablauf zurück, läuft der Aufenthalt ohne neue Messung weiter. Ein anderes WLAN oder ein erkannter Fahrtbeginn bei getrennter Verbindung beendet die Wartezeit sofort. Für die Fahrt gilt die Option „Bei Bewegungsbeginn und Fahrtende Standort messen“ und ein höchstens zwei Minuten alter Fahrzeugbeginn ohne nachfolgendes Ende oder andere Aktivität. Die Wartezeit weckt das Telefon nicht. Android kann die Ausführung im Schlaf verzögern. Die bisherigen Doze-Regeln gelten weiterhin.
 
 Die erweiterte Diagnose meldet Beginn, Wiederverbindung, Ablauf, Netzwechsel oder Abfahrt ohne WLAN-Namen. Vor der APK den Server mit Migration 0023 aktualisieren. Bei bestätigtem Verlassen beginnt eine Messung mit 5 m Zielgenauigkeit und bis zu 80 Sekunden Laufzeit. Auch bei Zeitablauf bleibt die beste frische Position erhalten. Bei einem WLAN-Abbruch im Haus kann eine zusätzliche Messung entstehen. GPS live hebt die Pause auf.
 
@@ -103,7 +111,7 @@ Die App übernimmt die GPS-Höhe über dem WGS84-Ellipsoid und die vertikale Gen
 
 ### Legende der Tageskarte
 
-Mit „Karte vergrößern“ öffnet sich die Tageskarte im ganzen Fenster. „Verkleinern“ oder Escape führt zurück. Ein blauer Pin steht für einen bekannten WLAN-Ort. Orange verbindet die Messpunkte, orange gestrichelt überbrückt eine Messlücke. Blau gestrichelt zeigt eine geschätzte Autofahrt. Die Farbe bezeichnet keine Fahrtrichtung. Unter „Streckenverlauf“ stehen Original, Straßen, Spazierwege und Beides (Vorgabe) zur Wahl. Die Wahl bleibt je Konto im Browser erhalten. Das Original und die Entfernungsberechnung bleiben unverändert.
+Mit „Karte vergrößern“ öffnet sich die Tageskarte im ganzen Fenster. „Verkleinern“ oder Escape führt zurück. Ein blauer Pin steht für einen bekannten Ort. Orange verbindet die Messpunkte, orange gestrichelt überbrückt eine Messlücke. Blau gestrichelt zeigt eine geschätzte Autofahrt. Die Farbe bezeichnet keine Fahrtrichtung. Unter „Streckenverlauf“ stehen Original, Straßen, Spazierwege und Beides (Vorgabe) zur Wahl. Die Wahl bleibt je Konto im Browser erhalten. Das Original und die Entfernungsberechnung bleiben unverändert.
 
 ### Lokale Wegedaten für Spazierwege
 
@@ -118,7 +126,7 @@ Die automatische Zuordnung nutzt Geschwindigkeit, Entfernung und Messgenauigkeit
 
 ## Trackmodus und eigene Fahrzeuge ab 0.7.4
 
-Unter **Standort & Akku → Trackmodus** für 30 Minuten, eine, zwei oder vier Stunden starten. Eine Verlängerung ist bis zu insgesamt fünf Stunden möglich. Zum Beenden die App oder die Benachrichtigung verwenden. Der Modus ersetzt die normalen Einzelmessungen, auch an bekannten WLAN-Orten. Anschließend gilt wieder der vorherige Tagebuch-Zeitplan. Android Doze bleibt unverändert. Ohne GPS-Empfang können Lücken entstehen.
+Unter **Standort & Akku → Trackmodus** für 30 Minuten, eine, zwei oder vier Stunden starten. Eine Verlängerung ist bis zu insgesamt fünf Stunden möglich. Zum Beenden die App oder die Benachrichtigung verwenden. Der Modus ersetzt die normalen Einzelmessungen, auch an bekannten Orten. Anschließend gilt wieder der vorherige Tagebuch-Zeitplan. Android Doze bleibt unverändert. Ohne GPS-Empfang können Lücken entstehen.
 
 Die App fordert GPS zunächst alle zwei Sekunden an. Bei stabilen Positionen und sehr geringer Geschwindigkeit wechselt sie nach 30 Sekunden auf zehn Sekunden, nach zwei Minuten auf 30 Sekunden und nach fünf Minuten mit bestätigtem Stillstand auf 120 Sekunden. Bewegung verkürzt das Intervall wieder. Android kann Meldungen und GPS verzögern. Die angezeigte Strecke ist eine Schätzung.
 
@@ -142,7 +150,7 @@ Vor der APK den Server aktualisieren, damit er den Abschlussgrund `suspected_car
 
 ## WLAN-Aufenthalt nach Mitternacht ab 0.7.6
 
-Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als WLAN-Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
+Beim ersten geeigneten Abgleich nach Mitternacht meldet das Telefon einen weiterhin bestätigten, eindeutig verorteten WLAN-Aufenthalt. Dafür startet es weder eine GPS-Messung noch einen zusätzlichen Wecktermin. Der Server speichert pro Aufenthalt und überschrittenem Tageswechsel einen eigenen WLAN-Punkt um 00:00 Uhr (Europe/Berlin) mit dem Zeitpunkt der Bestätigung. Auch ein erst nach der Abfahrt übertragener Aufenthalt genügt. Die Abfahrt schließt den Aufenthalt ab und lässt die Mitternachtspunkte unverändert. Die Zeitachse zeigt sie als bekannte Orte. Der Server benötigt die Migration lunch 0028 vor dem APK-Update.
 
 ## Flugspuren aus dem Archiv
 
@@ -194,6 +202,6 @@ Ab Android 0.7.17 lässt sich unter „Einstellungen“ die Abfahrtsphase für d
 
 Bei bestätigten kurzen Fahrten sucht der Router an Start und Ziel bis zu 35 Meter nach der nächsten befahrbaren Straße. Auf einem Rundgang kann die gemessene Parkposition bei der Rückkehr als geschätzter Fahrtbeginn dienen, wenn der Spaziergang nahe am Auto endet und der erste Fahrtpunkt bereits etwas entfernt liegt. Die Karte zeigt diesen Anschluss als Schätzung. Die GPS-Originale bleiben erhalten.
 
-Die Zeitachse fasst kurze, durch Aktivitätsereignisse begrenzte Fahrten bis fünf Minuten zusammen. Ein explizit mit dem ersten Punkt verknüpfter WLAN-Aufenthalt kann einen fehlenden Start ergänzen. Ein zeitnaher präziser Messpunkt am WLAN-Ort hat Vorrang vor dessen Mittelpunkt. Das funktioniert auch bei einer wiederaufgenommenen WLAN-Pause. Der lokale Router prüft die zeitliche Reihenfolge, Fahrzeit, Länge und Abstände zu den Messungen. Bei nur zwei Stützpunkten schließen plausible Alternativen die Darstellung aus. Die Karte kennzeichnet die Strecke als Schätzung. Die Originalansicht und die gespeicherten Messpunkte bleiben erhalten.
+Die Zeitachse fasst kurze, durch Aktivitätsereignisse begrenzte Fahrten bis fünf Minuten zusammen. Ein explizit mit dem ersten Punkt verknüpfter WLAN-Aufenthalt kann einen fehlenden Start ergänzen. Ein zeitnaher präziser Messpunkt am bekannten Ort hat Vorrang vor dessen Mittelpunkt. Das funktioniert auch bei einer wiederaufgenommenen WLAN-Pause. Der lokale Router prüft die zeitliche Reihenfolge, Fahrzeit, Länge und Abstände zu den Messungen. Bei nur zwei Stützpunkten schließen plausible Alternativen die Darstellung aus. Die Karte kennzeichnet die Strecke als Schätzung. Die Originalansicht und die gespeicherten Messpunkte bleiben erhalten.
 
 Für kurze Lücken zwischen bereits zugeordneten Spazierwegen prüft die Karte auch stärker gekrümmte Verbindungen. Unpassende Messzeiten, mehrdeutige Wege oder unplausible Übergänge lassen die Originalverbindung stehen. Andere Aufzeichnungen wie Google Health bleiben unverändert.

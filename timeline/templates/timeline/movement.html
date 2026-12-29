@@ -1,6 +1,6 @@
 <details class="timeline-movement">
   <summary>Geschätzte Fortbewegung ({{ sections|length }})</summary>
-  <p>Die Schätzung berücksichtigt auch Aktivitätsmeldungen und bestätigte WLAN-Orte. Die Messpunkte bleiben in allen Kartenansichten sichtbar.</p>
+  <p>Die Schätzung berücksichtigt auch Aktivitätsmeldungen und bestätigte Aufenthalte an bekannten Orten. Die Messpunkte bleiben in allen Kartenansichten sichtbar.</p>
   <ul>
     {% for section in sections %}
       <li>
@@ -14,7 +14,7 @@
         {% endif %}
         {% if section.distance_m %} · ca. {{ section.distance_m|floatformat:"0g" }} m Luftlinie{% endif %}
         {% if section.geometry and section.map_kind == "road" and not section.map_uncertain %} · Straßenverlauf geschätzt{% endif %}
-        {% if section.geometry and section.map_kind == "drive" %} · Straßenverlauf{% if section.from_stay %} ab WLAN-Ort{% endif %} geschätzt (ca. {{ section.matched_distance_m|floatformat:"0g" }} m){% endif %}
+        {% if section.geometry and section.map_kind == "drive" %} · Straßenverlauf{% if section.from_stay %} ab bekanntem Ort{% endif %} geschätzt (ca. {{ section.matched_distance_m|floatformat:"0g" }} m){% endif %}
       </li>
     {% endfor %}
   </ul>

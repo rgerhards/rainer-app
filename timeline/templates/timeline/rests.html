@@ -19,7 +19,7 @@
     {% for phase in rest_phases %}
       <li>
         <strong>{% if phase.wifi %}WLAN{% if phase.place %} · {{ phase.place }}{% endif %}{% if phase.poi_area %} · {{ phase.poi_area }}{% endif %} · {% elif phase.doze_label %}{{ phase.doze_label }} · {% endif %}<time datetime="{{ phase.start|date:'c' }}">{{ phase.start|date:"H:i:s T" }}</time> – <time datetime="{{ phase.end|date:'c' }}">{{ phase.end|date:"H:i:s T" }}</time></strong>
-        {% if phase.place_url %}<a class="text-link" href="{{ phase.place_url }}">WLAN-Ort bearbeiten</a>{% endif %}
+        {% if phase.place_url %}<a class="text-link" href="{{ phase.place_url }}">Ort bearbeiten</a>{% endif %}
         {% if phase.clipped %}<span> · Ausschnitt des gewählten Tages</span>{% endif %}
         <dl class="timeline-measurement-fields">
           <div><dt>Dauer</dt><dd>{{ phase.duration }}</dd></div>
