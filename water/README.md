@@ -34,8 +34,9 @@ benötigen weiterhin Heimnetz oder VPN.
 
 Zuerst den Server mit der Migration `water.0003_waterphoto` aktualisieren.
 Unter **Wasserzähler ablesen → Einstellungen** lässt sich das Fotolicht
-voreinstellen. Die Einstellung gilt nur auf diesem Gerät und ist zunächst
-aus. In der Vorschau lässt sich das Licht auch für einzelne Aufnahmen
+voreinstellen. Die App schaltet es standardmäßig ein, sofern verfügbar.
+Eine gespeicherte Auswahl bleibt auf diesem Gerät erhalten.
+In der Vorschau lässt sich das Licht auch für einzelne Aufnahmen
 umschalten. Die Systemkamera dient bei Kamerafehlern als Ersatz.
 
 Den ganzen Zähler möglichst gerade aus etwa 50 cm fotografieren. Die App

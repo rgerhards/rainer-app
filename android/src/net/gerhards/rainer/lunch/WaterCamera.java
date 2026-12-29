@@ -20,6 +20,7 @@ import java.util.Arrays;
 public final class WaterCamera extends ModuleActivity implements SurfaceHolder.Callback {
     @Override String module() { return "water"; }
     static final String TORCH="water_torch";
+    static final boolean TORCH_DEFAULT = true;
     static final String PREVIOUS = "previousReading";
     static final String PREVIOUS_SOURCE = "previousReadingSource";
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -41,7 +42,7 @@ public final class WaterCamera extends ModuleActivity implements SurfaceHolder.C
             finish(); return;
         }
         AppStyle ui=new AppStyle(this);
-        lit=state==null ? getSharedPreferences("water",0).getBoolean(TORCH,false) : state.getBoolean("lit");
+        lit=state==null ? getSharedPreferences("water",0).getBoolean(TORCH,TORCH_DEFAULT) : state.getBoolean("lit");
         LinearLayout page=new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(Color.BLACK);

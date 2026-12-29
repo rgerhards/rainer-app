@@ -186,7 +186,8 @@ public final class WaterActivity extends ModuleActivity {
                 CheckBox torch=new CheckBox(this);
                 torch.setText("Fotolicht automatisch einschalten");
                 torch.setTextColor(AppStyle.INK);
-                torch.setChecked(getSharedPreferences("water",0).getBoolean(WaterCamera.TORCH,false));
+                torch.setChecked(getSharedPreferences("water",0)
+                        .getBoolean(WaterCamera.TORCH,WaterCamera.TORCH_DEFAULT));
                 torch.setOnCheckedChangeListener((v,on)->getSharedPreferences("water",0).edit()
                         .putBoolean(WaterCamera.TORCH,on).apply());
                 ui.add(settings,torch,0);
