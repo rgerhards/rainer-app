@@ -41,7 +41,7 @@ class WifiPlacesWebTests(TestCase):
 
     def test_create_and_update_group_with_multiple_areas_then_delete(self):
         day = self.client.get(reverse("timeline:overview"))
-        self.assertContains(day, f'href="{self.overview}">WLAN-Orte</a>')
+        self.assertContains(day, f'href="{self.overview}">Bekannte Orte</a>')
         create_page = self.client.get(self.create)
         self.assertTrue(create_page.context["form"]["pause"].value())
         self.assertEqual(create_page.context["form"]["radius"].value(), 150)
@@ -89,10 +89,76 @@ class WifiPlacesWebTests(TestCase):
         self.assertRedirects(self.client.post(delete_area, {"revision": rev}), self.overview)
         rev, rows = self.places()
         delete_place = reverse("timeline:wifi_place_delete", kwargs={"poi": poi})
-        self.assertContains(self.client.get(delete_place), "WLAN-Ort löschen")
+        self.assertContains(self.client.get(delete_place), "Ort löschen")
         self.assertEqual(self.places(), (rev, rows))
         self.assertRedirects(self.client.post(delete_place, {"revision": rev}), self.overview)
         self.assertEqual([row["name"] for row in self.places()[1]], ["Zweiter Ort"])
+
+    def test_multiple_wlan_names_round_trip_and_can_be_removed(self):
+        primary = ' Test "WLAN" '
+        secondary = " Gastnetz "
+        self.assertRedirects(self.client.post(self.create, self.new_place_data(
+            0, name="Zuhause", area="", ssid=f"{primary}\r\n\r\n{secondary}\r\n",
+        )), self.overview)
+        rev, (first,) = self.places()
+        names = [f'"{primary}"', f'"{secondary}"']
+        self.assertEqual(first["ssids"], names)
+        self.assertEqual(first["ssid"], names[0])
+
+        # A previously synchronized WLAN name can be stored without wrapping quotes.
+        from lunch.wifi_places import replace_places
+
+        names[1] = secondary
+        rev, _, conflict = replace_places(self.account, rev, [{**first, "ssids": names}])
+        self.assertFalse(conflict)
+
+        poi = {"poi": first["poi"]}
+        edit_place = reverse("timeline:wifi_place_edit", kwargs=poi)
+        edit_first = reverse("timeline:wifi_area_edit", kwargs={**poi, "area_id": first["id"]})
+        overview = self.client.get(self.overview)
+        self.assertContains(overview, "Standort von Zuhause")
+        self.assertContains(overview, f'href="{edit_first}"')
+        self.assertContains(overview, f'class="wifi-ssid">{secondary}</bdi>')
+        editor = self.client.get(edit_place)
+        self.assertContains(editor, f'href="{edit_first}"')
+        self.assertEqual(editor.context["form"]["ssid"].value(), f"{primary}\n{secondary}")
+
+        add_area = reverse("timeline:wifi_area_new", kwargs=poi)
+        self.assertRedirects(self.client.post(add_area, {
+            "revision": rev, "area": "Anbau", "lat": 50.1, "lon": 7.12, "radius": 100,
+        }), self.overview)
+        rev, (first, second) = self.places()
+        self.assertEqual(second["ssids"], names)
+        self.assertRedirects(self.client.post(edit_first, {
+            "revision": rev, "area": "", "lat": 50.2, "lon": 7.12, "radius": 100,
+        }), self.overview)
+        rev, (first, second) = self.places()
+        self.assertEqual(first["ssids"], names)
+        self.assertRedirects(self.client.post(edit_place, {
+            "revision": rev, "name": "Unser Haus", "ssid": f"{secondary}\n{primary}", "home": "on",
+        }), self.overview)
+        rev, rows = self.places()
+        for row in rows:
+            self.assertEqual(row["ssid"], secondary)
+            self.assertEqual(row["ssids"], names[::-1])
+            self.assertEqual(row["name"], "Unser Haus")
+            self.assertTrue(row["home"])
+            self.assertFalse(row["pause"])
+
+        self.assertRedirects(self.client.post(edit_place, {
+            "revision": rev, "name": "Unser Haus", "ssid": secondary,
+        }), self.overview)
+        current_rev, rows = self.places()
+        for row in rows:
+            self.assertEqual(row["ssid"], secondary)
+            self.assertNotIn("ssids", row)
+            self.assertFalse(row["home"])
+
+        stale = self.client.post(edit_place, {
+            "revision": rev, "name": "Alte Version", "ssid": f"{primary}\n{secondary}",
+        })
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(self.places(), (current_rev, rows))
 
     def test_small_home_area_coordinate_edit_syncs_without_changing_other_fields(self):
         from lunch.test_wifi_places import create_device
@@ -151,13 +217,21 @@ class WifiPlacesWebTests(TestCase):
             self.client.post(delete, {"revision": 0}),
         ]
         for response in stale_responses:
-            self.assertContains(response, "Aktuelle WLAN-Orte öffnen", status_code=409)
+            self.assertContains(response, "Aktuelle Orte öffnen", status_code=409)
         self.assertEqual(self.places(), (rev, [first]))
 
     def test_validates_coordinates_radius_and_ssid_without_writing(self):
         response = self.client.post(self.create, self.new_place_data(0, lat="NaN", lon=181, radius=24, ssid="ä" * 33))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(set(response.context["form"].errors), {"lat", "lon", "radius", "ssid"})
+        self.assertEqual(self.places(), (0, []))
+
+    def test_validates_the_number_and_uniqueness_of_wlan_names(self):
+        for names in ("\r\n\r\n", " WLAN \n WLAN ", "\n".join(f"WLAN {i}" for i in range(9))):
+            with self.subTest(names=names):
+                response = self.client.post(self.create, self.new_place_data(0, ssid=names))
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("ssid", response.context["form"].errors)
         self.assertEqual(self.places(), (0, []))
 
     def test_account_scope_csrf_and_last_area(self):

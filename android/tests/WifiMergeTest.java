@@ -14,5 +14,11 @@ public final class WifiMergeTest {
         assert WifiMerge.combine(base,base,Map.of()).isEmpty();
         assert WifiMerge.combine(Map.of(),Map.of("home","1"),Map.of("town","2")).equals(base);
         assert WifiMerge.combine(base,Map.of("home","1"),Map.of("town","2")).isEmpty();
+
+        Map<String,String> projection = Map.of("home","primary","town","original");
+        Map<String,String> full = Map.of("home","primary + guest","town","original");
+        assert WifiMerge.combine(projection,Map.of("home","primary","town","changed"),full)
+            .equals(Map.of("home","primary + guest","town","changed"));
+        assert WifiMerge.combine(projection,Map.of("home","new primary","town","original"),full)==null;
     }
 }

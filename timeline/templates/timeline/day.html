@@ -10,7 +10,7 @@
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
   <script src="{% static 'timeline/waypoints.js' %}?v=11" defer></script>
-  <script src="{% static 'timeline/detail-map.js' %}?v=12" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}?v=13" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -116,7 +116,7 @@
       <li id="timeline-source-foot" class="timeline-source-foot" hidden>Geschätzter Spazierweg</li>
       {% if diary.gaps %}<li id="timeline-source-road-preview" class="timeline-source-road-preview" hidden>Straßenvorschau über Messlücke</li>{% endif %}
       {% if wifi_visits %}
-        <li class="timeline-source-wifi"><img src="{% static 'vendor/leaflet/images/marker-icon.png' %}" width="25" height="41" alt="">Bekannte WLAN-Orte</li>
+        <li class="timeline-source-wifi"><img src="{% static 'vendor/leaflet/images/marker-icon.png' %}" width="25" height="41" alt="">Bekannte Orte</li>
       {% endif %}
     </ul>
     </details>
@@ -266,7 +266,7 @@
     {% url 'master_data' as master_data_url %}
     {% if master_data_url %}<a class="text-link" href="{{ master_data_url }}">Stammdaten</a>{% endif %}
     {% if has_measurements_page %}
-      <a class="text-link" href="{% url 'timeline:wifi_places' %}">WLAN-Orte</a>
+      <a class="text-link" href="{% url 'timeline:wifi_places' %}">Bekannte Orte</a>
       <a class="text-link" href="{% url 'timeline:vehicles' %}">Eigene Fahrzeuge</a>
     {% endif %}
   </nav>

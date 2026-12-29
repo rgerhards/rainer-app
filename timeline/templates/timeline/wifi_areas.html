@@ -1,0 +1,27 @@
+<section class="wifi-location" aria-labelledby="wifi-location-{{ place.poi }}">
+  {% if not place.single_location %}<{{ section_heading }} id="wifi-location-{{ place.poi }}">Standort und Bereiche</{{ section_heading }}>{% endif %}
+  <ul class="wifi-areas" role="list">
+    {% for area in place.areas %}
+      <li class="wifi-area">
+        <div>
+          {% if place.single_location %}
+            <{{ section_heading }} id="wifi-location-{{ place.poi }}">{{ area.title }}</{{ section_heading }}>
+          {% else %}
+            <{{ area_heading }} id="wifi-area-{{ area.id }}">{{ area.title }}</{{ area_heading }}>
+          {% endif %}
+          <p>Radius {{ area.radius }} m</p>
+          <p>Breite {{ area.lat }}, Länge {{ area.lon }}</p>
+        </div>
+        <div class="page-actions">
+          <a class="button secondary" href="{% url 'timeline:wifi_area_edit' poi=place.poi area_id=area.id %}"{% if not place.single_location %} aria-describedby="wifi-area-{{ area.id }}"{% endif %}>{% if place.single_location %}Standort bearbeiten{% else %}Bereich bearbeiten{% endif %}</a>
+          {% if place.areas|length > 1 %}
+            <a class="button subtle wifi-danger" href="{% url 'timeline:wifi_area_delete' poi=place.poi area_id=area.id %}" aria-describedby="wifi-area-{{ area.id }}">Bereich löschen</a>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+  <div class="page-actions">
+    <a class="button secondary" href="{% url 'timeline:wifi_area_new' poi=place.poi %}">Bereich hinzufügen</a>
+  </div>
+</section>

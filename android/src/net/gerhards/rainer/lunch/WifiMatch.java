@@ -1,5 +1,7 @@
 package net.gerhards.rainer.lunch;
 
+import java.util.List;
+
 /** A measured position must be inside one configured circle. Its accuracy
  * envelope may rule out a room or the entire POI, but never enlarge a match. */
 final class WifiMatch {
@@ -15,8 +17,8 @@ final class WifiMatch {
         this.accuracy=accuracy;
     }
 
-    void consider(int index,String ssid,String poi,float distance,int radius) {
-        if (network==null || !network.equals(ssid) || !(accuracy>0 && accuracy<=100)
+    void consider(int index,List<String> ssids,String poi,float distance,int radius) {
+        if (network==null || !ssids.contains(network) || !(accuracy>0 && accuracy<=100)
                 || !Float.isFinite(distance) || distance<0 || distance>radius+accuracy) return;
         if (possiblePoi!=null && !possiblePoi.equals(poi)) conflict=true;
         possiblePoi=poi;

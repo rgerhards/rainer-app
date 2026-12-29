@@ -44,7 +44,7 @@ DIARY_JSON_BYTES = 64_000
 MEASUREMENT_JSON_BYTES = 64_000
 REST_JSON_BYTES = 160_000
 DIAGNOSTICS_JSON_BYTES = 64_000
-WIFI_PLACES_JSON_BYTES = 512_000
+WIFI_PLACES_JSON_BYTES = 1_048_576
 ACTIVITY_SAMPLE_SCORES = frozenset({"vehicle", "bike", "foot", "still", "unknown", "tilt", "walk", "run"})
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 APK_PATH = Path(__file__).with_name("rainer-lunch.apk")
@@ -700,6 +700,9 @@ def sync_wifi_places(request):
         return _error("unauthorized", 401)
     try:
         payload = _json(request, max_bytes=WIFI_PLACES_JSON_BYTES)
+        multi_ssid = payload.pop("multi_ssid", False)
+        if type(multi_ssid) is not bool:
+            raise ValueError
         if payload and payload.keys() != {"revision", "places"}:
             raise ValueError
         with transaction.atomic():
@@ -708,13 +711,15 @@ def sync_wifi_places(request):
                 return _error("unauthorized", 401)
             if payload:
                 revision, places, conflict = wifi_places.replace_places(
-                    account, payload["revision"], payload["places"],
+                    account, payload["revision"], payload["places"], multi_ssid=multi_ssid,
                 )
             else:
                 revision, places = wifi_places.read_places(account)
                 conflict = False
     except (ValueError, UnreadablePostError, RecursionError):
         return _error("invalid_request", 400)
+    if not multi_ssid:
+        places = wifi_places.legacy_view(places)
     return JsonResponse({"revision": revision, "places": places, "conflict": conflict})
 
 

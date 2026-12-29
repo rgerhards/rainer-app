@@ -258,7 +258,7 @@ final class Store {
             try {
                 return new JSONArray(rows.toString());
             } catch (JSONException failure) {
-                throw new IllegalStateException("WLAN-Orte konnten nicht gelesen werden.", failure);
+                throw new IllegalStateException("Bekannte Orte konnten nicht gelesen werden.", failure);
             }
         }
     }
@@ -280,13 +280,17 @@ final class Store {
         synchronized (LOCK) { return state.has("wifi_remote"); }
     }
 
+    boolean wifiConflictNeedsRefresh() {
+        synchronized (LOCK) { return wifiConflict() && !state.optBoolean("wifi_multi_ssid"); }
+    }
+
     JSONArray wifiRemote() throws JSONException {
         synchronized (LOCK) { return new JSONArray(state.getJSONArray("wifi_remote").toString()); }
     }
 
     void resolveWifi(boolean useWeb,long generation) throws Exception {
         synchronized (LOCK) {
-            if (generation!=wifiGeneration()) throw new ConcurrentModificationException();
+            if (generation!=wifiGeneration() || wifiConflictNeedsRefresh()) throw new ConcurrentModificationException();
             JSONArray remote=state.getJSONArray("wifi_remote");
             JSONObject next=copy(state).put("wifi_base",remote).put("wifi_generation",generation+1);
             next.remove("wifi_remote");
@@ -298,8 +302,11 @@ final class Store {
     private void syncPlaces(String token) throws Exception {
         long revision, generation;
         JSONArray local, base;
+        boolean fullBase, pendingConflict;
         synchronized (LOCK) {
-            if (wifiConflict()) return;
+            fullBase = state.optBoolean("wifi_multi_ssid");
+            pendingConflict = wifiConflict();
+            if (fullBase && pendingConflict) return;
             generation=wifiGeneration();
             revision=state.optLong("wifi_revision",0);
             local=wifiPlaces();
@@ -308,29 +315,45 @@ final class Store {
         }
         Map<String,Map<String,String>> phone=WifiPlaces.groups(local);
         Map<String,Map<String,String>> before=WifiPlaces.groups(base);
-        boolean writing=!phone.equals(before);
-        JSONObject body=new JSONObject();
-        if (writing) body.put("revision",revision).put("places",WifiPlaces.flatten(phone));
+        boolean localEdits = !phone.equals(before);
+        // An older phone may have the current revision but only the first SSID of each place.
+        // Pull the full state before using that revision to publish any local changes.
+        boolean writing = fullBase && localEdits;
+        JSONObject body=new JSONObject().put("multi_ssid", true);
+        if (writing) {
+            JSONArray rows = WifiPlaces.flatten(phone);
+            if (rows == null) throw new IOException("Ungültige bekannte Orte");
+            body.put("revision",revision).put("places",rows);
+        }
         JSONObject answer;
         try { answer=request("wlan-orte",body,token); }
         catch (ApiError error) { if (error.code==404) return; throw error; }
         JSONArray remote=answer.getJSONArray("places");
         long rev=answer.getLong("revision");
         Map<String,Map<String,String>> web=WifiPlaces.groups(remote);
-        if (rev<0 || WifiPlaces.flatten(web)==null) throw new IOException("Ungültige WLAN-Orte");
+        if (rev<0 || WifiPlaces.flatten(web)==null) throw new IOException("Ungültige bekannte Orte");
         boolean conflict=answer.getBoolean("conflict");
-        if (conflict) {
+        if (writing && !conflict && !phone.equals(web)) throw new IOException("Bekannte Orte nicht bestätigt");
+        if (pendingConflict) {
+            conflict = !phone.equals(web);
+        } else if (conflict || (!fullBase && localEdits)) {
+            conflict = true;
             Map<String,Map<String,String>> merged=WifiMerge.combine(before,phone,web);
             JSONArray combined=merged==null?null:WifiPlaces.flatten(merged);
             if (combined!=null) {
                 if (!merged.equals(web)) {
-                    synchronized (LOCK) { if (generation!=wifiGeneration()) return; }
-                    answer=request("wlan-orte",new JSONObject().put("revision",rev).put("places",combined),token);
-                    if (answer.getBoolean("conflict")) throw new IOException("WLAN-Orte wurden erneut geändert");
+                    synchronized (LOCK) {
+                        if (generation!=wifiGeneration() || !token.equals(state.optString("token"))
+                                || state.optBoolean("revoked")) return;
+                    }
+                    answer=request("wlan-orte",new JSONObject().put("multi_ssid",true)
+                        .put("revision",rev).put("places",combined),token);
+                    if (answer.getBoolean("conflict")) throw new IOException("Bekannte Orte wurden erneut geändert");
                     remote=answer.getJSONArray("places");
                     rev=answer.getLong("revision");
                     web=WifiPlaces.groups(remote);
-                    if (!web.equals(merged)) throw new IOException("WLAN-Orte nicht bestätigt");
+                    if (rev<0 || !web.equals(merged)) throw new IOException("Bekannte Orte nicht bestätigt");
+                    writing = true;
                 }
                 conflict=false;
             }
@@ -340,17 +363,19 @@ final class Store {
             if (generation!=wifiGeneration()) {
                 // A concurrent edit stays local. Remember only an acknowledged phone write.
                 if (writing && !conflict && phone.equals(web))
-                    commit(copy(state).put("wifi_base",remote).put("wifi_revision",rev));
+                    commit(copy(state).put("wifi_base",remote).put("wifi_revision",rev).put("wifi_multi_ssid",true));
                 return;
             }
-            if (!conflict && revision==rev && phone.equals(web) && before.equals(web)) return;
-            JSONObject next=copy(state).put("wifi_revision",rev);
+            if (fullBase && !conflict && revision==rev && phone.equals(web) && before.equals(web)) return;
+            JSONObject next=copy(state).put("wifi_revision",rev).put("wifi_multi_ssid",true);
             if (conflict) {
                 commit(next.put("wifi_remote",remote).put("wifi_generation",generation+1));
                 return;
             }
+            next.remove("wifi_remote");
             next.put("wifi_base",remote);
-            if (!phone.equals(web)) next.put("wifi_places",remote).put("wifi_generation",generation+1);
+            if (!phone.equals(web)) next.put("wifi_places",remote);
+            if (pendingConflict || !phone.equals(web)) next.put("wifi_generation",generation+1);
             commit(next);
         }
         if (!phone.equals(web)) {
@@ -772,7 +797,7 @@ final class Store {
                     if (!account.isEmpty()) {
                         JSONObject local = new JSONObject().put("scope", scope());
                         for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
-                                "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "vehicles",
+                                "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
                                 "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
                             if (state.has(key)) local.put(key, state.get(key));
                         }
@@ -814,16 +839,18 @@ final class Store {
         synchronized (LOCK) { return state.optString("restNetwork",null); }
     }
 
-    void checkpointWifiStay(String id, WifiPlaces.Place place, boolean exact, long now) {
+    void checkpointWifiStay(String id, WifiPlaces.Place place, boolean exact, String currentNetwork, long now) {
         synchronized (LOCK) {
             JSONObject row = state.optJSONObject("restDraft");
+            String savedNetwork = state.optString("restNetwork", null);
             if (!module("timeline") || row == null || row.has("end") || !"wifi".equals(row.optString("sensor"))
                     || !id.equals(row.optString("id")) || !place.poi.equals(row.optString("poi_id"))
-                    || !place.ssid.equals(state.optString("restNetwork"))) return;
+                    || !place.matchesNetwork(savedNetwork) || !place.matchesNetwork(currentNetwork)) return;
             if (row.has("poi_lat")) {
                 WifiResume saved = new WifiResume(row.optString("poi_id"), row.optString("poi_area"),
-                    row.optDouble("poi_lat"), row.optDouble("poi_lon"), row.optInt("poi_radius"), place.ssid);
-                if (!saved.accepts(exact, place.poi, place.area, place.lat, place.lon, place.radius, place.ssid)) return;
+                    row.optDouble("poi_lat"), row.optDouble("poi_lon"), row.optInt("poi_radius"), savedNetwork);
+                if (!saved.accepts(exact, place.poi, place.area, place.lat, place.lon, place.radius,
+                        place.ssids, currentNetwork)) return;
             }
             SharedPreferences prefs = Diary.prefs(context);
             if (id.equals(prefs.getString(RestMonitor.WIFI_CONFIRMED_ID, ""))

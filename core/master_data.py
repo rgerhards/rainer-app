@@ -75,7 +75,7 @@ def master_data(request):
     if "purchases" in keys:
         places.append(_entry("lunch", "Restaurants", "Kontakte und besuchte Lokale", "purchases:restaurants"))
     if "timeline" in keys and apps.is_installed("lunch"):
-        places.append(_entry("wifi", "WLAN-Orte", "Netzwerke und Standorte", "timeline:wifi_places"))
+        places.append(_entry("wifi", "Bekannte Orte", "WLANs und Standortbereiche", "timeline:wifi_places"))
         other.append(_entry("car", "Eigene Fahrzeuge", "Bezeichnungen und Zuordnung", "timeline:vehicles"))
         if term:
             from lunch.vehicles import read_vehicles
@@ -84,7 +84,7 @@ def master_data(request):
             seen = set()
             for item in read_places(request.account)[1]:
                 if item["poi"] not in seen and term.casefold() in item["name"].casefold():
-                    results.append(_entry("wifi", item["name"], "WLAN-Ort", "timeline:wifi_place_edit", item["poi"]))
+                    results.append(_entry("wifi", item["name"], "Bekannter Ort", "timeline:wifi_place_edit", item["poi"]))
                     seen.add(item["poi"])
             for item in read_vehicles(request.account)[1]:
                 if term.casefold() in item["name"].casefold():

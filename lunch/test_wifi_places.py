@@ -83,6 +83,45 @@ class WifiPlacesTests(TestCase):
         Account.objects.filter(pk=self.account.pk).update(epoch=self.account.epoch + 1)
         self.assertEqual(self.post({}, self.second_token).status_code, 401)
 
+    def test_multi_network_round_trip_and_legacy_edit_do_not_lose_networks(self):
+        first = area(home=True)
+        networks = [first["ssid"], '"Garten"', '"garten"']
+        new = {"multi_ssid": True}
+        rows = [{**first, "ssids": networks}]
+        self.assert_state(self.post({**new, "revision": 0, "places": rows}, self.token), 1, rows)
+        self.assert_state(self.post(new, self.second_token), 1, rows)
+        self.assert_state(self.post(new, self.other_token), 0, [])
+        self.assert_state(self.post({}, self.second_token), 1, [first])
+        garage = {**first, "id": str(uuid4()), "area": "Garage"}
+        legacy = [{**first, "radius": 50}, garage]
+        self.assert_state(self.post({"revision": 1, "places": legacy}, self.second_token), 2, legacy)
+        full = [{**row, "ssids": networks} for row in legacy]
+        self.assert_state(self.post(new, self.token), 2, full)
+        for replacement in ([], [{**first, "ssid": '"Replaced"'}]):
+            self.assert_state(self.post({"revision": 2, "places": replacement}, self.second_token),
+                              2, legacy, conflict=True)
+        self.assert_state(self.post({**new, "revision": 1, "places": rows}, self.token), 2, full, conflict=True)
+        self.assert_state(self.post({**new, "revision": 2, "places": legacy}, self.token), 3, legacy)
+        self.assert_state(self.post({**new, "revision": 3, "places": []}, self.token), 4, [])
+
+    def test_network_list_validation_and_consistency_across_circles(self):
+        first = area(ssid='"A"')
+        good = {**first, "ssids": ['"A"', '"B"']}
+        write = {"revision": 0, "multi_ssid": True}
+        for value in (None, {}, "A", [], ['"A"'], ['"A"', '"A"'], ['"A"', "A"], ['"B"', '"A"'],
+                      ['"A"', 7], ['"A"', '""'], ['"A"', "x\ny"], ['"A"', "ü" * 33],
+                      ['"A"', *map(str, range(8))]):
+            with self.subTest(value=value):
+                result = self.post({**write, "places": [{**first, "ssids": value}]}, self.token)
+                self.assertEqual(result.status_code, 400)
+        for body in ({"multi_ssid": 1}, {"revision": 0, "places": [good]},
+                     {**write, "places": [good, {**first, "id": str(uuid4())}]}):
+            self.assertEqual(self.post(body, self.token).status_code, 400)
+        self.assert_state(self.post({}, self.token), 0, [])
+        # Two different locations may legitimately have the same network names.
+        rows = [good, area(ssid=good["ssid"], ssids=good["ssids"], lat=48, name="München")]
+        self.assert_state(self.post({**write, "places": rows}, self.token), 1, rows)
+
     def test_invalid_replacements_leave_state_intact(self):
         first = area(home=True)
         self.assert_state(self.post({"revision": 0, "places": [first]}, self.token), 1, [first])

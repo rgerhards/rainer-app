@@ -28,23 +28,38 @@ class RevisionForm(forms.Form):
 class PlaceForm(RevisionForm):
     name = LabelField(label="Name des Orts", max_length=80)
     ssid = forms.CharField(
-        label="WLAN-Name (SSID)", max_length=64, strip=False,
-        help_text="Den exakten WLAN-Namen eingeben, ohne zusätzliche Anführungszeichen.",
-        widget=forms.TextInput(attrs={"autocapitalize": "none", "spellcheck": "false", "autocomplete": "off"}),
+        label="WLAN-Namen (SSIDs)", strip=False,
+        help_text="Ein exakter WLAN-Name pro Zeile. Leerzeichen im Namen bleiben erhalten.",
+        widget=forms.Textarea(attrs={
+            "rows": 3, "autocapitalize": "none", "spellcheck": "false", "autocomplete": "off",
+        }),
     )
     home = forms.BooleanField(
         label="Als Zuhause festlegen", required=False,
         help_text="Ein bisheriges Zuhause verliert diese Kennzeichnung.",
     )
     pause = forms.BooleanField(
-        label="Standortaufzeichnung im WLAN pausieren", required=False, initial=True,
+        label="Standortaufzeichnung bei erkanntem Aufenthalt pausieren", required=False, initial=True,
+        help_text="Diese Einstellung gilt für alle Bereiche des Orts.",
     )
 
     def clean_ssid(self):
-        value = self.cleaned_data["ssid"]
-        if len(value.encode("utf-8")) > 64:
-            raise ValidationError("Der WLAN-Name muss 1 bis 64 UTF-8-Bytes umfassen.")
-        return value
+        from lunch.wifi_places import MAX_SSIDS, _validate_ssid
+
+        # A browser submits textarea line breaks as CRLF. Split only on line
+        # breaks, since spaces and other characters can belong to a WLAN name.
+        lines = self.cleaned_data["ssid"].replace("\r\n", "\n").split("\n")
+        ssids = [line for line in lines if line]
+        if not ssids or len(ssids) > MAX_SSIDS:
+            raise ValidationError(f"Gib 1 bis {MAX_SSIDS} WLAN-Namen ein.")
+        if len(set(ssids)) != len(ssids):
+            raise ValidationError("Gib jeden WLAN-Namen pro Ort einmal ein.")
+        try:
+            for ssid in ssids:
+                _validate_ssid(f'"{ssid}"')
+        except ValueError as exc:
+            raise ValidationError("Jeder WLAN-Name muss 1 bis 64 UTF-8-Bytes umfassen.") from exc
+        return ssids
 
 
 class AreaForm(RevisionForm):

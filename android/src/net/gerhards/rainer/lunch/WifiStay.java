@@ -17,42 +17,70 @@ final class WifiStay {
     private static volatile Network network;
     private static volatile String ssid;
     private static long connectedAt;
-    private static volatile WifiPlaces.Place proof;
+    private static volatile Proof proof;
     private static boolean watching;
-    private static boolean exactArea;
     private static Runnable closeVerification;
-    static boolean exactArea() { return exactArea; }
+
+    private static final class Proof {
+        final WifiPlaces.Place place;
+        final Network connected;
+        final String ssid;
+        final boolean exactArea;
+
+        Proof(WifiPlaces.Place place, Network connected, String ssid, boolean exactArea) {
+            this.place = place;
+            this.connected = connected;
+            this.ssid = ssid;
+            this.exactArea = exactArea;
+        }
+
+        boolean onCurrentNetwork(Context context) {
+            return connected.equals(network) && ssid.equals(WifiStay.ssid) && ssid.equals(SyncJob.wifi(context));
+        }
+
+        String label() { return exactArea ? place.label() : place.name; }
+    }
+
+    static boolean exactArea() {
+        Proof confirmed = proof;
+        return confirmed != null && confirmed.exactArea;
+    }
+
+    static String confirmedNetwork(WifiPlaces.Place place) {
+        Proof confirmed = proof;
+        return confirmed != null && confirmed.place == place ? confirmed.ssid : null;
+    }
 
     static boolean home(Context c,Network active) {
-        WifiPlaces.Place place=proof;
-        return place!=null && place.home && place.ssid.equals(ssid) && active.equals(network) && place.ssid.equals(SyncJob.wifi(c));
+        Proof confirmed = proof;
+        return confirmed != null && confirmed.place.home && active.equals(confirmed.connected)
+            && confirmed.onCurrentNetwork(c);
     }
 
     static final String HOME_TEST = "measure_at_home";
 
     static boolean stillAt(Context context,String poi) {
-        WifiPlaces.Place place=proof;
-        return place!=null && place.poi.equals(poi) && network!=null
-            && place.ssid.equals(ssid) && place.ssid.equals(SyncJob.wifi(context));
+        Proof confirmed = proof;
+        return confirmed != null && confirmed.place.poi.equals(poi) && confirmed.onCurrentNetwork(context);
     }
 
     static WifiPlaces.Place confirmedPlace(Context context) {
-        WifiPlaces.Place place = proof;
-        Network connected = network;
-        if (grace.pending() || place == null || !place.pause || connected == null
-                || networks.size() != 1 || !networks.contains(connected) || !place.ssid.equals(ssid)) return null;
+        Proof confirmed = proof;
+        if (grace.pending() || confirmed == null || !confirmed.place.pause
+                || networks.size() != 1 || !networks.contains(confirmed.connected)) return null;
         try {
             ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
-            NetworkCapabilities caps = manager == null ? null : manager.getNetworkCapabilities(connected);
+            NetworkCapabilities caps = manager == null ? null : manager.getNetworkCapabilities(confirmed.connected);
             if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null;
-            return place.ssid.equals(SyncJob.wifi(context)) ? place : null;
+            return confirmed.onCurrentNetwork(context) ? confirmed.place : null;
         } catch (RuntimeException unavailable) {
             return null;
         }
     }
 
     static boolean confirmedHome() {
-        return proof != null && proof.home;
+        Proof confirmed = proof;
+        return confirmed != null && confirmed.place.home;
     }
 
     static boolean testingHome() {
@@ -91,7 +119,6 @@ final class WifiStay {
         if (grace.pending()) {
             grace.clear();
             proof=null;
-            exactArea=false;
         }
     }
 
@@ -116,9 +143,10 @@ final class WifiStay {
             return;
         }
         boolean vehicle=false;
-        if (!edited && proof!=null && !label().isEmpty()) {
+        Proof confirmed = proof;
+        if (!edited && confirmed != null && !label().isEmpty()) {
             long now=SystemClock.elapsedRealtime();
-            WifiGrace.Action action=grace.update(now,proof.ssid,name,
+            WifiGrace.Action action=grace.update(now,confirmed.ssid,name,
                 ActivityTransitions.driving(app,now));
             // Never authorize sync on the old network while recognition is pending.
             network=next;
@@ -131,6 +159,7 @@ final class WifiStay {
             }
             if (action==WifiGrace.Action.WAIT) return;
             if (action==WifiGrace.Action.REJOIN) {
+                proof = new Proof(confirmed.place, next, name, confirmed.exactArea);
                 main.removeCallbacks(retry);
                 Tracking.wifiDiagnostic("wifi_rejoined");
                 RestMonitor.wifiHeartbeat();
@@ -143,33 +172,33 @@ final class WifiStay {
         cancelGrace();
         boolean leavingTest=testingHome();
         proof=null;
-        exactArea=false;
         network=next;
         ssid=name;
         connectedAt=SystemClock.elapsedRealtimeNanos();
         boolean known=false;
         if (ssid!=null) for (WifiPlaces.Place p:WifiPlaces.list(app))
-            if (ssid.equals(p.ssid)) known=true;
+            if (p.matchesNetwork(ssid)) { known=true; break; }
         Tracking.wifiChanged(edited,known || leavingTest,vehicle && freshActivity);
     }
 
     static WifiPlaces.Place check(Location fix) {
-        if (network==null || ssid==null || fix==null || !fix.hasAccuracy()
+        Network connected = network;
+        String current = ssid;
+        if (connected==null || current==null || fix==null || !fix.hasAccuracy()
                 || !(fix.getAccuracy()>0) || fix.getElapsedRealtimeNanos()<connectedAt
-                || !ssid.equals(SyncJob.wifi(app))) return null;
+                || !current.equals(SyncJob.wifi(app))) return null;
         List<WifiPlaces.Place> places=WifiPlaces.list(app);
-        WifiMatch match=new WifiMatch(ssid,fix.getAccuracy());
+        WifiMatch match=new WifiMatch(current,fix.getAccuracy());
         float[] distance=new float[1];
         for (int i=0;i<places.size();i++) {
             WifiPlaces.Place p=places.get(i);
-            if (!ssid.equals(p.ssid)) continue;
+            if (!p.matchesNetwork(current)) continue;
             Location.distanceBetween(fix.getLatitude(),fix.getLongitude(),p.lat,p.lon,distance);
-            match.consider(i,p.ssid,p.poi,distance[0],p.radius);
+            match.consider(i,p.ssids,p.poi,distance[0],p.radius);
         }
         WifiPlaces.Place best=match.index()<0 ? null : places.get(match.index());
-        exactArea=match.exactArea();
         boolean arrived=best!=null && best.home && proof==null;
-        proof=best;
+        proof=best==null?null:new Proof(best,connected,current,match.exactArea());
         if (arrived && new Store(app).paired()) SyncJob.requestNow(app);
         return best;
     }
@@ -184,7 +213,7 @@ final class WifiStay {
             return;
         }
         if (Tracking.until(activity)>0) {
-            if (proof!=null) message(exactArea?proof.label():proof.name);
+            if (proof!=null) message(proof.label());
             else { Tracking.wifiChanged(false,true); message("Standortprüfung angefordert"); }
             return;
         }
@@ -207,7 +236,7 @@ final class WifiStay {
                 if (done) return;
                 close();
                 if (!Tracking.flightPaused(app))
-                    message(proof!=null?(exactArea?proof.label():proof.name):"WLAN-Ort nicht bestätigt");
+                    message(proof!=null?proof.label():"Bekannter Ort nicht bestätigt");
             }
             @Override public void onProviderEnabled(String provider) {}
             @Override public void onProviderDisabled(String provider) {}
@@ -225,7 +254,7 @@ final class WifiStay {
         if (registered) {
             closeVerification=listener::close;
             main.postDelayed(listener,40000);
-            message("WLAN-Ort wird geprüft …");
+            message("Bekannter Ort wird geprüft …");
         } else message("Bitte genauen Standort erlauben und aktivieren.");
     }
 
@@ -242,6 +271,5 @@ final class WifiStay {
         proof = null;
         ssid = null;
         network = null;
-        exactArea = false;
     }
 }

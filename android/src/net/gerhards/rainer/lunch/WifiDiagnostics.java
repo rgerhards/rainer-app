@@ -67,7 +67,7 @@ final class WifiDiagnostics {
         try {
             boolean known=false;
             for (WifiPlaces.Place place:WifiPlaces.list(context))
-                if (name.equals(place.ssid)) { known=true; break; }
+                if (place.matchesNetwork(name)) { known=true; break; }
             observations.update(n,snapshot,WifiObservations.tag(key(),name),known);
             lastNames.put(n,name);
         } catch (Exception failure) {

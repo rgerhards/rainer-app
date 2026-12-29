@@ -143,18 +143,16 @@ public final class DiaryActivity extends ModuleActivity {
         label("Nur während der Aufzeichnung · letzte 24 Stunden. Grün ohne Kabel, Orange am Strom. Der Verbrauch umfasst das ganze Telefon.",14);
         body=ui.card(page,"Synchronisation");
         network = label("",15);
-        completeHome = action("Heimnetz-Koordinaten ergänzen", () -> {
-            placeGeneration=new Store(this).wifiGeneration();
-            editWifiPlace(null,true);
-        });
+        completeHome = action("Heimnetz-Koordinaten ergänzen", () ->
+            editArea(null,null,true,new Store(this).wifiGeneration()));
         action("Jetzt synchronisieren",()->{
             if (!new Store(this).paired()) { toast("Bitte zuerst auf der Startseite koppeln."); return; }
             SyncJob.requestNow(this);
             toast("Abgleich vorgemerkt");
         });
-        action("WLAN-Orte einrichten", this::chooseWifiPlace);
-        label("Eingerichtete Orte werden mit WLAN-Namen im Web unter Zeitachse → WLAN-Orte abgeglichen. Die Standortpause braucht WLAN und Position. Für weitere Räume einen Ort öffnen und „Bereich hinzufügen“ wählen. Bei Überschneidungen bleibt der Raum offen.",14);
-        verifyHome = action("WLAN-Ort prüfen", () -> {
+        action("Bekannte Orte", this::chooseWifiPlace);
+        label("Die Standortpause braucht ein zugeordnetes WLAN und eine passende Standortmessung. Orte, WLAN-Namen und Bereiche werden mit deinem Webkonto abgeglichen.",14);
+        verifyHome = action("Bekannten Ort prüfen", () -> {
             if (Tracking.flightPaused(this)) toast("Schalte für GPS-Messungen die Flugpause aus.");
             else if (allowWifiLocation()) WifiStay.verify(this);
         });
@@ -200,7 +198,7 @@ public final class DiaryActivity extends ModuleActivity {
             refresh();
         });
         body.addView(homeTest);
-        label("Normalerweise pausiert GPS an bestätigten WLAN-Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
+        label("Normalerweise pausiert GPS an erkannten Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
         body.addView(diagnostics);
         label("Während der Aufzeichnung werden Bildschirm, Entsperrung, Doze, Energiesparmodus, Akku und Bewegungsereignisse protokolliert und synchronisiert. Die Diagnose folgt dem Heimnetztest, bis du sie separat einstellst.",14);
         CheckBox wifiLog = new CheckBox(this);
@@ -249,7 +247,7 @@ public final class DiaryActivity extends ModuleActivity {
             refresh();
         });
         body.addView(activityFix);
-        label("Bei erkanntem Fahrtbeginn und Fahrtende wird auch an bestätigten WLAN-Orten eine möglichst genaue GPS-Position erfasst.",14);
+        label("Bei erkanntem Fahrtbeginn und Fahrtende wird auch an erkannten Orten eine möglichst genaue GPS-Position erfasst.",14);
         deepFix = new CheckBox(this);
         deepFix.setText("Einzelmessung bei Bewegung auch in Deep Doze");
         deepFix.setTextColor(INK);
@@ -260,7 +258,7 @@ public final class DiaryActivity extends ModuleActivity {
         label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
             "Erlaubt auch Messungen bei Bewegung und Fahrzeugereignissen in Deep Doze. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
         activityStatus = label("",14);
-        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an bestätigten WLAN-Orten.",14);
+        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an erkannten Orten.",14);
         samples=new CheckBox(this);
         samples.setText("Aktivität passiv protokollieren");
         samples.setTextColor(INK);
@@ -305,43 +303,48 @@ public final class DiaryActivity extends ModuleActivity {
         }
     }
 
-    private long placeGeneration;
-
     private String placeSummary(JSONArray rows) {
         StringBuilder text=new StringBuilder();
         for (WifiPlaces.Place p:WifiPlaces.parse(rows)) {
-            text.append("\n").append(p.label()).append(" · ").append(WifiPlaces.displaySsid(p.ssid))
+            text.append("\n").append(p.label()).append(" · ").append(p.networkLabel())
                 .append(p.home?" · Heimnetz":"").append(p.pause?" · Pause an":" · Pause aus")
                 .append("\n").append(p.lat).append(", ").append(p.lon).append(" · ").append(p.radius).append(" m");
         }
         return text.length()==0?" keine Orte":text.toString();
     }
 
-    private void resolvePlaces(Store store,boolean web) {
+    private void resolvePlaces(Store store,boolean web,long generation) {
         new AlertDialog.Builder(this).setTitle(web?"Alle Orte vom Server übernehmen?":"Alle Orte vom Telefon übernehmen?")
             .setMessage(web?"Die lokale Liste wird ersetzt.":"Die Liste im Web wird beim nächsten Abgleich ersetzt.")
             .setNegativeButton("Abbrechen",null)
             .setPositiveButton("Übernehmen",(d,i)->{
                 try {
-                    store.resolveWifi(web,placeGeneration);
+                    store.resolveWifi(web,generation);
                     if (web) wifiPlacesChanged();
                     else { SyncJob.requestNow(this); refresh(); }
-                } catch (Exception changed) { toast("Bitte WLAN-Orte erneut öffnen."); }
+                } catch (Exception changed) { toast("Bitte bekannte Orte erneut öffnen."); }
             }).show();
     }
 
     private void chooseWifiPlace() {
         Store store=new Store(this);
-        placeGeneration=store.wifiGeneration();
+        long generation=store.wifiGeneration();
+        if (store.wifiConflictNeedsRefresh()) {
+            new AlertDialog.Builder(this).setTitle("Abgleich der bekannten Orte")
+                .setMessage("Lade die vollständige Liste aus dem Web, bevor du den bestehenden Konflikt auflöst.")
+                .setPositiveButton("Jetzt synchronisieren",(d,i)->SyncJob.requestNow(this))
+                .setNegativeButton("Schließen",null).show();
+            return;
+        }
         if (store.wifiConflict()) {
             try {
-                new AlertDialog.Builder(this).setTitle("WLAN-Orte auf beiden Seiten geändert")
+                new AlertDialog.Builder(this).setTitle("Bekannte Orte auf beiden Seiten geändert")
                     .setMessage("Bitte eine vollständige Liste auswählen. Bis dahin bleiben beide erhalten.\n\nTelefon:"
                         +placeSummary(store.wifiPlaces())+"\n\nWeb:"+placeSummary(store.wifiRemote()))
-                    .setPositiveButton("Web",(d,i)->resolvePlaces(store,true))
-                    .setNegativeButton("Telefon",(d,i)->resolvePlaces(store,false))
+                    .setPositiveButton("Web",(d,i)->resolvePlaces(store,true,generation))
+                    .setNegativeButton("Telefon",(d,i)->resolvePlaces(store,false,generation))
                     .setNeutralButton("Später",null).show();
-            } catch (JSONException changed) { toast("Bitte WLAN-Orte erneut öffnen."); }
+            } catch (JSONException changed) { toast("Bitte bekannte Orte erneut öffnen."); }
             return;
         }
         List<WifiPlaces.Place> places = WifiPlaces.list(this);
@@ -352,29 +355,34 @@ public final class DiaryActivity extends ModuleActivity {
         List<String> options=new ArrayList<>();
         for (List<WifiPlaces.Place> group:pois) {
             WifiPlaces.Place p=group.get(0);
-            options.add(p.name+" · "+WifiPlaces.displaySsid(p.ssid)+(p.home?" · Heimnetz":"")
-                +"\n"+group.size()+(group.size()==1?" Bereich":" Bereiche")+(p.pause?" · Messpause an":" · Messpause aus"));
+            options.add(p.name+(p.home?" · Heimnetz":"")+"\n"+p.networkLabel()
+                +" · "+group.size()+(group.size()==1?" Bereich":" Bereiche"));
         }
         if (incomplete) options.add("Heimnetz-Koordinaten ergänzen · "+WifiPlaces.displaySsid(prefs.getString("home",null)));
-        options.add("WLAN-Ort hinzufügen");
-        new AlertDialog.Builder(this).setTitle("WLAN-Orte und POIs")
+        options.add("Ort hinzufügen");
+        new AlertDialog.Builder(this).setTitle("Bekannte Orte")
             .setItems(options.toArray(new String[0]),(dialog,index)->{
-                if (index<pois.size()) chooseArea(pois.get(index));
-                else editWifiPlace(null,incomplete && index==pois.size());
+                if (index<pois.size()) chooseArea(pois.get(index), generation);
+                else editArea(null,null,incomplete && index==pois.size(), generation);
             }).setNegativeButton("Schließen",null).show();
     }
 
-    private void chooseArea(List<WifiPlaces.Place> group) {
+    private void chooseArea(List<WifiPlaces.Place> group, long generation) {
         WifiPlaces.Place first=group.get(0);
-        String[] items=new String[group.size()+1];
+        String[] items=new String[group.size()+2];
+        items[0] = "Ort und WLANs bearbeiten";
         for (int i=0;i<group.size();i++) {
             WifiPlaces.Place p=group.get(i);
-            items[i]=(p.area.isEmpty()?"Bereich "+(i+1):p.area)+" · "+p.radius+" m"
+            items[i+1]=(p.area.isEmpty()?"Bereich "+(i+1):p.area)+" · "+p.radius+" m"
                 +String.format(Locale.GERMANY,"\n%.5f° · %.5f°",p.lat,p.lon);
         }
-        items[group.size()]="Bereich hinzufügen";
-        new AlertDialog.Builder(this).setTitle(first.name+" · "+WifiPlaces.displaySsid(first.ssid))
-            .setItems(items,(d,i)->editArea(i<group.size()?group.get(i):null,false,first,group.size()))
+        items[group.size()+1]="Bereich hinzufügen";
+        new AlertDialog.Builder(this).setTitle(first.name)
+            .setItems(items,(d,i)->{
+                if (i == 0) editPlaceSettings(first, generation);
+                else editArea(i<=group.size()?group.get(i-1):null,first,false,generation);
+            })
+            .setNeutralButton("Ort löschen",(d,i)->confirmPlaceRemoval(first,true,generation,()->{}))
             .setNegativeButton("Zurück",(d,i)->chooseWifiPlace()).show();
     }
 
@@ -396,75 +404,160 @@ public final class DiaryActivity extends ModuleActivity {
         return prefs.contains("home") && WifiPlaces.home(this) == null;
     }
 
-    private void editWifiPlace(WifiPlaces.Place place, boolean completing) {
-        editArea(place,completing,place,place==null?0:1);
-    }
-
-    private void editArea(WifiPlaces.Place place, boolean completing, WifiPlaces.Place group, int areaCount) {
-        boolean adding=place==null && group!=null;
-        String legacy = completing ? prefs.getString("home", null) : null;
-        String originalSsid = group == null ? legacy : group.ssid;
+    private LinearLayout placeForm() {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(24), dp(12), dp(24), dp(8));
-        int plain = InputType.TYPE_CLASS_TEXT;
-        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
-            | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        TextView hint=new TextView(this);
-        hint.setText((group==null ? "Auch für eine weitere Filiale mit demselben WLAN. " :
-            "Ort, WLAN und Heimnetz gelten für alle Bereiche dieses Orts. ")+
-            "Eingerichtete Orte werden einschließlich WLAN-Name und Koordinaten mit deinem Webkonto abgeglichen.");
-        form.addView(hint);
-        EditText name=placeField(form,"Ort im Tagebuch (POI)",completing?"Zuhause":group==null?"":group.name,plain);
-        EditText area=placeField(form,"Bereich, z. B. Sitzungssaal (optional)",place==null?"":place.area,plain);
-        EditText ssid = placeField(form, "WLAN-Name (SSID)", WifiPlaces.displaySsid(originalSsid), plain);
-        String[] selectedSsid = {originalSsid};
-        Button useWifi = new Button(this);
-        useWifi.setAllCaps(false);
-        useWifi.setText("Verbundenes WLAN übernehmen");
-        useWifi.setOnClickListener(v -> {
+        return form;
+    }
+
+    private Button placeButton(LinearLayout parent, String label, Runnable action) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setMinHeight(dp(48));
+        if (action != null) button.setOnClickListener(v -> action.run());
+        parent.addView(button);
+        return button;
+    }
+
+    private final class PlaceSettings {
+        private final EditText name;
+        private final LinearLayout networks;
+        private final Map<EditText,String> originals = new LinkedHashMap<>();
+        private final CheckBox home;
+        private final Switch pause;
+        private final Button addNetwork;
+
+        PlaceSettings(LinearLayout form, WifiPlaces.Place place, boolean completing) {
+            name=placeField(form,"Ortsname",completing?"Zuhause":place==null?"":place.name,InputType.TYPE_CLASS_TEXT);
+            networks = new LinearLayout(DiaryActivity.this);
+            networks.setOrientation(LinearLayout.VERTICAL);
+            form.addView(networks);
+            addNetwork = placeButton(form,"Weiteres WLAN hinzufügen",()->addNetwork(null,true));
+            placeButton(form,"Verbundenes WLAN übernehmen",this::useConnected);
+            if (place != null) {
+                for (String ssid : place.ssids) addNetwork(ssid,false);
+            } else {
+                addNetwork(completing ? prefs.getString("home",null) : null,false);
+            }
+            pause = new Switch(DiaryActivity.this);
+            pause.setText("Standortmessung an diesem Ort pausieren");
+            pause.setChecked(place == null || place.pause);
+            pause.setMinHeight(dp(48));
+            form.addView(pause);
+            home = new CheckBox(DiaryActivity.this);
+            home.setText("Als Heimnetz für die Synchronisation verwenden");
+            home.setChecked(completing || (place != null && place.home));
+            home.setEnabled(!completing);
+            home.setMinHeight(dp(48));
+            form.addView(home);
+        }
+
+        private void addNetwork(String raw, boolean focus) {
+            if (originals.size() >= WifiPlaces.MAX_SSIDS) {
+                toast("Pro Ort sind bis zu acht WLANs möglich.");
+                return;
+            }
+            LinearLayout row = new LinearLayout(DiaryActivity.this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            networks.addView(row);
+            EditText field = placeField(row,"WLAN-Name (SSID)",WifiPlaces.displaySsid(raw),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            originals.put(field,raw);
+            placeButton(row,"Dieses WLAN entfernen",()->{
+                if (originals.size() == 1) {
+                    originals.put(field,null);
+                    field.setText("");
+                } else {
+                    originals.remove(field);
+                    networks.removeView(row);
+                    addNetwork.setEnabled(true);
+                }
+            });
+            addNetwork.setEnabled(originals.size() < WifiPlaces.MAX_SSIDS);
+            if (focus) field.requestFocus();
+        }
+
+        private void useConnected() {
             if (!allowWifiLocation()) return;
-            String connected = SyncJob.wifi(this);
+            String connected = SyncJob.wifi(DiaryActivity.this);
             if (connected == null) {
                 toast("WLAN verbinden und Standort einschalten.");
                 return;
             }
-            selectedSsid[0] = connected;
-            ssid.setText(WifiPlaces.displaySsid(connected));
+            String label = WifiPlaces.displaySsid(connected);
+            EditText empty = null;
+            for (EditText field : originals.keySet()) {
+                String value = field.getText().toString();
+                if (value.equals(label)) {
+                    originals.put(field,connected);
+                    return;
+                }
+                if (empty == null && value.isEmpty()) empty = field;
+            }
+            if (empty == null) addNetwork(connected,false);
+            else {
+                originals.put(empty,connected);
+                empty.setText(label);
+            }
+        }
+
+        private List<String> ssids() {
+            List<String> values = new ArrayList<>();
+            for (Map.Entry<EditText,String> original : originals.entrySet()) {
+                String value = original.getKey().getText().toString();
+                if (value.isEmpty()) continue;
+                String raw = original.getValue();
+                values.add(value.equals(WifiPlaces.displaySsid(raw)) ? raw : WifiPlaces.rawSsid(value));
+            }
+            return values;
+        }
+
+        WifiPlaces.Place entry(String id, String poi, String area, double lat, double lon, int radius) {
+            return new WifiPlaces.Place(id,poi,area,name.getText().toString().trim(),
+                ssids(),lat,lon,radius,home.isChecked(),pause.isChecked());
+        }
+    }
+
+    private AlertDialog.Builder placeEditor(LinearLayout form, String title) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        return new AlertDialog.Builder(this).setTitle(title).setView(scroll)
+            .setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
+    }
+
+    private void editPlaceSettings(WifiPlaces.Place place, long generation) {
+        LinearLayout form = placeForm();
+        PlaceSettings settings = new PlaceSettings(form,place,false);
+        AlertDialog dialog = placeEditor(form,"Ort und WLANs bearbeiten").create();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            WifiPlaces.Place entry = settings.entry(place.id,place.poi,place.area,place.lat,place.lon,place.radius);
+            saveKnownPlace(dialog,entry,generation);
         });
-        form.addView(useWifi);
+    }
+
+    private void editArea(WifiPlaces.Place place, WifiPlaces.Place group, boolean completing, long generation) {
+        LinearLayout form = placeForm();
+        PlaceSettings settings = group == null ? new PlaceSettings(form,null,completing) : null;
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
+            | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        EditText area=placeField(form,"Name des Bereichs (optional)",place==null?"":place.area,InputType.TYPE_CLASS_TEXT);
         EditText lat = placeField(form, "Breitengrad", place == null ? "" : Double.toString(place.lat), decimal);
         EditText lon = placeField(form, "Längengrad", place == null ? "" : Double.toString(place.lon), decimal);
-        Button capture = new Button(this);
-        capture.setAllCaps(false);
-        capture.setText("Aktuelle GPS-Koordinaten übernehmen");
-        form.addView(capture);
+        Button capture = placeButton(form,"Aktuelle GPS-Koordinaten übernehmen",null);
         TextView gpsStatus = new TextView(this);
         gpsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         form.addView(gpsStatus);
         EditText radius = placeField(form, "Radius in Metern (25–1000)",
-            Integer.toString(group == null ? WifiPlaces.DEFAULT_RADIUS : group.radius), InputType.TYPE_CLASS_NUMBER);
-        CheckBox home = new CheckBox(this);
-        home.setText("Als Heimnetz für die Synchronisation verwenden");
-        home.setChecked(completing || (group != null && group.home));
-        home.setEnabled(!completing && !adding);
-        if (adding) {
-            name.setEnabled(false);
-            ssid.setEnabled(false);
-            useWifi.setVisibility(View.GONE);
-        }
-        Switch pause = new Switch(this);
-        pause.setText("Standortmessung an diesem Ort pausieren (alle Bereiche)");
-        pause.setChecked(group == null || group.pause);
-        pause.setEnabled(!adding);
-        form.addView(pause);
-        form.addView(home);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-            .setTitle(completing ? "Heimnetz-Koordinaten ergänzen" : adding ? "Bereich hinzufügen" : place == null ? "WLAN-Ort hinzufügen" : "Bereich bearbeiten")
-            .setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
-        if (place != null) builder.setNeutralButton("Entfernen", null);
+            Integer.toString(place != null ? place.radius : group != null ? group.radius : WifiPlaces.DEFAULT_RADIUS),
+            InputType.TYPE_CLASS_NUMBER);
+        AlertDialog.Builder builder = placeEditor(form, completing ? "Heimnetz-Koordinaten ergänzen"
+            : group == null ? "Ort hinzufügen" : place == null ? "Bereich hinzufügen" : "Bereich bearbeiten");
+        boolean lastArea = place != null && WifiPlaces.list(this).stream().filter(p->p.poi.equals(place.poi)).count()==1;
+        if (place != null) builder.setNeutralButton(lastArea?"Ort löschen":"Bereich löschen",null);
         AlertDialog dialog = builder.create();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         PlaceCapture request = new PlaceCapture(lat, lon, gpsStatus, capture);
@@ -483,40 +576,58 @@ public final class DiaryActivity extends ModuleActivity {
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
-                String displayedSsid = ssid.getText().toString();
-                String rawSsid = selectedSsid[0];
-                if (!displayedSsid.equals(WifiPlaces.displaySsid(rawSsid))) {
-                    rawSsid = WifiPlaces.rawSsid(displayedSsid);
-                }
                 String id=place==null?UUID.randomUUID().toString():place.id;
-                WifiPlaces.Place entry = new WifiPlaces.Place(id,group==null?id:group.poi,area.getText().toString().trim(),
-                    name.getText().toString().trim(), rawSsid, decimalDegrees(lat), decimalDegrees(lon),
-                    Integer.parseInt(radius.getText().toString().trim()), home.isChecked(), pause.isChecked());
-                if (!entry.valid()) throw new IllegalArgumentException();
-                WifiPlaces.save(this, entry,placeGeneration);
-                dialog.dismiss();
-                wifiPlacesChanged();
-            } catch (ConcurrentModificationException changed) {
-                toast("WLAN-Orte wurden geändert. Bitte erneut öffnen.");
+                String areaName = area.getText().toString().trim();
+                double latitude = decimalDegrees(lat);
+                double longitude = decimalDegrees(lon);
+                int meters = Integer.parseInt(radius.getText().toString().trim());
+                WifiPlaces.Place entry = settings != null
+                    ? settings.entry(id,id,areaName,latitude,longitude,meters)
+                    : new WifiPlaces.Place(id,group.poi,areaName,group.name,group.ssids,
+                        latitude,longitude,meters,group.home,group.pause);
+                saveKnownPlace(dialog,entry,generation);
             } catch (IllegalArgumentException invalid) {
-                toast("Ort (max. 80 Zeichen), Bereich (max. 60), WLAN, Koordinaten und Radius von 25 bis 1000 m prüfen.");
-            } catch (Exception failure) {
-                toast("Der WLAN-Ort konnte nicht gespeichert werden.");
+                toast("Koordinaten und Radius von 25 bis 1000 m prüfen.");
             }
         });
         if (place != null) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
-            new AlertDialog.Builder(this).setTitle(areaCount>1?"Bereich entfernen?":"WLAN-Ort entfernen?")
-                .setMessage(place.label())
-                .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Entfernen", (confirm, which) -> {
-                    try {
-                        WifiPlaces.remove(this, place.id,placeGeneration);
-                        dialog.dismiss();
-                        wifiPlacesChanged();
-                    } catch (Exception failure) {
-                        toast("Der WLAN-Ort konnte nicht entfernt werden.");
-                    }
-                }).show());
+            confirmPlaceRemoval(place,lastArea,generation,dialog::dismiss));
+    }
+
+    private void saveKnownPlace(AlertDialog dialog, WifiPlaces.Place entry, long generation) {
+        if (!WifiPlaces.validSsids(entry.ssids)) {
+            toast("Gib ein bis acht verschiedene WLAN-Namen ein. Pro Name sind bis zu 64 UTF-8-Bytes ohne Zeilenumbruch erlaubt.");
+            return;
+        }
+        try {
+            WifiPlaces.save(this,entry,generation);
+            dialog.dismiss();
+            wifiPlacesChanged();
+        } catch (ConcurrentModificationException changed) {
+            toast("Die bekannten Orte wurden geändert. Bitte erneut öffnen.");
+        } catch (IllegalArgumentException invalid) {
+            toast("Ortsname (max. 80 Zeichen), Bereich (max. 60), Koordinaten und Radius von 25 bis 1000 m prüfen.");
+        } catch (Exception failure) {
+            toast("Der Ort konnte nicht gespeichert werden.");
+        }
+    }
+
+    private void confirmPlaceRemoval(WifiPlaces.Place place, boolean whole, long generation, Runnable done) {
+        new AlertDialog.Builder(this).setTitle(whole?"Ort löschen?":"Bereich löschen?")
+            .setMessage(whole?place.name+" und alle zugehörigen Bereiche werden gelöscht.":place.label())
+            .setNegativeButton("Abbrechen",null)
+            .setPositiveButton("Löschen",(dialog,index)->{
+                try {
+                    if (whole) WifiPlaces.removePlace(this,place.poi,generation);
+                    else WifiPlaces.remove(this,place.id,generation);
+                    done.run();
+                    wifiPlacesChanged();
+                } catch (ConcurrentModificationException changed) {
+                    toast("Die bekannten Orte wurden geändert. Bitte erneut öffnen.");
+                } catch (Exception failure) {
+                    toast(whole?"Der Ort konnte nicht gelöscht werden.":"Der Bereich konnte nicht gelöscht werden.");
+                }
+            }).show();
     }
 
     private void wifiPlacesChanged() {
@@ -765,7 +876,7 @@ public final class DiaryActivity extends ModuleActivity {
                 if (WifiStay.testingHome()) text.append("\nDoze-Test im Heimnetz aktiv");
                 if (Tracking.lightIdle()) text.append(Tracking.flying(context) ? "\nLight Doze" : "\nLight Doze · normales Messintervall");
                 if (Tracking.dozing()) text.append("\n").append(Tracking.deepStatus());
-                else if (!place.isEmpty()) text.append("\nWLAN-Ort · ").append(place).append(" · GPS pausiert");
+                else if (!place.isEmpty()) text.append("\nBekannter Ort · ").append(place).append(" · GPS pausiert");
                 else if (resting > 0) text.append("\nRuhephase seit ").append(clock(resting)).append(" · GPS pausiert");
                 else if (nextFix > 0) text.append("\nNächste Messung · ")
                         .append(nextFix <= now + 1_000L ? "jetzt" : clock(nextFix));
@@ -840,13 +951,13 @@ public final class DiaryActivity extends ModuleActivity {
         info.add("Nur lokal · "+count+(count==1?" Standortpunkt":" Standortpunkte"));
         info.add(logs+(logs==1?" Messprotokoll":" Messprotokolle")+" ausstehend");
         info.add(rests+(rests==1?" Phase":" Phasen")+" ausstehend");
-        if (store.wifiConflict()) info.add("WLAN-Orte auf beiden Seiten geändert · unter „WLAN-Orte einrichten“ prüfen");
+        if (store.wifiConflict()) info.add("Bekannte Orte auf beiden Seiten geändert · unter „Bekannte Orte“ prüfen");
         if (!store.paired()) info.add("Noch nicht gekoppelt");
         status.setText(info.toString());
         WifiPlaces.Place home = WifiPlaces.home(this);
         String homeLabel = home == null
             ? (prefs.contains("home") ? WifiPlaces.displaySsid(prefs.getString("home", null)) + " · Koordinaten fehlen" : "noch nicht eingerichtet")
-            : home.name + " · " + WifiPlaces.displaySsid(home.ssid);
+            : home.name + " · " + home.networkLabel();
         network.setText("Heimnetz · " + homeLabel + "\n" +
             (store.paired() ? store.status() : "Noch nicht gekoppelt"));
         completeHome.setVisibility(home == null && prefs.contains("home") ? View.VISIBLE : View.GONE);
