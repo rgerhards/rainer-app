@@ -17,12 +17,15 @@ import org.json.JSONObject;
 
 final class Reminders {
     static final String UPDATED = "net.gerhards.rainer.lunch.REMINDERS_UPDATED";
+    static final String NOTIFICATIONS_BLOCKED = "Android blockiert Benachrichtigungen für Aufgaben und Hinweise.";
     private static final String ALARM = "net.gerhards.rainer.lunch.REMINDERS_ALARM";
     private static final String ACTION = "net.gerhards.rainer.lunch.REMINDER_ACTION";
     private static final String CACHE = "reminders";
     private static final String CHANNEL = "reminders";
     private static final String TAG = "reminder:";
     private static final String ENABLED = "reminder_notifications";
+    private static final String LAST_SYNC = "last_sync";
+    private static final String SYNC_FAILED = "sync_failed";
     private static final int NOTICE = 1;
 
     interface Request { JSONObject send(JSONObject body) throws Exception; }
@@ -58,6 +61,10 @@ final class Reminders {
                     if (item.getString("version").equals(delivered.optString(id))) {
                         retained.put(id,delivered.get(id));
                     }
+                }
+                if (action == null) {
+                    state.put(LAST_SYNC,now());
+                    state.remove(SYNC_FAILED);
                 }
                 store.cache(CACHE,state.put("tasks",tasks).put("items",items).put("pending",waiting).put("delivered",retained));
                 refresh(context);
@@ -112,6 +119,26 @@ final class Reminders {
     }
 
     static synchronized JSONObject snapshot(Store store) { return store.cache(CACHE); }
+
+    static synchronized void syncFailed(Context context, Store store) {
+        if (!store.module("tasks")) return;
+        try {
+            JSONObject state = snapshot(store);
+            if (state.optBoolean(SYNC_FAILED)) return;
+            store.cache(CACHE,state.put(SYNC_FAILED,true));
+            changed(context);
+        } catch (Exception failure) {
+            Log.w("RainerReminders","Abgleichstatus konnte nicht gespeichert werden ("
+                    +failure.getClass().getSimpleName()+").");
+        }
+    }
+
+    static long lastSync(JSONObject state) { return state.optLong(LAST_SYNC); }
+
+    static ReminderSyncStatus.State syncStatus(JSONObject state) {
+        return ReminderSyncStatus.state(now(),state.optJSONArray("items") != null,lastSync(state),
+                state.optBoolean(SYNC_FAILED));
+    }
 
     static JSONArray items(JSONObject state) {
         JSONArray items = state.optJSONArray("items");
@@ -172,7 +199,7 @@ final class Reminders {
     }
 
     static boolean enabled(Context context) {
-        return Diary.prefs(context).getBoolean(ENABLED,false);
+        return Diary.prefs(context).getBoolean(ENABLED,true);
     }
 
     static void enable(Context context, boolean enabled) {
@@ -182,9 +209,23 @@ final class Reminders {
 
     static boolean systemAllows(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
+        return manager.areNotificationsEnabled() && !channelBlocked(manager);
+    }
+
+    private static boolean channelBlocked(NotificationManager manager) {
         NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
-        return manager.areNotificationsEnabled()
-                && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
+    }
+
+    static Intent notificationSettings(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        boolean channelSettings = manager.areNotificationsEnabled() && channelBlocked(manager);
+        Intent settings = new Intent(channelSettings
+                ? android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                : android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        settings.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.getPackageName());
+        if (channelSettings) settings.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,CHANNEL);
+        return settings;
     }
 
     private static PendingIntent alarm(Context context) {

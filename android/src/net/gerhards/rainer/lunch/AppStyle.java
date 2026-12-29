@@ -12,6 +12,7 @@ import android.widget.*;
 final class AppStyle {
     static final int PAPER=0xfff3f6f3, CARD=0xffffffff, INK=0xff142e2d, MUTED=0xff506765;
     static final int GREEN=0xff075a4e, MINT=0xffdef2e9, LINE=0xffdae5e0, AMBER=0xff874510;
+    static final int AMBER_PAPER=0xfffdeed7;
     private final Activity screen;
     AppStyle(Activity screen) { this.screen=screen; }
 

@@ -1,7 +1,6 @@
 package net.gerhards.rainer.lunch;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -29,14 +28,23 @@ import org.json.JSONObject;
 public final class RemindersActivity extends ModuleActivity {
     @Override String module() { return "tasks"; }
     private static final int REQUEST_NOTIFICATIONS = 13;
+    private static final String REQUESTED_PERMISSION = "reminders_requested_permission";
     private static final DateTimeFormatter DATE = DateTimeFormatter
             .ofPattern("EEE, dd.MM.yyyy 'um' HH:mm",Locale.GERMANY).withZone(ZoneId.of("Europe/Berlin"));
 
     private Store store;
     private AppStyle style;
     private LinearLayout items;
+    private LinearLayout notifications, syncing;
+    private Button permissionAction;
     private Button toggle;
-    private TextView notificationStatus;
+    private TextView notificationStatus, syncStatus, syncDetail;
+    private final Runnable updateSyncStatus = new Runnable() {
+        @Override public void run() {
+            renderSyncStatus(Reminders.snapshot(store));
+            syncStatus.postDelayed(this,60_000L);
+        }
+    };
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { render(); }
     };
@@ -46,15 +54,30 @@ public final class RemindersActivity extends ModuleActivity {
         store = new Store(this,true);
         style = new AppStyle(this);
         LinearLayout page = style.page("Aufgaben & Hinweise");
-        LinearLayout notifications = style.card(page,"Gerätebenachrichtigungen");
+        notifications = style.card(page,"Gerätebenachrichtigungen");
         notificationStatus = style.text("",15,AppStyle.MUTED,false);
         notificationStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         style.add(notifications,notificationStatus,4);
+        permissionAction = style.button("",true,v -> requestNotificationAccess());
+        style.add(notifications,permissionAction,8);
         toggle = style.button("",false,v -> toggleNotifications());
         style.add(notifications,toggle,8);
+        syncing = style.card(page,"Abgleich");
+        syncStatus = style.text("",16,AppStyle.INK,true);
+        syncStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        style.add(syncing,syncStatus,4);
+        syncDetail = style.text("",15,AppStyle.MUTED,false);
+        style.add(syncing,syncDetail,4);
+        style.add(syncing,style.button("Aufgaben und Hinweise abgleichen",false,v -> {
+            SyncJob.requestNow(this);
+            Toast.makeText(this,SyncJob.reachable(this) ? "Abgleich angefordert."
+                    : "Abgleich vorgemerkt. Verbinde dich mit WLAN oder VPN.",Toast.LENGTH_SHORT).show();
+        }),8);
         items = style.column();
         style.add(page,items,0);
-        if (store.cacheAllowed() && !Reminders.snapshot(store).has("tasks")) SyncJob.schedule(this);
+        JSONObject snapshot = Reminders.snapshot(store);
+        if (store.cacheAllowed() && (!snapshot.has("tasks")
+                || Reminders.syncStatus(snapshot) != ReminderSyncStatus.State.CURRENT)) SyncJob.schedule(this);
     }
 
     @Override protected void onStart() {
@@ -68,6 +91,12 @@ public final class RemindersActivity extends ModuleActivity {
         super.onResume();
         Reminders.refresh(this);
         render();
+        syncStatus.postDelayed(updateSyncStatus,60_000L);
+    }
+
+    @Override protected void onPause() {
+        syncStatus.removeCallbacks(updateSyncStatus);
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -76,43 +105,55 @@ public final class RemindersActivity extends ModuleActivity {
     }
 
     private void toggleNotifications() {
-        if (Reminders.enabled(this)) {
-            Reminders.enable(this,false);
-        } else if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_NOTIFICATIONS);
-            return;
-        } else {
-            Reminders.enable(this,true);
-        }
+        boolean enable = !Reminders.enabled(this);
+        Reminders.enable(this,enable);
         render();
+        if (enable && !Reminders.systemAllows(this)) requestNotificationAccess();
+    }
+
+    private boolean canRequestNotificationPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && (!Diary.prefs(this).getBoolean(REQUESTED_PERMISSION,false)
+                    || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+    }
+
+    private void requestNotificationAccess() {
+        if (canRequestNotificationPermission()) {
+            Diary.prefs(this).edit().putBoolean(REQUESTED_PERMISSION,true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQUEST_NOTIFICATIONS);
+        } else {
+            startActivity(Reminders.notificationSettings(this));
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(code,permissions,grants);
         if (code != REQUEST_NOTIFICATIONS) return;
-        if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
-            Reminders.enable(this,true);
-        }
+        Reminders.refresh(this);
         render();
     }
 
     private void render() {
         boolean enabled = Reminders.enabled(this);
-        if (enabled && !Reminders.systemAllows(this)) {
-            notificationStatus.setText("Android blockiert Gerätebenachrichtigungen für diese App.");
-        } else {
-            notificationStatus.setText(enabled ? "Auf diesem Gerät eingeschaltet."
-                    : "Auf diesem Gerät ausgeschaltet. Die Liste ist weiterhin verfügbar.");
-        }
+        boolean blocked = enabled && !Reminders.systemAllows(this);
+        notifications.setBackground(style.surface(blocked ? AppStyle.AMBER_PAPER : AppStyle.CARD,19,AppStyle.LINE));
+        notificationStatus.setTextColor(blocked ? AppStyle.AMBER : AppStyle.MUTED);
+        notificationStatus.setText(blocked ? Reminders.NOTIFICATIONS_BLOCKED
+                : enabled ? "Auf diesem Gerät eingeschaltet."
+                : "Auf diesem Gerät ausgeschaltet. Die Liste ist weiterhin verfügbar.");
+        permissionAction.setVisibility(blocked ? View.VISIBLE : View.GONE);
+        if (blocked) permissionAction.setText(canRequestNotificationPermission()
+                ? "Benachrichtigungen erlauben" : "Android-Einstellungen öffnen");
         toggle.setText(enabled ? "Benachrichtigungen ausschalten" : "Benachrichtigungen einschalten");
         if (!store.cacheAllowed()) {
             empty(store.paired() ? "Die Kopplung wurde widerrufen." : "Bitte zuerst auf der Startseite koppeln.");
             return;
         }
         JSONObject snapshot = Reminders.snapshot(store);
+        renderSyncStatus(snapshot);
         if (!snapshot.has("items")) {
-            empty("Aufgaben und Hinweise erscheinen nach dem ersten Abgleich im Heimnetz oder VPN.");
+            items.removeAllViews();
             return;
         }
         items.removeAllViews();
@@ -166,6 +207,18 @@ public final class RemindersActivity extends ModuleActivity {
         }
         notes.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("at")).reversed());
         section("Hinweise",notes,snapshot);
+    }
+
+    private void renderSyncStatus(JSONObject snapshot) {
+        ReminderSyncStatus.State state = Reminders.syncStatus(snapshot);
+        boolean attention = state != ReminderSyncStatus.State.CURRENT;
+        syncing.setBackground(style.surface(attention ? AppStyle.AMBER_PAPER : AppStyle.CARD,19,AppStyle.LINE));
+        syncStatus.setTextColor(attention ? AppStyle.AMBER : AppStyle.INK);
+        if (!state.label.contentEquals(syncStatus.getText())) syncStatus.setText(state.label);
+        long last = Reminders.lastSync(snapshot);
+        String detail = last > 0 ? "Letzter erfolgreicher Abgleich am " + DATE.format(Instant.ofEpochSecond(last)) + "."
+                : "Ein erfolgreicher Abgleich ist über WLAN oder VPN möglich.";
+        if (!detail.contentEquals(syncDetail.getText())) syncDetail.setText(detail);
     }
 
     private void schedule(LinearLayout card,JSONObject task,String key,String label) {

@@ -1026,14 +1026,19 @@ final class Store {
                 SyncJob.schedule(context);
                 return;
             }
+            boolean checkedReminders = false;
             try {
                 String token = pairing();
                 applyProfile(profile(token), token);
                 Exception remindersFailure = null;
                 if (module("tasks")) {
                     try { Reminders.sync(context, this, body -> request("reminders",body,token)); }
-                    catch (Exception unavailable) { remindersFailure = unavailable; }
+                    catch (Exception unavailable) {
+                        Reminders.syncFailed(context,this);
+                        remindersFailure = unavailable;
+                    }
                 }
+                checkedReminders = true;
                 if (module("lunch")) syncLunch(token);
                 if (module("vacations")) {
                     sendTrips(token);
@@ -1058,6 +1063,7 @@ final class Store {
                 }
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
+                if (!checkedReminders) Reminders.syncFailed(context,this);
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";
                 SyncJob.schedule(context);
