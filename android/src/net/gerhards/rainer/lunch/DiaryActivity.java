@@ -198,7 +198,7 @@ public final class DiaryActivity extends ModuleActivity {
             refresh();
         });
         body.addView(homeTest);
-        label("Normalerweise pausiert GPS an bestätigten bekannten Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
+        label("Normalerweise pausiert GPS an erkannten Orten. Der Test hebt im bestätigten Heimnetz auch die Stillstandspause auf. Light Doze erlaubt Messversuche, In Deep Doze pausiert der Messtakt. Der Test kann mehr Akku verbrauchen.",14);
         body.addView(diagnostics);
         label("Während der Aufzeichnung werden Bildschirm, Entsperrung, Doze, Energiesparmodus, Akku und Bewegungsereignisse protokolliert und synchronisiert. Die Diagnose folgt dem Heimnetztest, bis du sie separat einstellst.",14);
         CheckBox wifiLog = new CheckBox(this);
@@ -247,7 +247,7 @@ public final class DiaryActivity extends ModuleActivity {
             refresh();
         });
         body.addView(activityFix);
-        label("Bei erkanntem Fahrtbeginn und Fahrtende wird auch an bestätigten bekannten Orten eine möglichst genaue GPS-Position erfasst.",14);
+        label("Bei erkanntem Fahrtbeginn und Fahrtende wird auch an erkannten Orten eine möglichst genaue GPS-Position erfasst.",14);
         deepFix = new CheckBox(this);
         deepFix.setText("Einzelmessung bei Bewegung auch in Deep Doze");
         deepFix.setTextColor(INK);
@@ -258,7 +258,7 @@ public final class DiaryActivity extends ModuleActivity {
         label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
             "Erlaubt auch Messungen bei Bewegung und Fahrzeugereignissen in Deep Doze. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
         activityStatus = label("",14);
-        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an bestätigten bekannten Orten.",14);
+        label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an erkannten Orten.",14);
         samples=new CheckBox(this);
         samples.setText("Aktivität passiv protokollieren");
         samples.setTextColor(INK);
