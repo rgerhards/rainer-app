@@ -36,7 +36,7 @@ final class WifiStay {
             && place.ssid.equals(ssid) && place.ssid.equals(SyncJob.wifi(context));
     }
 
-    static String confirmedNetwork(Context context) {
+    static WifiPlaces.Place confirmedPlace(Context context) {
         WifiPlaces.Place place = proof;
         Network connected = network;
         if (grace.pending() || place == null || !place.pause || connected == null
@@ -45,7 +45,7 @@ final class WifiStay {
             ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
             NetworkCapabilities caps = manager == null ? null : manager.getNetworkCapabilities(connected);
             if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null;
-            return place.ssid.equals(SyncJob.wifi(context)) ? place.ssid : null;
+            return place.ssid.equals(SyncJob.wifi(context)) ? place : null;
         } catch (RuntimeException unavailable) {
             return null;
         }

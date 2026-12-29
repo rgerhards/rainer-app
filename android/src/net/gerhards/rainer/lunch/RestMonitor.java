@@ -50,11 +50,11 @@ final class RestMonitor {
         RestMonitor monitor = current;
         String id = confirmedId;
         if (monitor == null || id == null || monitor.wifi.isEmpty()
-                || Tracking.flightPaused(monitor.context) || Tracking.flying(monitor.context)
-                || !monitor.heartbeat.checkDue(SystemClock.elapsedRealtime())) return;
+                || !monitor.heartbeat.checkDue(SystemClock.elapsedRealtime())
+                || Tracking.flightPaused(monitor.context) || Tracking.flying(monitor.context)) return;
         long now = System.currentTimeMillis();
-        String network = WifiStay.confirmedNetwork(monitor.context);
-        if (network != null) new Store(monitor.context).checkpointWifiStay(id, network, now);
+        WifiPlaces.Place place = WifiStay.confirmedPlace(monitor.context);
+        if (place != null) new Store(monitor.context).checkpointWifiStay(id, place, WifiStay.exactArea(), now);
     }
 
     private boolean resume(WifiPlaces.Place place) {

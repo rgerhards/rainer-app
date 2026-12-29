@@ -254,6 +254,8 @@ class MovementTests(TestCase):
         session.save()
         response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
         self.assertContains(response, 'id="timeline-path-mode"')
+        self.assertContains(response, '<option value="both" selected>Beides</option>')
+        self.assertNotContains(response, '<option value="roads" selected>')
         self.assertNotIn("map_kind", diary["movement"][0])
         self.assertContains(response, "wahrscheinlich Auto")
         self.fix(225, 49.03)

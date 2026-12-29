@@ -792,11 +792,17 @@ final class Store {
         synchronized (LOCK) { return state.optString("restNetwork",null); }
     }
 
-    void checkpointWifiStay(String id, String network, long now) {
+    void checkpointWifiStay(String id, WifiPlaces.Place place, boolean exact, long now) {
         synchronized (LOCK) {
             JSONObject row = state.optJSONObject("restDraft");
             if (!module("timeline") || row == null || row.has("end") || !"wifi".equals(row.optString("sensor"))
-                    || !id.equals(row.optString("id")) || !network.equals(state.optString("restNetwork"))) return;
+                    || !id.equals(row.optString("id")) || !place.poi.equals(row.optString("poi_id"))
+                    || !place.ssid.equals(state.optString("restNetwork"))) return;
+            if (row.has("poi_lat")) {
+                WifiResume saved = new WifiResume(row.optString("poi_id"), row.optString("poi_area"),
+                    row.optDouble("poi_lat"), row.optDouble("poi_lon"), row.optInt("poi_radius"), place.ssid);
+                if (!saved.accepts(exact, place.poi, place.area, place.lat, place.lon, place.radius, place.ssid)) return;
+            }
             SharedPreferences prefs = Diary.prefs(context);
             if (id.equals(prefs.getString(RestMonitor.WIFI_CONFIRMED_ID, ""))
                     && WifiHeartbeat.advances(now, prefs.getLong(RestMonitor.WIFI_CONFIRMED_TIME, 0))) {
