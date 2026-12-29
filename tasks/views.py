@@ -2,9 +2,9 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Case, F, Q, Value, When
+from django.db.models import Case, Count, F, Q, Value, When, Window
 from django.db.models.functions import Coalesce
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -219,6 +219,20 @@ def task_action(request, pk):
     else:
         messages.info(request, "Die Aufgabe wurde inzwischen erledigt oder entfernt.")
     return redirect(_list_url(_section_for_request(request)))
+
+
+@login_required
+@never_cache
+@require_safe
+def due_summary(request):
+    now = timezone.now()
+    due = services.active_notifications(request.user, now=now).filter(
+        at__lte=now, read_at__isnull=True,
+    )
+    latest = due.annotate(total=Window(Count("pk"))).order_by("-at", "-pk").values(
+        "title", "total",
+    ).first()
+    return JsonResponse(latest or {"total": 0})
 
 
 @login_required

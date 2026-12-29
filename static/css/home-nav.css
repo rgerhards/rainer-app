@@ -186,3 +186,28 @@
 }
 /* Keep Leaflet's panes and controls below the mobile navigation. */
 .leaflet-container { isolation: isolate; }
+.due-notices {
+  position: sticky;
+  top: max(6px, env(safe-area-inset-top));
+  z-index: 20;
+}
+.due-notices a:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid #bc650a;
+  border-inline-start-width: 6px;
+  border-radius: 14px;
+  color: #502700;
+  background: #ffebbf;
+  text-decoration: none;
+}
+.due-notices span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.due-notices b { grid-column: 2; grid-row: 1 / 3; text-decoration: underline; }
+@media (prefers-color-scheme: dark) {
+  .due-notices a:not([hidden]) { color: #ffe4ab; background: #492c0d; border-color: #ffba55; }
+}
+@media print { .due-notices { display: none; } }
