@@ -75,12 +75,18 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent intent) {
         if (!registered) return;
-        if (!allowed(c)) { AdaptiveTrack.clearConnections(); return; }
+        if (!allowed(c)) {
+            AdaptiveTrack.clearConnections();
+            Tracking.departureBluetoothLost(null);
+            return;
+        }
         boolean log=Diary.prefs(c).getBoolean(ENABLED,false);
         String action=intent.getAction();
         if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(action)) {
-            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE,-1)!=BluetoothAdapter.STATE_ON)
+            if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE,-1)!=BluetoothAdapter.STATE_ON) {
                 AdaptiveTrack.clearConnections();
+                Tracking.departureBluetoothLost(null);
+            }
             return;
         }
         boolean bondChanged=BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action);
@@ -90,7 +96,11 @@ final class BluetoothDiagnostics extends BroadcastReceiver {
             BluetoothDevice device=intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             if (device==null) { if (!connected) AdaptiveTrack.clearConnections(); return; }
             if (bondChanged || device.getBondState()!=BluetoothDevice.BOND_BONDED) {
-                if (device.getBondState()!=BluetoothDevice.BOND_BONDED) AdaptiveTrack.connection(tag(device),false);
+                if (device.getBondState()!=BluetoothDevice.BOND_BONDED) {
+                    String tag=tag(device);
+                    AdaptiveTrack.connection(tag,false);
+                    if (tag!=null) Tracking.departureBluetoothLost(tag);
+                }
                 return;
             }
             String tag=tag(device);

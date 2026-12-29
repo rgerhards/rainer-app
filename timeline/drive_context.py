@@ -6,7 +6,7 @@ import json
 
 from .location_diary import _distance
 from .location_rests import _overlapping_rests
-from .movement_routing import MAX_CONTEXT_SECONDS
+from .movement_routing import MAX_CONTEXT_POINTS, MAX_CONTEXT_SECONDS
 from .parking import _window
 
 
@@ -58,6 +58,27 @@ def _origin(first, entered, stay, previous):
     return anchor
 
 
+def _return_to_car(walk, start, classify):
+    """Reuse a measured parking position only after a continuous walk back to it."""
+    if len(walk) < 4:
+        return None
+    parked, approach, first = walk[0], walk[-2], walk[-1]
+    delay = (first.recorded_at - start).total_seconds()
+    walking = (start - approach.recorded_at).total_seconds()
+    if (not 1 <= delay <= 30 or not 1 <= walking <= 240
+            or not timedelta(minutes=3) <= start - parked.recorded_at <= timedelta(hours=4)
+            or max(parked.accuracy, first.accuracy) > 15 or approach.accuracy > 25
+            or not 20 <= _distance(parked, first) <= min(100, 20 * delay)
+            or _distance(parked, approach) > min(50, walking * 2.4)
+            or not all(classify(a, b)[0] == "foot" for a, b in zip(walk, walk[1:]))
+            or not any(_distance(parked, p) >= 150 for p in walk)):
+        return None
+    anchor = copy(parked)
+    anchor.recorded_at = start
+    anchor.parking_return = True
+    return anchor
+
+
 def short_drives(segment, events, departures, classify, previous=None):
     """Only combine edges within one continuous segment and one bounded ride."""
     if len(segment) < 2:
@@ -65,11 +86,13 @@ def short_drives(segment, events, departures, classify, previous=None):
     times = [point.recorded_at for point in segment]
     relevant = _window(events, times[0] - timedelta(seconds=150), times[-1] + timedelta(seconds=60))
     entered = connected = None
+    early_still = False
     exits = [t for t, kind in relevant if kind == "vehicle_exit"]
     cursor = 0
     for when, kind in relevant:
         if kind == "bt_connected":
             connected = when
+            early_still = False
             continue
         if kind == "vehicle_enter":
             entered = when
@@ -77,6 +100,12 @@ def short_drives(segment, events, departures, classify, previous=None):
         next_exit_index = bisect_left(exits, when)
         next_exit = exits[next_exit_index] if next_exit_index < len(exits) else None
         if kind in NON_VEHICLE_ACTIVITY:
+            # A brief stop at the house can outlast the connection to car audio.
+            # Only keep this tentative start for a separately corroborated departure.
+            if kind == "still_enter" and connected and when - connected <= timedelta(seconds=30):
+                entered = None
+                early_still = True
+                continue
             # Android can report the new activity just before the vehicle exit.
             if next_exit is None or next_exit - when > TRANSITION_TOLERANCE:
                 entered = connected = None
@@ -87,7 +116,10 @@ def short_drives(segment, events, departures, classify, previous=None):
         elif kind != "vehicle_exit" or not (entered or connected):
             continue
         start = entered or connected
+        audio_trip = connected is not None and kind == "bt_disconnected"
+        needs_confirmation = early_still and not entered
         entered = connected = None
+        early_still = False
         if not 10 <= (when - start).total_seconds() <= MAX_CONTEXT_SECONDS:
             continue
         # Include a fresh fix just before the start and let the stop fix complete.
@@ -95,7 +127,7 @@ def short_drives(segment, events, departures, classify, previous=None):
         right = bisect_left(times, when)
         if right == len(times) or times[right] > when + timedelta(seconds=30):
             right -= 1
-        if left < cursor or not 1 <= right - left <= 5:
+        if left < cursor or not 1 <= right - left < MAX_CONTEXT_POINTS:
             continue
         first, last = segment[left], segment[right]
         if abs((last.recorded_at - when).total_seconds()) > 60:
@@ -105,12 +137,21 @@ def short_drives(segment, events, departures, classify, previous=None):
             continue
         if any(b - a < timedelta(seconds=1) for a, b in zip(times[left:right], times[left + 1:right + 1])):
             continue
-        if not any(classify(a, b)[0] == "car" for a, b in zip(support, support[1:])):
-            continue
         origin = None
-        if left == 0 and len(support) < 6 and not first.missed and not first.after_exclusion:
+        if left == 0 and len(support) < MAX_CONTEXT_POINTS and not first.missed and not first.after_exclusion:
             origin = _origin(first, start, departures.get((first.account_id, first.point_id)), previous)
         if origin is None and (first.recorded_at - start).total_seconds() > 45:
             continue
+        if needs_confirmation or not any(classify(a, b)[0] == "car" for a, b in zip(support, support[1:])):
+            # A linked Wi-Fi exit, a fresh measured origin and matching car-audio
+            # boundaries can confirm slow urban travel. Never relax GPS-only trips.
+            seconds = (last.recorded_at - first.recorded_at).total_seconds()
+            displacement = _distance(first, last) - first.accuracy - last.accuracy
+            if not (audio_trip and previous is not None and origin is previous
+                    and abs((last.recorded_at - when).total_seconds()) <= 30
+                    and _distance(previous, first) <= 100 and displacement >= max(300, seconds * 4)):
+                continue
+        if cursor and len(support) < MAX_CONTEXT_POINTS:
+            origin = _return_to_car(segment[cursor:left + 1], start, classify)
         cursor = right
         yield left, right, support, origin

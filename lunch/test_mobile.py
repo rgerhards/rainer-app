@@ -19,7 +19,8 @@ from accounts.models import Account
 from core.tests.profiles import full_account
 
 from .models import (
-    Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
+    DeparturePreferences, Dish, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry,
+    MobileDevice, MobileWrite, PowerEvent,
 )
 
 
@@ -92,6 +93,29 @@ class MobileLunchTests(TestCase):
     def _companion_get(self, endpoint, token):
         return self.api.get(reverse("lunch:mobile_" + endpoint),
                             headers={"Authorization": f"Bearer {token}"}, secure=True)
+
+    def test_mobile_profile_syncs_current_departure_settings_for_timeline_account(self):
+        token = self._pair()
+        other_token = self._pair(self._sign_in(self.other))
+        defaults = {"enabled": True, "duration_minutes": 5, "interval_seconds": 60}
+        self.assertEqual(self._companion_get("modules", token).json()["departure_settings"], defaults)
+        self.assertFalse(DeparturePreferences.objects.filter(user=self.owner.user).exists())
+
+        DeparturePreferences.objects.create(
+            user=self.owner.user, enabled=False, duration_minutes=12, interval_seconds=45,
+        )
+        self.assertEqual(
+            self._companion_get("modules", token).json()["departure_settings"],
+            {"enabled": False, "duration_minutes": 12, "interval_seconds": 45},
+        )
+        self.assertEqual(self._companion_get("modules", other_token).json()["departure_settings"], defaults)
+
+        Account.objects.filter(pk=self.owner.pk).update(
+            module_keys=[key for key in self.owner.module_keys if key != "timeline"],
+        )
+        profile = self._companion_get("modules", token).json()
+        self.assertNotIn("timeline", profile["modules"])
+        self.assertNotIn("departure_settings", profile)
 
     def test_mobile_companion_scoped_data_and_cards(self):
         from timeline.ev_models import DrivePlan

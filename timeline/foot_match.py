@@ -346,7 +346,7 @@ class FootIndex:
         self._match_block(result, raw_xy, start, len(raw_xy))
         return result
 
-    def sparse_edges(self, points, *, intervals=None):
+    def sparse_edges(self, points, *, intervals=None, parked_start=False, parked_end=False):
         """Return display paths for locally unambiguous edges of a walking trace."""
         if not self._grid:
             return {}
@@ -363,7 +363,11 @@ class FootIndex:
             distance = _distance(raw_start, raw_end)
             if not MAX_SAMPLE_STEP < distance <= MAX_SPARSE_STEP:
                 return False
-            result = self._sparse_edge(raw_start, raw_end, distance, seconds if bend else None)
+            result = self._sparse_edge(
+                raw_start, raw_end, distance, seconds if bend else None,
+                parked_start=parked_start and index == 0,
+                parked_end=parked_end and index == len(coordinates) - 2,
+            )
             if not result:
                 return False
             route, first, last = result
@@ -393,11 +397,11 @@ class FootIndex:
                             break
         return paths
 
-    def _sparse_edge(self, start, end, distance, seconds=None):
+    def _sparse_edge(self, start, end, distance, seconds=None, *, parked_start=False, parked_end=False):
         heading = start, end
         bend = seconds is not None
-        starts = self._sparse_candidates(start, heading, bend)
-        ends = self._sparse_candidates(end, heading, bend)
+        starts = self._sparse_candidates(start, heading, bend, parked_start)
+        ends = self._sparse_candidates(end, heading, bend, parked_end)
         if not starts or not ends:
             return None
 
@@ -444,7 +448,7 @@ class FootIndex:
             return None
         return interior, path[0], path[-1]
 
-    def _sparse_candidates(self, point, heading, bend=False):
+    def _sparse_candidates(self, point, heading, bend=False, parked=False):
         candidates = sorted(
             self._candidates(point, heading, SPARSE_OFFSET, 0 if bend else 0.45),
             key=lambda candidate: (candidate.score, candidate.segment),
@@ -452,7 +456,10 @@ class FootIndex:
         if not candidates:
             return []
         best_score = candidates[0].score
-        plausible = [candidate for candidate in candidates if candidate.score <= best_score + 14]
+        # A parking lane can be closer than the trailhead. Keep nearby trails
+        # in contention, but retain the road as a veto in the alternative search.
+        plausible = [candidate for candidate in candidates
+                     if candidate.score <= best_score + 14 or (parked and candidate.segment.foot)]
         if len(plausible) > 24:
             return []
         return plausible

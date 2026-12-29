@@ -81,8 +81,30 @@ class ContextRouteTests(SimpleTestCase):
         self.assertEqual(distance, 1964)
         self.assertLess(score, STRONG_MATCH_CONFIDENCE)
         query = parse_qs(urlsplit(opener.return_value.open.call_args.args[0]).query)
-        self.assertEqual(query["radiuses"], ["12.0;61.0;12.0"])
+        self.assertEqual(query["radiuses"], ["35.0;61.0;35.0"])
         self.assertEqual(query["continue_straight"], ["true"])
+
+    @patch("timeline.movement_routing.build_opener")
+    def test_parking_tolerance_is_limited_to_drive_endpoints(self, opener):
+        for index, offset, accepted in [(0, 0.00030, True), (-1, 0.00030, True),
+                                        (0, 0.00034, False), (-1, 0.00034, False),
+                                        (1, 0.00030, False)]:
+            with self.subTest(index=index, offset=offset):
+                points = deepcopy(self.departure)
+                points[1].accuracy = 4
+                points[index].latitude += offset
+                opener.return_value.open.return_value = _response(self.departure_payload)
+                self.assertEqual(context_route(OSRM, points) is not None, accepted)
+                query = parse_qs(urlsplit(opener.return_value.open.call_args.args[0]).query)
+                self.assertEqual(query["radiuses"], ["35.0;12.0;35.0"])
+
+    @patch("timeline.movement_routing.build_opener")
+    def test_dense_start_phase_keeps_all_fixes(self, opener):
+        points = [_point(i * 30, 9, 49 + i * .003) for i in range(11)]
+        shape = [[9, point.latitude] for point in points]
+        payload = _payload(points, _route(shape, 3336, 300, [30] * 10))
+        opener.return_value.open.return_value = _response(payload)
+        self.assertEqual(context_route(OSRM, points)[0], [row[::-1] for row in shape])
 
     @patch("timeline.movement_routing.build_opener")
     def test_arrival_rejects_another_plausible_route(self, opener):

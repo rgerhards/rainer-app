@@ -1,10 +1,14 @@
 from datetime import date
+from unittest import skipUnless
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.models import Account
+from core.modules import enabled_modules
 from core.tests.profiles import full_account
 from core.models import AppConfiguration
 
@@ -71,3 +75,75 @@ class AppSettingsTests(TestCase):
         self.assertNotIn("data-esri-key", render_to_string("map_background.html", context))
         AppConfiguration.objects.create(pk=1, esri_api_key=KEY)
         self.assertIn(f'data-esri-key="{KEY}"', render_to_string("map_background.html", context))
+
+
+@skipUnless(
+    apps.is_installed("lunch") and any(module.key == "timeline" for module in enabled_modules()),
+    "Abfahrtsphase benötigt die Standorttagebuch-Module.",
+)
+class DepartureSettingsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        create = get_user_model().objects.create_user
+        cls.account = Account.objects.create(user=create(username="diary"), module_keys=["timeline"])
+        cls.other = Account.objects.create(user=create(username="other"), module_keys=["timeline"])
+
+    def setUp(self):
+        self.settings_url = reverse("app_settings")
+        self.save_url = reverse("save_departure_preferences")
+
+    def sign_in(self, account):
+        self.client.force_login(account.user)
+        session = self.client.session
+        session["account_epoch"] = account.epoch
+        session.save()
+
+    def test_existing_users_see_defaults_without_creating_preferences(self):
+        from lunch.models import DeparturePreferences
+
+        self.sign_in(self.account)
+        page = self.client.get(self.settings_url)
+        self.assertContains(page, "Abfahrtsphase im Standorttagebuch")
+        form = page.context["departure_form"]
+        self.assertIs(form["enabled"].value(), True)
+        self.assertEqual(form["duration_minutes"].value(), 5)
+        self.assertEqual(form["interval_seconds"].value(), 60)
+        self.assertFalse(DeparturePreferences.objects.exists())
+
+    def test_normal_user_can_save_and_disable_without_losing_values(self):
+        from lunch.models import DeparturePreferences
+
+        self.sign_in(self.account)
+        values = {"duration_minutes": 8, "interval_seconds": 45}
+        self.assertRedirects(self.client.post(self.save_url, {**values, "enabled": "on"}), self.settings_url)
+        self.assertTrue(DeparturePreferences.objects.get(user=self.account.user).enabled)
+        self.assertRedirects(self.client.post(self.save_url, values), self.settings_url)
+        preferences = DeparturePreferences.objects.get(user=self.account.user)
+        self.assertFalse(preferences.enabled)
+        self.assertEqual(preferences.duration_minutes, 8)
+        self.assertEqual(preferences.interval_seconds, 45)
+        form = self.client.get(self.settings_url).context["departure_form"]
+        self.assertEqual(form["duration_minutes"].value(), 8)
+        self.assertEqual(form["interval_seconds"].value(), 45)
+
+    def test_validation_and_account_isolation(self):
+        from lunch.models import DeparturePreferences
+
+        DeparturePreferences.objects.create(user=self.other.user, duration_minutes=12, interval_seconds=120)
+        self.sign_in(self.account)
+        page = self.client.post(self.save_url, {"duration_minutes": 16, "interval_seconds": 42})
+        self.assertEqual(page.status_code, 400)
+        self.assertEqual(set(page.context["departure_form"].errors), {"duration_minutes", "interval_seconds"})
+        self.assertFalse(DeparturePreferences.objects.filter(user=self.account.user).exists())
+        self.assertRedirects(self.client.post(self.save_url, {
+            "user": self.other.user_id, "enabled": "on", "duration_minutes": 15, "interval_seconds": 30,
+        }), self.settings_url)
+        self.assertEqual(DeparturePreferences.objects.get(user=self.other.user).duration_minutes, 12)
+        self.assertEqual(DeparturePreferences.objects.get(user=self.account.user).duration_minutes, 15)
+
+    def test_requires_an_active_timeline_module(self):
+        self.account.module_keys = []
+        self.account.save(update_fields=["module_keys"])
+        self.sign_in(self.account)
+        self.assertNotContains(self.client.get(self.settings_url), "Abfahrtsphase im Standorttagebuch")
+        self.assertEqual(self.client.post(self.save_url, {"duration_minutes": 5, "interval_seconds": 60}).status_code, 404)
