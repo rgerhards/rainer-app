@@ -21,6 +21,8 @@ import java.util.UUID;
 /** Main-looper state machine. No accelerometer polling or continuously held wake lock. */
 final class RestMonitor {
     private static final long QUIET_MS=120_000L;
+    static final String WIFI_CONFIRMED_ID = "wifi_confirmed_id";
+    static final String WIFI_CONFIRMED_TIME = "wifi_confirmed_time";
     private static RestMonitor current;
     private static boolean liveScreen;
     private final Context context;
@@ -37,10 +39,23 @@ final class RestMonitor {
     private long qualifyAt, started;
     private JSONObject draft, dozeDraft;
     private String wifi="";
+    private final WifiHeartbeat heartbeat = new WifiHeartbeat();
     private JSONObject waiting;
     private static volatile String confirmedId;
 
     static boolean confirmed(String id) { return id.equals(confirmedId); }
+
+    // Called on the main looper from work the app was already doing.
+    static void wifiHeartbeat() {
+        RestMonitor monitor = current;
+        String id = confirmedId;
+        if (monitor == null || id == null || monitor.wifi.isEmpty()
+                || Tracking.flightPaused(monitor.context) || Tracking.flying(monitor.context)
+                || !monitor.heartbeat.checkDue(SystemClock.elapsedRealtime())) return;
+        long now = System.currentTimeMillis();
+        String network = WifiStay.confirmedNetwork(monitor.context);
+        if (network != null) new Store(monitor.context).checkpointWifiStay(id, network, now);
+    }
 
     private boolean resume(WifiPlaces.Place place) {
         if (waiting==null) return false;
@@ -84,9 +99,11 @@ final class RestMonitor {
         }
         if (started!=0) {
             wifi=WifiStay.exactArea()?place.label():place.name;
-            confirmedId=draft.optString("id");
-            Diary.prefs(context).edit().putString("wifi_confirmed_id",confirmedId)
-                .putLong("wifi_confirmed_time",System.currentTimeMillis()).apply();
+            heartbeat.start(SystemClock.elapsedRealtime());
+            String id=draft.optString("id");
+            Diary.prefs(context).edit().putString(WIFI_CONFIRMED_ID,id)
+                .putLong(WIFI_CONFIRMED_TIME,System.currentTimeMillis()).apply();
+            confirmedId=id;
         }
     }
 
@@ -432,8 +449,8 @@ final class RestMonitor {
                 long end=pending.getLong("start");
                 if ("wifi".equals(pending.optString("sensor"))) {
                     SharedPreferences prefs=Diary.prefs(c);
-                    if (pending.getString("id").equals(prefs.getString("wifi_confirmed_id","")))
-                        end=Math.max(end,prefs.getLong("wifi_confirmed_time",end));
+                    if (pending.getString("id").equals(prefs.getString(WIFI_CONFIRMED_ID,"")))
+                        end=Math.max(end,prefs.getLong(WIFI_CONFIRMED_TIME,end));
                 }
                 pending.put("end",end).put("reason","interrupted")
                     .put("battery_end",JSONObject.NULL).put("plugged_end",JSONObject.NULL);

@@ -1,6 +1,7 @@
 package net.gerhards.rainer.lunch;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.AtomicFile;
@@ -791,6 +792,19 @@ final class Store {
         synchronized (LOCK) { return state.optString("restNetwork",null); }
     }
 
+    void checkpointWifiStay(String id, String network, long now) {
+        synchronized (LOCK) {
+            JSONObject row = state.optJSONObject("restDraft");
+            if (!module("timeline") || row == null || row.has("end") || !"wifi".equals(row.optString("sensor"))
+                    || !id.equals(row.optString("id")) || !network.equals(state.optString("restNetwork"))) return;
+            SharedPreferences prefs = Diary.prefs(context);
+            if (id.equals(prefs.getString(RestMonitor.WIFI_CONFIRMED_ID, ""))
+                    && WifiHeartbeat.advances(now, prefs.getLong(RestMonitor.WIFI_CONFIRMED_TIME, 0))) {
+                prefs.edit().putLong(RestMonitor.WIFI_CONFIRMED_TIME, now).apply();
+            }
+        }
+    }
+
     void saveRest(JSONObject draft, boolean complete) throws Exception {
         saveRest(draft,complete,null);
     }
@@ -909,11 +923,13 @@ final class Store {
             JSONArray ids=trackingRequest(quick,"ruhephasen",
                 new JSONObject().put("rests",new JSONArray().put(row)),token).getJSONArray("rest_ids");
             if (ids.length()==1 && id.equals(ids.optString(0))) {
-                android.content.SharedPreferences prefs=Diary.prefs(context);
-                android.content.SharedPreferences.Editor edit=prefs.edit().putString("overnight_receipt",receipt);
-                if (RestMonitor.confirmed(id) && id.equals(prefs.getString("wifi_confirmed_id","")))
-                    edit.putLong("wifi_confirmed_time",Math.max(now,prefs.getLong("wifi_confirmed_time",0)));
-                edit.apply();
+                synchronized (LOCK) {
+                    SharedPreferences prefs=Diary.prefs(context);
+                    SharedPreferences.Editor edit=prefs.edit().putString("overnight_receipt",receipt);
+                    if (RestMonitor.confirmed(id) && id.equals(prefs.getString(RestMonitor.WIFI_CONFIRMED_ID,"")))
+                        edit.putLong(RestMonitor.WIFI_CONFIRMED_TIME,Math.max(now,prefs.getLong(RestMonitor.WIFI_CONFIRMED_TIME,0)));
+                    edit.apply();
+                }
             }
         } catch (ApiError error) {
             // Older servers only understand completed stays. Keep normal uploads working.

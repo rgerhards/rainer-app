@@ -886,6 +886,7 @@ public final class Tracking extends Service {
         if (vehicleAttempt!=null && !vehicleEnabled(vehicleAttempt)) completeSample("cancelled",null);
         if (listener!=null && SystemClock.elapsedRealtime() >= sampleExpiry) completeSample("timeout",best);
         boolean resumed = updateIdle();
+        RestMonitor.wifiHeartbeat();
         boolean wake = !idle.pausesGps() && rest.consumeWake();
         long elapsed = SystemClock.elapsedRealtime();
         long lastFix = settings(this).getLong("fix", 0L);

@@ -10,6 +10,12 @@ from .movement_routing import MAX_CONTEXT_SECONDS
 from .parking import _window
 
 
+# Activity recognition, Bluetooth and a GPS fix are delivered independently.
+TRANSITION_TOLERANCE = timedelta(seconds=5)
+BLUETOOTH_EXIT_WINDOW = timedelta(seconds=60)
+NON_VEHICLE_ACTIVITY = {"walk_enter", "run_enter", "bike_enter", "still_enter", "other"}
+
+
 def departure_index(owner, start, end, fingerprint):
     """A resumed stay can have a different session. Require its explicit next fix."""
     departures = {}
@@ -32,20 +38,22 @@ def _origin(first, entered, stay, previous):
         return None
     if not -30 <= (stay.ended_at - entered).total_seconds() <= 120:
         return None
-    if not 0 <= (first.recorded_at - stay.ended_at).total_seconds() <= 150:
+    if not -TRANSITION_TOLERANCE <= first.recorded_at - stay.ended_at <= timedelta(seconds=150):
         return None
     anchor = copy(first)
     anchor.recorded_at = entered
     anchor.latitude, anchor.longitude = stay.poi_lat, stay.poi_lon
     anchor.accuracy = min(35, stay.poi_radius)
     if (previous and previous.account_id == first.account_id and previous.session_id == first.session_id
-            and previous.accuracy <= 15 and not first.missed and not first.after_exclusion
+            and previous.accuracy <= 15
             and -15 <= (previous.recorded_at - entered).total_seconds() <= 45
+            and first.recorded_at - previous.recorded_at >= timedelta(seconds=1)
             and previous.recorded_at <= stay.ended_at and _distance(previous, anchor) <= stay.poi_radius):
         # A vehicle fix obtained during the WLAN pause is in its own segment.
         return previous
     distance = _distance(anchor, first)
-    if not stay.poi_radius < distance <= 36 * (first.recorded_at - entered).total_seconds():
+    elapsed = (first.recorded_at - entered).total_seconds()
+    if elapsed < 1 or not stay.poi_radius < distance <= 36 * elapsed:
         return None
     return anchor
 
@@ -57,41 +65,52 @@ def short_drives(segment, events, departures, classify, previous=None):
     times = [point.recorded_at for point in segment]
     relevant = _window(events, times[0] - timedelta(seconds=150), times[-1] + timedelta(seconds=60))
     entered = connected = None
-    exits = {t for t, kind in relevant if kind == "vehicle_exit"}
+    exits = [t for t, kind in relevant if kind == "vehicle_exit"]
     cursor = 0
     for when, kind in relevant:
         if kind == "bt_connected":
             connected = when
-        elif kind == "vehicle_enter":
+            continue
+        if kind == "vehicle_enter":
             entered = when
-        elif kind in {"walk_enter", "run_enter", "bike_enter", "still_enter", "other"}:
-            # A transition can share the exit timestamp and sort before it.
-            if when not in exits:
+            continue
+        next_exit_index = bisect_left(exits, when)
+        next_exit = exits[next_exit_index] if next_exit_index < len(exits) else None
+        if kind in NON_VEHICLE_ACTIVITY:
+            # Android can report the new activity just before the vehicle exit.
+            if next_exit is None or next_exit - when > TRANSITION_TOLERANCE:
                 entered = connected = None
-        elif kind == "vehicle_exit" and (entered or connected):
-            start = entered or connected
-            entered = connected = None
-            if not 10 <= (when - start).total_seconds() <= MAX_CONTEXT_SECONDS:
+            continue
+        if kind == "bt_disconnected" and connected:
+            if next_exit is not None and next_exit - when <= BLUETOOTH_EXIT_WINDOW:
                 continue
-            # Activity-triggered fixes can complete just after either transition.
-            left = bisect_left(times, start - timedelta(seconds=15))
-            right = bisect_left(times, when)
-            if right == len(times) or times[right] > when + timedelta(seconds=30):
-                right -= 1
-            if left < cursor or not 1 <= right - left <= 5:
-                continue
-            first, last = segment[left], segment[right]
-            if abs((last.recorded_at - when).total_seconds()) > 60:
-                continue
-            support = segment[left:right + 1]
-            if any(p.accuracy > 35 for p in support):
-                continue
-            if not any(classify(a, b)[0] == "car" for a, b in zip(support, support[1:])):
-                continue
-            origin = None
-            if left == 0 and len(support) < 6 and not first.missed and not first.after_exclusion:
-                origin = _origin(first, start, departures.get((first.account_id, first.point_id)), previous)
-            if origin is None and (first.recorded_at - start).total_seconds() > 45:
-                continue
-            cursor = right
-            yield left, right, support, origin
+        elif kind != "vehicle_exit" or not (entered or connected):
+            continue
+        start = entered or connected
+        entered = connected = None
+        if not 10 <= (when - start).total_seconds() <= MAX_CONTEXT_SECONDS:
+            continue
+        # Include a fresh fix just before the start and let the stop fix complete.
+        left = bisect_left(times, start - timedelta(seconds=30))
+        right = bisect_left(times, when)
+        if right == len(times) or times[right] > when + timedelta(seconds=30):
+            right -= 1
+        if left < cursor or not 1 <= right - left <= 5:
+            continue
+        first, last = segment[left], segment[right]
+        if abs((last.recorded_at - when).total_seconds()) > 60:
+            continue
+        support = segment[left:right + 1]
+        if any(p.accuracy > 35 for p in support):
+            continue
+        if any(b - a < timedelta(seconds=1) for a, b in zip(times[left:right], times[left + 1:right + 1])):
+            continue
+        if not any(classify(a, b)[0] == "car" for a, b in zip(support, support[1:])):
+            continue
+        origin = None
+        if left == 0 and len(support) < 6 and not first.missed and not first.after_exclusion:
+            origin = _origin(first, start, departures.get((first.account_id, first.point_id)), previous)
+        if origin is None and (first.recorded_at - start).total_seconds() > 45:
+            continue
+        cursor = right
+        yield left, right, support, origin

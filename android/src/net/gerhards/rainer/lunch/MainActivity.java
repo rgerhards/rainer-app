@@ -183,6 +183,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        RestMonitor.wifiHeartbeat();
         LocalDate current = LocalDate.now(BERLIN);
         if (!today.equals(current)) {
             if (selected.equals(today) || selected.isBefore(current.minusDays(13))) selected = current;
