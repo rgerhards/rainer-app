@@ -13,6 +13,14 @@
   margin-bottom: 1rem;
 }
 .module-choices .checkbox { min-height: 3rem; padding-block: .5rem; cursor: pointer; }
+.departure-settings-form { display: grid; gap: .75rem; }
+.departure-settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  max-width: 27rem;
+}
+.departure-settings-fields > div { display: grid; align-content: start; gap: .35rem; min-width: 0; }
 .personal-settings, .personal-settings form, .share-row > div { min-width: 0; overflow-wrap: anywhere; }
 .personal-settings .card-heading, .share-row {
   display: flex;

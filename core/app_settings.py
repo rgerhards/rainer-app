@@ -1,10 +1,11 @@
 import re
 
 from django import forms
+from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import HttpResponseBadRequest, HttpResponseForbidden
+from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
@@ -12,7 +13,7 @@ from accounts.models import Account
 
 from .esri import usage_summary
 from .models import AppConfiguration
-from .modules import active_modules, enabled_modules
+from .modules import active_modules, enabled_modules, module_active
 
 API_KEY = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -38,20 +39,31 @@ class AppSettingsForm(forms.Form):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def app_settings(request):
+    return _app_settings(request, esri_data=request.POST if request.method == "POST" else None)
+
+
+def _app_settings(request, *, esri_data=None, departure_form=None, status=200):
     personal = {"catalog": enabled_modules(), "outgoing": outgoing(request.user)}
+    if esri_data is not None and not request.account.manages_installation:
+        return HttpResponseForbidden()
+    if departure_form is None and _departure_available(request.user):
+        from lunch.forms import DeparturePreferencesForm
+        from lunch.models import DeparturePreferences
+
+        preferences = DeparturePreferences.objects.filter(user=request.user).first() or DeparturePreferences()
+        departure_form = DeparturePreferencesForm(instance=preferences)
+    personal["departure_form"] = departure_form
     if not request.account.manages_installation:
-        if request.method == "POST":
-            return HttpResponseForbidden()
-        return render(request, "core/app_settings.html", personal)
+        return render(request, "core/app_settings.html", personal, status=status)
     configuration = AppConfiguration.current()
     form = AppSettingsForm(
-        request.POST if request.method == "POST" else None,
+        esri_data,
         initial={
             "esri_api_key": configuration.esri_api_key,
             "esri_expires_on": configuration.esri_expires_on,
         },
     )
-    if request.method == "POST" and form.is_valid():
+    if esri_data is not None and form.is_valid():
         key = form.cleaned_data["esri_api_key"]
         expires_on = form.cleaned_data["esri_expires_on"]
         if not key or (key != configuration.esri_api_key and expires_on == configuration.esri_expires_on):
@@ -66,7 +78,27 @@ def app_settings(request):
         "form": form,
         "configuration": configuration,
         "usage": usage_summary() if configuration.esri_api_key else None,
-    })
+    }, status=status)
+
+
+def _departure_available(user):
+    return apps.is_installed("lunch") and module_active(user, "timeline")
+
+
+@login_required
+@require_POST
+def save_departure_preferences(request):
+    if not _departure_available(request.user):
+        raise Http404
+    from lunch.forms import DeparturePreferencesForm
+    from lunch.models import DeparturePreferences
+
+    form = DeparturePreferencesForm(request.POST)
+    if not form.is_valid():
+        return _app_settings(request, departure_form=form, status=400)
+    DeparturePreferences.objects.update_or_create(user=request.user, defaults=form.cleaned_data)
+    messages.success(request, "Einstellungen für die Abfahrtsphase gespeichert.")
+    return redirect("app_settings")
 
 
 @login_required

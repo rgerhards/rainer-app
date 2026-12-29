@@ -213,12 +213,16 @@
       group.forEach((original, segmentIndex) => {
         let path = showFoot ? footSegments[segmentIndex] : null;
         let sections = showRoads ? (roads.get(segmentIndex) ?? []).filter(section =>
-          !section.from_stay || !source.gaps[segmentIndex - 1]?.waypoints?.length
+          (!section.from_stay || !source.gaps[segmentIndex - 1]?.waypoints?.length) &&
+          (!section.parking_return || (section.from_index > 0 &&
+            !source.segmentWaypoints?.[source.points[segmentIndex][section.from_index - 1]?.id]?.length))
         ) : [];
         if (showFoot) {
           for (const [key, geometry] of Object.entries(footEdges[segmentIndex] ?? {})) {
             const i = Number(key);
-            sections.push({from_index: i, to_index: i + 1, geometry, walking: true});
+            if (!sections.some(s => s.parking_return && s.from_index === i + 1)) {
+              sections.push({from_index: i, to_index: i + 1, geometry, walking: true});
+            }
           }
           sections.sort((a, b) => a.from_index - b.from_index);
         }
@@ -254,12 +258,16 @@
         }
         let start = 0;
         for (const section of sections) {
-          drawRemaining(original, matched, start, section.from_index, raw, foot);
+          const approach = section.parking_return ? section.from_index - 1 : section.from_index;
+          drawRemaining(original, matched, start, approach, raw, foot);
           if (section.manual) {
             start = section.to_index;
             continue;
           }
           const shape = unwrapLine(section.geometry, original[section.from_index][1]);
+          if (section.parking_return) {
+            (showFoot ? foot : raw).push([original[approach], shape[0]]);
+          }
           if (section.walking) {
             foot.push(shape);
             result.walk ??= shape;

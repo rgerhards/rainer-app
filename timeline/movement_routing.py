@@ -19,6 +19,9 @@ MIN_MATCH_CONFIDENCE = 0.10
 MIN_LOW_CONFIDENCE_FIXES = 6
 MAX_LOW_CONFIDENCE_SNAP_M = 8
 MAX_CONTEXT_SECONDS = 300
+# Five minutes at 30 s plus independent vehicle, Wi-Fi and activity fixes.
+MAX_CONTEXT_POINTS = 16
+PARKING_RADIUS_M = 35
 MAX_CONTEXT_DISTANCE_M = 5_000
 CONTEXT_ROUTE_SCORE = 0.30
 
@@ -211,7 +214,7 @@ def _accepted_context_shape(route, projections, intervals, direct_distance):
 @sensitive_variables()
 def context_route(base, points):
     """Estimate a short drive supported by independently confirmed activity."""
-    if not 2 <= len(points) <= 6 or any(not 0 <= p.accuracy <= 65 for p in points):
+    if not 2 <= len(points) <= MAX_CONTEXT_POINTS or any(not 0 <= p.accuracy <= 65 for p in points):
         return None
     intervals = [(b.recorded_at - a.recorded_at).total_seconds() for a, b in pairwise(points)]
     if min(intervals) < 1 or sum(intervals) > MAX_CONTEXT_SECONDS:
@@ -220,10 +223,10 @@ def context_route(base, points):
     direct_distance = sum(distance_between(a, b) for a, b in pairwise(fixes))
     if not 0 < direct_distance <= MAX_CONTEXT_DISTANCE_M:
         return None
-    radiuses = [
-        min(65 if 0 < index < len(points) - 1 else 35, max(12, p.accuracy))
-        for index, p in enumerate(points)
-    ]
+    # A precise fix on a parking lot may still be far from a drivable road.
+    # Do not extend the search around intermediate fixes or ordinary map matches.
+    radiuses = [max(12, p.accuracy) for p in points]
+    radiuses[0] = radiuses[-1] = PARKING_RADIUS_M
     payload = _routing_payload(base, "route", points, {
         "geometries": "geojson",
         "overview": "full",

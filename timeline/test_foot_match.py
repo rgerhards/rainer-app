@@ -24,6 +24,16 @@ def way(vertices, *, highway="footway", nodes=None, **tags):
 
 
 class FootIndexTests(TestCase):
+    def test_parked_start_keeps_trailhead_beyond_nearer_road(self):
+        index = FootIndex({"elements": [
+            way([(0, 0), (12, 0)], highway="service", nodes=[100, 101]),
+            way([(17, 0), (80, 10), (150, 0), (220, 0)]),
+        ]})
+        points = [point(0, 0), point(220, 0)]
+        self.assertFalse(index.sparse_edges(points, intervals=[180]))
+        self.assertIn(0, index.sparse_edges(points, intervals=[180], parked_start=True))
+        self.assertIn(0, index.sparse_edges(points[::-1], intervals=[180], parked_end=True))
+
     def assertOnPath(self, snapped, expected_north):
         self.assertAlmostEqual(snapped[0], point(0, expected_north)[0], places=7)
 

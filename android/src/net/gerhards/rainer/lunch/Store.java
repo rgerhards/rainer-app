@@ -124,6 +124,18 @@ final class Store {
         }
     }
 
+    int[] departureSettings() {
+        synchronized (LOCK) {
+            if (!module("timeline")) return new int[]{0, 60};
+            JSONObject settings = object(state, "departure_settings");
+            int minutes = settings.optInt("duration_minutes", 5);
+            int seconds = settings.optInt("interval_seconds", 60);
+            if (minutes < 1 || minutes > 15) minutes = 5;
+            if (seconds != 30 && seconds != 45 && seconds != 60 && seconds != 90 && seconds != 120) seconds = 60;
+            return new int[]{settings.optBoolean("enabled", true) ? minutes : 0, seconds};
+        }
+    }
+
     private static String cacheModule(String name) {
         switch (name) {
             case "trips": return "vacations";
@@ -166,11 +178,18 @@ final class Store {
                     throw new IOException("Konto der Kopplung geändert.");
                 JSONArray modules = profile.getJSONArray("modules");
                 JSONArray old = state.optJSONArray("modules");
-                if (old != null && old.toString().equals(modules.toString())) return;
+                JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
+                if (!previous.isEmpty() && old != null && old.toString().equals(modules.toString())) {
+                    if (!String.valueOf(state.optJSONObject("departure_settings")).equals(String.valueOf(departure))) {
+                        commit(copy(state).put("departure_settings", departure));
+                    }
+                    return;
+                }
                 boolean hadTasks = module("tasks");
                 boolean hadTimeline = module("timeline");
                 boolean hadTracks = module("tracks");
-                JSONObject next = copy(state).put("account", account).put("modules", modules);
+                JSONObject next = copy(state).put("account", account).put("modules", modules)
+                        .put("departure_settings", departure);
                 if (hadTasks && !contains(modules, "tasks")) {
                     JSONObject reminders = readCache("reminders");
                     if (reminders.has("pending")) next.put("remindersOutbox", reminders.getJSONArray("pending"));
@@ -366,7 +385,8 @@ final class Store {
         synchronized (CACHE) {
             synchronized (LOCK) {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
-                commit(copy(state).put("revoked",true).put("waterLatest", (Object)null));
+                commit(copy(state).put("revoked",true).put("waterLatest", (Object)null)
+                        .put("departure_settings", (Object)null));
             }
             for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
             File[] files=context.getNoBackupFilesDir().listFiles();
@@ -723,13 +743,15 @@ final class Store {
                 JSONObject profile = profile(token);
                 synchronized (LOCK) {
                     String account = profile.getString("account");
+                    JSONArray modules = profile.getJSONArray("modules");
+                    JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
                     JSONObject parked = copy(object(state, "parked"));
                     JSONObject restored = copy(object(parked, account));
                     parked.remove(account);
                     commit(restored.put("parked", parked).put("token", token).put("account", account)
                             .put("scope", restored.optString("scope", "-" + account))
                             .put("notification_scope", UUID.randomUUID().toString())
-                            .put("modules", profile.getJSONArray("modules")));
+                            .put("modules", modules).put("departure_settings", departure));
                 }
                 message = "";
                 SyncJob.schedule(context);

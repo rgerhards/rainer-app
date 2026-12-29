@@ -78,6 +78,7 @@ public final class Tracking extends Service {
     private WifiDiagnostics wifiLog;
     private BluetoothDiagnostics bluetoothLog;
     private final VehicleFix vehicleFix = new VehicleFix();
+    private final DepartureSampling departureSampling = new DepartureSampling();
     private final Runnable vehicleTick = this::tick;
     private VehicleFix.Request vehicleAttempt;
 
@@ -307,6 +308,7 @@ public final class Tracking extends Service {
         } else if (!on && t.bluetoothLog!=null) {
             t.bluetoothLog.stop();
             t.bluetoothLog=null;
+            t.updateDeparturePermissions();
         }
     }
 
@@ -335,6 +337,7 @@ public final class Tracking extends Service {
     static void activitySettingsChanged(Context c) {
         if (!ActivityTransitions.needed(c)) ActivityTransitions.stop(c);
         else if (instance != null && instance.running) ActivityTransitions.start(c);
+        if (instance != null) instance.updateDeparturePermissions();
     }
 
     static void activityEvent(String kind,long eventElapsed) {
@@ -343,24 +346,47 @@ public final class Tracking extends Service {
             t.diagnostics.record(kind,eventElapsed);
     }
 
-    static void vehicleActivity(boolean start,long when) {
-        vehicleEdge(new VehicleFix.Request(start ? VehicleFix.Trigger.CAR_START : VehicleFix.Trigger.CAR_END,
-            when,null,false));
+    static boolean vehicleActivity(boolean start, long when) {
+        Tracking t=instance;
+        if (t==null || !t.acceptsVehicleEdges() || !ActivityTransitions.enabled(t)) return false;
+        boolean reschedule = (!start || new Store(t).departureSettings()[0]>0)
+            && t.departureSampling.activity(start,when,SystemClock.elapsedRealtime());
+        VehicleFix.Request request = new VehicleFix.Request(start ? VehicleFix.Trigger.CAR_START : VehicleFix.Trigger.CAR_END,
+            when,null,false);
+        boolean offered = t.offerVehicleEdge(request);
+        if (start && reschedule && !offered) t.rest.activityDetected();
+        return offered || reschedule;
+    }
+
+    static void vehicleActivityChanged() {
+        if (instance!=null) instance.tick();
     }
 
     static void vehicleBluetooth(boolean start,long when,String tag,boolean carAudio) {
-        vehicleEdge(new VehicleFix.Request(start ? VehicleFix.Trigger.BT_START : VehicleFix.Trigger.BT_END,
-            when,tag,carAudio));
+        Tracking t=instance;
+        if (t==null || !t.acceptsVehicleEdges()) return;
+        boolean reschedule = t.departureBluetoothAllowed(tag) && (!start || new Store(t).departureSettings()[0]>0)
+            && t.departureSampling.bluetooth(start,tag,when,SystemClock.elapsedRealtime());
+        if (start && reschedule) t.rest.activityDetected();
+        VehicleFix.Request request = new VehicleFix.Request(start ? VehicleFix.Trigger.BT_START : VehicleFix.Trigger.BT_END,
+            when,tag,carAudio);
+        if (t.offerVehicleEdge(request) || reschedule) t.tick();
     }
 
-    private static void vehicleEdge(VehicleFix.Request request) {
+    static void departureBluetoothLost(String tag) {
         Tracking t=instance;
-        if (t==null || !t.running || t.rest==null || trackActive(t) || flightPaused(t) || t.flight.flying() ||
-                !ready(t) || deadline(t)<=System.currentTimeMillis() || !t.vehicleEnabled(request)) return;
-        if (t.vehicleFix.offer(request,SystemClock.elapsedRealtime())) {
-            if (request.trigger==VehicleFix.Trigger.CAR_START) t.rest.activityDetected();
-            t.tick();
-        }
+        if (t!=null && t.running && t.departureSampling.bluetoothLost(tag)) t.tick();
+    }
+
+    private boolean acceptsVehicleEdges() {
+        return running && rest!=null && !trackActive(this) && !flightPaused(this) && !flight.flying()
+            && deadline(this)>System.currentTimeMillis() && ready(this) && new Store(this).module("timeline");
+    }
+
+    private boolean offerVehicleEdge(VehicleFix.Request request) {
+        if (!vehicleEnabled(request) || !vehicleFix.offer(request,SystemClock.elapsedRealtime())) return false;
+        if (request.trigger==VehicleFix.Trigger.CAR_START) rest.activityDetected();
+        return true;
     }
 
     private boolean vehicleEnabled(VehicleFix.Request request) {
@@ -370,6 +396,14 @@ public final class Tracking extends Service {
         boolean log=settings(this).getBoolean(BluetoothDiagnostics.ENABLED,false);
         return (log && request.carAudio) ||
             ((log || settings(this).getBoolean(AdaptiveTrack.AUTO_END,true)) && Vehicles.owns(this,request.tag));
+    }
+
+    private boolean departureBluetoothAllowed(String tag) {
+        return bluetoothLog!=null && BluetoothDiagnostics.allowed(this) && Vehicles.owns(this,tag);
+    }
+
+    private void updateDeparturePermissions() {
+        departureSampling.permissions(ActivityTransitions.enabled(this),this::departureBluetoothAllowed);
     }
 
     static void activityMeasurement(long onset) {
@@ -849,14 +883,23 @@ public final class Tracking extends Service {
         long end = deadline(context);
         long now = System.currentTimeMillis();
         if (end <= now) return 0L;
-        long delay = instance.listener == null
-                ? Math.max(0L, instance.nextSample() - SystemClock.elapsedRealtime()) : 0L;
+        long elapsed = SystemClock.elapsedRealtime();
+        long delay = instance.listener == null ? Math.max(0L, instance.nextSample(elapsed) - elapsed) : 0L;
         return now + delay < end ? now + delay : 0L;
     }
 
-    private long nextSample() {
+    private long nextSample(long elapsed) {
         if (flight.flying()) return flight.nextDue();
-        return sampleStarted == 0L ? 0L : sampleStarted + intervalSeconds(this) * SECOND;
+        return periodicCadence(elapsed).due;
+    }
+
+    private DepartureSampling.Cadence periodicCadence(long elapsed) {
+        int regular = intervalSeconds(this);
+        if (!departureSampling.triggered()) return DepartureSampling.regular(sampleStarted,regular);
+        updateDeparturePermissions();
+        int[] configured = new Store(this).departureSettings();
+        if (configured[0]<=0) departureSampling.reset(elapsed);
+        return departureSampling.cadence(elapsed,sampleStarted,regular,configured[0],configured[1]);
     }
 
     static int intervalSeconds(Context context) {
@@ -903,8 +946,9 @@ public final class Tracking extends Service {
                 ActivityTransitions.allowDeep(this) && WifiStay.label().isEmpty(),departing,interval);
             if (single!=null) beginSample(single,interval);
         } else if (listener == null && !paused) {
-            int interval = intervalSeconds(this);
-            long due = sampleStarted == 0 ? 0 : sampleStarted + interval * SECOND;
+            DepartureSampling.Cadence cadence = periodicCadence(elapsed);
+            int interval = cadence.seconds;
+            long due = cadence.due;
             boolean restart = (resumed && stale) || (wasPaused && elapsed >= due);
             boolean extra = activity && WifiStay.label().isEmpty();
             SampleSchedule schedule = SampleSchedule.due(idle,elapsed,due,interval,departing,wake,restart,extra);
@@ -958,7 +1002,7 @@ public final class Tracking extends Service {
         long elapsed = SystemClock.elapsedRealtime();
         long sampleDelay = Long.MAX_VALUE;
         if (listener == null && !resting()) {
-            sampleDelay = Math.max(0L, nextSample() - elapsed);
+            sampleDelay = Math.max(0L, nextSample(elapsed) - elapsed);
         } else if (listener != null && flight.flying()) {
             // Handler time stops during suspend, including when a flight attempt gets no provider callback.
             sampleDelay = Math.max(0L, sampleExpiry - elapsed);
@@ -990,6 +1034,9 @@ public final class Tracking extends Service {
                 : Math.max(10, Math.min(30, settings(this).getInt("accuracy", 20)));
         if (departing && !flightAttempt && !vehicle) accuracy=5;
         long limit=departing && !flightAttempt && !vehicle ? 2*FIX_TIMEOUT : FIX_TIMEOUT;
+        if (!vehicle && !flightAttempt && !departing && interval < intervalSeconds(this)) {
+            limit=Math.min(limit, interval * SECOND);
+        }
         long sampleStartedNanos = SystemClock.elapsedRealtimeNanos();
         attemptStarted = TimeUnit.NANOSECONDS.toMillis(sampleStartedNanos);
         if (!vehicle) sampleStarted=attemptStarted;
@@ -1074,7 +1121,7 @@ public final class Tracking extends Service {
             Diary.record(this,fix,durationMs,result,attemptIntervalSeconds,accuracy,attempt,idle,true);
             if (fix!=null) {
                 if (WifiStay.label().isEmpty()) departing=false;
-                if (nextSample()<=now) sampleStarted=attemptStarted;
+                if (nextSample(now)<=now) sampleStarted=attemptStarted;
             }
             if (fix==null && !"cancelled".equals(result)) vehicleFix.retry(vehicle,now);
             return;
@@ -1113,7 +1160,9 @@ public final class Tracking extends Service {
         double speedUpper = fix.hasSpeed() && fix.hasSpeedAccuracy()
                 ? fix.getSpeed() + fix.getSpeedAccuracyMetersPerSecond() : Double.POSITIVE_INFINITY;
         long timestamp = TimeUnit.NANOSECONDS.toMillis(fix.getElapsedRealtimeNanos());
+        boolean wasFlying = flight.flying();
         if (!flight.accept(timestamp, fix.getAccuracy(), distance, speedUpper)) return false;
+        if (!wasFlying && flight.flying()) departureSampling.reset(SystemClock.elapsedRealtime());
         lastFlightFix = fix;
         return true;
     }
@@ -1133,6 +1182,7 @@ public final class Tracking extends Service {
 
     private void clearVehicleSamples() {
         vehicleFix.clear();
+        departureSampling.reset(SystemClock.elapsedRealtime());
         handler.removeCallbacks(vehicleTick);
     }
 

@@ -29,7 +29,8 @@ from . import vehicles, wifi_places
 from .forms import LunchEntryForm
 from .images import PHOTO_MAX_BYTES, normalize_dish_photo
 from .models import (
-    LocationDiaryPoint, LocationMeasurement, LocationRest, WifiMidnightPoint, LunchEntry, MobileDevice, MobileWrite, PowerEvent,
+    DeparturePreferences, LocationDiaryPoint, LocationMeasurement, LocationRest, LunchEntry,
+    MobileDevice, MobileWrite, PowerEvent, WifiMidnightPoint,
 )
 
 
@@ -99,10 +100,19 @@ def modules(request):
     device = _device(request)
     if device is None:
         return _error("unauthorized", 401)
-    return JsonResponse({
-        "modules": [module.key for module in active_modules(device.account.user)],
+    module_keys = [module.key for module in active_modules(device.account.user)]
+    profile = {
+        "modules": module_keys,
         "account": str(device.account.handle),
-    })
+    }
+    if "timeline" in module_keys:
+        settings = DeparturePreferences.objects.filter(user_id=device.account.user_id).first() or DeparturePreferences()
+        profile["departure_settings"] = {
+            "enabled": settings.enabled,
+            "duration_minutes": settings.duration_minutes,
+            "interval_seconds": settings.interval_seconds,
+        }
+    return JsonResponse(profile)
 
 
 def _lock_device_account(device):

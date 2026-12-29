@@ -184,6 +184,35 @@ class MobileTripReceipt(models.Model):
         ]
 
 
+class DeparturePreferences(models.Model):
+    MIN_DURATION_MINUTES = 1
+    MAX_DURATION_MINUTES = 15
+    INTERVAL_CHOICES = (
+        (30, "30 Sekunden"),
+        (45, "45 Sekunden"),
+        (60, "60 Sekunden"),
+        (90, "90 Sekunden"),
+        (120, "120 Sekunden"),
+    )
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    enabled = models.BooleanField(default=True)
+    duration_minutes = models.PositiveSmallIntegerField(default=5)
+    interval_seconds = models.PositiveSmallIntegerField(choices=INTERVAL_CHOICES, default=60)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(duration_minutes__gte=1, duration_minutes__lte=15),
+                name="lunch_departure_duration_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(interval_seconds__in=(30, 45, 60, 90, 120)),
+                name="lunch_departure_interval_valid",
+            ),
+        ]
+
+
 class LocationDiaryPoint(models.Model):
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     app_version = models.CharField(max_length=11, blank=True, null=True)

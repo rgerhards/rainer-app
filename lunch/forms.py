@@ -7,7 +7,28 @@ from django.utils import timezone
 from core.images import ACCEPT
 
 from .images import normalize_dish_photo
-from .models import Dish, LunchEntry, normalize_line_endings
+from .models import DeparturePreferences, Dish, LunchEntry, normalize_line_endings
+
+
+class DeparturePreferencesForm(forms.ModelForm):
+    duration_minutes = forms.TypedChoiceField(
+        label="Dauer",
+        choices=[
+            (minutes, f"{minutes} Minute" if minutes == 1 else f"{minutes} Minuten")
+            for minutes in range(
+                DeparturePreferences.MIN_DURATION_MINUTES, DeparturePreferences.MAX_DURATION_MINUTES + 1,
+            )
+        ],
+        coerce=int,
+    )
+
+    class Meta:
+        model = DeparturePreferences
+        fields = ["enabled", "duration_minutes", "interval_seconds"]
+        labels = {
+            "enabled": "Abfahrtsphase aktivieren",
+            "interval_seconds": "Messintervall",
+        }
 
 
 class LunchEntryForm(forms.ModelForm):

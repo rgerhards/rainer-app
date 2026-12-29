@@ -17,7 +17,7 @@ from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, Routi
 from .parking import activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 8
+ALGORITHM_VERSION = 9
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -164,6 +164,11 @@ def analyze_day(owner, day):
             try:
                 routing_points = [origin, *points] if origin else points
                 match = context_route(osrm_url, routing_points) if parking else road_match(osrm_url, points, distance)
+                if match is None and getattr(origin, "parking_return", False) and attempts < MAX_DAILY_MATCHES:
+                    attempts += 1
+                    origin = None
+                    section["start"] = _epoch_ms(points[0])
+                    match = context_route(osrm_url, points)
             except RoutingUnavailable:
                 pending = True
             else:
@@ -175,7 +180,10 @@ def analyze_day(owner, day):
                     )
                     if parking and confidence == "high":
                         section["map_kind"] = "drive"
-                        section["from_stay"] = origin is not None
+                        returning = getattr(origin, "parking_return", False)
+                        section["from_stay"] = origin is not None and not returning
+                        if returning:
+                            section["parking_return"] = True
                     elif confidence == "high" and score >= DISPLAY_CONFIDENCE and len(points) >= 3:
                         section["map_kind"] = "road"
         stored.append(section)

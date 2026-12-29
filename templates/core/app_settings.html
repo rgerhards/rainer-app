@@ -28,6 +28,25 @@
       <button class="button primary" type="submit">Module speichern</button>
     </form>
   </section>
+  {% if departure_form %}
+  <section class="card personal-settings" id="abfahrtsphase" aria-labelledby="departure-title">
+    <h2 id="departure-title">Abfahrtsphase im Standorttagebuch</h2>
+    <p>Nach einer erkannten Abfahrt misst die Android-App den Standort für kurze Zeit häufiger.
+      Die Aktivitätserkennung funktioniert auch im Mietwagen. Alternativ kann die Verbindung
+      mit einem hinterlegten Fahrzeug die Phase starten.</p>
+    <p>Die Einstellungen gelten nach dem nächsten Abgleich. Ein kürzeres reguläres Messintervall bleibt erhalten.</p>
+    <form class="departure-settings-form" method="post" action="{% url 'save_departure_preferences' %}#abfahrtsphase">
+      {% csrf_token %}
+      {{ departure_form.non_field_errors }}
+      <label class="checkbox">{{ departure_form.enabled }} {{ departure_form.enabled.label }}</label>
+      <div class="departure-settings-fields">
+        <div>{{ departure_form.duration_minutes.as_field_group }}</div>
+        <div>{{ departure_form.interval_seconds.as_field_group }}</div>
+      </div>
+      <div><button class="button primary" type="submit">Abfahrtsphase speichern</button></div>
+    </form>
+  </section>
+  {% endif %}
   {% url 'lunch:mobile_manage' as android_url %}
   {% if "timeline" in module_keys %}{% url 'timeline:records' as records_url %}{% endif %}
   {% if "investments" in module_keys %}{% url 'investments:import' as portfolio_url %}{% endif %}
