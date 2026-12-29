@@ -36,6 +36,21 @@ final class WifiStay {
             && place.ssid.equals(ssid) && place.ssid.equals(SyncJob.wifi(context));
     }
 
+    static WifiPlaces.Place confirmedPlace(Context context) {
+        WifiPlaces.Place place = proof;
+        Network connected = network;
+        if (grace.pending() || place == null || !place.pause || connected == null
+                || networks.size() != 1 || !networks.contains(connected) || !place.ssid.equals(ssid)) return null;
+        try {
+            ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+            NetworkCapabilities caps = manager == null ? null : manager.getNetworkCapabilities(connected);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null;
+            return place.ssid.equals(SyncJob.wifi(context)) ? place : null;
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
     static boolean confirmedHome() {
         return proof != null && proof.home;
     }
@@ -96,7 +111,10 @@ final class WifiStay {
         }
         Network next=networks.size()==1?networks.iterator().next():null;
         String name=next==null?null:SyncJob.wifi(app);
-        if (!edited && !grace.pending() && Objects.equals(network,next) && Objects.equals(ssid,name)) return;
+        if (!edited && !grace.pending() && Objects.equals(network,next) && Objects.equals(ssid,name)) {
+            RestMonitor.wifiHeartbeat();
+            return;
+        }
         boolean vehicle=false;
         if (!edited && proof!=null && !label().isEmpty()) {
             long now=SystemClock.elapsedRealtime();
@@ -115,6 +133,7 @@ final class WifiStay {
             if (action==WifiGrace.Action.REJOIN) {
                 main.removeCallbacks(retry);
                 Tracking.wifiDiagnostic("wifi_rejoined");
+                RestMonitor.wifiHeartbeat();
                 return;
             }
             vehicle=action==WifiGrace.Action.VEHICLE;

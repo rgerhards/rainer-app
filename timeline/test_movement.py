@@ -70,6 +70,49 @@ class MovementTests(TestCase):
         )
 
     @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.context_route", return_value=([[49.00024, 9], [49.0146, 9], [49.0244, 9]], 3005, 0.3))
+    def test_wifi_callback_and_walking_callback_do_not_split_one_drive(self, route, road):
+        start = self.fix(25, 49.00024, accuracy=5)
+        departure = self.fix(34.518, 49.00052, accuracy=3)
+        via = self.fix(190, 49.0146, accuracy=17)
+        stop = self.fix(278, 49.0244, accuracy=3)
+        walk = self.fix(310, 49.02447, accuracy=7)
+        stay = self.wifi_departure(departure, self.session)
+        self.activity(13, "vehicle_enter")
+        self.activity(15, "bt_connected", bt_type="car_audio")
+        self.activity(269, "bt_disconnected", bt_type="car_audio")
+        self.activity(308, "walk_enter")
+        self.activity(308.001, "vehicle_exit")
+        analyze_day(self.owner, DAY)
+        route.assert_called_once()
+        anchors = route.call_args.args[1]
+        self.assertIn(via, anchors)
+        self.assertIn(stop, anchors)
+        self.assertIn(departure, anchors)
+        self.assertIn(anchors[0], (start, departure))
+        self.assertEqual(anchors, sorted(anchors, key=lambda p: p.recorded_at))
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(sum(map(len, raw)), 5)
+        self.assertEqual([s.get("map_kind") for s in diary["movement"] if s["mode"] == "car"], ["drive"])
+        stay.refresh_from_db()
+        self.assertEqual(stay.ended_at, BEGIN + timedelta(seconds=35))
+        self.assertEqual(walk.recorded_at, BEGIN + timedelta(seconds=310))
+
+    def test_only_a_fresh_nearby_linked_departure_can_end_a_wifi_pause_early(self):
+        fix = self.fix(34, 49.00052, accuracy=3)
+        self.fix(190, 49.0146)
+        stay = self.wifi_departure(fix, self.session)
+        self.assertEqual(len(diary_map(self.owner, DAY)[0]), 1)
+        for field, value in (("after_id", uuid4()), ("poi_lat", 49.01),
+                             ("ended_at", BEGIN + timedelta(seconds=45)), ("reason", "interrupted")):
+            with self.subTest(field=field):
+                old = getattr(stay, field)
+                setattr(stay, field, value)
+                stay.save()
+                self.assertEqual(len(diary_map(self.owner, DAY)[0]), 2)
+                setattr(stay, field, old)
+
+    @patch("timeline.modes.road_match", return_value=None)
     @patch("timeline.modes.context_route", return_value=([[49, 9], [49.0044, 9], [49.0223, 9]], 2600, 0.3))
     def test_resumed_wifi_departure_and_slow_last_leg_are_routed_without_fake_fixes(self, route, road):
         first = self.fix(104, 49.0044, accuracy=5)
@@ -211,6 +254,8 @@ class MovementTests(TestCase):
         session.save()
         response = self.client.get(reverse("timeline:overview"), {"tag": DAY.isoformat()})
         self.assertContains(response, 'id="timeline-path-mode"')
+        self.assertContains(response, '<option value="both" selected>Beides</option>')
+        self.assertNotContains(response, '<option value="roads" selected>')
         self.assertNotIn("map_kind", diary["movement"][0])
         self.assertContains(response, "wahrscheinlich Auto")
         self.fix(225, 49.03)

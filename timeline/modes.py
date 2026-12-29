@@ -17,7 +17,7 @@ from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, Routi
 from .parking import activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 7
+ALGORITHM_VERSION = 8
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -107,7 +107,7 @@ def _snapshot(owner, day, use_osrm, *, with_activity=False):
     points = list(apps.get_model("lunch", "LocationDiaryPoint").objects.filter(
         account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
     ).order_by("recorded_at", "pk")[:POINT_LIMIT])
-    intersects_rest, _ = rest_intersections(owner, day)
+    intersects_rest, _ = rest_intersections(owner, day, points)
     segments, _ = _segments(points, intersects_rest)
     # The existing diary gap rules protect corrections, pauses and recording
     # boundaries. Include those boundaries in the fingerprint for late rest data.

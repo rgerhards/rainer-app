@@ -276,8 +276,8 @@ def diary_map(owner, day, *, flights_enabled=True):
     if not points:
         return [], False, None
 
-    intersects_rest, departures = rest_intersections(owner, day)
     plotted_points = points[:POINT_LIMIT]
+    intersects_rest, departures = rest_intersections(owner, day, plotted_points)
     flight_links, flight_bridges = _flights(plotted_points, intersects_rest) if flights_enabled else (set(), {})
     usable = _usable_points(plotted_points, set(chain.from_iterable(flight_links)))
     segments, rejected = _partition(usable, intersects_rest, flight_links.difference(flight_bridges))

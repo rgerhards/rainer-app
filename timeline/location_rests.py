@@ -7,6 +7,23 @@ from django.db.models import F
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from tracks.gpx import distance_between
+
+
+WIFI_FIX_SKEW = timedelta(seconds=5)
+
+
+def _departure_boundary(rest, fix):
+    """A fresh GPS sample can precede delivery of the Wi-Fi loss callback."""
+    if (fix is None or rest.reason != "disconnected" or not rest.poi_id
+            or rest.poi_lat is None or rest.poi_lon is None or not 0 < (rest.poi_radius or 0) <= 150
+            or fix.missed or not 0 < fix.accuracy <= 35
+            or not rest.started_at < fix.recorded_at < rest.ended_at
+            or rest.ended_at - fix.recorded_at > WIFI_FIX_SKEW):
+        return rest.ended_at
+    distance = distance_between((rest.poi_lat, rest.poi_lon), (fix.latitude, fix.longitude))
+    return fix.recorded_at if distance <= rest.poi_radius + fix.accuracy else rest.ended_at
+
 
 PAUSING_DOZE_SENSORS = {"doze", "deep_doze"}
 LIGHT_DOZE_SENSOR = "light_doze"
@@ -62,22 +79,25 @@ def _overlapping_rests(owner, start, end):
 
 
 @sensitive_variables()
-def rest_intersections(owner, day):
+def rest_intersections(owner, day, points):
     by_session = {}
     departures = set()
-    for rest in _overlapping_rests(owner, *_bounds(day)):
+    rests = list(_overlapping_rests(owner, *_bounds(day)))
+    departures.update((r.account_id, r.after_id) for r in rests if r.sensor == "wifi" and r.after_id)
+    fixes = {(p.account_id, p.point_id): p for p in points
+             if (p.account_id, p.point_id) in departures} if departures else {}
+    for rest in rests:
         if rest.sensor == LIGHT_DOZE_SENSOR:
             continue
         wifi = rest.sensor == "wifi"
-        if wifi and rest.after_id:
-            departures.add((rest.account_id, rest.after_id))
+        end = _departure_boundary(rest, fixes.get((rest.account_id, rest.after_id))) if wifi else rest.ended_at
         kind = "wifi" if wifi else "doze" if rest.sensor in PAUSING_DOZE_SENSORS else "motion"
         starts, ends = by_session.setdefault((rest.session_id, kind), ([], []))
         if ends and rest.started_at <= ends[-1]:
-            ends[-1] = max(ends[-1], rest.ended_at)
+            ends[-1] = max(ends[-1], end)
         else:
             starts.append(rest.started_at)
-            ends.append(rest.ended_at)
+            ends.append(end)
 
     def intersects(before, after):
         if before.recorded_at >= after.recorded_at:

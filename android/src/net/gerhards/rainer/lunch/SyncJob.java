@@ -118,6 +118,7 @@ public final class SyncJob extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters params) {
+        RestMonitor.wifiHeartbeat();
         new Thread(() -> {
             boolean retry=false;
             try {

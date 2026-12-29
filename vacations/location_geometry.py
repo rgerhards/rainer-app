@@ -60,14 +60,15 @@ def _diary_sections(owner, starts_at, ends_at, zone):
     from timeline.location_rests import rest_intersections
 
     points = _batches(_diary(owner).filter(recorded_at__gte=starts_at, recorded_at__lt=ends_at).only(
-        "pk", "account_id", "session_id", "recorded_at", "latitude", "longitude", "accuracy", "missed",
+        "pk", "point_id", "account_id", "session_id", "recorded_at", "latitude", "longitude", "accuracy", "missed",
     ).order_by("account_id", "recorded_at", "pk"))
     with timezone.override(zone):
         for (_, day), group in groupby(points, key=lambda point: (
             point.account_id, point.recorded_at.astimezone(zone).date(),
         )):
-            intersects_rest, _ = rest_intersections(owner, day)
-            sections, _ = _segments(list(group), intersects_rest)
+            samples = list(group)
+            intersects_rest, _ = rest_intersections(owner, day, samples)
+            sections, _ = _segments(samples, intersects_rest)
             for section in sections:
                 yield "diary", [(point.pk, point.recorded_at, point.latitude, point.longitude) for point in section]
 
