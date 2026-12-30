@@ -74,12 +74,16 @@ def manifest(request):
 
 def _worker_config():
     shell = [reverse("pwa_offline"), *(static(path) for path in SHELL_ASSETS)]
+    private_prefixes = []
+    if any(module.key == "purchases" for module in enabled_modules()):
+        private_prefixes.append(reverse("purchases:scan_inbox"))
     return {
         "shell": shell,
         "offlinePage": reverse("pwa_offline"),
         "home": reverse("home"),
         "loginPath": reverse(settings.LOGIN_URL),
         "prefixes": list(offline_prefixes()),
+        "privatePrefixes": private_prefixes,
         "staticPrefix": settings.STATIC_URL,
         "maxAgeDays": OFFLINE_DAYS,
         "pageLimit": OFFLINE_PAGE_LIMIT,

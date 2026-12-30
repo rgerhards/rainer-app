@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST, require_http_methods, req
 
 from .forms import DishRatingForm, ReceiptNotesForm, ReceiptRatingForm
 from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
-from .models import GmailConnection, Product, Receipt, ReceiptLine
+from .models import GmailConnection, Product, Receipt, ReceiptLine, ReceiptScan
 from .parser import MAX_PDF_BYTES, PACK_UNITS, article_discounts, is_netto_free_discount
 from .periods import PurchasePeriod, month_end, month_key, month_label, month_offset, numeric_id, period_url, read_period
 from .price_index import compare, product_observations
@@ -396,6 +396,11 @@ def _overview(request, *, selected_receipt=None, notes_form=None, receipt_rating
     previous, following = period.adjacent(-1), period.adjacent(1)
     snapshot, spending_charts, yearly_spending = _overview_spending(receipts, period)
     selected_id = selected.pk if selected else None
+    linked_scan_ids = ()
+    if selected:
+        linked_scan_ids = selected.scans.filter(owner=request.user, status=ReceiptScan.Status.COMPLETED).order_by(
+            "-pk",
+        ).values_list("pk", flat=True)
     context = {
         "period": period,
         "period_error": period_error,
@@ -429,6 +434,7 @@ def _overview(request, *, selected_receipt=None, notes_form=None, receipt_rating
             for receipt in receipt_list
         ],
         "selected": selected,
+        "linked_scan_ids": linked_scan_ids,
         "selected_amount": _money(selected.total) if selected else "",
         "notes_form": notes_form,
         "linked_vacation": linked_vacation,

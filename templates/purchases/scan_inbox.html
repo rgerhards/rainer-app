@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Belegeingang · {{ app_name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/receipt-scans.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'purchases:overview' %}">Zu den Einkäufen</a>
+<header class="page-heading">
+  <h1>Belegeingang</h1>
+</header>
+
+<section class="card import-card" aria-labelledby="scan-upload-heading">
+  <div>
+    <h2 id="scan-upload-heading">Belegfotos hochladen</h2>
+    <p id="scan-upload-help">Wähle die Seiten eines Belegs zusammen aus. Bis zu {{ max_pages }} JPEG- oder PNG-Dateien, je {{ max_page_mib }} MB und insgesamt {{ max_scan_mib }} MB.</p>
+  </div>
+  <form method="post" enctype="multipart/form-data" class="scan-upload">
+    {% csrf_token %}
+    {{ form.capture_id }}
+    {% if form.capture_id.errors %}
+      <p class="scan-upload-error" role="alert">Lade die Seite neu und wähle die Dateien erneut aus.</p>
+    {% endif %}
+    {% if form.non_field_errors %}
+      <div role="alert">{{ form.non_field_errors }}</div>
+    {% endif %}
+    <label for="scan-files">Belegseiten</label>
+    <div class="page-actions">
+      <input id="scan-files" type="file" name="seiten" accept="image/jpeg,image/png" multiple required aria-describedby="scan-upload-help">
+      <button class="button primary" type="submit">Fotos hochladen</button>
+    </div>
+  </form>
+</section>
+
+<section class="card scan-list" aria-labelledby="scan-list-heading">
+  <div class="card-heading"><h2 id="scan-list-heading">Gespeicherte Belege</h2></div>
+  <ul class="receipt-rows" role="list">
+    {% for scan in scan_page %}
+      <li>
+        <a class="receipt-row" href="{% url 'purchases:scan_detail' scan.pk %}">
+          <span class="icon-tile" aria-hidden="true">{% include "icon.html" with name="receipt" only %}</span>
+          <span class="receipt-row-info">
+            <strong class="text-link">Beleg vom {{ scan.created_at|date:"d.m.Y" }} um {{ scan.created_at|time:"H:i" }} Uhr</strong>
+            <span>{{ scan.get_status_display }} · {{ scan.page_count }} Seite{{ scan.page_count|pluralize:"n" }}</span>
+          </span>
+          <span class="forward" aria-hidden="true">›</span>
+        </a>
+      </li>
+    {% empty %}
+      <li class="empty">Hier erscheinen Belegfotos aus der Android-App und aus dem Web.</li>
+    {% endfor %}
+  </ul>
+  {% if scan_page.has_other_pages %}
+    <nav class="card-heading page-actions" aria-label="Seiten im Belegeingang">
+      {% if scan_page.has_previous %}<a class="button secondary" href="?seite={{ scan_page.previous_page_number }}">Zurück</a>{% endif %}
+      <span>Seite {{ scan_page.number }} von {{ scan_page.paginator.num_pages }}</span>
+      {% if scan_page.has_next %}<a class="button secondary" href="?seite={{ scan_page.next_page_number }}">Weiter</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

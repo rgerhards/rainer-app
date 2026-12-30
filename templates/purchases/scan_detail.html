@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Belegfotos · {{ app_name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/receipt-scans.css' %}">
+{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'purchases:scan_inbox' %}">Zum Belegeingang</a>
+<header class="page-heading">
+  <div>
+    <h1>Belegfotos</h1>
+    <p>Erfasst am {{ scan.created_at|date:"d.m.Y" }} um {{ scan.created_at|time:"H:i" }} Uhr · {{ scan.get_status_display }}</p>
+  </div>
+  <div class="page-actions">
+    {% if receipt %}
+      <a class="button primary" href="{% url 'purchases:detail' receipt.pk %}#beleg">Ausgewerteten Kassenbon öffnen</a>
+    {% endif %}
+    {% if can_discard %}
+      <a class="button secondary" href="{% url 'purchases:scan_discard' scan.pk %}">Beleg verwerfen …</a>
+    {% endif %}
+  </div>
+</header>
+{% if scan.status == 'completed' and not receipt %}
+  <p>Zu diesen Fotos ist kein ausgewerteter Kassenbon verfügbar.</p>
+{% endif %}
+
+<ol class="scan-pages" aria-label="Belegseiten" role="list">
+  {% for page in pages %}
+    <li class="card">
+      <figure>
+        <figcaption class="card-heading">
+          <h2>Seite {{ page.position }}</h2>
+          <a class="button secondary" aria-label="Seite {{ page.position }} in voller Größe öffnen"
+             href="{% url 'purchases:scan_page' scan.pk page.position %}">In voller Größe öffnen</a>
+        </figcaption>
+        <img src="{% url 'purchases:scan_page' scan.pk page.position %}"
+             alt="Foto der Belegseite {{ page.position }}"
+             width="{{ page.width|unlocalize }}" height="{{ page.height|unlocalize }}"
+             {% if not forloop.first %}loading="lazy"{% endif %}>
+      </figure>
+    </li>
+  {% endfor %}
+</ol>
+{% endblock %}

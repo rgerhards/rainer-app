@@ -11,6 +11,7 @@
   <h1>Einkäufe</h1>
   <div class="page-actions">
     <a class="button secondary" href="#belege">Kassenbons</a>
+    <a class="button secondary" href="{% url 'purchases:scan_inbox' %}">Belegeingang</a>
     <a class="button secondary" href="{{ prices_url }}">Produktpreise</a>
     <details class="section-tools">
       <summary>Weitere Aktionen</summary>
@@ -154,6 +155,9 @@
         <div class="notice warning"><strong>Prüfung offen</strong>{% if selected.review_reason %}<p>{{ selected.review_reason }}</p>{% endif %}</div>
       {% endif %}
       <div class="detail-actions">
+        {% for scan_id in linked_scan_ids %}
+          <a class="button secondary" href="{% url 'purchases:scan_detail' scan_id %}">Belegfotos ansehen</a>
+        {% endfor %}
         {% if selected.has_pdf %}
           <a class="button secondary" href="{% url 'purchases:download' selected.pk %}">Original-PDF laden</a>
         {% endif %}

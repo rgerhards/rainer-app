@@ -1,0 +1,43 @@
+.scan-upload {
+  display: grid;
+  gap: 6px;
+}
+
+.scan-upload input[type="file"] {
+  width: min(100%, 22rem);
+}
+
+.scan-upload input[type="file"]::file-selector-button {
+  min-height: 44px;
+}
+
+.scan-upload-error {
+  color: var(--error-ink);
+  background: var(--error-bg);
+  border-radius: var(--radius-control);
+  padding: .5rem .75rem;
+}
+
+.scan-list, .scan-pages {
+  margin-block-start: 1rem;
+}
+
+.scan-pages {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+
+.scan-pages figure {
+  margin: 0;
+}
+
+.scan-pages img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 75vh;
+  width: auto;
+  height: auto;
+  margin: 0 auto 1rem;
+}

@@ -125,6 +125,48 @@ class Receipt(models.Model):
         )
 
 
+class ReceiptScan(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Offen"
+        COMPLETED = "completed", "Verarbeitet"
+        DISCARDED = "discarded", "Verworfen"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    capture_id = models.UUIDField()
+    status = models.CharField(max_length=9, choices=Status, default=Status.PENDING)
+    receipt = models.ForeignKey(Receipt, null=True, blank=True, on_delete=models.SET_NULL, related_name="scans")
+    created_at = models.DateTimeField(auto_now_add=True)
+    page_count = models.PositiveSmallIntegerField()
+    payload_digest = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "capture_id"], name="receipt_scan_owner_capture_unique"),
+            models.CheckConstraint(condition=models.Q(page_count__range=(1, 6)), name="receipt_scan_page_count"),
+            models.CheckConstraint(
+                condition=models.Q(status__in=("pending", "completed", "discarded"))
+                & (models.Q(receipt__isnull=True) | models.Q(status="completed")),
+                name="receipt_scan_status_receipt",
+            ),
+        ]
+        indexes = [models.Index(fields=["owner", "-id"], name="receipt_scan_owner_latest_idx")]
+
+
+class ReceiptScanPage(models.Model):
+    scan = models.ForeignKey(ReceiptScan, on_delete=models.CASCADE, related_name="pages")
+    position = models.PositiveSmallIntegerField()
+    image = models.BinaryField()
+    width = models.PositiveSmallIntegerField()
+    height = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["scan", "position"], name="receipt_scan_page_position_unique"),
+            models.CheckConstraint(condition=models.Q(position__range=(1, 6)), name="receipt_scan_page_position"),
+        ]
+
+
 class Product(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     name = models.CharField(max_length=255)
