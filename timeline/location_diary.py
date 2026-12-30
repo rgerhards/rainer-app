@@ -185,6 +185,15 @@ def _segments(points, intersects_rest):
     return segments, len(points) - len(usable) + rejected
 
 
+def _stay(candidate):
+    center = min(candidate, key=lambda point: point.accuracy)
+    return {
+        "coordinates": [center.latitude, center.longitude],
+        "start": _clock(candidate[0]), "at": candidate[0].recorded_at.isoformat(),
+        "end": _clock(candidate[-1]),
+    }
+
+
 def _stays(segment):
     start = 0
     while start < len(segment):
@@ -193,13 +202,36 @@ def _stays(segment):
             end += 1
         candidate = segment[start:end]
         if len(candidate) >= 3 and candidate[-1].recorded_at - candidate[0].recorded_at >= MIN_STAY_DURATION:
-            center = min(candidate, key=lambda point: point.accuracy)
-            yield {
-                "coordinates": [center.latitude, center.longitude],
-                "start": _clock(candidate[0]), "at": candidate[0].recorded_at.isoformat(),
-                "end": _clock(candidate[-1]),
-            }
+            yield _stay(candidate)
         start = end
+
+
+def _journey_stays(segments, movement, intersects_rest):
+    """Parking between separate journeys needs no successful street match."""
+    trips = []
+    for section in movement:
+        if section.get("journey"):
+            group = segments[section["segment"]]
+            trips.append((group[section["from_index"]], group[section["to_index"]]))
+        elif section.get("doze_bridge") and trips:
+            i = section["gap_index"]
+            if trips[-1][1] is segments[i][-1]:
+                trips[-1] = trips[-1][0], segments[i + 1][0]
+    points = list(chain.from_iterable(segments))
+    positions = {p.pk: i for i, p in enumerate(points)}
+    for (_, arrival), (departure, _) in pairwise(trips):
+        if departure.recorded_at - arrival.recorded_at < timedelta(minutes=2):
+            continue
+        group = points[positions[arrival.pk]:positions[departure.pk] + 1]
+        if len(group) < 3 or any(
+            p.account_id != arrival.account_id or p.session_id != arrival.session_id
+            or p.missed or p.after_exclusion or p.accuracy > 50
+            or _distance(arrival, p) > STAY_RADIUS_M for p in group
+        ):
+            continue
+        if all(b.recorded_at - a.recorded_at <= timedelta(minutes=5)
+               and intersects_rest(a, b) in (None, "doze") for a, b in pairwise(group)):
+            yield arrival.recorded_at, departure.recorded_at, _stay(group)
 
 
 def _clock(point):
@@ -302,5 +334,9 @@ def diary_map(owner, day, *, flights_enabled=True):
         "movement": map_movement(owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest)),
         "starts": [segment[0].recorded_at.isoformat() for segment in segments],
     }
+    for start, end, stop in _journey_stays(segments, summary["movement"], intersects_rest):
+        summary["stays"] = [s for s in summary["stays"] if not start <= datetime.fromisoformat(s["at"]) <= end]
+        summary["stays"].append(stop)
+    summary["stays"].sort(key=lambda s: datetime.fromisoformat(s["at"]))
     add_diary_paths(summary, segments)
     return geometry, len(points) > POINT_LIMIT, summary

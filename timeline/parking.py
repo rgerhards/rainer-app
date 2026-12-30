@@ -7,6 +7,13 @@ from datetime import timedelta
 from django.apps import apps
 
 from .location_diary import _distance
+from .vehicle_context import VehicleContext
+
+
+class ActivityEvents(list):
+    def __init__(self):
+        super().__init__()
+        self.vehicles = VehicleContext()
 
 
 def activity_index(owner, start, end, fingerprint):
@@ -15,10 +22,10 @@ def activity_index(owner, start, end, fingerprint):
         account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
         kind__in=event.ACTIVITY_KINDS | {"activity_sample", "bt_connected", "bt_disconnected"},
     ).order_by("recorded_at", "pk").values_list(
-        "account_id", "session_id", "recorded_at", "kind", "elapsed_ms", "activity_elapsed_ms", "confidences", "bt_type",
+        "account_id", "session_id", "recorded_at", "kind", "elapsed_ms", "activity_elapsed_ms", "confidences", "bt_type", "bt_tag",
     )
-    index = defaultdict(list)
-    for account, session, timestamp, kind, elapsed, activity, scores, bt_type in rows.iterator():
+    index = defaultdict(ActivityEvents)
+    for account, session, timestamp, kind, elapsed, activity, scores, bt_type, tag in rows.iterator():
         if kind in event.BLUETOOTH_KINDS and bt_type != "car_audio":
             continue
         if activity is not None:
@@ -34,6 +41,9 @@ def activity_index(owner, start, end, fingerprint):
                 kind = "other"
             else:
                 continue
+        if kind in event.BLUETOOTH_KINDS:
+            index[account, session].vehicles.add(timestamp, kind, tag)
+            fingerprint.update(f"audio/{tag}|".encode())
         fingerprint.update(f"{account}/{session}/{timestamp.isoformat()}/{kind}|".encode())
         index[account, session].append((timestamp, kind))
     for events in index.values():
@@ -87,6 +97,9 @@ def parking_legs(segment, events, classify, parked):
                 prior = None
             if prior and (_distance(prior, a) > min(60, prior.accuracy + a.accuracy + 20)
                           or start - prior.recorded_at > timedelta(hours=12)):
+                prior = None
+            if prior and getattr(events, "vehicles", None) and events.vehicles.conflicting_devices(
+                    prior.recorded_at - timedelta(seconds=30), start):
                 prior = None
             if prior is None and start - a.recorded_at > timedelta(seconds=30):
                 continue
