@@ -1,4 +1,5 @@
 """Standalone rg-ws pilot, outside the Django image. No request or audio logs."""
+import gc
 import io
 import json
 import ssl
@@ -74,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, IndexError, KeyError, av.error.FFmpegError):
             self.send_error(422)
             return
+        finally:
+            # Release cyclic PyAV references and decoder threads between uploads.
+            gc.collect()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -97,8 +101,8 @@ class Server(HTTPServer):
 if __name__ == "__main__":
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("voice.pem", "voice.key")
-    whisper = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=2)
-    model = Llama(model_path="big.gguf", n_ctx=1536, n_threads=2, n_threads_batch=2,
+    whisper = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4)
+    model = Llama(model_path="three.gguf", n_ctx=1536, n_threads=6, n_threads_batch=6,
                   chat_format="chatml", verbose=False)
     with Server(("0.0.0.0", 18473), Handler) as server:
         server.serve_forever()

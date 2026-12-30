@@ -124,9 +124,9 @@ angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
 enthalten, insbesondere bei mehreren Terminen.
 
 Der Pilot auf rg-ws läuft unabhängig vom grfcloud-Release. Das Arbeitsverzeichnis
-ist ~/rainer-voice-pilot mit deploy/voice_pilot.py als voice_pilot.py,
-Qwen2.5-1.5B-Instruct Q4_K_M als big.gguf, Systran/faster-whisper-base
-unter base/ und den Python-3.11-Paketen llama-cpp-python und faster-whisper
+ist ~/rainer-voice-pilot mit deploy/voice_pilot.py als voice_v2.py,
+Qwen2.5-3B-Instruct Q4_K_M als three.gguf, Systran/faster-whisper-small
+unter small/ und den Python-3.11-Paketen llama-cpp-python und faster-whisper
 unter lib/. Der private Schlüssel voice.key bleibt dort. Der öffentliche
 Vertrauensanker voice.pem entspricht tasks/voice.pem und ist bis 30.03.2027
 gültig. Bei Erneuerung beide Seiten zusammen aktualisieren. Nur Anfragen
@@ -135,8 +135,8 @@ von grfcloud (172.19.2.2) werden bearbeitet, jeweils eine zur Zeit.
 Der Container hat keinen Autostart. Nach einem Neustart auf rg-ws mit
 `docker start rainer-voice-pilot` starten. Mit `docker stop rainer-voice-pilot`
 anhalten. Bei Ausfall bleibt die normale Aufgabenerfassung unabhängig.
-Die ursprüngliche Einrichtung nach Bereitstellung der Dateien war
+Whisper nutzt vier Threads, Qwen anschließend sechs. Start nach Bereitstellung der Dateien
 
 ```sh
-cd ~/rainer-voice-pilot && docker run -d --name rainer-voice-pilot --cpus=2 --memory=2200m --pids-limit 80 --security-opt no-new-privileges --cap-drop ALL --read-only -u "$(id -u):$(id -g)" -v "$PWD:/pilot:ro" -w /pilot -p 172.19.2.4:18473:18473 -e PYTHONPATH=/pilot/lib -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=2 python:3.11-slim-bookworm nice -n 15 python -Bu voice_pilot.py
+cd ~/rainer-voice-pilot && docker run -d --name rainer-voice-pilot --cpus=6 --memory=3400m --pids-limit 128 --security-opt no-new-privileges --cap-drop ALL --read-only -u "$(id -u):$(id -g)" -v "$PWD:/pilot:ro" -w /pilot -p 172.19.2.4:18473:18473 -e PYTHONPATH=/pilot/lib -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=4 python:3.11-slim-bookworm nice -n 15 python -Bu voice_v2.py
 ```
