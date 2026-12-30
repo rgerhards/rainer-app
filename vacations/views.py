@@ -197,6 +197,8 @@ def create(request):
                 raise Http404
             return redirect("vacations:atlas_plan", trip=draft.vacation_id)
         initial = {"destination": draft.space.title}
+        if hasattr(draft, "itinerary"):
+            initial.update(start_date=draft.itinerary.start_date, end_date=draft.itinerary.end_date)
     form = VacationCreateForm(request.POST if saving else None, initial=initial)
     if draft:
         form.fields["links"] = forms.MultipleChoiceField(

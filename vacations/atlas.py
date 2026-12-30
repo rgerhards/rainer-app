@@ -309,7 +309,9 @@ def atlas(request, goal=None, trip=None):
         if (
             dest
             and action == "delete_goal"
-            and not (draft and draft.vacation_id)
+            and not (draft and (draft.vacation_id or hasattr(draft, "itinerary")
+                                or draft.stages.exists() or draft.documents.exists()
+                                or draft.planning_tasks.exists()))
             and not dest.drafts.exists()
             and not dest.entries.exists()
             and not dest.children.exists()

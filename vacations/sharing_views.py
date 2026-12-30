@@ -75,6 +75,14 @@ def shared_detail(request, pk):
         author = item.author if isinstance(item, VacationComment) else item.created_by
         item.author_name = person_name(author) if author else "Gelöschtes Konto"
     day_entries = [item for item in labels if item.day] + list(visible)
+    shares = []
+    participants = []
+    if role == OWNER:
+        shares = list(vacation.shares.select_related("recipient").order_by("recipient__username"))
+        shares_by_recipient = {share.recipient_id: share for share in shares}
+        participants = list(vacation.participants.select_related("person").order_by("person__username"))
+        for participant in participants:
+            participant.trip_share = shares_by_recipient.get(participant.person_id)
     return render(request, "vacations/shared_detail.html", {
         **trip_days(vacation, request.GET, day_entries, (), (), {}, timeline_enabled=False),
         "vacation": vacation,
@@ -82,9 +90,9 @@ def shared_detail(request, pk):
         "role_label": ROLE_LABELS[role],
         "owner_name": person_name(vacation.source.owner),
         "writable": can_edit(vacation, request.user),
-        "shares": vacation.shares.select_related("recipient").order_by("recipient__username"),
+        "shares": shares,
         "trip_sharing_form": TripShareForm(),
-        "participants": vacation.participants.select_related("person").order_by("person__username"),
+        "participants": participants,
         "common_comment": common_comment,
         "shared_stops": stops,
         "day_labels": [item for item in labels if item.day],
@@ -157,14 +165,18 @@ def manage_participants(request, pk):
         participant_id = request.POST["remove"]
         if not participant_id.isascii() or not participant_id.isdecimal() or len(participant_id) > 18:
             return HttpResponseBadRequest()
-        get_object_or_404(vacation.participants, pk=participant_id).delete()
+        participant = get_object_or_404(vacation.participants, pk=participant_id)
+        vacation.shares.filter(recipient_id=participant.person_id).delete()
+        participant.delete()
     else:
         username = request.POST.get("username", "").strip()
         person = _named_recipient(username, request.user) if len(username) <= 150 else None
         if not person:
             messages.error(request, "Wähle den Kontonamen einer anderen Person mit einem persönlichen Konto.")
         else:
-            VacationParticipant.objects.get_or_create(vacation=vacation, person=person)
+            _, created = VacationParticipant.objects.get_or_create(vacation=vacation, person=person)
+            if created:
+                vacation.shares.get_or_create(recipient=person, defaults={"role": VacationShare.Role.WRITE})
     return redirect(_shared_url(vacation, "mitreisende"))
 
 

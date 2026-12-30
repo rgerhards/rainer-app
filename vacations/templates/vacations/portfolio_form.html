@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'vacations/atlas.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'vacations:itinerary' draft.pk %}">Zum Reiseplan</a>
+<h1>{{ title }}</h1>
+<form class="card atlas-editor" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
+  {% csrf_token %}
+  {% if form %}
+    {% if form.is_multipart %}<p>Alle mit Bearbeitungszugriff auf diesen Reiseplan können die Datei herunterladen.</p>{% endif %}
+    {{ form.as_p }}
+    <button class="button primary" type="submit">{% if form.is_multipart %}Hochladen{% else %}Speichern{% endif %}</button>
+  {% else %}
+    <p>„{{ item }}“ endgültig löschen?</p>
+    <button class="button primary" type="submit">{{ title }}</button>
+  {% endif %}
+  <a class="button secondary" href="{% url 'vacations:itinerary' draft.pk %}">Abbrechen</a>
+</form>
+{% endblock %}

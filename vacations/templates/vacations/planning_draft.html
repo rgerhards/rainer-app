@@ -2,6 +2,7 @@
 <h1>{{ dest.title }}</h1>
 <p>{% if draft.show_as_guide %}Reiseführer{% else %}Reiseidee{% endif %}
  · {% if not owner %}{% if write %}Mitplanen{% else %}Nur lesen{% endif %}{% elif draft.shares.exists %}Geteilt{% else %}Privat{% endif %}</p>
+{% if owner or write and not draft.vacation_id %}<a class="button primary" href="{% url 'vacations:itinerary' draft.pk %}">Reise auf der Karte planen</a>{% endif %}
 {{ dest.description|linebreaks }}
 <details id="topics"{% if request.GET.topics %} open{% endif %}>
   <summary>Planungsthemen{% if draft.focus %} · {{ draft.focus|length }} im Fokus{% endif %}</summary>
@@ -50,7 +51,7 @@
   {% endfor %}
   <form method="post">{% csrf_token %}
     <label>Benutzername <input name="username" required maxlength="150"></label>
-    <select name="role" aria-label="Berechtigung"><option value="read">Nur lesen</option><option value="write">Lesen und Bearbeiten</option></select>
+    <select name="role" aria-label="Berechtigung"><option value="read">Nur lesen</option><option value="write" selected>Lesen und Bearbeiten</option></select>
     <button class="button secondary" name="action" value="invite">Zugriff speichern</button>
   </form>
 </details>
@@ -59,7 +60,7 @@
 {% else %}
   <a class="button secondary" href="{% url 'vacations:create' %}?draft={{ draft.pk }}">Als Reise anlegen</a>
 {% endif %}
-{% if not dest.entries.exists and not draft.vacation_id %}
+{% if not dest.entries.exists and not draft.vacation_id and not draft.itinerary and not draft.stages.exists and not draft.documents.exists and not draft.planning_tasks.exists %}
 <details><summary>Idee entfernen</summary>
   <form method="post">{% csrf_token %}
     <button class="button secondary" name="action" value="delete_goal">Idee löschen, verknüpfte Originale behalten</button>
