@@ -167,6 +167,35 @@ class MovementTests(TestCase):
         self.assertEqual(len(diary["stays"]), 1)
         self.assertEqual(datetime.fromisoformat(diary["stays"][0]["at"]), BEGIN + timedelta(seconds=454))
 
+    @patch("timeline.modes.drive_route", return_value=None)
+    def test_short_errand_without_bluetooth_is_not_a_traffic_light(self, route):
+        for seconds, latitude in [(0, 49), (60, 49.005), (120, 49.01), (180, 49.0101),
+                                  (270, 49.01), (330, 49.015), (390, 49.02)]:
+            self.fix(seconds, latitude)
+        for seconds, kind in [(0, "vehicle_enter"), (120, "vehicle_exit"), (120, "walk_enter"),
+                              (150, "walk_exit"), (270, "vehicle_enter"), (390, "vehicle_exit")]:
+            self.activity(seconds, kind)
+        analyze_day(self.owner, DAY)
+        self.assertEqual([len(c.args[1]) for c in route.call_args_list], [3, 3])
+        self.assertEqual(len(diary_map(self.owner, DAY)[2]["stays"]), 1)
+
+    @patch("timeline.modes.context_route", return_value=None)
+    @patch("timeline.modes.drive_route", return_value=None)
+    def test_recovered_vehicle_activity_and_doze_share_one_journey(self, drive, bridge):
+        for seconds, latitude in [(0, 49), (25, 49.0001), (149, 49.004), (234, 49.011),
+                                  (293, 49.024), (353, 49.036), (536, 49.062)]:
+            self.fix(seconds, latitude)
+        for seconds, kind in [(0, "vehicle_enter"), (24, "vehicle_exit"), (24, "walk_enter"),
+                              (53, "walk_exit"), (53, "still_enter"), (235, "vehicle_enter"),
+                              (559, "vehicle_exit")]:
+            self.activity(seconds, kind)
+        self.rest(413, 553)
+        analyze_day(self.owner, DAY)
+        self.assertEqual(len(drive.call_args.args[1]), 6)
+        bridge.assert_called_once()
+        car, = day_segments(self.account, DAY)
+        self.assertEqual(car["end"] - car["start"], 536000)
+
     def test_only_a_fresh_nearby_linked_departure_can_end_a_wifi_pause_early(self):
         fix = self.fix(34, 49.00052, accuracy=3)
         self.fix(190, 49.0146)

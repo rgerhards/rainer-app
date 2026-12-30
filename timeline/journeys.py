@@ -8,13 +8,26 @@ from .movement_routing import MAX_DRIVE_POINTS, MAX_DRIVE_SECONDS, MAX_DRIVE_DIS
 from .parking import _window
 
 
-def _windows(events):
+def _continued_motion(segment, times, left, right):
+    # A second entry alone cannot distinguish an errand from an erroneous
+    # exit at a traffic light. Look for actual travel during the interruption.
+    first = bisect_left(times, left - timedelta(seconds=5))
+    last = bisect_right(times, right + timedelta(seconds=5))
+    for a, b in pairwise(segment[first:last]):
+        seconds = (b.recorded_at - a.recorded_at).total_seconds()
+        if _distance(a, b) - a.accuracy - b.accuracy >= max(100, 4 * seconds):
+            return True
+    return False
+
+
+def _windows(events, segment, times):
     start = exit_at = walking = None
     for when, kind in events:
         if start is not None and exit_at and (
             when - exit_at > timedelta(minutes=4) or
             (walking and when - walking >= timedelta(minutes=1)) or
-            kind in {"bt_connected", "bt_disconnected", "run_enter", "bike_enter"}
+            kind in {"bt_connected", "bt_disconnected", "run_enter", "bike_enter"} or
+            (kind == "vehicle_enter" and not _continued_motion(segment, times, exit_at, when))
         ):
             yield start, exit_at
             start = exit_at = walking = None
@@ -43,7 +56,7 @@ def journeys(segment, events, bridge):
     cursor = 0
     relevant = _window(events, times[0] - timedelta(seconds=60),
                        (bridge or segment[-1]).recorded_at + timedelta(seconds=60))
-    for start, end in _windows(relevant):
+    for start, end in _windows(relevant, segment, times):
         if not 10 <= (end - start).total_seconds() <= MAX_DRIVE_SECONDS:
             continue
         left = max(cursor, bisect_left(times, start - timedelta(seconds=15)))

@@ -205,6 +205,13 @@ Bei bestätigten kurzen Fahrten sucht der Router an Start und Ziel bis zu 35 Met
 Die Zeitachse fasst kurze, durch Aktivitätsereignisse begrenzte Fahrten bis fünf Minuten zusammen. Ein explizit mit dem ersten Punkt verknüpfter WLAN-Aufenthalt kann einen fehlenden Start ergänzen. Ein zeitnaher präziser Messpunkt am bekannten Ort hat Vorrang vor dessen Mittelpunkt. Das funktioniert auch bei einer wiederaufgenommenen WLAN-Pause. Der lokale Router prüft die zeitliche Reihenfolge, Fahrzeit, Länge und Abstände zu den Messungen. Bei nur zwei Stützpunkten schließen plausible Alternativen die Darstellung aus. Die Karte kennzeichnet die Strecke als Schätzung. Die Originalansicht und die gespeicherten Messpunkte bleiben erhalten.
 
 Für kurze Lücken zwischen bereits zugeordneten Spazierwegen prüft die Karte auch stärker gekrümmte Verbindungen. Unpassende Messzeiten, mehrdeutige Wege oder unplausible Übergänge lassen die Originalverbindung stehen. Andere Aufzeichnungen wie Google Health bleiben unverändert.
+
+## Fahrten und Zwischenstopps
+
+Die Zeitachse prüft zuerst, ob Fahrzeugmeldungen und mindestens drei GPS-Punkte eine zusammenhängende Fahrt belegen. Sie kann so auch langsame Teilstücke beim Abbiegen oder Einparken berücksichtigen. Für die gemeinsame Routenberechnung gelten Grenzen von 30 Minuten, 40 km und 32 Punkten. Bei fehlenden Belegen oder längeren Strecken bleibt die abschnittsweise Auswertung erhalten.
+
+Zwischen zwei erkannten Fahrten kann die Karte bereits ab zwei Minuten einen vermuteten Aufenthalt zeigen, wenn mindestens drei Messpunkte im Umkreis von 60 Metern liegen. Das funktioniert auch ohne passende Straßenroute. Die angezeigte Zeit reicht vom ersten bis zum letzten belegten Punkt und sagt nichts über den Zweck des Halts aus.
+
 ## Ampelstopps und kurze Doze-Pausen ab Android 0.7.21
 
 Bei einer vorläufigen Ausstiegsmeldung bleibt die Abfahrtsphase bis zu vier Minuten erhalten. Eine Minute durchgehendes Gehen, Laufen, Radfahren oder ein zeitlich passender Verlust der Fahrzeugverbindung können den Ausstieg früher bestätigen. Ein erneuter Einstieg innerhalb der Toleranz verlängert die Abfahrtsphase nicht.

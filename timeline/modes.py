@@ -268,10 +268,17 @@ def _stored_sections(owner, day):
 
 def day_segments(account, day):
     """Stored estimates for the Android today screen, without map geometries."""
-    return [
-        {key: section[key] for key in ("start", "end", "mode", "confidence", "distance_m")}
-        for section in _stored_sections(account.user, day)
-    ]
+    results = []
+    previous = None
+    for section in _stored_sections(account.user, day):
+        if (section.get("doze_bridge") and previous and previous.get("journey")
+                and previous["point_ids"][-1] == section["point_ids"][0]):
+            results[-1]["end"] = section["end"]
+            results[-1]["distance_m"] += section["distance_m"]
+        else:
+            results.append({key: section[key] for key in ("start", "end", "mode", "confidence", "distance_m")})
+        previous = section
+    return results
 
 
 def _short_time(epoch_ms):
