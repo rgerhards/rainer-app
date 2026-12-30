@@ -235,7 +235,7 @@ def register(account, enrollment, details, credential):
         )
     audit("key_registered_pending", account, account)
     destination = reverse("accounts:setup" if enrollment else "accounts:security")
-    return JsonResponse({"redirect": f"{destination}?pruefen={key.pk}#schluessel-pruefen"})
+    return JsonResponse({"redirect": f"{destination}?pruefen={key.pk}"})
 
 
 def verified_assertion(response, state, account, key):

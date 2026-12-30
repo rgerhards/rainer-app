@@ -360,7 +360,7 @@ class WebAuthnTests(TestCase):
         key = SecurityKey.objects.get(account=account)
         self.assertTrue(key.backup_eligible)
         self.assertIsNone(key.tested_at)
-        destination = f"{security_url}?pruefen={key.pk}#schluessel-pruefen"
+        destination = f"{security_url}?pruefen={key.pk}"
         self.assertEqual(response.json(), {"redirect": destination})
         security = browser.get(destination, secure=True)
         self.assertContains(security, "Prüfe „Passwortmanager“ jetzt")
@@ -480,7 +480,7 @@ class WebAuthnTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         other_key = SecurityKey.objects.get(credential_hash=digest(other.raw_id))
         setup_url = reverse("accounts:setup")
-        destination = f"{setup_url}?pruefen={other_key.pk}#schluessel-pruefen"
+        destination = f"{setup_url}?pruefen={other_key.pk}"
         self.assertEqual(response.json(), {"redirect": destination})
         setup = self.client.get(destination, secure=True)
         self.assertContains(setup, "Prüfe „Anderer Schlüssel“ jetzt")
