@@ -11,6 +11,16 @@ Bei langen Bons die Seiten von oben nach unten mit etwas Überlappung aufnehmen.
 Vor dem Wegwerfen des Bons Lesbarkeit, Vollständigkeit und Eingang im Web prüfen.
 Die kompakten Seiten bleiben beim Einkauf verfügbar. Es gibt keine automatische OCR.
 
+Neue Fotos aus Android und Web werden serverseitig in Graustufen verarbeitet.
+Der Zuschnitt erfordert zwei gegenüberliegende, über mehrere Bildabschnitte
+erkennbare Kanten. Bei Unsicherheit bleibt die jeweilige Achse vollständig.
+Der lokale Helligkeitsausgleich reduziert Schatten. Die dauerhafte Ablage in
+PostgreSQL nutzt AVIF (Pillow-Qualität 40, am Beispielbon rund 70 kB).
+Die Größe variiert mit Motiv und Auflösung. Falls die AVIF-Kodierung scheitert
+oder das Seitenlimit überschreitet, wird ein kompaktes JPEG versucht.
+Vorhandene JPEGs bleiben erhalten. Für App, Web und Export entstehen JPEGs
+bei Bedarf im Arbeitsspeicher. Es gibt keine automatische Löschfrist.
+
 Auf „Verarbeite die neuen Bons“ im Webcontainer ohne TTY für das persönliche Konto
 arbeiten. Die folgenden Befehle zeigen die Schritte für Scan 42. Nur in einem
 privaten temporären Verzeichnis arbeiten, Bildausgabe direkt in Dateien leiten

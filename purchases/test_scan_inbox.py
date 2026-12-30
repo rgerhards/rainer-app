@@ -1,4 +1,5 @@
 import base64
+from hashlib import sha256
 from io import BytesIO
 from unittest import skipUnless
 from unittest.mock import patch
@@ -18,7 +19,14 @@ from PIL import Image
 from core.tests.profiles import full_account
 
 from .models import Receipt, ReceiptScan, ReceiptScanPage
-from .scan_inbox import discard_scan, prepare_scan_upload, store_scan
+from .scan_inbox import (
+    MAX_MOBILE_PAGE_BYTES,
+    MAX_STORED_PAGE_BYTES,
+    discard_scan,
+    display_jpeg,
+    prepare_scan_upload,
+    store_scan,
+)
 
 if apps.is_installed("lunch"):
     from lunch.mobile import _digest
@@ -44,16 +52,41 @@ class ReceiptScanStorageTests(TestCase):
         exif = Image.Exif()
         exif[274] = 6
         exif[270] = "strip this"
-        pages = prepare_scan_upload([uploaded_image(exif=exif), uploaded_image("black", format="PNG")])
+        raw = image_bytes("white", exif=exif, icc_profile=b"strip this too")
+        pages = prepare_scan_upload([SimpleUploadedFile("beleg.jpg", raw), uploaded_image("black", format="PNG")])
+        self.assertEqual(pages[0].source_digest, sha256(raw).digest())
         scan, created = store_scan(self.owner.pk, uuid4(), pages)
         self.assertTrue(created)
         self.assertEqual(scan.page_count, 2)
         first, second = scan.pages.all()
         self.assertEqual((first.position, first.width, first.height), (1, 80, 120))
         with Image.open(BytesIO(bytes(first.image))) as stored:
-            self.assertEqual((stored.format, stored.mode, stored.size), ("JPEG", "L", (80, 120)))
+            self.assertEqual((stored.format, stored.size), ("AVIF", (80, 120)))
             self.assertFalse(stored.getexif())
+            self.assertNotIn("icc_profile", stored.info)
         self.assertEqual((second.position, second.width, second.height), (2, 120, 80))
+
+    def test_jpeg_fallback_when_avif_is_unavailable(self):
+        with patch("purchases.scan_inbox.features.check_module", return_value=False):
+            page, = prepare_scan_upload([uploaded_image()])
+        with Image.open(BytesIO(page.image)) as stored:
+            self.assertEqual((stored.format, stored.mode), ("JPEG", "L"))
+        self.assertEqual(display_jpeg(memoryview(page.image)), page.image)
+
+    def test_jpeg_fallback_when_avif_exceeds_storage_limit(self):
+        save = Image.Image.save
+
+        def oversize_avif(image, output, format, **options):
+            if format == "AVIF":
+                output.write(b"\0" * (MAX_STORED_PAGE_BYTES + 1))
+            else:
+                save(image, output, format, **options)
+
+        with patch.object(Image.Image, "save", oversize_avif):
+            page, = prepare_scan_upload([uploaded_image()])
+        with Image.open(BytesIO(page.image)) as stored:
+            self.assertEqual(stored.format, "JPEG")
+        self.assertLessEqual(len(page.image), MAX_STORED_PAGE_BYTES)
 
     def test_rejects_bad_pages_before_storing_anything(self):
         inputs = [
@@ -135,9 +168,11 @@ class ReceiptScanMobileTests(TestCase):
         page = self.client.get(page_url, secure=True, headers=self.owner_headers)
         self.assertEqual(page.status_code, 200)
         self.assertEqual(page["Content-Type"], "image/jpeg")
+        self.assertLessEqual(len(page.content), MAX_MOBILE_PAGE_BYTES)
         self.assertEqual(page["X-Rainer-Private"], "1")
         self.assertIn("no-store", page["Cache-Control"])
         with Image.open(BytesIO(page.content)) as stored:
+            self.assertEqual(stored.format, "JPEG")
             self.assertEqual(stored.getpixel((0, 0)), 0)
         self.assertEqual(self.client.get(page_url, secure=True, headers=self.other_headers).status_code, 404)
         self.assertEqual(self.client.get(self.url, secure=True, headers=self.other_headers).json()["scans"], [])

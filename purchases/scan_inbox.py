@@ -7,9 +7,10 @@ from struct import error as StructError
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, features
 
 from .models import ReceiptScan, ReceiptScanPage
+from .scan_processing import optimize
 
 
 MAX_SCAN_PAGES = 6
@@ -39,6 +40,47 @@ def _page_size_error():
     return ValidationError("Eine Belegseite ist zu groß.", code="page_too_large")
 
 
+def _bounded_jpeg(image, byte_limit, qualities):
+    for quality in qualities:
+        output = BytesIO()
+        image.save(output, "JPEG", quality=quality, optimize=True)
+        if output.tell() <= byte_limit:
+            return output.getvalue()
+    return None
+
+
+def _stored_image(image):
+    if features.check_module("avif"):
+        output = BytesIO()
+        try:
+            image.save(output, "AVIF", quality=40, speed=6, max_threads=1)
+        except (OSError, RuntimeError):
+            pass
+        else:
+            if output.tell() <= MAX_STORED_PAGE_BYTES:
+                return output.getvalue()
+    return _bounded_jpeg(image, MAX_STORED_PAGE_BYTES, (84, 76, 68))
+
+
+def display_jpeg(data):
+    """Return a JPEG for preview and export, passing older JPEG pages through."""
+    data = bytes(data)
+    if data.startswith(b"\xff\xd8"):
+        return data
+    with Image.open(BytesIO(data), formats=("AVIF",)) as source:
+        image = source.convert("L")
+    result = _bounded_jpeg(image, MAX_MOBILE_PAGE_BYTES, (90, 82, 74, 65))
+    if result is not None:
+        return result
+    # Older Android clients limit each downloaded page to one MiB.
+    for edge in (1400, 1000):
+        image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+        result = _bounded_jpeg(image, MAX_MOBILE_PAGE_BYTES, (82, 74))
+        if result is not None:
+            return result
+    raise OSError("Belegseite konnte nicht als JPEG ausgegeben werden.")
+
+
 def _optimize_page(raw, formats):
     try:
         with Image.open(BytesIO(raw), formats=formats) as source:
@@ -63,12 +105,12 @@ def _optimize_page(raw, formats):
         expected = "JPEG" if formats == ("JPEG",) else "JPEG oder PNG"
         raise ValidationError(f"Eine Belegseite ist kein lesbares Bild ({expected}).", code="invalid_image") from error
 
-    for quality in (84, 76, 68):
-        output = BytesIO()
-        gray.save(output, "JPEG", quality=quality, optimize=True)
-        if output.tell() <= MAX_STORED_PAGE_BYTES:
-            return PreparedPage(output.getvalue(), gray.width, gray.height, sha256(raw).digest())
-    raise _page_size_error()
+    gray = optimize(gray)
+    gray.info.clear()
+    data = _stored_image(gray)
+    if data is None:
+        raise _page_size_error()
+    return PreparedPage(data, gray.width, gray.height, sha256(raw).digest())
 
 
 def prepare_scan_upload(files):
