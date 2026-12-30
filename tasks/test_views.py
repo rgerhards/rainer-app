@@ -315,3 +315,40 @@ class TaskViewsTests(TestCase):
         task.refresh_from_db()
         self.assertIsNotNone(task.completed_at)
         self.assertNotContains(self.client.get(self.inbox_url, secure=True), task.title)
+
+    @patch("tasks.voice.HTTPSConnection")
+    def test_voice_pilot_is_private_and_never_creates_tasks(self, connect):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        url = reverse("tasks:voice")
+        page = self.client.get(url, secure=True)
+        self.assertContains(page, "voice.js")
+        self.assertIn("microphone=(self)", page["Permissions-Policy"])
+        self.assertIn("microphone=()", self.client.get(self.index_url, secure=True)["Permissions-Policy"])
+        self.assertIn("no-store", page["Cache-Control"])
+
+        def post(**fields):
+            return self.client.post(url, fields, secure=True)
+
+        self.assertEqual(post(text=" ").status_code, 400)
+        self.assertEqual(post(text="x" * 501).status_code, 400)
+        self.assertEqual(post(audio=SimpleUploadedFile("test.wav", b"x" * 2097153)).status_code, 400)
+        connect.assert_not_called()
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"text":"Test","task":{"titel":"Test","frist":null,"erinnerung":null}}'
+        result = post(audio=SimpleUploadedFile("a.webm", b"sample"))
+        self.assertEqual(result.json()["task"]["titel"], "Test")
+        connect.return_value.request.assert_called_once_with(
+            "POST", "/", b"sample", {"Content-Type": "application/octet-stream"})
+        self.assertIn("no-store", result["Cache-Control"])
+        self.assertEqual(post(text="Test").status_code, 200)
+        response.status = 422
+        self.assertEqual(post(text="Test").status_code, 422)
+        connect.side_effect = TimeoutError
+        self.assertEqual(post(text="Test").status_code, 503)
+        self.client.logout()
+        connect.reset_mock()
+        self.assertEqual(post(text="Test").status_code, 302)
+        connect.assert_not_called()
+        self.assertFalse(Task.objects.exists())

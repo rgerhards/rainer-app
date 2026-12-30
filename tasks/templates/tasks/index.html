@@ -5,6 +5,9 @@
   <header class="task-heading">
     <h1>Aufgaben</h1>
     {% include "tasks/navigation.html" %}
+    <div class="page-actions">
+      <a class="button secondary" href="{% url 'tasks:voice' %}">Aufgabe per Sprache</a>
+    </div>
   </header>
 
   <form id="neue-aufgabe" method="post" class="card task-form" aria-label="Aufgabe hinzufügen">
