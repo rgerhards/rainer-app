@@ -20,6 +20,7 @@
 </header>
 <nav class="page-actions" aria-label="Reisebereiche">
   <a class="button secondary" href="{% url 'vacations:atlas_plan' vacation.pk %}">Reiseplan</a>
+  {% if writable %}<form method="post" action="{% url 'vacations:start_plan' vacation.pk %}">{% csrf_token %}<button class="button primary">Karte und Zeitstrahl</button></form>{% endif %}
   <a class="button secondary" href="#reisetagebuch">Reisetagebuch</a>
   <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
   {% if role == "owner" %}
@@ -166,18 +167,24 @@
 </section>
 <section class="card import-card vacation-detail-section" id="mitreisende" aria-labelledby="trip-participants-heading">
   <h2 id="trip-participants-heading">Mitreisende</h2>
-  <p>Hier erfasste Mitreisende erhalten dadurch keinen Reisezugriff.</p>
+  <p>Neu eingetragene Mitreisende dürfen die gemeinsame Reise bearbeiten. Eine bestehende Freigabe gilt weiter. Den Zugriff kannst du unter <a class="text-link" href="#reisefreigaben">Reisefreigaben</a> ändern.</p>
+  {% if participants %}
+  <p>Beim Entfernen enden auch die Reisefreigabe sowie die Text- und Standortfreigaben dieser Person für diese Reise.</p>
   <ul class="vacation-entries">
     {% for participant in participants %}
       <li class="vacation-entry">
-        <span>{{ participant.person.get_full_name|default:participant.person.username }}</span>
+        <span>
+          {{ participant.person.get_full_name|default:participant.person.username }}
+          <small>{% if participant.trip_share %}{{ participant.trip_share.get_role_display }}{% else %}Kein Reisezugriff{% endif %}</small>
+        </span>
         <form method="post" action="{% url 'vacations:manage_participants' vacation.pk %}">
           {% csrf_token %}
-          <button class="button secondary" type="submit" name="remove" value="{{ participant.pk }}">Entfernen</button>
+          <button class="button secondary" type="submit" name="remove" value="{{ participant.pk }}">Entfernen und Zugriff widerrufen</button>
         </form>
       </li>
     {% endfor %}
   </ul>
+  {% endif %}
   <form class="vacation-form" method="post" action="{% url 'vacations:manage_participants' vacation.pk %}">
     {% csrf_token %}
     <p><label for="participant-username">Kontoname</label>

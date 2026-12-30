@@ -80,6 +80,7 @@
 {% endif %}
 {% else %}
 <h1>{{ trip.destination|default:"Reiseplan" }}</h1>
+{% if write %}<form method="post" action="{% url 'vacations:start_plan' trip.pk %}">{% csrf_token %}<button class="button primary">Reise auf der Karte planen</button></form>{% endif %}
 <p>{{ trip.start_date|date:"j. F Y"|default:"Termin offen" }}{% if trip.end_date %} bis {{ trip.end_date|date:"j. F Y" }}{% endif %} · {% if owner %}Eigentümer{% elif write %}Mitplaner{% else %}Nur lesen{% endif %}</p>
 <p>Alle mit Reisefreigabe sehen diesen Plan. Favoriten bleiben persönlich.</p>
 <p><a href="{% url 'vacations:shared_detail' trip.pk %}">Kommentare, Teilnehmer und Freigaben</a>

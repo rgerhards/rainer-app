@@ -1,0 +1,53 @@
+<section class="card atlas" aria-labelledby="travel-documents-title">
+  <h2 id="travel-documents-title">Reisedokumente</h2>
+  <p>Sichtbar für alle, die diesen Reiseplan bearbeiten können.</p>
+  <a class="button secondary" href="{% url 'vacations:document_upload' draft.pk %}">Dokument hochladen</a>
+  {% with documents=draft.documents.listed %}
+    {% if documents %}
+      <ul>
+        {% for document in documents %}
+          <li>
+            <p>{{ document.filename }}</p>
+            <a class="button secondary" href="{% url 'vacations:document_download' draft.pk document.pk %}"
+               aria-label="{{ document.filename }} herunterladen">Herunterladen</a>
+            <a class="button secondary" href="{% url 'vacations:document_delete' draft.pk document.pk %}"
+               aria-label="{{ document.filename }} löschen">Löschen</a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Keine Dokumente hinterlegt.</p>
+    {% endif %}
+  {% endwith %}
+</section>
+<section class="card atlas" aria-labelledby="planning-tasks-title">
+  <h2 id="planning-tasks-title">Aufgaben</h2>
+  <a class="button secondary" href="{% url 'vacations:planning_task_add' draft.pk %}">Aufgabe hinzufügen</a>
+  {% with tasks=draft.planning_tasks.all %}
+    {% if tasks %}
+      <ul>
+        {% for task in tasks %}
+          <li>
+            <p>{{ task.title }} · {% if task.done %}Erledigt{% else %}Offen{% endif %}
+              {% if task.due %} · Fällig am <time datetime="{{ task.due|date:'Y-m-d' }}">{{ task.due|date:"j. F Y" }}</time>{% endif %}
+            </p>
+            <form method="post" action="{% url 'vacations:planning_task_done' draft.pk task.pk %}">
+              {% csrf_token %}
+              {% if task.done %}
+                <button class="button secondary" name="done" value="no" aria-label="{{ task.title }} wieder öffnen">Wieder öffnen</button>
+              {% else %}
+                <button class="button secondary" name="done" value="yes" aria-label="{{ task.title }} als erledigt markieren">Als erledigt markieren</button>
+              {% endif %}
+              <a class="button secondary" href="{% url 'vacations:planning_task_edit' draft.pk task.pk %}"
+                 aria-label="{{ task.title }} bearbeiten">Bearbeiten</a>
+              <a class="button secondary" href="{% url 'vacations:planning_task_delete' draft.pk task.pk %}"
+                 aria-label="{{ task.title }} löschen">Löschen</a>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Keine Aufgaben angelegt.</p>
+    {% endif %}
+  {% endwith %}
+</section>

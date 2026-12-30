@@ -30,6 +30,13 @@
       </div>
       <div>{{ form.hotel.as_field_group }}</div>
       <div>{{ form.notes.as_field_group }}</div>
+      {% if draft and form.participants.field.choices or form.participants.errors %}
+      <fieldset>
+        <legend>Als Mitreisende übernehmen</legend>
+        <p>Die ausgewählten Personen können die Reise, Stationen, Aufgaben und Dokumente bearbeiten und löschen, soweit es sich um gemeinsame Inhalte handelt.</p>
+        {{ form.participants.errors }}{{ form.participants }}
+      </fieldset>
+      {% endif %}
       {% if draft and form.links.field.choices %}
       <fieldset>
         <legend>Aus der Reiseidee verknüpfen</legend>

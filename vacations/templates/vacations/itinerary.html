@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}{{ draft.space.title }} · Reiseplanung{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'vacations/itinerary.css' %}">
+<script defer src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script defer src="{% static 'js/map-background.js' %}"></script>
+<script defer src="{% static 'vacations/itinerary.js' %}"></script>
+{% endblock %}
+{% block content %}
+{% url 'vacations:itinerary' draft.pk as home %}
+{% if draft.vacation_id %}{% url 'vacations:atlas_plan' draft.vacation_id as atlas %}{% else %}{% url 'vacations:atlas_goal' draft.space_id as atlas %}{% endif %}
+<article class="journey">
+<nav><a href="{{ atlas }}">Zum Atlas</a><a href="#schedule">Zeitstrahl</a><a href="#profile">Reisedaten</a><a href="#people">Mitreisende</a><a href="#planning-tasks-title">Aufgaben</a><a href="#travel-documents-title">Dokumente</a></nav>
+<h1>{{ draft.space.title }}</h1>
+{% if saved %}<p>{{ plan.flight|yesno:"Flugreise,Nicht-Flugreise" }}{% if plan.roundtrip %} · Rundreise{% endif %}{% if plan.goal %} · {{ plan.goal }}{% endif %}</p>{% endif %}
+<form class="period" method="get" action="{{ home }}#schedule">{{ period.non_field_errors }}
+{% for field in period %}<label>{{ field.label }} {{ field }}{{ field.errors }}</label>{% endfor %}
+<button class="button secondary">Abschnitt zeigen</button><a href="{{ home }}#schedule">Gesamte Reise</a></form>
+<div class="explore" id="schedule">
+<section class="chart">
+<div id="journey-map" role="group" aria-label="Reisekarte"></div>
+<p id="map-hint" role="status">Auf die Karte tippen, um eine Station zu setzen. Die Linien zeigen Luftstrecken.</p>
+{% include "map_background.html" with control_id="journey-tiles" name="journey-layer" describedby="tile-info" only %}
+<small id="tile-info">OpenStreetMap und beim Luftbild Esri oder EOX erhalten IP-Adresse und Kartenausschnitt.</small>
+<div hidden id="route">{% for item in route %}<span data-id="{{ item.pk }}" data-lat="{{ item.latitude|unlocalize|default_if_none:'' }}" data-lon="{{ item.longitude|unlocalize|default_if_none:'' }}">{{ item.title }}</span>{% endfor %}</div>
+</section>
+<section class="schedule">
+<h2>Zeitstrahl</h2>
+<a class="button primary" href="{{ home }}?new=1#station">Station hinzufügen</a>
+<ol>{% for day,clock,title,item in events %}
+<li {% if item %}id="stop-{{ item.pk }}"{% endif %}>
+{% if day %}<a href="?since={{ day|date:'Y-m-d' }}&amp;until={{ day|date:'Y-m-d' }}#schedule">{{ day|date:"D, j. M Y" }}</a>{% else %}Termin offen{% endif %}
+{% if item.time %} · {{ item.time|time:"H:i" }}{% endif %}
+{% if item and item.latitude != None %}<button type="button" class="locate" data-point="{{ item.pk }}">{{ title }}</button>{% else %}<strong>{{ title }}</strong>{% endif %}
+{% if item %}
+{% if item.lodging %}<p>{{ item.lodging }} · {{ item.check_in|date:"d.m." }} – {{ item.check_out|date:"d.m." }}</p>{% endif %}
+{{ item.notes|linebreaks }}
+{% if item.link %}<a href="{{ item.link }}" rel="noreferrer">Link öffnen</a> · {% endif %}
+<a href="?stage={{ item.pk }}#station">Bearbeiten</a>
+{% endif %}</li>
+{% empty %}<li>Keine Station in diesem Abschnitt.</li>{% endfor %}</ol>
+</section></div>
+<details id="station" {% if stage or stop.errors or request.GET.new %}open{% endif %}>
+<summary>{% if stage %}Station bearbeiten{% else %}Neue Station{% endif %}</summary>
+<form method="post" action="{{ home }}#station">{% csrf_token %}<input type="hidden" name="revision" value="{{ stage_revision }}">
+{% if stage %}<input type="hidden" name="stage" value="{{ stage.pk }}">{% endif %}
+<div class="fields">{{ stop.as_div }}</div>
+<button class="button primary" name="action" value="stage">Station speichern</button>
+<a href="{{ home }}">Abbrechen</a>
+{% if stage %}<details><summary>Station entfernen</summary><button formnovalidate name="action" value="remove" class="button secondary">Endgültig löschen</button></details>{% endif %}
+</form></details>
+<details id="profile" {% if not saved or form.errors %}open{% endif %}><summary>Reisedaten und Vorlieben</summary>
+<p>Was habt ihr vor? Zum Beispiel Baden, leichte Wanderungen und Stadtbesichtigungen. Für Touren helfen Strecke, Höhenmeter und gewünschte Schwierigkeit.</p>
+<form method="post" action="{{ home }}#profile">{% csrf_token %}<input type="hidden" name="revision" value="{{ plan_revision }}"><div class="fields">{{ form.as_div }}</div>
+<button class="button primary" name="action" value="plan">Reisedaten speichern</button></form>
+{% if owner and not draft.vacation_id %}<p><a href="{% url 'vacations:create' %}?draft={{ draft.pk }}">Als Reise anlegen</a></p>{% endif %}
+</details>
+<section id="people"><h2>Mitreisende</h2>
+{{ draft.space.owner.username }}
+{% if draft.vacation_id %}
+{% for member in draft.vacation.participants.all %} · {{ member.person.username }}{% endfor %}
+<p><a href="{% url 'vacations:shared_detail' draft.vacation_id %}#trip-participants-heading">Mitreisende und Rechte</a></p>
+{% else %}
+{% for share in draft.shares.all %}{% if share.role == "write" %} · {{ share.recipient.username }}{% endif %}{% endfor %}
+{% if owner %}<form method="post" action="{{ atlas }}">{% csrf_token %}
+<label>Kontoname <input required name="username" maxlength="150"></label>
+<input type="hidden" name="role" value="write"><button class="button secondary" name="action" value="invite">Zum Mitplanen einladen</button></form>{% endif %}
+<p>Mitplanende können auch Dokumente und Aufgaben ändern und löschen. Beim Anlegen der Reise kannst du Mitplanende als Mitreisende übernehmen.</p>
+{% endif %}</section>
+<section><h2>Orte und Wanderungen</h2>
+<a href="{{ atlas }}?action=entry&amp;kind=place">Ort hinzufügen</a> · <a href="{{ atlas }}?action=entry&amp;kind=outing">Wanderung hinzufügen</a>
+{% for entry in entries %}<p>{% if entry.source %}<a href="{{ entry.source }}" rel="noreferrer">{{ entry.title }}</a>{% else %}{{ entry.title }}{% endif %}
+{% if not stage %}<button class="button secondary" type="button" data-idea="{{ entry.title }}" data-source="{{ entry.source }}" data-lat="{{ entry.latitude|unlocalize|default_if_none:'' }}" data-lon="{{ entry.longitude|unlocalize|default_if_none:'' }}">Als Station übernehmen</button>{% endif %}</p>{% endfor %}</section>
+<section id="todos"><h2>Offene Übernachtungen</h2>
+{% if not plan.start_date or not plan.end_date %}<a href="#profile">Reisebeginn und Reiseende ergänzen</a>, um die Nächte zu prüfen.
+{% else %}{% for start,end in gaps %}<p>Unterkunft fehlt vom {{ start|date:"d.m.Y" }} bis {{ end|date:"d.m.Y" }}. <a href="?new=1&amp;in={{ start|date:'Y-m-d' }}&amp;out={{ end|date:'Y-m-d' }}#station">Unterkunft eintragen</a></p>{% empty %}Keine offenen Nächte.{% endfor %}
+{% endif %}<p><small>Geprüft werden datierte Unterkünfte der gesamten Reise{% if owner %} und deine zugeordneten Hotelrechnungen{% endif %}.</small></p></section>
+{% include "vacations/portfolio.html" %}
+</article>
+{% endblock %}
