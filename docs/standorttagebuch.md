@@ -206,7 +206,7 @@ Bei bestätigten kurzen Fahrten sucht der Router an Start und Ziel bis zu 35 Met
 
 Die Zeitachse fasst kurze, durch Aktivitätsereignisse begrenzte Fahrten bis fünf Minuten zusammen. Ein explizit mit dem ersten Punkt verknüpfter WLAN-Aufenthalt kann einen fehlenden Start ergänzen. Ein zeitnaher präziser Messpunkt am bekannten Ort hat Vorrang vor dessen Mittelpunkt. Das funktioniert auch bei einer wiederaufgenommenen WLAN-Pause. Der lokale Router prüft die zeitliche Reihenfolge, Fahrzeit, Länge und Abstände zu den Messungen. Bei nur zwei Stützpunkten schließen plausible Alternativen die Darstellung aus. Die Karte kennzeichnet die Strecke als Schätzung. Die Originalansicht und die gespeicherten Messpunkte bleiben erhalten.
 
-Für kurze Lücken zwischen bereits zugeordneten Spazierwegen prüft die Karte auch stärker gekrümmte Verbindungen. Unpassende Messzeiten, mehrdeutige Wege oder unplausible Übergänge lassen die Originalverbindung stehen. Andere Aufzeichnungen wie Google Health bleiben unverändert.
+Für kurze Lücken zwischen bereits zugeordneten Spazierwegen prüft der Hintergrunddienst auch stärker gekrümmte Verbindungen. Unpassende Messzeiten, mehrdeutige Wege oder unplausible Übergänge lassen die Originalverbindung stehen. Die Karte zeigt die Messspur, bis eine passende [Vorberechnung](zeitachse-algorithmus.md) vorliegt. Andere Aufzeichnungen wie Google Health bleiben unverändert.
 
 ## Fahrten und Zwischenstopps
 

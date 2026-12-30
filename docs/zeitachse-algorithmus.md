@@ -52,7 +52,7 @@ Die plausibilisierte Linienlänge und der OSRM-Wert bleiben von der Klassifikati
 
 ## Fußwege bei dünner Messabdeckung
 
-Die Fußwegrekonstruktion erfolgt beim Aufbau der Karte in [`add_diary_paths()`](../timeline/foot_display.py). Sie ändert weder `MovementDay` noch GPS-Punkte, Zeitstempel oder Entfernungen der Tagesauswertung. [`FootIndex`](../timeline/foot_match.py) liest den lokalen OSM-Ausschnitt aus `FOOT_OSM_FILE`. Der Graph verbindet Wege über gemeinsame OSM-Knoten. Eine geometrische Kreuzung allein erlaubt keinen Wechsel. Straßen können als konkurrierende Verläufe eine Schätzung verhindern. Bei fehlenden Kartendaten bleiben die Messungen sichtbar.
+Der Hintergrunddienst rekonstruiert Fußwege mit [`add_diary_paths()`](../timeline/foot_display.py) und speichert die Anzeigegeometrie in `MovementDay`. GPS-Punkte, Zeitstempel und Entfernungen der Tagesauswertung bleiben unverändert. [`FootIndex`](../timeline/foot_match.py) liest den lokalen OSM-Ausschnitt aus `FOOT_OSM_FILE`. Der Graph verbindet Wege über gemeinsame OSM-Knoten. Eine geometrische Kreuzung allein erlaubt keinen Wechsel. Straßen können als konkurrierende Verläufe eine Schätzung verhindern. Bei fehlenden Kartendaten bleiben die Messungen sichtbar.
 
 Für dichte Messreihen prüft `match()` unter anderem Richtung, Abstand, zusammenhängende Wege und konkurrierende Kandidaten. Für größere Abstände verwendet das Standorttagebuch folgenden Ablauf.
 
@@ -74,7 +74,23 @@ Beim Speichern und Löschen wird die betroffene Geometrie direkt neu berechnet. 
 
 ## Auswertung starten, Cache prüfen und Änderungen testen
 
-- [`analyze_diary_movement`](../timeline/management/commands/analyze_diary_movement.py) ruft `analyze_day()` auf. Der [systemd-Timer](../deploy/rainer-movement.timer) analysiert regelmäßig die letzten sieben Tage und arbeitet je Lauf bis zu drei ältere Tage nach. Für eine gezielte Auswertung stehen `--since YYYY-MM-DD --until YYYY-MM-DD` zur Verfügung. Betriebsdetails und Routing-Konfiguration stehen in [Rainer 0.5](rainer-05.md).
+Der [systemd-Timer](../deploy/rainer-movement.timer) startet [analyze_diary_movement](../timeline/management/commands/analyze_diary_movement.py) alle 15 Minuten. Zuerst werden die letzten 14 lokalen Kalendertage geprüft. Pro Konto und Tag folgt auf die Bewegungsauswertung die [Fußwegauswertung](../timeline/foot_cache.py). Ein expliziter Zeitraum mit `--since YYYY-MM-DD --until YYYY-MM-DD` verarbeitet nur diese Tage, auch außerhalb der Nachtstunden.
+
+### Historische Daten
+
+Zwischen 01:00 und 05:00 Uhr Ortszeit beginnt der automatische Lauf höchstens drei weitere Konto-Tage. Nach zehn Minuten Gesamtlaufzeit oder ab 05:00 Uhr startet er keinen weiteren Tag. Der laufende Tag kann noch fertig werden. Der Python-Prozess wechselt für diesen Teil unter Linux auf `SCHED_IDLE`, ersatzweise Nice 19. Datenbank und Routingdienst laufen separat. Das Zeitfenster ist fest und misst keine aktuelle Auslastung.
+
+1. Zunächst werden veraltete Versionen bevorzugt, innerhalb dieser Gruppe zuerst noch nie oder am längsten nicht mehr geprüfte Tage. Eine Altersgrenze gibt es nicht.
+2. Bei freier Kapazität sucht der Dienst fehlende Tage in einem Fenster von höchstens 10.000 Messpunkten nach Primärschlüssel. `DiaryScanCursor` rückt erst weiter, wenn das Fenster keine offenen Tage mehr enthält. Am Ende beginnt die Suche wieder von vorn.
+3. Übrige Plätze dienen Wiederholungsversuchen und einer rotierenden Prüfung auf nachträglich eingetroffene Daten. `history_checked_at` hält den Fortschritt auch über Neustarts fest.
+
+Bei 16 Läufen pro regulärer Nacht sind theoretisch 48 ältere Konto-Tage möglich. Zehn Jahre mit täglichen Aufzeichnungen für ein Konto brauchen bei voller Auslastung etwa 77 Nächte. Die normale Anzeige löst keine Nachberechnung aus.
+
+### Versionierung und Prüfung
+
+- Bei Änderungen an der Tagebuch-Fußwegglättung `WALK_VERSION` in `timeline/foot_cache.py` erhöhen. Der Inhalt der lokalen OSM-Datei geht automatisch in die Version ein. Eine geänderte Fußwegversion allein löst keine neue Straßenanpassung aus. Ein erfolgreich geprüfter Tag ohne Treffer zählt als erledigt.
+- Die Fußweggeometrie liegt getrennt von den Straßen in `MovementDay.walk_geometry`. Der Fingerabdruck bindet sie an Messpunkte, Reihenfolge, Segmentgrenzen, Bewegungsart, Parkübergänge und manuelle Zwischenpunkte. Bei Flugabschnitten werden beide Kartenvarianten berücksichtigt. Bei fehlender Übereinstimmung bleibt die Messspur sichtbar. Manuelle Änderungen stoßen nach dem Speichern oder Löschen direkt die Fußwegberechnung an. Google Health bleibt unabhängig.
+- Bei einer Änderung beide Versionen prüfen. Die Tests `timeline.test_foot_cache` und `timeline.test_history_movement` decken Anzeige, Kartenwechsel, Nachberechnung und Fortsetzung ab. Im Dienstprotokoll aktuelle und ältere Tage sowie ausstehende Anpassungen getrennt kontrollieren.
 - `MovementDay` speichert pro Konto und Tag die Klassifikation, Evidenz, Referenzen der Stützpunkte und optionale Geometrie. Version des Algorithmus, Verwendung von OSRM, Messwerte, Segmentgrenzen, wirksame Aktivitätsereignisse, WLAN-Abfahrten und Doze-Verbindungen gehen in den Fingerabdruck ein. Bei gleichbleibendem Fingerabdruck entfällt eine vollständige Neuberechnung. Ein vorübergehender Routerausfall markiert den Tag für einen erneuten Versuch und kann vorhandene gültige Treffer desselben Fingerabdrucks weiterverwenden. Der Analysetag begrenzt Routingversuche auf 36 und gespeicherte Abschnitte auf 600.
 - `diary_map()` erstellt die Daten der Tageskarte. `map_movement()` zeigt gespeicherte Schätzungen nur, wenn die referenzierten Stützpunkte weiterhin zusammenhängend und in derselben Reihenfolge vorliegen. Für eine Doze-Schätzung prüft es die Lückenendpunkte erneut. `day_segments()` liefert die zusammengefasste Bewegungsanzeige für Android ohne Liniengeometrien oder interne Belege.
 - Änderungen am Verhalten der gespeicherten Bewegungsauswertung brauchen eine passende Aktualisierung von `ALGORITHM_VERSION`. Prüfe außerdem, ob neue Datenquellen in den Fingerabdruck einfließen müssen und ob der Fallback bei unvollständigen oder später eintreffenden Daten weiterhin greift.

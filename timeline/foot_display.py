@@ -10,16 +10,18 @@ from django.views.decorators.debug import sensitive_variables
 from tracks.gpx import distance_between
 from .foot_match import FootIndex
 
+MAX_EXTRACT_BYTES = 16 * 1024 * 1024
+
 
 @lru_cache(maxsize=1)
 def _load(path, version):
     # A regional extract is shared by all requests in this worker.
     with path.open("rb") as stream:
-        raw = stream.read(16 * 1024 * 1024 + 1)
-    if len(raw) > 16 * 1024 * 1024:
+        raw = stream.read(MAX_EXTRACT_BYTES + 1)
+    if len(raw) > MAX_EXTRACT_BYTES:
         return None
     data = json.loads(raw)
-    if data.get("remark") or not isinstance(data.get("elements"), list):
+    if not isinstance(data, dict) or data.get("remark") or not isinstance(data.get("elements"), list):
         return None
     return FootIndex(data)
 
@@ -30,7 +32,7 @@ def _index():
     path = Path(settings.FOOT_OSM_FILE)
     try:
         stat = path.stat()
-        return _load(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+        return _load(path, (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError):
         return None
 

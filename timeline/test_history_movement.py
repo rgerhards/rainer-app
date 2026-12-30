@@ -12,14 +12,15 @@ from django.utils import timezone
 
 from core.tests.profiles import full_account
 
-from .mode_models import MovementDay
+from .mode_models import DiaryScanCursor, MovementDay
 from .modes import ALGORITHM_VERSION
 from .movement_routing import RoutingUnavailable
 
 
 @skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
-@override_settings(OSRM_URL="http://127.0.0.1:5000")
+@override_settings(OSRM_URL="http://127.0.0.1:5000", FOOT_OSM_FILE="")
 @patch("timeline.management.commands.analyze_diary_movement.HISTORICAL_BATCH_SIZE", 1)
+@patch("timeline.management.commands.analyze_diary_movement.lower_priority", new=lambda: None)
 class MovementHistoryTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -40,7 +41,10 @@ class MovementHistoryTests(TestCase):
             )
 
     def analyze(self, **options):
-        call_command("analyze_diary_movement", stdout=StringIO(), **options)
+        hour = options.pop("hour", 2)
+        now = datetime.combine(self.today, time(hour), tzinfo=timezone.get_current_timezone())
+        with patch("timeline.management.commands.analyze_diary_movement.localtime", return_value=now):
+            call_command("analyze_diary_movement", stdout=StringIO(), **options)
 
     def test_regular_runs_update_current_and_resume_older_days_even_without_sections(self):
         old = self.today - timedelta(days=500)
@@ -87,3 +91,74 @@ class MovementHistoryTests(TestCase):
         self.analyze(since=self.today)
         self.analyze(until=self.today)
         self.assertEqual(list(MovementDay.objects.values_list("day", flat=True)), [self.today])
+
+    def test_automatic_history_only_starts_during_low_activity(self):
+        recent = self.today - timedelta(days=13)
+        old = self.today - timedelta(days=14)
+        for day in (recent, old):
+            self.record(day)
+
+        self.analyze(hour=0)
+        self.analyze(hour=5)
+        self.assertEqual(list(MovementDay.objects.values_list("day", flat=True)), [recent])
+
+        self.analyze(hour=1)
+        self.assertTrue(MovementDay.objects.filter(day=old).exists())
+
+    def test_explicit_older_date_can_be_analyzed_outside_low_activity(self):
+        old = self.today - timedelta(days=500)
+        unselected = old + timedelta(days=1)
+        for day in (old, unselected):
+            self.record(day)
+
+        self.analyze(hour=12, since=old, until=old)
+        self.assertEqual(list(MovementDay.objects.values_list("day", flat=True)), [old])
+
+    def test_missing_day_scan_resumes_and_wraps_without_skipping_work(self):
+        self.record(self.today)
+        old = self.today - timedelta(days=3650)
+        self.record(old)
+        with patch("timeline.management.commands.analyze_diary_movement.SCAN_POINTS", 1):
+            self.analyze()
+            first = DiaryScanCursor.objects.get().last_pk
+            self.assertGreater(first, 0)
+            self.assertFalse(MovementDay.objects.filter(day=old).exists())
+            self.analyze()
+            self.assertTrue(MovementDay.objects.filter(day=old).exists())
+            self.assertEqual(DiaryScanCursor.objects.get().last_pk, first)
+            self.analyze()
+            self.assertGreater(DiaryScanCursor.objects.get().last_pk, first)
+            self.analyze()
+            self.assertEqual(DiaryScanCursor.objects.get().last_pk, 0)
+
+    def test_walk_version_change_revisits_historical_days_with_current_movement_version(self):
+        old = self.today - timedelta(days=3650)
+        newer = old + timedelta(days=3000)
+        for day in (old, newer):
+            self.record(day)
+            MovementDay.objects.create(
+                owner=self.owner, day=day, algorithm_version=ALGORITHM_VERSION, walk_version="old",
+            )
+
+        def analyze_walks(owner, day):
+            MovementDay.objects.filter(owner=owner, day=day).update(walk_version="new")
+            return "updated"
+
+        module = "timeline.management.commands.analyze_diary_movement"
+        with patch(f"{module}.walk_version", return_value="new"), patch(
+            f"{module}.analyze_walks", side_effect=analyze_walks,
+        ) as analyze:
+            self.analyze(hour=12)
+            analyze.assert_not_called()
+            self.analyze(hour=2)
+            analyze.assert_called_once_with(self.owner, old)
+            self.analyze(hour=2)
+            self.assertEqual(analyze.call_count, 2)
+            analyze.assert_called_with(self.owner, newer)
+            history = MovementDay.objects.filter(day__in=[old, newer])
+            self.assertEqual(history.filter(walk_version="new", history_checked_at__isnull=False).count(), 2)
+
+            # Cached days are also revisited in bounded batches to pick up late inputs.
+            self.analyze(hour=2)
+            self.assertEqual(analyze.call_count, 3)
+            analyze.assert_called_with(self.owner, old)
