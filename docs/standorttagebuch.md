@@ -212,4 +212,3 @@ Bei einer vorläufigen Ausstiegsmeldung bleibt die Abfahrtsphase bis zu vier Min
 Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand während einer Fahrt eine einzelne Messung auslösen. Der letzte gespeicherte Punkt muss mindestens 30 Sekunden alt sein. Zwischen solchen Zusatzversuchen liegen mindestens 90 Sekunden. Während Deep Doze erfolgt keine solche Zusatzmessung.
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
-

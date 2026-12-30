@@ -14,6 +14,8 @@ from django.urls import reverse
 
 from core.tests.profiles import full_account
 
+from .day_events import day_events
+
 from .location_diary import diary_map
 from .mode_models import MovementDay
 from .models import DiaryWaypoint
@@ -93,6 +95,9 @@ class MovementTests(TestCase):
         self.assertTrue(diary["gaps"][0]["doze_bridge"])
         bridge, = (section for section in diary["movement"] if section.get("doze_bridge"))
         self.assertEqual((bridge["gap_index"], bridge["map_kind"], bridge["matched_distance_m"]), (0, "drive", 3100))
+        source = dict(diary, key="diary", label="Standorttagebuch", segments=len(raw))
+        events, _ = day_events(self.owner, DAY, raw, [source], [], [])
+        self.assertFalse(any(event["title"] == "Autofahrt" for event in events))
 
         self.rest(210, 245, "stationary_motion", "motion")
         self.assertFalse(any(section.get("doze_bridge") for section in diary_map(self.owner, DAY)[2]["movement"]))
