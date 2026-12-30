@@ -2,9 +2,10 @@ from datetime import date, time
 
 from django import forms
 from django.contrib.auth.decorators import login_required
+from django.core.signing import Signer
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
@@ -13,6 +14,13 @@ from .plan_access import editable_drafts
 from .sharing import accessible_trips, can_edit
 from .itinerary_forms import ItineraryForm, StageForm
 from .models import AtlasEntry, Destination, Itinerary, PlanningDraft
+
+
+def revision(item):
+    if not item or not item.pk:
+        return "new"
+    values = [field.value_to_string(item) for field in item._meta.concrete_fields]
+    return Signer(salt="vacations.itinerary").signature(repr(values))
 
 
 @login_required
@@ -62,6 +70,10 @@ def itinerary(request, pk):
         if not key.isascii() or not key.isdigit() or len(key) > 18:
             raise Http404
         stage = get_object_or_404(draft.stages, pk=key)
+    plan_revision, stage_revision = revision(plan), revision(stage)
+    if post and data.get("revision") != (plan_revision if action == "plan" else stage_revision):
+        return HttpResponse("Der Plan wurde inzwischen bearbeitet. Bitte neu laden und Änderungen vergleichen.",
+                            status=409, content_type="text/plain; charset=utf-8")
     if post and action == "remove":
         stage.delete()
         return redirect("vacations:itinerary", pk)
@@ -100,6 +112,7 @@ def itinerary(request, pk):
                            " · ".join(filter(None, (title, place, number if plan.flight else "", detail))), None))
     events.sort(key=lambda row: (row[0] or date.max, row[1] or time.min))
     return render(request, "vacations/itinerary.html", {
+        "plan_revision": plan_revision, "stage_revision": stage_revision,
         "draft": draft, "plan": plan, "saved": saved, "form": form, "stop": stop,
         "stage": stage, "stages": stages, "entries": entries, "owner": owner,
         "period": period, "events": events, "route": route, "filtered": bool(lower or upper),

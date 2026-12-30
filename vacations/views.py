@@ -201,6 +201,12 @@ def create(request):
             initial.update(start_date=draft.itinerary.start_date, end_date=draft.itinerary.end_date)
     form = VacationCreateForm(request.POST if saving else None, initial=initial)
     if draft:
+        writers = list(draft.shares.filter(role="write", recipient__is_active=True)
+                       .values_list("recipient_id", "recipient__username"))
+        form.fields["participants"] = forms.MultipleChoiceField(
+            required=False, widget=forms.CheckboxSelectMultiple, choices=writers,
+            initial=[user_id for user_id, _ in writers],
+        )
         form.fields["links"] = forms.MultipleChoiceField(
             label="Im Reiseplan verknüpfen", required=False, widget=forms.CheckboxSelectMultiple,
             choices=list(draft.visible_entries().order_by("title").values_list("pk", "title")),
@@ -215,6 +221,9 @@ def create(request):
             entry.atlas_destinations.add(draft.space_id)
             if draft.guide_id:
                 entry.atlas_destinations.add(draft.guide_id)
+            for person_id in form.cleaned_data["participants"]:
+                entry.participants.get_or_create(person_id=person_id)
+                entry.shares.get_or_create(recipient_id=person_id, defaults={"role": VacationShare.Role.WRITE})
             draft.vacation = entry
             draft.save(update_fields=["vacation"])
             return redirect("vacations:atlas_plan", trip=entry.pk)

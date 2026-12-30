@@ -148,3 +148,27 @@ class PortfolioTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"Reiseunterlagen")
         share.delete()
         self.assertEqual(self.client.get(download).status_code, 404)
+
+    def test_convert_with_participant_and_edit_shared_timeline(self):
+        self.draft.shares.create(recipient=self.guest.user, role="write")
+        url = reverse("vacations:create") + f"?draft={self.draft.pk}"
+        self.assertEqual(self.client.post(url, {
+            "destination": "Reise", "participants": [self.guest.user.pk],
+        }).status_code, 302)
+        self.draft.refresh_from_db()
+        trip = self.draft.vacation
+        self.assertEqual(trip.participants.get().person, self.guest.user)
+        self.login(self.guest)
+        self.assertRedirects(self.client.post(reverse("vacations:start_plan", args=[trip.pk])), self.itinerary)
+        new = {"action": "stage", "revision": "new", "title": "Bucht", "day": "2030-07-04"}
+        self.assertRedirects(self.client.post(self.itinerary, new), self.itinerary)
+        item = self.draft.stages.get()
+        edit = self.client.get(self.itinerary, {"stage": item.pk})
+        self.assertIn("tile.openstreetmap.org", edit["Content-Security-Policy"])
+        update = dict(new, stage=item.pk, revision=edit.context["stage_revision"], title="Strand")
+        self.assertRedirects(self.client.post(self.itinerary, update), self.itinerary)
+        self.assertEqual(self.client.post(self.itinerary, update).status_code, 409)
+        self.assertNotContains(self.client.get(self.itinerary, {"until": "2030-07-03"}), "Strand")
+        self.assertContains(self.client.get(self.itinerary, {"since": "2030-07-04"}), "Strand")
+        trip.shares.all().delete()
+        self.assertEqual(self.client.get(self.itinerary).status_code, 404)

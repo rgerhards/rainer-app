@@ -20,6 +20,7 @@
 </header>
 <nav class="page-actions" aria-label="Reisebereiche">
   <a class="button secondary" href="{% url 'vacations:atlas_plan' vacation.pk %}">Reiseplan</a>
+  {% if writable %}<form method="post" action="{% url 'vacations:start_plan' vacation.pk %}">{% csrf_token %}<button class="button primary">Karte und Zeitstrahl</button></form>{% endif %}
   <a class="button secondary" href="#reisetagebuch">Reisetagebuch</a>
   <a class="button secondary" href="{% url 'vacations:location-sharing' vacation.pk %}">Standortverlauf und Freigaben</a>
   {% if role == "owner" %}

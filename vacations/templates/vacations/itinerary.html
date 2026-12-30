@@ -12,7 +12,7 @@
 {% url 'vacations:itinerary' draft.pk as home %}
 {% if draft.vacation_id %}{% url 'vacations:atlas_plan' draft.vacation_id as atlas %}{% else %}{% url 'vacations:atlas_goal' draft.space_id as atlas %}{% endif %}
 <article class="journey">
-<nav><a href="{{ atlas }}">Zum Atlas</a><a href="#schedule">Zeitstrahl</a><a href="#profile">Reisedaten</a><a href="#people">Mitreisende</a><a href="#todos">Aufgaben</a><a href="#travel-documents-title">Dokumente</a></nav>
+<nav><a href="{{ atlas }}">Zum Atlas</a><a href="#schedule">Zeitstrahl</a><a href="#profile">Reisedaten</a><a href="#people">Mitreisende</a><a href="#planning-tasks-title">Aufgaben</a><a href="#travel-documents-title">Dokumente</a></nav>
 <h1>{{ draft.space.title }}</h1>
 {% if saved %}<p>{{ plan.flight|yesno:"Flugreise,Nicht-Flugreise" }}{% if plan.roundtrip %} · Rundreise{% endif %}{% if plan.goal %} · {{ plan.goal }}{% endif %}</p>{% endif %}
 <form class="period" method="get" action="{{ home }}#schedule">{{ period.non_field_errors }}
@@ -44,7 +44,7 @@
 </section></div>
 <details id="station" {% if stage or stop.errors or request.GET.new %}open{% endif %}>
 <summary>{% if stage %}Station bearbeiten{% else %}Neue Station{% endif %}</summary>
-<form method="post" action="{{ home }}#station">{% csrf_token %}
+<form method="post" action="{{ home }}#station">{% csrf_token %}<input type="hidden" name="revision" value="{{ stage_revision }}">
 {% if stage %}<input type="hidden" name="stage" value="{{ stage.pk }}">{% endif %}
 <div class="fields">{{ stop.as_div }}</div>
 <button class="button primary" name="action" value="stage">Station speichern</button>
@@ -53,7 +53,7 @@
 </form></details>
 <details id="profile" {% if not saved or form.errors %}open{% endif %}><summary>Reisedaten und Vorlieben</summary>
 <p>Was habt ihr vor? Zum Beispiel Baden, leichte Wanderungen und Stadtbesichtigungen. Für Touren helfen Strecke, Höhenmeter und gewünschte Schwierigkeit.</p>
-<form method="post" action="{{ home }}#profile">{% csrf_token %}<div class="fields">{{ form.as_div }}</div>
+<form method="post" action="{{ home }}#profile">{% csrf_token %}<input type="hidden" name="revision" value="{{ plan_revision }}"><div class="fields">{{ form.as_div }}</div>
 <button class="button primary" name="action" value="plan">Reisedaten speichern</button></form>
 {% if owner and not draft.vacation_id %}<p><a href="{% url 'vacations:create' %}?draft={{ draft.pk }}">Als Reise anlegen</a></p>{% endif %}
 </details>
@@ -67,7 +67,7 @@
 {% if owner %}<form method="post" action="{{ atlas }}">{% csrf_token %}
 <label>Kontoname <input required name="username" maxlength="150"></label>
 <input type="hidden" name="role" value="write"><button class="button secondary" name="action" value="invite">Zum Mitplanen einladen</button></form>{% endif %}
-<p>Mitplanende können auch Dokumente und Aufgaben ändern und löschen. Beim Anlegen der Reise werden die Reiserechte separat vergeben.</p>
+<p>Mitplanende können auch Dokumente und Aufgaben ändern und löschen. Beim Anlegen der Reise kannst du Mitplanende als Mitreisende übernehmen.</p>
 {% endif %}</section>
 <section><h2>Orte und Wanderungen</h2>
 <a href="{{ atlas }}?action=entry&amp;kind=place">Ort hinzufügen</a> · <a href="{{ atlas }}?action=entry&amp;kind=outing">Wanderung hinzufügen</a>
