@@ -5,6 +5,13 @@ class Migration(migrations.Migration):
     dependencies = [("timeline", "0009_diarywaypoint_recorded_at")]
 
     operations = [
+        migrations.CreateModel(
+            name="DiaryScanCursor",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("last_pk", models.PositiveBigIntegerField(default=0)),
+            ],
+        ),
         migrations.AddField(
             model_name="movementday", name="walk_version",
             field=models.CharField(max_length=64, default="", db_default=""),

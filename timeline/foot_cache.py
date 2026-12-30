@@ -64,10 +64,10 @@ def apply_walks(owner, day, summary, segments):
         return
     geometry = MovementDay.objects.filter(
         owner=owner, day=day, walk_version=version, walk_pending=False,
-        walk_fingerprint=_fingerprint(summary, segments),
     ).values_list("walk_geometry", flat=True).first()
     if geometry:
-        summary.update({key: geometry[key] for key in SHAPES if key in geometry})
+        shapes = geometry.get(_fingerprint(summary, segments), {})
+        summary.update({key: shapes[key] for key in SHAPES if key in shapes})
 
 
 @sensitive_variables()
@@ -80,23 +80,25 @@ def analyze_walks(owner, day):
     ).first()
     if not row:
         return "cached"
-    summary = None
-    fingerprint = ""
+    variants = {}
     if any(s["mode"] == "foot" for s in row.segments):
-        segments, _, summary = _diary_data(owner, day, walks_only=True)
-        if _has_walk(summary):
-            fingerprint = _fingerprint(summary, segments)
+        # Flight visibility changes segment indices only on days with flight links.
+        for enabled in (True, False):
+            segments, _, summary = _diary_data(owner, day, walks_only=True, flights_enabled=enabled)
+            if _has_walk(summary):
+                variants[_fingerprint(summary, segments)] = (summary, segments)
+            if not summary or not summary["flightDetected"]:
+                break
+    fingerprint = hashlib.sha256("".join(sorted(variants)).encode()).hexdigest()
     if row.walk_version == version and not row.walk_pending and row.walk_fingerprint == fingerprint:
         return "cached"
 
-    pending = False
+    pending = bool(variants) and foot_display._index() is None
     geometry = {}
-    if fingerprint:
-        if foot_display._index() is None:
-            pending = True
-        else:
+    if not pending:
+        for key, (summary, segments) in variants.items():
             foot_display.add_diary_paths(summary, segments)
-            geometry = {key: summary[key] for key in SHAPES if key in summary}
+            geometry[key] = {name: summary[name] for name in SHAPES if name in summary}
     # A concurrent edit, movement analysis or map replacement wins over this run.
     if version != walk_version():
         return "pending"

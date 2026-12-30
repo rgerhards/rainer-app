@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from core.tests.profiles import full_account
 
-from .mode_models import MovementDay
+from .mode_models import DiaryScanCursor, MovementDay
 from .modes import ALGORITHM_VERSION
 from .movement_routing import RoutingUnavailable
 
@@ -113,6 +113,23 @@ class MovementHistoryTests(TestCase):
 
         self.analyze(hour=12, since=old, until=old)
         self.assertEqual(list(MovementDay.objects.values_list("day", flat=True)), [old])
+
+    def test_missing_day_scan_resumes_and_wraps_without_skipping_work(self):
+        self.record(self.today)
+        old = self.today - timedelta(days=3650)
+        self.record(old)
+        with patch("timeline.management.commands.analyze_diary_movement.SCAN_POINTS", 1):
+            self.analyze()
+            first = DiaryScanCursor.objects.get().last_pk
+            self.assertGreater(first, 0)
+            self.assertFalse(MovementDay.objects.filter(day=old).exists())
+            self.analyze()
+            self.assertTrue(MovementDay.objects.filter(day=old).exists())
+            self.assertEqual(DiaryScanCursor.objects.get().last_pk, first)
+            self.analyze()
+            self.assertGreater(DiaryScanCursor.objects.get().last_pk, first)
+            self.analyze()
+            self.assertEqual(DiaryScanCursor.objects.get().last_pk, 0)
 
     def test_walk_version_change_revisits_historical_days_with_current_movement_version(self):
         old = self.today - timedelta(days=3650)

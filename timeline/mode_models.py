@@ -2,6 +2,11 @@ from django.conf import settings
 from django.db import models
 
 
+class DiaryScanCursor(models.Model):
+    """Single resumable scan of raw diary IDs, without location data."""
+    last_pk = models.PositiveBigIntegerField(default=0)
+
+
 class MovementDay(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     day = models.DateField()

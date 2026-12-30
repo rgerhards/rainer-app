@@ -320,6 +320,7 @@ def _diary_data(owner, day, *, flights_enabled=True, walks_only=False):
     summary = {
         "points": samples,
         "segmentWaypoints": saved,
+        "flightDetected": bool(flight_links),
         "movement": map_movement(owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest)),
     }
     if walks_only:
@@ -332,7 +333,6 @@ def _diary_data(owner, day, *, flights_enabled=True, walks_only=False):
         "editableSegments": editable,
         "stays": [stay for segment in segments for stay in _stays(segment)],
         "gaps": _gaps(segments, intersects_rest, flight_bridges, waypoints),
-        "flightDetected": bool(flight_links),
         "flightGaps": list(flight_bridges.values()),
         "starts": [segment[0].recorded_at.isoformat() for segment in segments],
     })

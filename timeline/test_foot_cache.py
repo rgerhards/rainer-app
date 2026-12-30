@@ -70,7 +70,7 @@ class FootCacheTests(TestCase):
         stored = MovementDay.objects.get(owner=self.owner, day=DAY).walk_geometry
         with patch("timeline.foot_display._index") as index:
             raw, _, source = diary_map(self.owner, DAY)
-            self.assertEqual(source["footSegments"], stored["footSegments"])
+            self.assertEqual(source["footSegments"], next(iter(stored.values()))["footSegments"])
             self.assertNotEqual(source["footSegments"]["0"], raw[0])
             self.assertEqual(raw[0][5][1], self.points[5].longitude)
             self.assertNotIn("footSegments", diary_map(self.other, DAY)[2])
@@ -102,8 +102,26 @@ class FootCacheTests(TestCase):
         DiaryWaypoint.objects.create(
             owner=self.owner, day=DAY, before_point=point.point_id,
             after_point=self.points[6].point_id, latitude=point.latitude, longitude=9.00005,
+            recorded_at=point.recorded_at + timedelta(seconds=2),
         )
         self.assertNotIn("footSegments", diary_map(self.owner, DAY)[2])
+        self.assertEqual(foot_cache.analyze_walks(self.owner, DAY), "updated")
+        self.assertTrue(diary_map(self.owner, DAY)[2]["segmentWaypoints"])
+
+    def test_flight_visibility_uses_matching_segment_indices(self):
+        first = self.points[0]
+        before = type(first).objects.create(
+            account=first.account, session_id=first.session_id, point_id=uuid4(),
+            recorded_at=START - timedelta(seconds=60), latitude=49.1, longitude=9, accuracy=1,
+        )
+        with patch("timeline.location_diary._flights", return_value=({(before.pk, first.pk)}, {})):
+            self.assertEqual(foot_cache.analyze_walks(self.owner, DAY), "updated")
+            with patch("timeline.foot_display._index") as index:
+                for enabled in (True, False):
+                    raw, _, source = diary_map(self.owner, DAY, flights_enabled=enabled)
+                    self.assertEqual(len(raw), 1 if enabled else 2)
+                    self.assertEqual(len(source["footSegments"][str(len(raw) - 1)]), len(raw[-1]))
+                index.assert_not_called()
 
     def test_invalid_extract_is_retried_after_replacement(self):
         self.path.write_text("{", encoding="utf-8")
