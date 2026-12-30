@@ -33,5 +33,6 @@ class BrowserPolicy:
             "frame-ancestors 'none'; object-src 'none'; script-src 'self'; "
             f"style-src 'self'; img-src {image_sources}; connect-src {connect_sources}"
         )
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        microphone = "(self)" if view_name == "tasks:voice" and request.method == "GET" and response.status_code == 200 else "()"
+        response.headers["Permissions-Policy"] = f"camera=(), microphone={microphone}, geolocation=()"
         return response

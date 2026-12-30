@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import agent, mobile, views
+from . import agent, mobile, views, voice
 
 
 app_name = "tasks"
 urlpatterns = [
+    path("sprachtest/", voice.voice, name="voice"),
     path("", views.index, name="index"),
     path("tagesvorschau/", views.day_preview, name="day_preview"),
     path("aufgabe/<int:pk>/", views.edit, name="edit"),

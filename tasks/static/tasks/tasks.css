@@ -91,3 +91,24 @@
 .task-snooze summary::after { content: " ▾"; }
 .task-snooze[open] summary::after { content: " ▴"; }
 .task-snooze button { display: block; width: 100%; margin-top: .25rem; }
+
+.task-voice { max-width: 42rem; }
+.task-voice .back-link { justify-self: start; margin-bottom: 0; }
+.task-voice h2 { font-size: 1.25rem; }
+.task-voice-controls { display: grid; gap: 1rem; }
+.task-voice [hidden] { display: none; }
+.task-voice-record-action:has([hidden]) { display: none; }
+.task-voice #voice-record-status:empty { margin-top: -.75rem; }
+.task-voice-feedback p { color: var(--ink); }
+.task-voice-feedback .task-voice-error { color: var(--error-ink); }
+.task-voice-feedback:has(p:empty + p:empty) { margin-top: -1rem; }
+.task-voice-result dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .375rem .875rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-voice-result dt { font-weight: 650; }
+.task-voice-result dd { margin: 0; }
+.task-voice-result p { font-size: .875rem; }
