@@ -116,7 +116,7 @@ class MovementTests(TestCase):
         route.assert_not_called()
 
     @patch("timeline.modes.road_match", return_value=None)
-    @patch("timeline.modes.context_route", return_value=([[49.00024, 9], [49.0146, 9], [49.0244, 9]], 3005, 0.3))
+    @patch("timeline.modes.drive_route", return_value=([[49.00024, 9], [49.0146, 9], [49.0244, 9]], 3005, 0.3))
     def test_wifi_callback_and_walking_callback_do_not_split_one_drive(self, route, road):
         start = self.fix(25, 49.00024, accuracy=5)
         departure = self.fix(34.518, 49.00052, accuracy=3)
@@ -144,6 +144,29 @@ class MovementTests(TestCase):
         self.assertEqual(stay.ended_at, BEGIN + timedelta(seconds=35))
         self.assertEqual(walk.recorded_at, BEGIN + timedelta(seconds=310))
 
+    @patch("timeline.modes.drive_route", return_value=None)
+    def test_journeys_and_short_parking_survive_rejected_routes(self, route):
+        first = self.fix(34.2, 49.00111, accuracy=4)
+        self.wifi_departure(first, self.session)
+        self.activity(34, "vehicle_enter")
+        for seconds, latitude in [(94, 49.005), (154, 49.011), (304, 49.04), (454, 49.043)]:
+            self.fix(seconds, latitude)
+        self.activity(455, "vehicle_exit")
+        self.fix(569, 49.04305)
+        self.fix(721, 49.043)
+        self.activity(720, "vehicle_enter")
+        self.fix(767, 49.04555)
+        self.fix(810, 49.046)
+        self.activity(811, "bt_disconnected", bt_type="car_audio")
+        self.activity(980, "vehicle_exit")
+        analyze_day(self.owner, DAY)
+        self.assertEqual([len(c.args[1]) for c in route.call_args_list], [5, 3])
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(len(raw[0]), 9)
+        self.assertEqual([s["mode"] for s in diary["movement"] if s.get("journey")], ["car", "car"])
+        self.assertEqual(len(diary["stays"]), 1)
+        self.assertEqual(datetime.fromisoformat(diary["stays"][0]["at"]), BEGIN + timedelta(seconds=454))
+
     def test_only_a_fresh_nearby_linked_departure_can_end_a_wifi_pause_early(self):
         fix = self.fix(34, 49.00052, accuracy=3)
         self.fix(190, 49.0146)
@@ -160,7 +183,8 @@ class MovementTests(TestCase):
 
     @patch("timeline.modes.road_match", return_value=None)
     @patch("timeline.modes.context_route", return_value=([[49, 9], [49.0044, 9], [49.0223, 9]], 2600, 0.3))
-    def test_resumed_wifi_departure_and_slow_last_leg_are_routed_without_fake_fixes(self, route, road):
+    @patch("timeline.modes.drive_route", return_value=([[49.025, 9], [49.007, 9], [49.002, 9]], 2600, 0.3))
+    def test_resumed_wifi_departure_and_slow_last_leg_are_routed_without_fake_fixes(self, drive, route, road):
         first = self.fix(104, 49.0044, accuracy=5)
         stop = self.fix(243, 49.0223)
         self.activity(0, "vehicle_enter")
@@ -174,12 +198,13 @@ class MovementTests(TestCase):
         self.activity(771, "vehicle_exit")
         self.activity(771, "walk_enter")
         self.assertEqual(analyze_day(self.owner, DAY), "updated")
-        self.assertEqual(route.call_count, 1)
-        self.assertEqual(route.call_args.args[1], [start, via, end])
+        route.assert_not_called()
+        drive.assert_called_once_with(OSRM, [start, via, end])
         self.wifi_departure(first)
         route.reset_mock()
         self.assertEqual(analyze_day(self.owner, DAY), "updated")
-        self.assertEqual(route.call_count, 2)
+        self.assertEqual(route.call_count, 1)
+        self.assertEqual(drive.call_count, 2)
         anchor, middle, last = route.call_args_list[0].args[1]
         self.assertEqual((anchor.latitude, anchor.recorded_at, middle, last), (49, BEGIN, first, stop))
         self.assertEqual(analyze_day(self.owner, DAY), "cached")

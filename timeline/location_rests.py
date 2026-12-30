@@ -22,7 +22,13 @@ def _departure_boundary(rest, fix):
             or rest.ended_at - fix.recorded_at > WIFI_FIX_SKEW):
         return rest.ended_at
     distance = distance_between((rest.poi_lat, rest.poi_lon), (fix.latitude, fix.longitude))
-    return fix.recorded_at if distance <= rest.poi_radius + fix.accuracy else rest.ended_at
+    # A linked departure fix may already be outside the circle when Android
+    # reports Wi-Fi loss. Only adjust this boundary, never arrival detection.
+    margin = 0
+    if (fix.session_id == rest.session_id and fix.accuracy <= 10
+            and rest.ended_at - fix.recorded_at <= timedelta(seconds=1)):
+        margin = 25
+    return fix.recorded_at if distance <= rest.poi_radius + fix.accuracy + margin else rest.ended_at
 
 
 PAUSING_DOZE_SENSORS = {"doze", "deep_doze"}

@@ -10,6 +10,8 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .location_diary import POINT_LIMIT, _distance, _segments
+from .journeys import journeys
+from .movement_routing import drive_route
 from .drive_context import NON_VEHICLE_ACTIVITY, departure_index, short_drives
 from .location_rests import _bounds, rest_intersections
 from .mode_models import MovementDay
@@ -17,7 +19,7 @@ from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, Routi
 from .parking import _window, activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 10
+ALGORITHM_VERSION = 11
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -74,27 +76,31 @@ def _sections(segments):
                 yield mode, confidence, segment[run[0][0]:run[-1][0] + 2], sum(row[3] for row in run)
 
 
-def _trips(segments, index, departures):
+def _trips(segments, index, departures, bridges=()):
     parked = {}
+    following = {_point_ref(a): b for a, b, _ in bridges}
     for number, segment in enumerate(segments):
         first = segment[0]
         events = index.get((first.account_id, first.session_id))
         cursor = 0
         if events and first.session_id and all(p.account_id == first.account_id for p in segment):
             prior = segments[number - 1][-1] if number else None
-            drives = list(short_drives(segment, events, departures, _classify, prior))
-            legs = [(a, b, points, origin, "high") for a, b, points, origin in drives]
+            drives = list(journeys(segment, events, following.get(_point_ref(segment[-1]))))
+            legs = [(a, b, points, origin, "high", True) for a, b, points, origin in drives]
+            for left, right, points, origin in short_drives(segment, events, departures, _classify, prior):
+                if not any(a < right and b > left for a, b, *_ in legs):
+                    legs.append((left, right, points, origin, "high", False))
             for left, right, points in parking_legs(segment, events, _classify, parked):
-                if not any(a < right and b > left for a, b, _, _ in drives):
-                    legs.append((left, right, points, None, "medium"))
-            for left, right, anchors, origin, confidence in sorted(legs, key=lambda row: row[0]):
+                if not any(a < right and b > left for a, b, *_ in legs):
+                    legs.append((left, right, points, None, "medium", False))
+            for left, right, anchors, origin, confidence, confirmed in sorted(legs, key=lambda row: row[0]):
                 for part in _sections([segment[cursor:left + 1]]):
-                    yield *part, False, None
+                    yield *part, False, None, False
                 yield ("car", confidence, anchors,
-                       sum(_distance(a, b) for a, b in pairwise(anchors)), True, origin)
+                       sum(_distance(a, b) for a, b in pairwise(anchors)), True, origin, confirmed)
                 cursor = right
         for part in _sections([segment[cursor:]]):
-            yield *part, False, None
+            yield *part, False, None, False
 
 
 def _can_match_car_section(points, distance):
@@ -187,11 +193,11 @@ def analyze_day(owner, day):
     stored = []
     pending = False
     attempts = 0
-    trips = [(*trip, False) for trip in _trips(segments, events, departures)]
-    trips.extend(("car", "high", [before, after], distance, True, None, True)
+    trips = [(*trip, False) for trip in _trips(segments, events, departures, bridges)]
+    trips.extend(("car", "high", [before, after], distance, True, None, False, True)
                  for before, after, distance in bridges)
     trips.sort(key=lambda trip: (trip[5] or trip[2][0]).recorded_at)
-    for mode, confidence, points, distance, parking, origin, doze_bridge in trips:
+    for mode, confidence, points, distance, parking, origin, confirmed, doze_bridge in trips:
         refs = [_point_ref(point) for point in points]
         section = {
             "start": _epoch_ms(origin or points[0]),
@@ -203,6 +209,8 @@ def analyze_day(owner, day):
         }
         if doze_bridge:
             section["doze_bridge"] = True
+        if confirmed:
+            section["journey"] = True
         if tuple(refs) in matched:
             section = matched[tuple(refs)]
         elif (
@@ -212,7 +220,12 @@ def analyze_day(owner, day):
             attempts += 1
             try:
                 routing_points = [origin, *points] if origin else points
-                match = context_route(osrm_url, routing_points) if parking else road_match(osrm_url, points, distance)
+                if confirmed:
+                    match = drive_route(osrm_url, points)
+                elif parking:
+                    match = context_route(osrm_url, routing_points)
+                else:
+                    match = road_match(osrm_url, points, distance)
                 if match is None and getattr(origin, "parking_return", False) and attempts < MAX_DAILY_MATCHES:
                     attempts += 1
                     origin = None
