@@ -24,6 +24,34 @@ def way(vertices, *, highway="footway", nodes=None, **tags):
 
 
 class FootIndexTests(TestCase):
+    def test_walk_shares_projections_through_a_bend_and_the_last_corner(self):
+        trail = way([(0, 0), (80, 8), (150, 0), (225, 85), (300, 0),
+                     (375, -9), (450, 0), (525, 80), (600, 0)])
+        points = [point(x, y) for x, y in [(0, 0), (150, -14), (300, -16), (450, 0), (600, 0)]]
+        original = deepcopy(points)
+        paths = FootIndex({"elements": [trail]}).sparse_edges(
+            points, intervals=[120, 165, 120, 165], accuracies=[12] * 5)
+        self.assertEqual(points, original)
+        self.assertEqual(set(paths), set(range(4)))
+        self.assertEqual(paths[0][0], points[0])
+        self.assertEqual(paths[3][-1], points[-1])
+        for i in range(3):
+            self.assertEqual(paths[i][-1], paths[i+1][0])
+        self.assertNotEqual(paths[1][0], points[1])
+        for i in (1, 3):
+            self.assertGreater(max(p[0] for p in paths[i]), point(0, 70)[0])
+
+    def test_walk_cannot_cross_missing_interval_or_ambiguous_fork(self):
+        trail = way([(0, 0), (75, 9), (150, 0), (225, 80), (300, 0), (375, 9), (450, 0)])
+        fork = way([(150, 0), (225, -80), (300, 0)], nodes=[2, 20, 4])
+        points = [point(x, 0) for x in (0, 150, 300, 450)]
+        for ways, middle in [([trail], None), ([trail, fork], 160), ([trail], 35)]:
+            paths = FootIndex({"elements": ways}).sparse_edges(
+                points, intervals=[120, middle, 120], accuracies=[10] * 4)
+            self.assertEqual(set(paths), {0, 2})
+            self.assertEqual(paths[0][-1], points[1])
+            self.assertEqual(paths[2][0], points[2])
+
     def test_parked_start_keeps_trailhead_beyond_nearer_road(self):
         index = FootIndex({"elements": [
             way([(0, 0), (12, 0)], highway="service", nodes=[100, 101]),
