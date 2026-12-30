@@ -172,3 +172,15 @@ class PortfolioTests(TestCase):
         self.assertContains(self.client.get(self.itinerary, {"since": "2030-07-04"}), "Strand")
         trip.shares.all().delete()
         self.assertEqual(self.client.get(self.itinerary).status_code, 404)
+
+    def test_removed_planner_is_not_transferred_and_form_shows_error(self):
+        url = reverse("vacations:create") + f"?draft={self.draft.pk}"
+        share = self.draft.shares.create(recipient=self.guest.user, role="write")
+        self.assertContains(self.client.get(url), "Als Mitreisende übernehmen")
+        share.delete()
+        response = self.client.post(url, {
+            "destination": "Reise", "participants": [self.guest.user.pk],
+        })
+        self.assertContains(response, response.context["form"].errors["participants"][0])
+        self.draft.refresh_from_db()
+        self.assertIsNone(self.draft.vacation_id)
