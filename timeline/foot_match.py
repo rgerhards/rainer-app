@@ -346,7 +346,7 @@ class FootIndex:
         self._match_block(result, raw_xy, start, len(raw_xy))
         return result
 
-    def sparse_edges(self, points, *, intervals=None, parked_start=False, parked_end=False):
+    def sparse_edges(self, points, *, intervals=None, parked_start=False, parked_end=False, accuracies=None):
         """Return display paths for locally unambiguous edges of a walking trace."""
         if not self._grid:
             return {}
@@ -395,9 +395,69 @@ class FootIndex:
                     for i in order:
                         if i in paths or not match_edge(i, bend=True):
                             break
+        if accuracies is not None and intervals is not None and paths:
+            self._join_walk(coordinates, intervals, accuracies, paths, parked_start, parked_end)
         return paths
 
-    def _sparse_edge(self, start, end, distance, seconds=None, *, parked_start=False, parked_end=False):
+    def _join_walk(self, points, intervals, accuracies, paths, parked_start, parked_end):
+        """Fit one shared trail position per observation in a supported walk."""
+        xy = [self._to_meters(p) if p else None for p in points]
+        valid = [bool(seconds and a and b and MAX_SAMPLE_STEP < _distance(a, b) <= MAX_SPARSE_STEP)
+                 for seconds, (a, b) in zip(intervals, pairwise(xy))]
+        anchors = {}
+        for i in range(1, len(points) - 1):
+            if not (valid[i - 1] and valid[i]):
+                continue
+            # Use both headings. Only the very same OSM segment can join the
+            # two sides. Nearby but unconnected crossings cannot form a turn.
+            incoming = self._sparse_candidates(xy[i], (xy[i - 1], xy[i]), True)
+            outgoing = self._sparse_candidates(xy[i], (xy[i], xy[i + 1]), True)
+            costs = {c.segment: c.score for c in incoming if c.segment.foot}
+            candidates = [c for c in outgoing if c.segment in costs
+                          and _distance(xy[i], c.position) <= max(MAX_OFFSET, 1.5 * accuracies[i])]
+            if candidates:
+                anchors[i] = min(candidates, key=lambda c: (c.score + costs[c.segment], c.segment))
+
+        routes = {}
+        for i, allowed in enumerate(valid):
+            if not allowed or not (i in anchors or i + 1 in anchors):
+                continue
+            a, b = xy[i:i + 2]
+            result = self._sparse_edge(
+                a, b, _distance(a, b), intervals[i], parked_start=parked_start and i == 0,
+                parked_end=parked_end and i == len(valid) - 1,
+                anchors=(anchors.get(i), anchors.get(i + 1)),
+            )
+            if result:
+                routes[i] = result
+
+        # A run must include an independently matched edge. A rejected edge
+        # ends the run; raw positions remain fixed on both sides of any gap.
+        for i in routes:
+            if i - 1 in routes and i in anchors:
+                continue
+            last = i
+            while last + 1 in routes and last + 1 in anchors:
+                last += 1
+            if last == i or not any(j in paths for j in range(i, last + 1)):
+                continue
+            joined = {}
+            for j in range(i, last + 1):
+                path = routes[j]
+                start = xy[j] if j == i else path[0]
+                end = xy[j + 1] if j == last else path[-1]
+                line = [start, *self._trim_sparse(path, start, end), end]
+                length = sum(_distance(a, b) for a, b in pairwise(line))
+                if not 0.45 <= length / intervals[j] <= 2.4:
+                    break
+                joined[j] = list(map(self._to_coordinate, line))
+            else:
+                joined[i][0] = list(points[i])
+                joined[last][-1] = list(points[last + 1])
+                paths.update(joined)
+
+    def _sparse_edge(self, start, end, distance, seconds=None, *, parked_start=False, parked_end=False,
+                     anchors=None):
         heading = start, end
         bend = seconds is not None
         starts = self._sparse_candidates(start, heading, bend, parked_start)
@@ -412,11 +472,13 @@ class FootIndex:
         budget = min(distance * 1.23 + 14, distance + 65)
         if bend:
             budget = min(distance * 2.4, distance + 190, seconds * 2.4 + 30)
-        route = self._search_sparse(starts, ends, heading, in_corridor, budget, bend=bend)
+        first, last = anchors or (None, None)
+        route = self._search_sparse([first] if first else starts, [last] if last else ends,
+                                    heading, in_corridor, budget, bend=bend)
         if not route:
             return None
         score, path = route
-        if bend and min(_distance(start, path[0]), _distance(end, path[-1])) > MAX_OFFSET:
+        if bend and not anchors and min(_distance(start, path[0]), _distance(end, path[-1])) > MAX_OFFSET:
             return None
 
         def deviates(point):
@@ -436,6 +498,9 @@ class FootIndex:
         )
         if alternate is not None:
             return None
+
+        if anchors:
+            return path
 
         interior = self._trim_sparse(path, start, end)
         if not interior:

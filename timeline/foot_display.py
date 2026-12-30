@@ -73,12 +73,17 @@ def add_diary_paths(source, segments):
     drives = [s for s in source["movement"] if s.get("map_kind") == "drive" and not s.get("doze_bridge")]
     arrivals = {(s["segment"], s["to_index"]) for s in drives}
     departures = {(s["segment"], s["from_index"]) for s in drives}
+    returns = {(s["segment"], s["from_index"]) for s in drives if s.get("parking_return")}
     for section in source["movement"]:
         if section["mode"] != "foot" or not settings.FOOT_OSM_FILE:
             continue
         number = section["segment"]
         segment = segments[number]
         start, end = section["from_index"], section["to_index"] + 1
+        # A delayed first fix after reconnecting belongs to the car. The map
+        # already joins the last approach to the inferred parking position.
+        if (number, end - 1) in returns:
+            end -= 1
         support = segment[start:end]
         # Diary fixes can be minutes apart. Reconstruct only verified edges,
         # without touching the actual observations or crossing section boundaries.
@@ -90,12 +95,16 @@ def add_diary_paths(source, segments):
                 continue
             points = [[p.latitude, p.longitude] for p in support]
             intervals = []
-            for a, b in pairwise(support):
+            samples = source.get("points", [])[number] if source.get("points") else []
+            for offset, (a, b) in enumerate(pairwise(support)):
                 seconds = (b.recorded_at - a.recorded_at).total_seconds()
-                intervals.append(seconds if 30 < seconds <= 240 and max(a.accuracy, b.accuracy) <= 25 else None)
+                manual = samples and source.get("segmentWaypoints", {}).get(samples[start + offset]["id"])
+                intervals.append(seconds if not manual and 30 < seconds <= 240
+                                 and max(a.accuracy, b.accuracy) <= 25 else None)
             for i, shape in index.sparse_edges(
                 points, intervals=intervals, parked_start=(number, start) in arrivals,
-                parked_end=(number, end - 1) in departures,
+                parked_end=(number, section["to_index"]) in departures,
+                accuracies=[p.accuracy for p in support],
             ).items():
                 a, b = support[i:i + 2]
                 seconds = (b.recorded_at - a.recorded_at).total_seconds()

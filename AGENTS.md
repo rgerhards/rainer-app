@@ -6,6 +6,10 @@ Für die Implementierung geeignete Agenten einsetzen. Das kleinste ausreichend l
 
 Die Android-App ist eine Teilmenge der Web-App. Alle fachlichen Funktionen und Ausgaben der Android-App müssen auch im Web verfügbar sein. Insbesondere müssen sich alle Stammdaten im Web anzeigen, anlegen, bearbeiten und löschen lassen. Bei Offline-Daten den Abgleich in beide Richtungen und den Schutz vor konkurrierenden Änderungen mitplanen und testen. Ausnahmen sind gerätespezifische Funktionen wie laufende Navigation, Sensorzugriff und direkte Fotoaufnahme. Die dazugehörigen fachlichen Daten bleiben im Web zugänglich und pflegbar.
 
+## Zeitachse
+
+Für Änderungen an Klassifikation, Routing oder Kartenglättung im Standorttagebuch siehe [Auswertung des Standorttagebuchs in der Zeitachse](docs/zeitachse-algorithmus.md).
+
 ## UI-Design
 
 Für Änderungen an der Oberfläche den lokal geprüften Skill

@@ -261,6 +261,7 @@
             }
           });
         }
+        const walking = new Set(sections.filter(s => s.walking).map(s => s.from_index));
         let start = 0;
         for (const section of sections) {
           const approach = section.parking_return ? section.from_index - 1 : section.from_index;
@@ -274,6 +275,10 @@
             (showFoot ? foot : raw).push([original[approach], shape[0]]);
           }
           if (section.walking) {
+            // Editing a neighboring edge can split a snapped run without
+            // reloading the page. Attach its exposed ends to the raw fixes.
+            if (!walking.has(section.from_index - 1)) shape[0] = original[section.from_index];
+            if (!walking.has(section.to_index)) shape[shape.length - 1] = original[section.to_index];
             foot.push(shape);
             result.walk ??= shape;
             start = section.to_index;

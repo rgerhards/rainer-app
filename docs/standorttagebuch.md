@@ -1,5 +1,7 @@
 # Standorttagebuch auf Android
 
+Die serverseitige Auswertung für die Tageskarte ist in [Auswertung des Standorttagebuchs in der Zeitachse](zeitachse-algorithmus.md) beschrieben.
+
 Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Erweiterte Android-Diagnose ab 0.5.5

@@ -14,6 +14,26 @@ def walk(seconds=5):
 
 @override_settings(FOOT_OSM_FILE="/missing/extract.json")
 class FootDisplayTests(SimpleTestCase):
+    @patch("timeline.foot_display._index")
+    def test_manual_edge_splits_walk_and_vehicle_fix_is_excluded(self, index):
+        begin = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        fixes = [SimpleNamespace(latitude=49 + i * .002, longitude=9, accuracy=10,
+                                 recorded_at=begin + timedelta(seconds=i * 150)) for i in range(6)]
+        source = {
+            "movement": [
+                {"mode": "foot", "segment": 0, "from_index": 0, "to_index": 4},
+                {"mode": "car", "segment": 0, "from_index": 4, "to_index": 5,
+                 "map_kind": "drive", "parking_return": True},
+            ],
+            "points": [[{"id": str(i)} for i in range(6)]],
+            "segmentWaypoints": {"1": [{"manual": True}]},
+        }
+        add_diary_paths(source, [fixes])
+        call = index.return_value.sparse_edges.call_args
+        self.assertEqual(call.kwargs["intervals"], [150, None, 150])
+        self.assertEqual(call.kwargs["accuracies"], [10] * 4)
+        self.assertTrue(call.kwargs["parked_end"])
+
     def test_missing_data_preserves_original(self):
         source = {}
         add_foot_segments(source, [walk()])
