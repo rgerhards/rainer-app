@@ -169,7 +169,7 @@ public final class Photo {
         }
     }
 
-    private static Bitmap orient(Bitmap bitmap, int orientation) {
+    static Bitmap orient(Bitmap bitmap, int orientation) {
         Matrix matrix = new Matrix();
         switch (orientation) {
             case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:

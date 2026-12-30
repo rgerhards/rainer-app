@@ -52,6 +52,8 @@ class PwaTests(TestCase):
         config = json.loads(script.split("const CONFIG = ", 1)[1].split(";\n", 1)[0])
         self.assertEqual(config["loginPath"], reverse("accounts:login"))
         self.assertEqual(config["prefixes"], [f"/{module.url_prefix}" for module in modules.enabled_modules() if module.offline])
+        if any(module.key == "purchases" for module in modules.enabled_modules()):
+            self.assertIn(reverse("purchases:scan_inbox"), config["privatePrefixes"])
         self.assertNotIn("/anmeldung/", config["prefixes"])
         self.assertIn(reverse("pwa_offline"), config["shell"])
 

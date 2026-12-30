@@ -4,6 +4,32 @@
 
 Auf der Linux-VM benötigt der Import `poppler-utils`, `util-linux` und `bubblewrap` mit verfügbaren unprivilegierten Benutzer-Namespaces. Der Prozess erhält das PDF über stdin, mountet nur das Systemverzeichnis `/usr` lesbar und startet ohne Netzwerk, Zugangsdaten und Benutzerverzeichnisse. Regeln begrenzen PDF-Größe, Textausgabe, Adressraum, CPU- und Laufzeit. Scheitert die Isolation, erhält der Beleg einen Prüfstatus. Ein erneuter Lauf kann ihn nach der Korrektur auswerten. PostgreSQL speichert Original-PDF, extrahierten Bontext und Auswertungen als private Anwendungsdaten. Die Datenbanksicherung enthält damit auch die Originale.
 
+## Belegeingang verarbeiten
+
+Unter „Einkäufe“ den Belegeingang öffnen. Pro Einkauf einen Scan anlegen.
+Bei langen Bons die Seiten von oben nach unten mit etwas Überlappung aufnehmen.
+Vor dem Wegwerfen des Bons Lesbarkeit, Vollständigkeit und Eingang im Web prüfen.
+Die kompakten Seiten bleiben beim Einkauf verfügbar. Es gibt keine automatische OCR.
+
+Auf „Verarbeite die neuen Bons“ im Webcontainer ohne TTY für das persönliche Konto
+arbeiten. Die folgenden Befehle zeigen die Schritte für Scan 42. Nur in einem
+privaten temporären Verzeichnis arbeiten, Bildausgabe direkt in Dateien leiten
+und nach der Prüfung temporäre Kopien entfernen.
+
+```sh
+umask 077
+python manage.py scan_inbox BENUTZER list
+python manage.py scan_inbox BENUTZER page 42 1 | base64 -d > seite-1.jpg
+python manage.py scan_inbox BENUTZER complete 42 < bon.txt
+```
+
+Die Liste enthält Scan-ID, Eingang und Seitenzahl. Jede Seite ab 1 einzeln
+abrufen. Überlappende Zeilen anhand der benachbarten Artikel nur einmal übernehmen.
+Bei fehlenden oder unlesbaren Angaben den Scan offen lassen und nachfragen.
+Vor dem Abschluss die Transkription wie unten prüfen. Der Abschluss verknüpft den
+Einkauf und meldet seinen Prüfstatus. „Zu prüfen“ gesondert berichten.
+Ein identischer Wiederholungsversuch erzeugt keinen weiteren Einkauf.
+
 ## Papierbon erfassen
 
 Für die unterstützten Papierbonlayouts von EDEKA E-Center, Netto Marken-Discount, REWE, ALDI SÜD, MPREIS, Ristorante Colosseo und Sport Wöll den Scan vollständig ablesen und den erfassten Text am Original prüfen. Kopf mit Markt und Adresse, Zeilenumbrüche, Stückzahlen, Beträge mit Vorzeichen, Endsumme und Bonfuß müssen aus dem Bon übernommen werden. Die geprüfte Transkription als UTF-8 außerhalb des Checkouts sichern.

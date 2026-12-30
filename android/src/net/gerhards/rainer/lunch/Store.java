@@ -24,6 +24,7 @@ final class Store {
     private static final String BASE = HOST + "/mittagessen/mobil/";
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
     private static final String WATER = HOST + "/wasser/mobil/";
+    private static final String RECEIPTS = HOST + "/einkaeufe/mobil/belege/";
     static String webUrl(String path) { return HOST + path; }
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
@@ -145,6 +146,7 @@ final class Store {
     }
 
     private static String endpointModule(String endpoint) {
+        if (endpoint.startsWith("receipt")) return "purchases";
         switch (endpoint) {
             case "koppeln": case "module": return null;
             case "daten": case "speichern": case "loeschen": return "lunch";
@@ -1019,6 +1021,55 @@ final class Store {
         return request(endpoint,body,token);
     }
 
+    boolean canOpenReceipts() {
+        synchronized (LOCK) {
+            return samePairing() && module("purchases") && !state.optString("account").isEmpty();
+        }
+    }
+
+    ReceiptQueue receiptQueue() throws IOException {
+        synchronized (LOCK) {
+            if (!canOpenReceipts()) throw new IOException("Belege derzeit nicht verfügbar.");
+            return new ReceiptQueue(context, state.optString("account"));
+        }
+    }
+
+    void addReceiptPage(byte[] jpeg) throws Exception {
+        synchronized (LOCK) {
+            try (ReceiptQueue queue = receiptQueue()) {
+                queue.addPage(jpeg);
+            }
+        }
+    }
+
+    JSONObject receiptInbox(long before, boolean sendPending) throws Exception {
+        synchronized (NETWORK) {
+            if (!canOpenReceipts()) throw new IOException("Belege derzeit nicht verfügbar.");
+            String token = pairing();
+            if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
+            if (sendPending) syncReceipts(token);
+            String endpoint = before > 0 ? "receipt?before=" + before : "receipt";
+            return request(endpoint, null, token);
+        }
+    }
+
+    byte[] receiptPage(long scan, int page) throws Exception {
+        if (scan < 1 || page < 1 || page > ReceiptQueue.MAX_PAGES) throw new IOException("Ungültige Seite.");
+        synchronized (NETWORK) {
+            if (!canOpenReceipts()) throw new IOException("Belege derzeit nicht verfügbar.");
+            if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
+            return requestBytes("receipt/" + scan + "/seiten/" + page + "/", null, null, pairing(),
+                    1024 * 1024, true);
+        }
+    }
+
+    private void syncReceipts(String token) throws Exception {
+        try (ReceiptQueue queue = receiptQueue()) {
+            queue.drain(body -> request("receipt", body, token), () -> context.sendBroadcast(
+                    new android.content.Intent(ReceiptActivity.SYNCED).setPackage(context.getPackageName())));
+        }
+    }
+
     void sync() throws Exception {
         synchronized (NETWORK) {
             if (!paired()) return;
@@ -1030,6 +1081,11 @@ final class Store {
             try {
                 String token = pairing();
                 applyProfile(profile(token), token);
+                Exception receiptFailure = null;
+                if (canOpenReceipts()) {
+                    try { syncReceipts(token); }
+                    catch (Exception unavailable) { receiptFailure = unavailable; }
+                }
                 Exception remindersFailure = null;
                 if (module("tasks")) {
                     try { Reminders.sync(context, this, body -> request("reminders",body,token)); }
@@ -1056,6 +1112,7 @@ final class Store {
                     catch (Exception offline) { /* Keep the last confirmed reading for this account. */ }
                 }
                 if (remindersFailure != null) throw remindersFailure;
+                if (receiptFailure != null) throw receiptFailure;
                 synchronized (LOCK) {
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
                     commit(copy(state).put("last",now));
@@ -1130,6 +1187,12 @@ final class Store {
     }
 
     private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token) throws Exception {
+        return new JSONObject(new String(requestBytes(endpoint, body, jpeg, token, 16 * 1024 * 1024, false),
+                StandardCharsets.UTF_8));
+    }
+
+    private byte[] requestBytes(String endpoint, JSONObject body, byte[] jpeg, String token,
+                                int maxBytes, boolean image) throws Exception {
         String module = endpointModule(endpoint);
         if (module != null && (!token.equals(pairing()) || !module(module)))
             throw new IOException("Modul derzeit nicht verfügbar.");
@@ -1143,7 +1206,10 @@ final class Store {
         SSLContext ssl = SSLContext.getInstance("TLS");
         ssl.init(null,trust.getTrustManagers(),null);
         String address;
-        switch (endpoint) {
+        if (endpoint.startsWith("receipt")) {
+            String suffix = endpoint.substring("receipt".length());
+            address = RECEIPTS + (suffix.startsWith("/") ? suffix.substring(1) : suffix);
+        } else switch (endpoint) {
             case "reminders": address = REMINDERS; break;
             case "shared-trips": address = BASE + "reisen/?shared=1"; break;
             case "water-photo": address = WATER + "foto/"; break;
@@ -1156,7 +1222,7 @@ final class Store {
             http.setSSLSocketFactory(ssl.getSocketFactory());
             http.setInstanceFollowRedirects(false);
             http.setConnectTimeout(6000);
-            http.setReadTimeout(jpeg == null ? 20000 : 45000);
+            http.setReadTimeout(jpeg == null && !endpoint.startsWith("receipt") ? 20000 : 45000);
             http.setRequestProperty("X-Rainer-App-Version", Diary.appVersion(context));
             if (!token.isEmpty()) http.setRequestProperty("Authorization","Bearer "+token);
             if (jpeg != null) {
@@ -1189,7 +1255,9 @@ final class Store {
                             }
                         }
                     }
-                    out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                    String json = body.toString();
+                    if (endpoint.equals("receipt")) json = json.replace("\\/", "/");
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
                 }
             }
             int code=http.getResponseCode();
@@ -1198,15 +1266,16 @@ final class Store {
             if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
                 code==401 ? "Kopplung ungültig oder widerrufen" :
                 code==403 ? "Modul derzeit nicht verfügbar" : "Abgleich fehlgeschlagen ("+code+")");
+            if (image && !"image/jpeg".equals(http.getContentType())) throw new IOException("Ungültiges Belegbild.");
             try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
                 byte[] buffer=new byte[16384];
                 for (int n;(n=in.read(buffer))!=-1;) {
-                    if (data.size()+n>16*1024*1024) throw new IOException("Antwort zu groß");
+                    if (data.size()+n>maxBytes) throw new IOException("Antwort zu groß");
                     data.write(buffer,0,n);
                 }
                 if (module != null && (!token.equals(pairing()) || !module(module)))
                     throw new IOException("Modul derzeit nicht verfügbar.");
-                return new JSONObject(data.toString("UTF-8"));
+                return data.toByteArray();
             }
         } finally { http.disconnect(); }
     }

@@ -25,6 +25,10 @@ class AccountAccessMiddleware:
         "mobile_wifi_places", "mobile_vehicles", "mobile-tracks",
         "mobile_save", "mobile_delete", "mobile_today", "mobile_trips", "mobile_drive",
     }
+    receipt_scan_mobile_views = {"purchases:mobile_scans", "purchases:mobile_scan_page"}
+    receipt_scan_private_views = receipt_scan_mobile_views | {
+        "purchases:scan_inbox", "purchases:scan_detail", "purchases:scan_page", "purchases:scan_discard",
+    }
     management_views = {
         "lunch:mobile_manage", "lunch:mobile_download", "lunch:mobile_revoke",
         "investments:account_share_revoke", "vacations:revoke_share",
@@ -60,9 +64,14 @@ class AccountAccessMiddleware:
             add_never_cache_headers(response)
         if getattr(request, "account", None):
             account = request.account
-            response["X-Rainer-Profile"] = f"{account.handle}.{account.module_revision}"
-            if request.resolver_match and request.resolver_match.app_name == "vacations":
+            match = request.resolver_match
+            if not match or match.view_name != "purchases:scan_page":
+                response["X-Rainer-Profile"] = f"{account.handle}.{account.module_revision}"
+            if match and match.app_name == "vacations":
                 response["X-Rainer-Private"] = "1"
+        if request.resolver_match and request.resolver_match.view_name in self.receipt_scan_private_views:
+            response["X-Rainer-Private"] = "1"
+            add_never_cache_headers(response)
         return response
 
     def process_view(self, request, view, args, kwargs):
@@ -71,6 +80,8 @@ class AccountAccessMiddleware:
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
         if match.view_name in {"tasks:mobile", "water:mobile_previous", "water:mobile_photo", "water:mobile_save_photo"}:
+            return self.device_access(request, match)
+        if match.view_name in self.receipt_scan_mobile_views:
             return self.device_access(request, match)
         if match.app_name == "lunch" and match.url_name in self.lunch_mobile_views:
             return self.device_access(request, match)

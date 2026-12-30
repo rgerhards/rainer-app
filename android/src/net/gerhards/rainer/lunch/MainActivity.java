@@ -319,6 +319,11 @@ public class MainActivity extends Activity {
                 add(home,remindersShortcut,12);
             }
             if (store.module("water")) add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
+            if (store.module("purchases")) {
+                add(home,button("Bon scannen",false,v -> startActivity(
+                        new Intent(this, ReceiptActivity.class).putExtra(ReceiptActivity.SCAN,true))),12);
+                add(home,button("Belegeingang",false,v -> open(ReceiptActivity.class)),8);
+            }
             if (store.module("timeline")) add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
             add(home,status,14);
             if (store.paired()) add(home,button("Kopplung lösen",false,v -> unlink()),10);
@@ -347,7 +352,7 @@ public class MainActivity extends Activity {
 
     private String modules() {
         StringBuilder key = new StringBuilder().append(store.paired());
-        for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water"})
+        for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water", "purchases"})
             key.append(store.module(module));
         return key.toString();
     }

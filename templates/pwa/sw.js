@@ -57,6 +57,7 @@ async function selectProfile(response) {
 }
 
 function offlineAllowed(path) {
+  if (CONFIG.privatePrefixes.some(prefix => path.startsWith(prefix))) return false;
   return path === CONFIG.home || CONFIG.prefixes.some(prefix => path.startsWith(prefix));
 }
 
@@ -120,7 +121,7 @@ async function navigate(event) {
       // persönlichen Daten eines vorherigen Kontos mehr vorhalten.
       await clearPersonalData();
     } else if (response.headers.get("X-Rainer-Private") === "1") {
-      // A day view may contain private training data, unlike the module's other pages.
+      // Private pages must stay online-only.
       event.waitUntil(caches.open(PAGE_CACHE).then(cache => cache.delete(request.url)));
     } else if (cacheable && response.headers.has("X-Rainer-Profile") && response.ok && !response.redirected
         && (response.headers.get("Content-Type") || "").startsWith("text/html")) {
@@ -151,7 +152,8 @@ async function image(event) {
       if (new URL(response.url).pathname === CONFIG.loginPath) {
         await clearPersonalData();
       }
-    } else if (response.ok && response.headers.has("X-Rainer-Profile") && response.type === "basic"
+    } else if (response.ok && response.headers.get("X-Rainer-Private") !== "1"
+        && response.headers.has("X-Rainer-Profile") && response.type === "basic"
         && (response.headers.get("Content-Type") || "").startsWith("image/")) {
       event.waitUntil(store(IMAGE_CACHE, request.url, response.clone(), started));
     }
