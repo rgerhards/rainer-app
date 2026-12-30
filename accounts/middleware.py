@@ -64,8 +64,10 @@ class AccountAccessMiddleware:
             add_never_cache_headers(response)
         if getattr(request, "account", None):
             account = request.account
-            response["X-Rainer-Profile"] = f"{account.handle}.{account.module_revision}"
-            if request.resolver_match and request.resolver_match.app_name == "vacations":
+            match = request.resolver_match
+            if not match or match.view_name != "purchases:scan_page":
+                response["X-Rainer-Profile"] = f"{account.handle}.{account.module_revision}"
+            if match and match.app_name == "vacations":
                 response["X-Rainer-Private"] = "1"
         if request.resolver_match and request.resolver_match.view_name in self.receipt_scan_private_views:
             response["X-Rainer-Private"] = "1"
