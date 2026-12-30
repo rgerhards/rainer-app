@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from lunch.mobile import _device, _error, _json, _lock_device_account
 
 from .models import ReceiptScan, ReceiptScanPage
-from .scan_inbox import MAX_MOBILE_PAGE_BYTES, MAX_SCAN_PAGES, prepare_mobile_scan, store_scan
+from .scan_inbox import MAX_MOBILE_PAGE_BYTES, MAX_SCAN_PAGES, display_jpeg, prepare_mobile_scan, store_scan
 
 
 MAX_ENCODED_PAGE_BYTES = 4 * ((MAX_MOBILE_PAGE_BYTES + 2) // 3)
@@ -105,4 +105,4 @@ def page(request, pk, position):
         return _error("mobile_unavailable", 503)
     if image is None:
         return _error("page_not_found", 404)
-    return HttpResponse(bytes(image), content_type="image/jpeg")
+    return HttpResponse(display_jpeg(image), content_type="image/jpeg")

@@ -37,7 +37,8 @@ class ScanCommandTests(TestCase):
         self.assertTrue(self.command("list").endswith("\t2\n"))
         for page in self.scan.pages.all():
             data = self.command("page", self.scan.pk, page.position)
-            self.assertEqual(base64.b64decode(data), bytes(page.image))
+            with Image.open(BytesIO(base64.b64decode(data))) as image:
+                self.assertEqual((image.format, image.size), ("JPEG", (page.width, page.height)))
         self.command("complete", self.scan.pk)
         self.command("complete", self.scan.pk)
         self.scan.refresh_from_db()
@@ -49,6 +50,13 @@ class ScanCommandTests(TestCase):
         with self.assertRaises(CommandError):
             self.command("complete", self.scan.pk, text="anderer Text")
         self.assertEqual(Receipt.objects.get().original_text, EDEKA_TEXT)
+
+    def test_existing_jpeg_page_is_exported_verbatim(self):
+        image = BytesIO()
+        Image.new("L", (120, 80), "white").save(image, "JPEG")
+        raw = image.getvalue()
+        self.scan.pages.filter(position=1).update(image=raw)
+        self.assertEqual(base64.b64decode(self.command("page", self.scan.pk, 1)), raw)
 
     def test_private_and_failed_import_stays_pending(self):
         self.assertEqual(self.command("list", username="fremd"), "")

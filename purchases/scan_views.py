@@ -17,6 +17,7 @@ from .scan_inbox import (
     MAX_UPLOAD_PAGE_BYTES,
     MAX_UPLOAD_SCAN_BYTES,
     discard_scan,
+    display_jpeg,
     prepare_scan_upload,
     store_scan,
 )
@@ -84,7 +85,9 @@ def page_image(request, pk, position):
         ReceiptScanPage.objects.filter(scan__in=_visible_scans(request.user)),
         scan_id=pk, position=position,
     )
-    return FileResponse(BytesIO(page.image), content_type="image/jpeg", filename=f"beleg-seite-{position}.jpg")
+    return FileResponse(
+        BytesIO(display_jpeg(page.image)), content_type="image/jpeg", filename=f"beleg-seite-{position}.jpg",
+    )
 
 
 @login_required

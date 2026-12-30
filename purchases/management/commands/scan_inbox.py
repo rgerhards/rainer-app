@@ -9,6 +9,7 @@ from django.db.models import Count
 
 from purchases.models import ReceiptScan
 from purchases.parser import MAX_TEXT_BYTES
+from purchases.scan_inbox import display_jpeg
 from purchases.services import ReceiptInputError, import_scanned_receipt
 
 
@@ -44,7 +45,7 @@ class Command(BaseCommand):
             page = scan and scan.pages.filter(position=options["position"]).first()
             if not page:
                 raise CommandError("Seite nicht gefunden.")
-            self.stdout.write(base64.b64encode(page.image).decode("ascii"))
+            self.stdout.write(base64.b64encode(display_jpeg(page.image)).decode("ascii"))
             return
 
         # Read before locking. A slow pipe must not block other imports.
