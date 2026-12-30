@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
+from struct import error as StructError
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -58,7 +59,7 @@ def _optimize_page(raw, formats):
                 gray = image.convert("L")
     except Image.DecompressionBombError as error:
         raise _page_size_error() from error
-    except (OSError, ValueError, SyntaxError, OverflowError) as error:
+    except (OSError, ValueError, SyntaxError, OverflowError, TypeError, StructError) as error:
         expected = "JPEG" if formats == ("JPEG",) else "JPEG oder PNG"
         raise ValidationError(f"Eine Belegseite ist kein lesbares Bild ({expected}).", code="invalid_image") from error
 
