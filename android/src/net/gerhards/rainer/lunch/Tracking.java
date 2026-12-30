@@ -354,8 +354,14 @@ public final class Tracking extends Service {
         VehicleFix.Request request = new VehicleFix.Request(start ? VehicleFix.Trigger.CAR_START : VehicleFix.Trigger.CAR_END,
             when,null,false);
         boolean offered = t.offerVehicleEdge(request);
-        if (start && reschedule && !offered) t.rest.activityDetected();
+        if (start && reschedule && !offered && t.departureSampling.startedAt(when)) t.rest.activityDetected();
         return offered || reschedule;
+    }
+
+    static boolean departureMotion(String kind, long when) {
+        Tracking t=instance;
+        return t!=null && t.acceptsVehicleEdges() && t.departureSampling.triggered()
+            && t.departureSampling.motion(kind,when);
     }
 
     static void vehicleActivityChanged() {
@@ -375,7 +381,7 @@ public final class Tracking extends Service {
 
     static void departureBluetoothLost(String tag) {
         Tracking t=instance;
-        if (t!=null && t.running && t.departureSampling.bluetoothLost(tag)) t.tick();
+        if (t!=null && t.running && t.departureSampling.bluetoothLost(tag,SystemClock.elapsedRealtime())) t.tick();
     }
 
     private boolean acceptsVehicleEdges() {
@@ -404,6 +410,16 @@ public final class Tracking extends Service {
 
     private void updateDeparturePermissions() {
         departureSampling.permissions(ActivityTransitions.enabled(this),this::departureBluetoothAllowed);
+    }
+
+    static void stopMeasurement(long onset) {
+        Tracking t=instance;
+        if (t==null || !t.acceptsVehicleEdges() || t.listener!=null || !ActivityTransitions.measure(t)
+                || t.resting() || !WifiStay.label().isEmpty() || t.flight.flying()
+                || t.getSystemService(PowerManager.class).isDeviceIdleMode()) return;
+        long now=SystemClock.elapsedRealtime();
+        long age=System.currentTimeMillis()-settings(t).getLong("fix",0L);
+        if (t.departureSampling.stopDue(onset,now,age)) t.tick(true);
     }
 
     static void activityMeasurement(long onset) {

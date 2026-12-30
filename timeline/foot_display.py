@@ -70,8 +70,9 @@ def add_foot_segments(source, parts):
 
 @sensitive_variables()
 def add_diary_paths(source, segments):
-    arrivals = {(s["segment"], s["to_index"]) for s in source["movement"] if s.get("map_kind") == "drive"}
-    departures = {(s["segment"], s["from_index"]) for s in source["movement"] if s.get("map_kind") == "drive"}
+    drives = [s for s in source["movement"] if s.get("map_kind") == "drive" and not s.get("doze_bridge")]
+    arrivals = {(s["segment"], s["to_index"]) for s in drives}
+    departures = {(s["segment"], s["from_index"]) for s in drives}
     for section in source["movement"]:
         if section["mode"] != "foot" or not settings.FOOT_OSM_FILE:
             continue

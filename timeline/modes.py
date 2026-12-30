@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 from itertools import groupby, pairwise
 import json
@@ -10,14 +10,14 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .location_diary import POINT_LIMIT, _distance, _segments
-from .drive_context import departure_index, short_drives
+from .drive_context import NON_VEHICLE_ACTIVITY, departure_index, short_drives
 from .location_rests import _bounds, rest_intersections
 from .mode_models import MovementDay
 from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, RoutingUnavailable, context_route, road_match
-from .parking import activity_index, parking_legs
+from .parking import _window, activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 9
+ALGORITHM_VERSION = 10
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -25,6 +25,9 @@ MAX_TWO_FIX_MATCH_DISTANCE_M = 10_000
 MAX_POINTS_PER_MATCH = 21
 MAX_DAILY_MATCHES = 36
 MAX_DAY_SECTIONS = 600
+MAX_DOZE_DRIVE_GAP = timedelta(minutes=4)
+MAX_DOZE_DRIVE_LEAD = timedelta(minutes=10)
+DOZE_END_TOLERANCE = timedelta(seconds=5)
 
 
 def _point_ref(point):
@@ -101,8 +104,42 @@ def _can_match_car_section(points, distance):
     return seconds <= MAX_TWO_FIX_MATCH_SECONDS and distance <= MAX_TWO_FIX_MATCH_DISTANCE_M
 
 
+def doze_drive_edges(segments, fixes, intersects_rest):
+    """Find measured edges eligible for estimating a drive across a Doze pause."""
+    adjacent = {(a.pk, b.pk) for a, b in pairwise(fixes)}
+    for gap_index, (left, right) in enumerate(pairwise(segments)):
+        before, after = left[-1], right[0]
+        if (
+            (before.pk, after.pk) in adjacent
+            and before.account_id == after.account_id and before.session_id
+            and before.session_id == after.session_id
+            and not after.missed and not after.after_exclusion
+            and timedelta(seconds=1) <= after.recorded_at - before.recorded_at <= MAX_DOZE_DRIVE_GAP
+            and max(before.accuracy, after.accuracy) <= 35
+            and intersects_rest(before, after) == "doze"
+        ):
+            mode, confidence, distance = _classify(before, after)
+            if mode == "car" and confidence == "high":
+                yield gap_index, before, after, distance
+
+
+def _during_vehicle_activity(before, after, index):
+    """Require vehicle evidence over the measured interval."""
+    events = index.get((before.account_id, before.session_id), ())
+    active = False
+    for when, kind in _window(events, before.recorded_at - MAX_DOZE_DRIVE_LEAD, after.recorded_at):
+        if kind in {"vehicle_enter", "vehicle"} and when <= before.recorded_at:
+            active = True
+        elif kind in NON_VEHICLE_ACTIVITY | {"vehicle_exit", "bt_disconnected"}:
+            if when < after.recorded_at - (
+                timedelta(seconds=30) if kind == "bt_disconnected" else DOZE_END_TOLERANCE
+            ):
+                active = False
+    return active
+
+
 @sensitive_variables()
-def _snapshot(owner, day, use_osrm, *, with_activity=False):
+def _snapshot(owner, day, use_osrm, *, with_activity=False, with_doze=False):
     start, end = _bounds(day)
     points = list(apps.get_model("lunch", "LocationDiaryPoint").objects.filter(
         account__user=owner, recorded_at__gte=start, recorded_at__lt=end,
@@ -121,6 +158,12 @@ def _snapshot(owner, day, use_osrm, *, with_activity=False):
             ]).encode())
     events = activity_index(owner, start, end, fingerprint)
     departures = departure_index(owner, start, end, fingerprint)
+    bridges = [(a, b, distance) for _, a, b, distance in doze_drive_edges(segments, points, intersects_rest)
+               if _during_vehicle_activity(a, b, events)]
+    for a, b, _ in bridges:
+        fingerprint.update(json.dumps(["doze", _point_ref(a), _point_ref(b)]).encode())
+    if with_doze:
+        return segments, fingerprint.hexdigest(), events, bool(points), departures, bridges
     if with_activity:
         return segments, fingerprint.hexdigest(), events, bool(points), departures
     return segments, fingerprint.hexdigest()
@@ -131,7 +174,7 @@ def analyze_day(owner, day):
     if not apps.is_installed("lunch"):
         return "idle"
     osrm_url = getattr(settings, "OSRM_URL", "")
-    segments, fingerprint, events, has_points, departures = _snapshot(owner, day, bool(osrm_url), with_activity=True)
+    segments, fingerprint, events, has_points, departures, bridges = _snapshot(owner, day, bool(osrm_url), with_doze=True)
     old = MovementDay.objects.filter(owner=owner, day=day).first()
     current = old and old.algorithm_version == ALGORITHM_VERSION and old.source_fingerprint == fingerprint
     if current and not old.match_pending:
@@ -144,7 +187,11 @@ def analyze_day(owner, day):
     stored = []
     pending = False
     attempts = 0
-    for mode, confidence, points, distance, parking, origin in _trips(segments, events, departures):
+    trips = [(*trip, False) for trip in _trips(segments, events, departures)]
+    trips.extend(("car", "high", [before, after], distance, True, None, True)
+                 for before, after, distance in bridges)
+    trips.sort(key=lambda trip: (trip[5] or trip[2][0]).recorded_at)
+    for mode, confidence, points, distance, parking, origin, doze_bridge in trips:
         refs = [_point_ref(point) for point in points]
         section = {
             "start": _epoch_ms(origin or points[0]),
@@ -154,6 +201,8 @@ def analyze_day(owner, day):
             "distance_m": round(distance),
             "point_ids": refs,
         }
+        if doze_bridge:
+            section["doze_bridge"] = True
         if tuple(refs) in matched:
             section = matched[tuple(refs)]
         elif (
@@ -219,7 +268,7 @@ def _short_time(epoch_ms):
 
 
 @sensitive_variables()
-def map_movement(owner, day, segments):
+def map_movement(owner, day, segments, doze_edges=()):
     """Only show a cached estimate if every supporting point is still contiguous."""
     cached = _stored_sections(owner, day)
     if not cached:
@@ -229,8 +278,19 @@ def map_movement(owner, day, segments):
         for index, point in enumerate(segment):
             by_ref[_point_ref(point)].append((segment_index, index))
     results = []
+    bridge_by_ids = {(_point_ref(a), _point_ref(b)): i for i, a, b, _ in doze_edges}
     for section in cached:
         ids = section["point_ids"]
+        if section.get("doze_bridge"):
+            index = bridge_by_ids.get(tuple(ids))
+            if index is not None:
+                results.append({
+                    **{key: val for key, val in section.items() if key != "point_ids"},
+                    "gap_index": index,
+                    "start_label": _short_time(section["start"]),
+                    "end_label": _short_time(section["end"]),
+                })
+            continue
         for segment_index, index in by_ref.get(ids[0], ()):
             support = segments[segment_index][index:index + len(ids)]
             if ids == [_point_ref(point) for point in support]:

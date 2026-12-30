@@ -191,8 +191,13 @@
 
   function drawSourceLines(group, source, style) {
     const roads = new Map();
+    const dozeRoads = new Map();
     for (const section of source.key === "diary" ? source.movement ?? [] : []) {
       if (!section.geometry || !(section.map_kind === "drive" || (section.map_kind === "road" && !section.map_uncertain))) continue;
+      if (section.doze_bridge) {
+        dozeRoads.set(section.gap_index, section);
+        continue;
+      }
       if (!roads.has(section.segment)) roads.set(section.segment, []);
       roads.get(section.segment).push(section);
     }
@@ -283,6 +288,19 @@
         }
         drawRemaining(original, matched, start, original.length - 1, raw, foot);
       });
+      if (showRoads) {
+        for (const [gapIndex, section] of dozeRoads) {
+          const gap = source.gaps[gapIndex];
+          if (!gap?.doze_bridge || gap.waypoints?.length) continue;
+          const before = group[gapIndex].at(-1);
+          const shape = unwrapLine(section.geometry, before[1]);
+          result.road ??= shape;
+          L.polyline(shape, {...overlay, color: "#ffffff", weight: 8, interactive: false}).addTo(estimated);
+          L.polyline(shape, {...overlay, color: "#3158ab", weight: 4, dashArray: "10 6", timelinePathKind: "road"}).bindPopup(
+            "Geschätzter Straßenverlauf während Doze-Pause · " + section.start_label + " – " + section.end_label,
+          ).addTo(estimated);
+        }
+      }
       rawOutline.setLatLngs(raw);
       rawLines.setLatLngs(raw);
       if (foot.length) {
@@ -294,7 +312,7 @@
       }
       if (result.road || foot.length) corrections.set(source, result);
     }
-    if (roads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
+    if (roads.size || dozeRoads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -303,7 +321,9 @@
     const style = styles[source.key] ?? {color: "#235ba8"};
     const group = segments.slice(offset, offset + source.segments);
     offset += source.segments;
-    if (group.some((segment) => segment.length > 1)) drawSourceLines(group, source, style);
+    if (group.some((segment) => segment.length > 1) || source.movement?.some(s => s.doze_bridge && s.geometry)) {
+      drawSourceLines(group, source, style);
+    }
     if (source.key === "diary") {
       // Bridges are display-only. Never add interpolated fixes to the time cursor.
       source.gaps.forEach((gap, i) => {
@@ -315,7 +335,8 @@
         const line = L.polyline([before, endpoint], {
           color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
-        const replacesGap = source.movement?.some(s => s.segment === i + 1 && s.from_stay && s.geometry && s.map_kind === "drive");
+        const replacesGap = source.movement?.some(s => s.geometry && s.map_kind === "drive" &&
+          ((s.segment === i + 1 && s.from_stay) || (s.doze_bridge && s.gap_index === i)));
         if (replacesGap) {
           const updateBridge = () => {
             const hidden = ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length;

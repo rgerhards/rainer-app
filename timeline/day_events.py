@@ -34,6 +34,8 @@ def day_events(owner, day, segments, sources, rests, flights):
                 "title": "Manuell eingefügt", "detail": "Standorttagebuch", "url": "#diary-track",
             } for waypoint in waypoints if waypoint.get("manual"))
         for section in source["movement"]:
+            if section.get("doze_bridge"):
+                continue  # A display-only estimate does not start a new trip.
             title = {"foot": "Zu Fuß", "car": "Autofahrt"}.get(section["mode"])
             if title:
                 at = datetime.fromtimestamp(section["start"] / 1000, timezone.get_current_timezone())
