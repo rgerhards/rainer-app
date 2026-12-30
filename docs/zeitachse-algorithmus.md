@@ -52,7 +52,7 @@ Die plausibilisierte Linienlänge und der OSRM-Wert bleiben von der Klassifikati
 
 ## Fußwege bei dünner Messabdeckung
 
-Die Fußwegrekonstruktion erfolgt beim Aufbau der Karte in [`add_diary_paths()`](../timeline/foot_display.py). Sie ändert weder `MovementDay` noch GPS-Punkte, Zeitstempel oder Entfernungen der Tagesauswertung. [`FootIndex`](../timeline/foot_match.py) liest den lokalen OSM-Ausschnitt aus `FOOT_OSM_FILE`. Der Graph verbindet Wege über gemeinsame OSM-Knoten. Eine geometrische Kreuzung allein erlaubt keinen Wechsel. Straßen können als konkurrierende Verläufe eine Schätzung verhindern. Bei fehlenden Kartendaten bleiben die Messungen sichtbar.
+Der Hintergrunddienst rekonstruiert Fußwege mit [`add_diary_paths()`](../timeline/foot_display.py) und speichert die Anzeigegeometrie in `MovementDay`. GPS-Punkte, Zeitstempel und Entfernungen der Tagesauswertung bleiben unverändert. [`FootIndex`](../timeline/foot_match.py) liest den lokalen OSM-Ausschnitt aus `FOOT_OSM_FILE`. Der Graph verbindet Wege über gemeinsame OSM-Knoten. Eine geometrische Kreuzung allein erlaubt keinen Wechsel. Straßen können als konkurrierende Verläufe eine Schätzung verhindern. Bei fehlenden Kartendaten bleiben die Messungen sichtbar.
 
 Für dichte Messreihen prüft `match()` unter anderem Richtung, Abstand, zusammenhängende Wege und konkurrierende Kandidaten. Für größere Abstände verwendet das Standorttagebuch folgenden Ablauf.
 
