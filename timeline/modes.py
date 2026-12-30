@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .location_diary import POINT_LIMIT, _distance, _segments
-from .journeys import journeys
+from .journeys import journeys, select_legs
 from .movement_routing import drive_route
 from .drive_context import NON_VEHICLE_ACTIVITY, departure_index, short_drives
 from .location_rests import _bounds, rest_intersections
@@ -19,7 +19,7 @@ from .movement_routing import DISPLAY_CONFIDENCE, STRONG_MATCH_CONFIDENCE, Routi
 from .parking import _window, activity_index, parking_legs
 
 
-ALGORITHM_VERSION = 11
+ALGORITHM_VERSION = 12
 MAX_LINK_SECONDS = 660
 MAX_INFERENCE_ACCURACY_M = 50
 MAX_TWO_FIX_MATCH_SECONDS = 300
@@ -85,15 +85,12 @@ def _trips(segments, index, departures, bridges=()):
         cursor = 0
         if events and first.session_id and all(p.account_id == first.account_id for p in segment):
             prior = segments[number - 1][-1] if number else None
-            drives = list(journeys(segment, events, following.get(_point_ref(segment[-1]))))
-            legs = [(a, b, points, origin, "high", True) for a, b, points, origin in drives]
+            legs = list(journeys(segment, events, following.get(_point_ref(segment[-1]))))
             for left, right, points, origin in short_drives(segment, events, departures, _classify, prior):
-                if not any(a < right and b > left for a, b, *_ in legs):
-                    legs.append((left, right, points, origin, "high", False))
+                legs.append((left, right, points, origin, "high", False))
             for left, right, points in parking_legs(segment, events, _classify, parked):
-                if not any(a < right and b > left for a, b, *_ in legs):
-                    legs.append((left, right, points, None, "medium", False))
-            for left, right, anchors, origin, confidence, confirmed in sorted(legs, key=lambda row: row[0]):
+                legs.append((left, right, points, None, "medium", False))
+            for left, right, anchors, origin, confidence, confirmed in select_legs(len(segment), legs):
                 for part in _sections([segment[cursor:left + 1]]):
                     yield *part, False, None, False
                 yield ("car", confidence, anchors,
@@ -191,6 +188,7 @@ def analyze_day(owner, day):
         for section in old.segments if section.get("geometry")
     } if osrm_url and current else {}
     stored = []
+    by_id = {_point_ref(p): p for segment in segments for p in segment}
     pending = False
     attempts = 0
     trips = [(*trip, False) for trip in _trips(segments, events, departures, bridges)]
@@ -211,6 +209,7 @@ def analyze_day(owner, day):
             section["doze_bridge"] = True
         if confirmed:
             section["journey"] = True
+            section["evidence"] = confirmed
         if tuple(refs) in matched:
             section = matched[tuple(refs)]
         elif (
@@ -221,16 +220,20 @@ def analyze_day(owner, day):
             try:
                 routing_points = [origin, *points] if origin else points
                 if confirmed:
-                    match = drive_route(osrm_url, points)
+                    match = drive_route(osrm_url, routing_points)
                 elif parking:
                     match = context_route(osrm_url, routing_points)
                 else:
                     match = road_match(osrm_url, points, distance)
                 if match is None and getattr(origin, "parking_return", False) and attempts < MAX_DAILY_MATCHES:
                     attempts += 1
-                    origin = None
-                    section["start"] = _epoch_ms(points[0])
-                    match = context_route(osrm_url, points)
+                    if not confirmed:
+                        section["start"] = _epoch_ms(points[0])
+                    # Preserve inferred boundaries even if only the shorter
+                    # geometry is available. It cannot replace the approach.
+                    match = drive_route(osrm_url, points) if confirmed else context_route(osrm_url, points)
+                    if match is not None:
+                        section["partial_route"] = True
             except RoutingUnavailable:
                 pending = True
             else:
@@ -242,12 +245,22 @@ def analyze_day(owner, day):
                     )
                     if parking and confidence == "high":
                         section["map_kind"] = "drive"
-                        returning = getattr(origin, "parking_return", False)
-                        section["from_stay"] = origin is not None and not returning
+                        returning = getattr(origin, "parking_return", False) and not section.get("partial_route")
+                        section["from_stay"] = origin is not None and not returning and not section.get("partial_route")
                         if returning:
                             section["parking_return"] = True
                     elif confidence == "high" and score >= DISPLAY_CONFIDENCE and len(points) >= 3:
                         section["map_kind"] = "road"
+        if (confirmed and getattr(origin, "parking_return", False)
+                and stored and stored[-1]["mode"] == "foot"
+                and stored[-1]["point_ids"][-1] == refs[0]):
+            # The delayed fix belongs to the drive. End the estimated walk at
+            # the parked vehicle without altering its supporting observations.
+            walk = stored[-1]
+            approach = by_id[walk["point_ids"][-2]]
+            walk["end"] = section["start"]
+            walk["distance_m"] += round(_distance(approach, origin) - _distance(approach, points[0]))
+            section["distance_m"] = round(distance + _distance(origin, points[0]))
         stored.append(section)
         if len(stored) == MAX_DAY_SECTIONS:
             break

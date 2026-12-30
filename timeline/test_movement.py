@@ -60,8 +60,41 @@ class MovementTests(TestCase):
             elapsed_ms=(seconds + lag) * 1000, activity_elapsed_ms=seconds * 1000,
             confidences={"vehicle": vehicle} if vehicle else None, deep_idle=False,
             interactive=False, locked=True, power_save=False, home_test=False,
-            bt_type=kwargs.get("bt_type"),
+            bt_type=kwargs.get("bt_type"), bt_tag=kwargs.get("tag"),
         )
+
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.modes.drive_route", return_value=None)
+    def test_paired_audio_survives_missing_google_and_tag_change_invalidates_cache(self, route, road):
+        tag = "1234567890abcdef"
+        self.activity(0, "bt_connected", bt_type="car_audio", tag=tag)
+        stop = self.activity(95, "bt_disconnected", bt_type="car_audio", tag=tag)
+        for seconds, latitude in [(3, 49), (49, 49.0026), (92, 49.003)]:
+            self.fix(seconds, latitude)
+        analyze_day(self.owner, DAY)
+        route.assert_called_once()
+        stored = MovementDay.objects.get(owner=self.owner, day=DAY).segments
+        self.assertIn("paired_audio", stored[0]["evidence"])
+        self.assertNotIn(tag, json.dumps(stored))
+        stop.bt_tag = "0123456789abcdef"
+        stop.save()
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        route.assert_called_once()
+
+    @patch("timeline.modes.drive_route", return_value=None)
+    def test_walk_ends_at_vehicle_even_without_routing(self, route):
+        tag = "1234567890abcdef"
+        for start, end in [(0, 120), (600, 720)]:
+            self.activity(start, "bt_connected", bt_type="car_audio", tag=tag)
+            self.activity(end, "bt_disconnected", bt_type="car_audio", tag=tag)
+        for sec, metres in [(5, -1100), (65, -500), (123, 0), (260, 200),
+                            (370, 340), (510, 60), (614, 255), (670, 750), (725, 1300)]:
+            self.fix(sec, 49 + metres / 111195, accuracy=5)
+        analyze_day(self.owner, DAY)
+        trip, walk, back = day_segments(self.account, DAY)
+        self.assertEqual((trip["mode"], walk["mode"], back["mode"]), ("car", "foot", "car"))
+        self.assertEqual(walk["end"], back["start"])
+        self.assertAlmostEqual(back["distance_m"], 1300, delta=5)
 
     def wifi_departure(self, first, session=None):
         return apps.get_model("lunch", "LocationRest").objects.create(

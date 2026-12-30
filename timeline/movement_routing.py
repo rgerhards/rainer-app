@@ -26,6 +26,8 @@ MAX_CONTEXT_DISTANCE_M = 5_000
 MAX_DRIVE_SECONDS = 30 * 60
 MAX_DRIVE_DISTANCE_M = 40_000
 MAX_DRIVE_POINTS = 32
+MAX_DRIVE_ALTERNATIVES = 3
+MIN_DRIVE_VIA_RADIUS_M = 20
 MAX_STOP_JITTER_M = 25
 MAX_STOP_SNAP_M = 5
 MAX_STOP_INTERVAL_SECONDS = 90
@@ -262,16 +264,20 @@ def _context_route(base, points, *, confirmed_drive=False):
     if not 0 < direct_distance <= max_distance:
         return None
     # A precise fix on a parking lot may still be far from a drivable road.
-    # Do not extend the search around intermediate fixes or ordinary map matches.
-    radiuses = [max(12, p.accuracy) for p in points]
+    # Allow a modest offset at intermediate fixes when vehicle activity is confirmed.
+    minimum_radius = MIN_DRIVE_VIA_RADIUS_M if confirmed_drive else 12
+    radiuses = [max(minimum_radius, p.accuracy) for p in points]
     radiuses[0] = radiuses[-1] = PARKING_RADIUS_M
+    alternatives = "false"
+    if len(points) == 2:
+        alternatives = str(MAX_DRIVE_ALTERNATIVES) if confirmed_drive else "true"
     payload = _routing_payload(base, "route", points, {
         "geometries": "geojson",
         "overview": "full",
         "radiuses": ";".join(f"{radius:.1f}" for radius in radiuses),
         # OSRM computes alternatives for two waypoints. Intermediate fixes
         # constrain longer routes and must be visited in order.
-        "alternatives": "true" if len(points) == 2 else "false",
+        "alternatives": alternatives,
         "continue_straight": "true",
     })
     try:
@@ -291,21 +297,25 @@ def _context_route(base, points, *, confirmed_drive=False):
             and distance_between(a, b) <= MAX_STOP_SNAP_M
         } if confirmed_drive else ()
         routes = payload["routes"]
-        if not routes:
+        if not routes or (confirmed_drive and len(routes) > 1 + MAX_DRIVE_ALTERNATIVES):
             return None
-        shape = _accepted_context_shape(
-            routes[0], projections, intervals, direct_distance, max_distance=max_distance, stops=stops,
-            confirmed_drive=confirmed_drive,
-        )
-        if shape is None:
-            return None
-        for route in routes[1:]:
-            alternative = _accepted_context_shape(
+        chosen = None
+        for route in routes:
+            shape = _accepted_context_shape(
                 route, projections, intervals, direct_distance, max_distance=max_distance, stops=stops,
                 confirmed_drive=confirmed_drive,
             )
-            if alternative is not None and alternative != shape:
+            if shape is None:
+                # The short context estimate retains the primary-route rule.
+                if chosen is None and not confirmed_drive:
+                    return None
+                continue
+            if chosen is None:
+                chosen = (shape, round(route["distance"]), CONTEXT_ROUTE_SCORE)
+            elif shape != chosen[0]:
+                # Different plausible paths receive the same support from
+                # these fixes. OSRM's ordering alone cannot decide which was used.
                 return None
-        return shape, round(routes[0]["distance"]), CONTEXT_ROUTE_SCORE
+        return chosen
     except (ValueError, TypeError, KeyError, IndexError):
         raise RoutingUnavailable from None
