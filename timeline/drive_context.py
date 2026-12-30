@@ -79,6 +79,49 @@ def _return_to_car(walk, start, classify):
     return anchor
 
 
+def _interrupted_drive(segment, times, events, resumed, cursor, classify):
+    """Recover a slow departure only when fixes corroborate both vehicle transitions."""
+    recent = _window(events, resumed - timedelta(seconds=300), resumed)
+    exits = [t for t, k in recent if k == "vehicle_exit"]
+    if not exits or resumed - exits[-1] > timedelta(minutes=4):
+        return
+    stopped = exits[-1]
+    if not any(k == "vehicle_enter" and stopped - timedelta(seconds=60) <= t < stopped
+               for t, k in recent):
+        return
+    walking = None
+    for when, kind in recent:
+        if when < stopped - TRANSITION_TOLERANCE:
+            continue
+        if kind in {"bt_disconnected", "bike_enter", "run_enter", "other"}:
+            return
+        if kind == "walk_enter":
+            walking = walking or when
+        if kind == "walk_exit" and walking:
+            if when - walking >= timedelta(minutes=1):
+                return
+            walking = None
+    if walking:
+        return
+    left = max(cursor, bisect_left(times, stopped - timedelta(seconds=5)))
+    right = bisect_left(times, resumed - timedelta(seconds=5))
+    if not 2 <= right - left < MAX_CONTEXT_POINTS or right >= len(times):
+        return
+    if times[left] > stopped + timedelta(seconds=15) or times[right] > resumed + timedelta(seconds=15):
+        return
+    points = segment[left:right + 1]
+    if any(p.accuracy > 25 or p.missed or p.after_exclusion for p in points):
+        return
+    # A slow first leg is credible if even its lower speed exceeds walking
+    # and the last leg is independently classified as motor traffic.
+    for a, b in zip(points, points[1:]):
+        seconds = (b.recorded_at - a.recorded_at).total_seconds()
+        if seconds < 1 or _distance(a, b) - a.accuracy - b.accuracy < 3 * seconds:
+            return
+    if classify(points[-2], points[-1])[0] == "car":
+        return left, right, points, None
+
+
 def short_drives(segment, events, departures, classify, previous=None):
     """Only combine edges within one continuous segment and one bounded ride."""
     if len(segment) < 2:
@@ -95,6 +138,26 @@ def short_drives(segment, events, departures, classify, previous=None):
             early_still = False
             continue
         if kind == "vehicle_enter":
+            recovered = _interrupted_drive(segment, times, relevant, when, cursor, classify)
+            if recovered:
+                cursor = recovered[1]
+                yield recovered
+                # Keep the confirmed continuation together even if individual
+                # GPS edges have different confidence levels. Stop at the next
+                # activity change or a real diary boundary.
+                end = cursor
+                while end + 1 < len(times) and end - cursor < MAX_CONTEXT_POINTS - 1:
+                    a, b = segment[end], segment[end + 1]
+                    if (times[end + 1] - times[cursor] > timedelta(seconds=MAX_CONTEXT_SECONDS)
+                            or max(a.accuracy, b.accuracy) > 35
+                            or classify(a, b)[0] != "car"
+                            or any(k in NON_VEHICLE_ACTIVITY | {"vehicle_exit", "bt_disconnected"}
+                                   for _, k in _window(relevant, times[end], times[end + 1]))):
+                        break
+                    end += 1
+                if end - cursor >= 2:
+                    yield cursor, end, segment[cursor:end + 1], None
+                    cursor = end
             entered = when
             continue
         next_exit_index = bisect_left(exits, when)

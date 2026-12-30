@@ -120,6 +120,7 @@ public final class ActivityTransitions extends BroadcastReceiver {
             if (result == null) return;
             long now = SystemClock.elapsedRealtime();
             String movement = null;
+            boolean stopped = false;
             long onset = -1;
             boolean vehicleChanged = false;
             for (ActivityTransitionEvent event : result.getTransitionEvents()) {
@@ -136,15 +137,20 @@ public final class ActivityTransitions extends BroadcastReceiver {
                 last = " · zuletzt " + LABELS[i] + (enter ? " begonnen" : " beendet");
                 if (TYPES[i]==DetectedActivity.IN_VEHICLE) {
                     vehicleChanged |= Tracking.vehicleActivity(enter,when);
+                } else {
+                    vehicleChanged |= Tracking.departureMotion(kind,when);
                 }
                 if (enter) {
+                    stopped = "still_enter".equals(kind);
                     movement = ActivityPolicy.moving(kind) ? KEYS[i] : null;
                     onset = when;
                 }
+                else if ("still_exit".equals(kind)) stopped = false;
                 else if (KEYS[i].equals(movement)) movement = null;
             }
             // Evaluate the final state of the batch, never an already-ended trip.
             if (vehicleChanged) Tracking.vehicleActivityChanged();
+            if (stopped) Tracking.stopMeasurement(onset);
             if (movement != null && !WifiStay.vehicleDeparture() && !"vehicle".equals(movement)) {
                 Tracking.activityMeasurement(onset);
             }

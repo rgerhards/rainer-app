@@ -69,6 +69,47 @@ class MovementTests(TestCase):
             poi_id=uuid4(), poi_lat=49, poi_lon=9, poi_radius=100, after_id=first.point_id,
         )
 
+    def rest(self, start, end, sensor="deep_doze", reason="awake"):
+        return apps.get_model("lunch", "LocationRest").objects.create(
+            account=self.account, rest_id=uuid4(), session_id=self.session, sensor=sensor,
+            reason=reason, interval_s=60, started_at=BEGIN + timedelta(seconds=start),
+            ended_at=BEGIN + timedelta(seconds=end),
+        )
+
+    @patch("timeline.modes.context_route", return_value=([[49.001, 9], [49.011, 9], [49.027, 9]], 3100, 0.3))
+    def test_short_doze_during_car_activity_adds_route_to_the_map_gap(self, route):
+        self.activity(0, "vehicle_enter")
+        approach = self.fix(58, 49)
+        before = self.fix(118, 49.001)
+        self.rest(178, 318)
+        self.activity(294, "bt_disconnected", bt_type="car_audio")
+        after = self.fix(301, 49.027)
+        self.activity(324, "vehicle_exit")
+
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        route.assert_called_once_with(OSRM, [before, after])
+        raw, _, diary = diary_map(self.owner, DAY)
+        self.assertEqual(raw, [[[approach.latitude, 9], [before.latitude, 9]], [[after.latitude, 9]]])
+        self.assertTrue(diary["gaps"][0]["doze_bridge"])
+        bridge, = (section for section in diary["movement"] if section.get("doze_bridge"))
+        self.assertEqual((bridge["gap_index"], bridge["map_kind"], bridge["matched_distance_m"]), (0, "drive", 3100))
+
+        self.rest(210, 245, "stationary_motion", "motion")
+        self.assertFalse(any(section.get("doze_bridge") for section in diary_map(self.owner, DAY)[2]["movement"]))
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        route.assert_called_once()
+
+    @patch("timeline.modes.context_route")
+    def test_no_doze_route_without_vehicle_evidence_or_across_an_explicit_stop(self, route):
+        self.fix(118, 49.001)
+        self.fix(301, 49.027)
+        self.rest(178, 318)
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        self.activity(0, "vehicle_enter")
+        self.rest(210, 245, reason="stop")
+        self.assertEqual(analyze_day(self.owner, DAY), "updated")
+        route.assert_not_called()
+
     @patch("timeline.modes.road_match", return_value=None)
     @patch("timeline.modes.context_route", return_value=([[49.00024, 9], [49.0146, 9], [49.0244, 9]], 3005, 0.3))
     def test_wifi_callback_and_walking_callback_do_not_split_one_drive(self, route, road):
