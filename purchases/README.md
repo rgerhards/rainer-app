@@ -38,7 +38,14 @@ abrufen. Überlappende Zeilen anhand der benachbarten Artikel nur einmal überne
 Bei fehlenden oder unlesbaren Angaben den Scan offen lassen und nachfragen.
 Vor dem Abschluss die Transkription wie unten prüfen. Der Abschluss verknüpft den
 Einkauf und meldet seinen Prüfstatus. „Zu prüfen“ gesondert berichten.
-Ein identischer Wiederholungsversuch erzeugt keinen weiteren Einkauf.
+Ein identischer Wiederholungsversuch erzeugt keinen weiteren Einkauf. Sind
+dieselben Bilddateien in derselben Seitenreihenfolge bereits im Konto vorhanden,
+führt der erneute Upload auch mit einer anderen Aufnahme-ID zum vorhandenen
+Scan. Verworfene Scans werden bei diesem Vergleich übersprungen.
+Erkennt der Abschluss anhand der Bonmerkmale einen vorhandenen bestätigten
+Beleg, meldet er „Bereits vorhanden“ und verknüpft die neue Aufnahme mit diesem
+Beleg. Die Fotos bleiben am Scan verfügbar und die Ausgabe wird nur einmal
+erfasst.
 
 ## Papierbon erfassen
 

@@ -5,6 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 from struct import error as StructError
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from PIL import Image, ImageOps, features
@@ -140,17 +141,27 @@ def prepare_mobile_scan(pages):
 
 @transaction.atomic
 def store_scan(owner_id, capture_id, prepared):
-    """Save all pages together. The original byte sequence identifies an exact retry."""
+    """Save all pages together unless this account already has the same images."""
     _validate_count(len(prepared))
     payload_digest = sha256(b"".join(page.source_digest for page in prepared)).hexdigest()
-    scan, created = ReceiptScan.objects.get_or_create(
-        owner_id=owner_id, capture_id=capture_id,
-        defaults={"payload_digest": payload_digest, "page_count": len(prepared)},
-    )
-    if not created:
+    # Share the owner lock with receipt imports and scan completion.
+    get_user_model().objects.select_for_update().only("pk").get(pk=owner_id)
+    scans = ReceiptScan.objects.select_for_update().filter(owner_id=owner_id)
+    scan = scans.filter(capture_id=capture_id).first()
+    if scan is not None:
         if scan.payload_digest != payload_digest:
             raise ValidationError("Für diese Aufnahme gibt es bereits andere Belegseiten.", code="capture_conflict")
         return scan, False
+    # Prefer a completed scan if both states contain the same images from older uploads.
+    duplicate = scans.filter(
+        payload_digest=payload_digest,
+        status__in=(ReceiptScan.Status.PENDING, ReceiptScan.Status.COMPLETED),
+    ).order_by("status", "pk").first()
+    if duplicate is not None:
+        return duplicate, False
+    scan = ReceiptScan.objects.create(
+        owner_id=owner_id, capture_id=capture_id, payload_digest=payload_digest, page_count=len(prepared),
+    )
     ReceiptScanPage.objects.bulk_create([
         ReceiptScanPage(scan=scan, position=position, image=page.image, width=page.width, height=page.height)
         for position, page in enumerate(prepared, 1)
