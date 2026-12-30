@@ -295,7 +295,7 @@ def _map_samples(segments, departures, flight_links, waypoints):
 
 
 @sensitive_variables()
-def diary_map(owner, day, *, flights_enabled=True):
+def _diary_data(owner, day, *, flights_enabled=True, walks_only=False):
     owned = _owned_points(owner)
     if owned is None:
         return [], False, None
@@ -313,30 +313,42 @@ def diary_map(owner, day, *, flights_enabled=True):
     flight_links, flight_bridges = _flights(plotted_points, intersects_rest) if flights_enabled else (set(), {})
     usable = _usable_points(plotted_points, set(chain.from_iterable(flight_links)))
     segments, rejected = _partition(usable, intersects_rest, flight_links.difference(flight_bridges))
-    from .foot_display import add_diary_paths
     from .modes import doze_drive_edges, map_movement
 
-    geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     waypoints = manual_waypoints(owner, day)
     samples, saved, editable = _map_samples(segments, departures, flight_links, waypoints)
     summary = {
+        "points": samples,
+        "segmentWaypoints": saved,
+        "movement": map_movement(owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest)),
+    }
+    if walks_only:
+        return segments, len(points) > POINT_LIMIT, summary
+    summary.update({
         "key": "diary",
         "label": "Android · Standorttagebuch",
         "segments": len(segments),
         "excluded": len(plotted_points) - len(usable) + rejected,
-        "points": samples,
-        "segmentWaypoints": saved,
         "editableSegments": editable,
         "stays": [stay for segment in segments for stay in _stays(segment)],
         "gaps": _gaps(segments, intersects_rest, flight_bridges, waypoints),
         "flightDetected": bool(flight_links),
         "flightGaps": list(flight_bridges.values()),
-        "movement": map_movement(owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest)),
         "starts": [segment[0].recorded_at.isoformat() for segment in segments],
-    }
+    })
     for start, end, stop in _journey_stays(segments, summary["movement"], intersects_rest):
         summary["stays"] = [s for s in summary["stays"] if not start <= datetime.fromisoformat(s["at"]) <= end]
         summary["stays"].append(stop)
     summary["stays"].sort(key=lambda s: datetime.fromisoformat(s["at"]))
-    add_diary_paths(summary, segments)
-    return geometry, len(points) > POINT_LIMIT, summary
+    return segments, len(points) > POINT_LIMIT, summary
+
+
+@sensitive_variables()
+def diary_map(owner, day, *, flights_enabled=True):
+    from .foot_cache import apply_walks
+
+    segments, limited, summary = _diary_data(owner, day, flights_enabled=flights_enabled)
+    if summary:
+        apply_walks(owner, day, summary, segments)
+    geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
+    return geometry, limited, summary

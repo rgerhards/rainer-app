@@ -139,10 +139,13 @@ def _editable_interval(owner, day, before, after):
     return None
 
 
-def _route_response(owner, interval, result):
+def _route_response(owner, day, interval, result):
     # Routing must never hold the account row lock or roll back a saved point.
     if isinstance(result, JsonResponse):
         return result
+    from .foot_cache import analyze_walks
+
+    analyze_walks(owner, day)
     _, start, end = interval
     routes = _shapes(owner, start, result["waypoints"], end, monotonic() + 3)
     if routes:
@@ -174,7 +177,7 @@ def waypoint_save(request):
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_time"}, status=400)
     result = _save(request.user, day, before, after, waypoint_id, recorded_at, latitude, longitude, left, right)
-    return _route_response(request.user, interval, result)
+    return _route_response(request.user, day, interval, result)
 
 
 @sensitive_variables()
@@ -244,4 +247,4 @@ def waypoint_delete(request):
         waypoints = [_serialize(point) for point in gap]
     if interval[0][0] is not None:
         waypoints = chronological_waypoints(waypoints)
-    return _route_response(request.user, interval, {"waypoints": waypoints})
+    return _route_response(request.user, day, interval, {"waypoints": waypoints})
