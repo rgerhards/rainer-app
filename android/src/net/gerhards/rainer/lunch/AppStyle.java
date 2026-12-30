@@ -66,6 +66,10 @@ final class AppStyle {
         return b;
     }
     LinearLayout page(String title) {
+        return page(title, screen::finish);
+    }
+
+    LinearLayout page(String title, Runnable backAction) {
         Window window=screen.getWindow();
         window.setStatusBarColor(PAPER);
         window.setNavigationBarColor(PAPER);
@@ -92,7 +96,7 @@ final class AppStyle {
         root.addView(center);
         screen.setContentView(root);
         if (title!=null) {
-            Button back=button("‹  Zurück",false,v->screen.finish());
+            Button back=button("‹  Zurück",false,v->backAction.run());
             page.addView(back,new LinearLayout.LayoutParams(-2,-2));
             TextView heading=text(title,30,INK,true);
             if (Build.VERSION.SDK_INT>=28) heading.setAccessibilityHeading(true);
