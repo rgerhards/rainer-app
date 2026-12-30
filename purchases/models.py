@@ -138,6 +138,7 @@ class ReceiptScan(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     page_count = models.PositiveSmallIntegerField()
     payload_digest = models.CharField(max_length=64)
+    transcription_digest = models.CharField(max_length=64, blank=True, db_default="")
 
     class Meta:
         constraints = [
@@ -149,7 +150,10 @@ class ReceiptScan(models.Model):
                 name="receipt_scan_status_receipt",
             ),
         ]
-        indexes = [models.Index(fields=["owner", "-id"], name="receipt_scan_owner_latest_idx")]
+        indexes = [
+            models.Index(fields=["owner", "-id"], name="receipt_scan_owner_latest_idx"),
+            models.Index(fields=["owner", "payload_digest"], name="receipt_scan_owner_payload_idx"),
+        ]
 
 
 class ReceiptScanPage(models.Model):

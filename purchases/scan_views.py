@@ -48,6 +48,8 @@ def inbox(request):
                 return redirect("purchases:scan_inbox")
             if created:
                 messages.success(request, "Beleg im Eingang gespeichert.")
+            else:
+                messages.info(request, "Diese Belegfotos sind im Eingang bereits vorhanden.")
             return redirect("purchases:scan_detail", pk=scan.pk)
 
     scans = _visible_scans(request.user).order_by("-pk")

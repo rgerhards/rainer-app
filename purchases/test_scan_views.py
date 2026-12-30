@@ -61,6 +61,10 @@ class ScanInboxViewTests(TestCase):
         detail = reverse("purchases:scan_detail", args=[scan.pk])
         self.assertRedirects(uploaded, detail)
         self.assertRedirects(self.client.post(self.inbox, submission()), detail)
+        duplicate = self.client.post(self.inbox, {**submission(), "capture_id": uuid4()}, follow=True)
+        self.assertRedirects(duplicate, detail)
+        self.assertContains(duplicate, "Diese Belegfotos sind im Eingang bereits vorhanden.")
+        self.assertEqual(ReceiptScan.objects.filter(owner=self.owner.user).count(), 1)
         self.assertEqual(list(scan.pages.values_list("position", "width", "height")), [(1, 18, 30), (2, 30, 18)])
         self.assertContains(self.client.get(self.inbox), "Offen · 2 Seiten")
 

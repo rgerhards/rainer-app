@@ -1,4 +1,5 @@
 import base64
+from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 from unittest import skipUnless
@@ -111,6 +112,27 @@ class ReceiptScanStorageTests(TestCase):
         self.assertFalse(created)
         self.assertEqual(retry.status, ReceiptScan.Status.DISCARDED)
         self.assertFalse(ReceiptScanPage.objects.exists())
+        replacement, created = store_scan(self.owner.pk, uuid4(), prepared)
+        self.assertTrue(created)
+        self.assertNotEqual(replacement.pk, scan.pk)
+
+    def test_existing_images_match_after_days_across_uuids_and_only_within_owner(self):
+        prepared = prepare_scan_upload([uploaded_image()])
+        scan, created = store_scan(self.owner.pk, uuid4(), prepared)
+        self.assertTrue(created)
+        ReceiptScan.objects.filter(pk=scan.pk).update(created_at=timezone.now() - timedelta(days=14))
+
+        for status in (ReceiptScan.Status.PENDING, ReceiptScan.Status.COMPLETED):
+            with self.subTest(status=status):
+                ReceiptScan.objects.filter(pk=scan.pk).update(status=status)
+                duplicate, created = store_scan(self.owner.pk, uuid4(), prepared)
+                self.assertFalse(created)
+                self.assertEqual((duplicate.pk, duplicate.status), (scan.pk, status))
+                self.assertEqual(ReceiptScan.objects.filter(owner=self.owner).count(), 1)
+
+        other, created = store_scan(self.other.pk, uuid4(), prepared)
+        self.assertTrue(created)
+        self.assertNotEqual(other.pk, scan.pk)
 
     def test_receipt_deletion_preserves_completed_scan_and_idempotency(self):
         prepared = prepare_scan_upload([uploaded_image()])
@@ -193,6 +215,15 @@ class ReceiptScanMobileTests(TestCase):
             self.assertEqual(self.post([self.white]).status_code, 400)
         self.assertFalse(ReceiptScan.objects.exists())
 
+    def test_identical_upload_acknowledges_submitted_uuid_and_returns_existing_id(self):
+        original = self.post([self.white]).json()
+        second_uuid = str(uuid4())
+        repeated = self.post([self.white], capture_id=second_uuid)
+        self.assertEqual(repeated.status_code, 200)
+        self.assertEqual(repeated.json(), {**original, "capture_id": second_uuid})
+        self.assertEqual(ReceiptScan.objects.count(), 1)
+        self.assertEqual(self.client.get(self.url, secure=True, headers=self.owner_headers).json()["scans"], [original])
+
     def test_requires_paired_device_and_active_purchases_module(self):
         self.assertEqual(self.post([self.white], headers={}).status_code, 401)
         self.assertEqual(self.client.get(self.url, secure=True).status_code, 401)
@@ -205,7 +236,8 @@ class ReceiptScanMobileTests(TestCase):
 
     def test_listing_paginates_and_excludes_discarded(self):
         first = self.post([self.white]).json()
-        removed = self.post([self.white], capture_id=str(uuid4())).json()
+        gray = base64.b64encode(image_bytes("gray")).decode("ascii")
+        removed = self.post([gray], capture_id=str(uuid4())).json()
         self.assertTrue(discard_scan(self.owner.pk, removed["id"]))
         last = self.post([self.black], capture_id=str(uuid4())).json()
         with patch("purchases.mobile_scans.LIST_LIMIT", 1):
@@ -223,6 +255,7 @@ class ReceiptScanUpgradeTests(TransactionTestCase):
     def test_additive_migration_keeps_an_existing_receipt(self):
         previous = [("purchases", "0014_restaurant_visit")]
         migration = [("purchases", "0015_receipt_scan")]
+        latest = [("purchases", "0016_receipt_scan_duplicate_matching")]
         executor = MigrationExecutor(connection)
         self.addCleanup(self.restore_latest_migrations)
         executor.migrate(previous)
@@ -232,12 +265,23 @@ class ReceiptScanUpgradeTests(TransactionTestCase):
             owner_id=owner.pk, filename="bestehend.pdf", pdf=b"original", content_hash="preexisting",
             comment="Bestehender Beleg",
         )
-        MigrationExecutor(connection).migrate(migration)
+        executor = MigrationExecutor(connection)
+        executor.migrate(migration)
+        scan_model = executor.loader.project_state(migration).apps.get_model("purchases", "ReceiptScan")
+        prepared = prepare_scan_upload([uploaded_image()])
+        payload_digest = sha256(prepared[0].source_digest).hexdigest()
+        preexisting_scan = scan_model.objects.create(
+            owner_id=owner.pk, capture_id=uuid4(), page_count=1, payload_digest=payload_digest,
+        )
+        MigrationExecutor(connection).migrate(latest)
         receipt = Receipt.objects.get(pk=preexisting_receipt.pk)
         self.assertEqual(
             (receipt.owner_id, receipt.comment, bytes(receipt.pdf)), (owner.pk, "Bestehender Beleg", b"original"),
         )
-        scan, created = store_scan(owner.pk, uuid4(), prepare_scan_upload([uploaded_image()]))
+        duplicate, created = store_scan(owner.pk, uuid4(), prepared)
+        self.assertFalse(created)
+        self.assertEqual((duplicate.pk, duplicate.transcription_digest), (preexisting_scan.pk, ""))
+        scan, created = store_scan(owner.pk, uuid4(), prepare_scan_upload([uploaded_image("gray")]))
         self.assertTrue(created)
         self.assertEqual(scan.pages.count(), 1)
 

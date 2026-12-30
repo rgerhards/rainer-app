@@ -81,7 +81,8 @@ def collection(request):
             if account is None:
                 return _error("unauthorized", 401)
             scan, _ = store_scan(account.user_id, capture_id, prepared)
-        return JsonResponse(_serialize(scan))
+        # A paired device clears the local upload only when its UUID is acknowledged.
+        return JsonResponse({**_serialize(scan), "capture_id": str(capture_id)})
     except ValidationError as error:
         status = 409 if error.code == "capture_conflict" else 400
         return _error(error.code or "invalid_scan", status)

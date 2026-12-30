@@ -25,7 +25,9 @@ EDEKA_COUNT = re.compile(
 )
 EURO_SIGN_TOTAL = re.compile(rf"^SUMME\s+€\s+(?P<amount>{MONEY})$", re.I)
 EDEKA_POSTEN = re.compile(r"Posten:\s*[0-9]+", re.I)
-INLINE_DATE = re.compile(r"Datum\s+(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+\d{2}:\d{2}\s+Uhr", re.I)
+INLINE_DATE = re.compile(
+    r"Datum\s+(\d{2}\.\d{2}\.\d{2}(?:\d{2})?)\s+(\d{2}:\d{2})\s+Uhr", re.I,
+)
 EDEKA_MARKET = re.compile(r"E[- ]Center\s+\S.*", re.I)
 REWE_TOTAL = re.compile(rf"SUMME\s+EUR\s+(?P<amount>{MONEY})", re.I)
 REWE_COUNT = re.compile(rf"(?P<quantity>{QUANTITY})\s+Stk\s+x\s+(?P<price>{MONEY})", re.I)
@@ -482,6 +484,29 @@ def parse_edeka(text):
     _parse_items(positions, result, edeka=True)
     _reconcile(result)
     return result
+
+
+def edeka_footer_time(text, purchase_date):
+    """Recover the printed time from the footer of an existing EDEKA transcription."""
+    lines = _lines(text)
+    totals = [index for index, (_, label, _) in enumerate(lines) if EURO_SIGN_TOTAL.fullmatch(label)]
+    if len(totals) != 1:
+        return None
+    timestamps = set()
+    for _, label, _ in lines[totals[0] + 1:]:
+        if match := INLINE_DATE.fullmatch(label):
+            date_text, time_text = match.groups()
+            date_format = "%d.%m.%Y" if len(date_text) == 10 else "%d.%m.%y"
+            try:
+                timestamp = datetime.strptime(date_text, date_format).date(), time.fromisoformat(time_text)
+            except ValueError:
+                return None
+            timestamps.add(timestamp)
+    if len(timestamps) == 1:
+        printed_date, printed_time = timestamps.pop()
+        if printed_date == purchase_date:
+            return printed_time
+    return None
 
 
 def _rewe_footer(footer, result):

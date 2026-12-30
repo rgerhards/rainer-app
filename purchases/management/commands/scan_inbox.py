@@ -4,13 +4,12 @@ import sys
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
 from django.db.models import Count
 
 from purchases.models import ReceiptScan
 from purchases.parser import MAX_TEXT_BYTES
 from purchases.scan_inbox import display_jpeg
-from purchases.services import ReceiptInputError, import_scanned_receipt
+from purchases.services import ReceiptInputError, complete_receipt_scan
 
 
 class Command(BaseCommand):
@@ -56,22 +55,11 @@ class Command(BaseCommand):
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise CommandError("UTF-8-Text erwartet.") from exc
-        with transaction.atomic():
-            get_user_model().objects.select_for_update().get(pk=owner.pk)
-            scan = scans.select_for_update().first()
-            if not scan:
-                raise CommandError("Scan nicht gefunden.")
-            if scan.status == "completed" and not scan.receipt_id:
-                raise CommandError("Der zugehörige Beleg wurde gelöscht.")
-            try:
-                receipt, _ = import_scanned_receipt(
-                    owner, f"Bon-{scan.pk}.txt", text, f"inbox:{scan.capture_id}",
-                )
-            except ReceiptInputError as exc:
-                raise CommandError(str(exc)) from exc
-            if scan.receipt_id and scan.receipt_id != receipt.pk:
-                raise CommandError("Scan bereits einem anderen Beleg zugeordnet.")
-            scan.receipt = receipt
-            scan.status = "completed"
-            scan.save(update_fields=["receipt", "status"])
-        self.stdout.write(f"Beleg {receipt.pk} · {receipt.get_status_display()}")
+        try:
+            receipt, duplicate = complete_receipt_scan(owner, options["scan_id"], text)
+        except ReceiptInputError as exc:
+            raise CommandError(str(exc)) from exc
+        if duplicate:
+            self.stdout.write(f"Bereits vorhanden · Scan mit Beleg {receipt.pk} verknüpft.")
+        else:
+            self.stdout.write(f"Beleg {receipt.pk} · {receipt.get_status_display()}")
