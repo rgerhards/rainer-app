@@ -360,7 +360,11 @@ class WebAuthnTests(TestCase):
         key = SecurityKey.objects.get(account=account)
         self.assertTrue(key.backup_eligible)
         self.assertIsNone(key.tested_at)
-        security = browser.get(security_url, secure=True)
+        destination = f"{security_url}?pruefen={key.pk}#schluessel-pruefen"
+        self.assertEqual(response.json(), {"redirect": destination})
+        security = browser.get(destination, secure=True)
+        self.assertContains(security, "Prüfe „Passwortmanager“ jetzt")
+        self.assertContains(security, 'id="schluessel-pruefen" autofocus', count=1)
         self.assertContains(security, "Passkey prüfen")
         self.assertContains(security, "Synchronisierbarer Passkey")
         handle = websafe_encode(account.handle.bytes)
@@ -472,7 +476,18 @@ class WebAuthnTests(TestCase):
 
         other = VirtualAuthenticator()
         other_registration = self.begin("register", {"label": "Anderer Schlüssel"})
-        self.assertEqual(self.complete("register", other.registration(other_registration)).status_code, 200)
+        response = self.complete("register", other.registration(other_registration))
+        self.assertEqual(response.status_code, 200, response.content)
+        other_key = SecurityKey.objects.get(credential_hash=digest(other.raw_id))
+        setup_url = reverse("accounts:setup")
+        destination = f"{setup_url}?pruefen={other_key.pk}#schluessel-pruefen"
+        self.assertEqual(response.json(), {"redirect": destination})
+        setup = self.client.get(destination, secure=True)
+        self.assertContains(setup, "Prüfe „Anderer Schlüssel“ jetzt")
+        self.assertNotContains(setup, "Prüfe „Schlüssel“ jetzt")
+        self.assertContains(setup, 'id="schluessel-pruefen" autofocus', count=1)
+        self.assertContains(setup, "Sicherheitsschlüssel prüfen", count=2)
+        self.assertNotContains(self.client.get(setup_url, secure=True), 'id="schluessel-pruefen"')
 
         for device, supplied_handle in ((self.device, None), (other, handle)):
             with self.subTest(device=device, handle=supplied_handle):

@@ -228,12 +228,14 @@ def register(account, enrollment, details, credential):
     if eligible != expected_eligibility:
         return rejected("backup_eligibility" if expected_eligibility else "rejected")
     with transaction.atomic():
-        SecurityKey.objects.create(
+        key = SecurityKey.objects.create(
             account=account, enrollment=enrollment, credential=bytes(registered_credential),
             credential_hash=digest(registered_credential.credential_id), counter=data.counter,
             label=details["label"], backup_eligible=eligible,
         )
     audit("key_registered_pending", account, account)
+    destination = reverse("accounts:setup" if enrollment else "accounts:security")
+    return JsonResponse({"redirect": f"{destination}?pruefen={key.pk}#schluessel-pruefen"})
 
 
 def verified_assertion(response, state, account, key):
@@ -329,9 +331,7 @@ def complete(request, purpose):
             if account is None:
                 return rejected("forbidden", 403)
             if purpose == "register":
-                failure = register(account, enrollment, details, body["credential"])
-                if failure is not None:
-                    return failure
+                return register(account, enrollment, details, body["credential"])
             elif purpose == "test":
                 key = candidate_keys(account, enrollment).get(
                     pk=details["key"], tested_at__isnull=True
