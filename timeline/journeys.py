@@ -119,10 +119,15 @@ def journeys(segment, events, bridge):
         support = segment[left:right + 1]
         if len(support) > MAX_DRIVE_POINTS or any(p.accuracy > 35 for p in support):
             continue
-        if any(kind in {"bike_enter", "run_enter", "other"} or (
-            kind == "walk_enter" and not any(abs((t - when).total_seconds()) <= 5 and k == "vehicle_exit"
-                                             for t, k in relevant)
-        ) for when, kind in _window(relevant, start, end - timedelta(seconds=5))):
+        active = _window(relevant, start, end - timedelta(seconds=5))
+        if any(kind in {"bike_enter", "run_enter", "other"} for _, kind in active):
+            continue
+        # A connected stereo cannot turn a sustained walk into a drive.
+        if any(not any(k == "vehicle_exit" for _, k in _window(
+                relevant, when - timedelta(seconds=5), when + timedelta(seconds=5)))
+                or (end - when >= timedelta(minutes=1) and not any(
+                    k == "walk_exit" for _, k in _window(relevant, when, when + timedelta(seconds=60))))
+                for when, kind in active if kind == "walk_enter"):
             continue
         elapsed = (times[right] - times[left]).total_seconds()
         if elapsed > MAX_DRIVE_SECONDS:

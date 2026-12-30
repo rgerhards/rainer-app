@@ -214,7 +214,9 @@ def short_drives(segment, events, departures, classify, previous=None):
                     and abs((last.recorded_at - when).total_seconds()) <= 30
                     and _distance(previous, first) <= 100 and displacement >= max(300, seconds * 4)):
                 continue
-        if cursor and len(support) < MAX_CONTEXT_POINTS:
+        if cursor and len(support) < MAX_CONTEXT_POINTS and not (
+                getattr(events, "vehicles", None) and events.vehicles.conflicting_devices(
+                    segment[cursor].recorded_at - timedelta(seconds=30), start)):
             origin = _return_to_car(segment[cursor:left + 1], start, classify)
         cursor = right
         yield left, right, support, origin

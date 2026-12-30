@@ -208,6 +208,10 @@ Für kurze Lücken zwischen bereits zugeordneten Spazierwegen prüft die Karte a
 
 ## Fahrten und Zwischenstopps
 
+Die Auswertung vergleicht mögliche Fahrten innerhalb einer Aufzeichnung. Ein passendes Paar aus Verbindung und Trennung desselben Fahrzeug-Audiogeräts, Fahrzeugaktivität und GPS-Bewegung stützen eine Fahrt. Andere Bluetooth-Geräte bleiben außen vor. Auch ohne Bluetooth sind Fahrten möglich. Für eine Rückkehr zum geparkten Fahrzeug müssen Gerät, Zeit, Entfernung und gemessener Fußweg zusammenpassen. Die Parkposition dient nur als geschätzter Routenanfang. Die gespeicherten Begründungen enthalten keine Gerätekennungen.
+
+Die dynamische Programmierung wählt die am besten belegte Folge überlappungsfreier Fahrten. Die Gewichte sind heuristisch und keine gemessenen Wahrscheinlichkeiten. Erst danach prüft der lokale OSRM-Dienst Straßenverläufe. Bei zwei Stützpunkten kann er bis zu drei Alternativen liefern. Mehrere unterschiedliche plausible Verläufe bleiben ungeglättet. Bei mehr Punkten muss die Route alle Messungen der Reihe nach berücksichtigen.
+
 Die Zeitachse prüft zuerst, ob Fahrzeugmeldungen und mindestens drei GPS-Punkte eine zusammenhängende Fahrt belegen. Sie kann so auch langsame Teilstücke beim Abbiegen oder Einparken berücksichtigen. Für die gemeinsame Routenberechnung gelten Grenzen von 30 Minuten, 40 km und 32 Punkten. Bei fehlenden Belegen oder längeren Strecken bleibt die abschnittsweise Auswertung erhalten.
 
 Zwischen zwei erkannten Fahrten kann die Karte bereits ab zwei Minuten einen vermuteten Aufenthalt zeigen, wenn mindestens drei Messpunkte im Umkreis von 60 Metern liegen. Das funktioniert auch ohne passende Straßenroute. Die angezeigte Zeit reicht vom ersten bis zum letzten belegten Punkt und sagt nichts über den Zweck des Halts aus.

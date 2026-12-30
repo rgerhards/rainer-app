@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 from .vehicle_context import VehicleContext
+from .journeys import select_legs
 
 
 START = datetime(2026, 12, 29, 11, 51, 2, tzinfo=timezone.utc)
@@ -20,6 +21,19 @@ def fix(seconds, metres, accuracy=5):
 
 
 class VehicleContextTests(TestCase):
+    def test_best_sequence_beats_greedy_long_interval(self):
+        long = (0, 5, (), None, "high", ["vehicle_activity"])
+        first = (0, 2, (), None, "high", ["paired_audio", "vehicle_activity"])
+        last = (2, 5, (), None, "high", ["paired_audio", "vehicle_activity"])
+        self.assertEqual(list(select_legs(6, [long, last, first])), [first, last])
+
+    def test_unmatched_connection_does_not_transfer_a_parking_position(self):
+        context = VehicleContext()
+        context.add(at(0), "bt_disconnected", "a")
+        context.add(at(100), "bt_connected", "b")
+        self.assertTrue(context.conflicting_devices(at(-10), at(98)))
+        self.assertFalse(context.conflicting_devices(at(10), at(98)))
+
     def test_pairs_same_tag_and_absorbs_a_brief_reconnect(self):
         context = VehicleContext()
         for seconds, kind, tag in [

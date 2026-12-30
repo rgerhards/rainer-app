@@ -50,6 +50,18 @@ class VehicleContext:
                 self.rides.append((active[0], timestamp, tag))
         self._events.append((timestamp, kind, tag))
 
+    def conflicting_devices(self, first, last):
+        i = bisect_left(self._events, (first,))
+        tags = set()
+        for j in range(i, len(self._events)):
+            when, _, tag = self._events[j]
+            if when > last + timedelta(seconds=5):
+                break
+            tags.add(tag)
+            if len(tags) > 1:
+                return True
+        return False
+
     def origin(self, start, tag, segment, left):
         """Return a routing anchor for the first fix at index left, when evidence agrees."""
         if not tag or not 1 <= left < len(segment):

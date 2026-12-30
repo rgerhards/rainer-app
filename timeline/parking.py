@@ -98,6 +98,9 @@ def parking_legs(segment, events, classify, parked):
             if prior and (_distance(prior, a) > min(60, prior.accuracy + a.accuracy + 20)
                           or start - prior.recorded_at > timedelta(hours=12)):
                 prior = None
+            if prior and getattr(events, "vehicles", None) and events.vehicles.conflicting_devices(
+                    prior.recorded_at - timedelta(seconds=30), start):
+                prior = None
             if prior is None and start - a.recorded_at > timedelta(seconds=30):
                 continue
             anchor = _at(a, start, prior)
