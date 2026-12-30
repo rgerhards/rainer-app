@@ -87,7 +87,7 @@ def itinerary(request, pk):
             return True
         return bool(start and (not lower or end >= lower) and (not upper or start <= upper))
 
-    route = [item for item in stages if visible(item.day or item.check_in, item.check_out or item.day or item.check_in)]
+    route = [item for item in stages if visible(item.day, item.day) or visible(item.check_in, item.check_out or item.check_in)]
     events = []
     for item in route:
         events.append((item.day or item.check_in, item.time, item.title, item))
@@ -95,14 +95,14 @@ def itinerary(request, pk):
         (plan.start_date, "Anreise", plan.arrival_place, plan.arrival_flight_number, plan.arrival_details),
         (plan.end_date, "Abreise", plan.departure_place, plan.departure_flight_number, plan.departure_details),
     ):
-        if visible(day, day):
+        if visible(day, day) and (day or place or detail or (plan.flight and number)):
             events.append((day, time.min if title == "Anreise" else time.max,
-                           " � ".join(filter(None, (title, place, number if plan.flight else "", detail))), None))
+                           " · ".join(filter(None, (title, place, number if plan.flight else "", detail))), None))
     events.sort(key=lambda row: (row[0] or date.max, row[1] or time.min))
     return render(request, "vacations/itinerary.html", {
         "draft": draft, "plan": plan, "saved": saved, "form": form, "stop": stop,
         "stage": stage, "stages": stages, "entries": entries, "owner": owner,
-        "period": period, "events": events, "route": route, "filtered": bool(lower or upper),,
+        "period": period, "events": events, "route": route, "filtered": bool(lower or upper),
         "gaps": plan.gaps(stages, include_vacation_stays=owner),
     })
 
@@ -116,4 +116,3 @@ class Period(forms.Form):
         if data.get("since") and data.get("until") and data["since"] > data["until"]:
             raise forms.ValidationError("Das Ende des Abschnitts liegt vor seinem Beginn.")
         return data
-

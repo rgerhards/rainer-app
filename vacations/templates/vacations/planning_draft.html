@@ -41,7 +41,7 @@
     <small>Alle Einträge und Freigaben bleiben erhalten.</small>
   </form>
   <h2>Gemeinsam planen</h2>
-  <p>Wer Zugriff erhält, sieht diese Idee mit allen verknüpften Einträgen und künftigen Ergänzungen. Eine spätere Reise hat eigene Freigaben.</p>
+  <p>Wer Zugriff erhält, sieht diese Idee mit allen verknüpften Einträgen und künftigen Ergänzungen. Wer mitbearbeitet, kann auch Reiseplan, Aufgaben und Dokumente bearbeiten und löschen. Eine spätere Reise hat eigene Freigaben.</p>
   {% for share in draft.shares.all %}
     <form method="post">{% csrf_token %}
       {{ share.recipient.username }} · {{ share.get_role_display }}
