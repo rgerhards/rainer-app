@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -37,6 +38,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.time.LocalDate;
@@ -63,6 +65,7 @@ public class MainActivity extends ProtectedActivity {
     private static final int TAKE_PHOTO = 42;
     private static final long OPEN_SYNC_AGE_MS = 10 * 60_000L;
     private static final String PAIR_PAGE = "https://rainerapp.grf.gerhards.net/mittagessen/mobil/";
+    private static final String PROMPTED_PAIRING = "prompted_pairing";
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE", Locale.GERMANY);
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY);
@@ -113,9 +116,9 @@ public class MainActivity extends ProtectedActivity {
     private ConnectivityManager connections;
     private LinearLayout home;
     private LinearLayout status;
-    private LinearLayout reminderWarning;
+    private LinearLayout topStatus, bottomStatus;
+    private LinearLayout reminderWarning, dueReminders;
     private TextView reminderPermissionWarning, reminderSyncWarning;
-    private Button remindersShortcut;
     private TextView diaryStatus, altitude, todayLabel;
     private AppStyle ui;
     private boolean meals;
@@ -126,6 +129,7 @@ public class MainActivity extends ProtectedActivity {
     private LocalDate today;
     private LocalDate selected;
     private boolean started;
+    private boolean resumed;
     private boolean observingNetwork;
     private boolean syncing;
     private boolean syncAgain;
@@ -133,6 +137,7 @@ public class MainActivity extends ProtectedActivity {
     private boolean changingAccount;
     private String renderedModules;
     private Dialog pairingDialog;
+    private SharedPreferences pairingPrompt;
     private Dialog editorDialog;
     private LocalDate editingDate;
     private String editingVersion;
@@ -149,6 +154,7 @@ public class MainActivity extends ProtectedActivity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new Store(this);
+        pairingPrompt = getSharedPreferences("home", MODE_PRIVATE);
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
         selected = state == null ? today : restoredDate(state.getString("selected"));
@@ -193,6 +199,7 @@ public class MainActivity extends ProtectedActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         RestMonitor.wifiHeartbeat();
         LocalDate current = LocalDate.now(BERLIN);
         if (!today.equals(current)) {
@@ -211,9 +218,19 @@ public class MainActivity extends ProtectedActivity {
     }
 
     @Override protected void onPause() {
+        resumed = false;
         diaryStatusTimer.removeCallbacks(updateDiaryStatus);
         diaryStatusTimer.removeCallbacks(updateReminderStatus);
         super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && home != null) home.post(this::offerPairing);
+    }
+
+    @Override protected void onAppAccessChanged(boolean allowed) {
+        if (allowed && home != null) home.post(this::offerPairing);
     }
 
     @Override protected void onStop() {
@@ -268,25 +285,26 @@ public class MainActivity extends ProtectedActivity {
         status=vertical();
         reminderWarning = null;
         if (!meals) {
-            todayLabel=text("",15,MUTED,false);
-            add(home,todayLabel,2);
-            add(home,text("Mein Tag",34,INK,true),0);
-            Button lock = button("App sperren", false, view -> lockApp());
-            LinearLayout.LayoutParams lockLayout = new LinearLayout.LayoutParams(-2, -2);
-            lockLayout.topMargin = dp(8);
-            home.addView(lock, lockLayout);
-
             if (store.module("tasks")) {
-                reminderWarning = ui.card(home,"Aufgaben & Hinweise");
+                reminderWarning = ui.card(home,null);
                 reminderWarning.setBackground(ui.surface(AppStyle.AMBER_PAPER,19,LINE));
+                dueReminders = vertical();
+                add(reminderWarning,dueReminders,0);
                 reminderPermissionWarning = text(Reminders.NOTIFICATIONS_BLOCKED,16,AMBER,true);
                 reminderPermissionWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 add(reminderWarning,reminderPermissionWarning,4);
                 reminderSyncWarning = text("",16,AMBER,true);
                 reminderSyncWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
                 add(reminderWarning,reminderSyncWarning,4);
-                add(reminderWarning,button("Aufgaben & Hinweise öffnen",false,v -> open(RemindersActivity.class)),8);
             }
+            topStatus = vertical();
+            add(home,topStatus,0);
+            if (reminderWarning != null) {
+                add(home,button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class)),10);
+            }
+            todayLabel=text("",15,MUTED,false);
+            add(home,todayLabel,14);
+            add(home,text("Mein Tag",34,INK,true),0);
             diaryStatus = null;
             if (store.module("timeline")) {
                 LinearLayout panel=vertical();
@@ -316,10 +334,6 @@ public class MainActivity extends ProtectedActivity {
                           "Reisen","Reisejournal",VacationActivity.class,2);
             else if (lunch) add(home,button("Mittagessen",false,v -> open(MainActivity.class)),12);
             else if (travel) add(home,button("Reisen",false,v -> open(VacationActivity.class)),12);
-            if (reminderWarning != null) {
-                remindersShortcut = button("Aufgaben & Hinweise",false,v -> open(RemindersActivity.class));
-                add(home,remindersShortcut,12);
-            }
             if (store.module("water")) add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
             if (store.module("purchases")) {
                 add(home,button("Bon scannen",false,v -> startActivity(
@@ -327,7 +341,9 @@ public class MainActivity extends ProtectedActivity {
                 add(home,button("Belegeingang",false,v -> open(ReceiptActivity.class)),8);
             }
             if (store.module("timeline")) add(home,button("GPS live anzeigen",false,v -> open(GpsActivity.class)),12);
-            add(home,status,14);
+            bottomStatus = vertical();
+            add(home,bottomStatus,14);
+            add(home,button("App sperren",false,v -> lockApp()),10);
             if (store.paired()) add(home,button("Kopplung lösen",false,v -> unlink()),10);
             renderHome();
             return;
@@ -449,7 +465,6 @@ public class MainActivity extends ProtectedActivity {
         if (reminderWarning == null) return;
         if (!store.module("tasks")) {
             reminderWarning.setVisibility(View.GONE);
-            remindersShortcut.setVisibility(View.GONE);
             return;
         }
         boolean enabled = Reminders.enabled(this);
@@ -457,13 +472,52 @@ public class MainActivity extends ProtectedActivity {
         String warning = enabled ? Reminders.NOTIFICATIONS_BLOCKED
                 : "Gerätebenachrichtigungen für Aufgaben und Hinweise sind ausgeschaltet.";
         if (!warning.contentEquals(reminderPermissionWarning.getText())) reminderPermissionWarning.setText(warning);
-        ReminderSyncStatus.State state = Reminders.syncStatus(Reminders.snapshot(store));
+        JSONObject snapshot = Reminders.snapshot(store);
+        ReminderSyncStatus.State state = Reminders.syncStatus(snapshot);
         boolean syncWarning = state.warnNow();
         reminderPermissionWarning.setVisibility(blocked ? View.VISIBLE : View.GONE);
         reminderSyncWarning.setVisibility(syncWarning ? View.VISIBLE : View.GONE);
         if (!state.label.contentEquals(reminderSyncWarning.getText())) reminderSyncWarning.setText(state.label);
-        reminderWarning.setVisibility(blocked || syncWarning ? View.VISIBLE : View.GONE);
-        remindersShortcut.setVisibility(blocked || syncWarning ? View.GONE : View.VISIBLE);
+        boolean hasDue = renderDueReminders(snapshot);
+        reminderWarning.setVisibility(hasDue || blocked || syncWarning ? View.VISIBLE : View.GONE);
+        reminderWarning.setBackground(ui.surface(blocked || syncWarning ? AppStyle.AMBER_PAPER : WHITE,19,LINE));
+    }
+
+    private boolean renderDueReminders(JSONObject snapshot) {
+        dueReminders.removeAllViews();
+        JSONArray items = Reminders.items(snapshot);
+        long now = Reminders.now();
+        int due = 0;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || item.optLong("at", Long.MAX_VALUE) > now
+                    || item.optBoolean("read") || Reminders.expired(item, now)
+                    || !Reminders.pendingAction(snapshot, item).isEmpty()) continue;
+            if (++due > 2) continue;
+            if (due == 1) {
+                TextView heading = text("Fällige Erinnerungen & Hinweise",18,INK,true);
+                if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+                add(dueReminders,heading,0);
+            }
+            TextView title = text(item.optString("title"),16,INK,false);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            add(dueReminders,title,6);
+        }
+        if (due > 2) add(dueReminders,text("Weitere fällige Hinweise: " + (due - 2),15,INK,true),6);
+        return due > 0;
+    }
+
+    private void placeSyncStatus(boolean needsPairing) {
+        if (meals) return;
+        LinearLayout destination = needsPairing ? topStatus : bottomStatus;
+        ViewGroup parent = (ViewGroup) status.getParent();
+        if (parent != destination) {
+            if (parent != null) parent.removeView(status);
+            add(destination,status,0);
+        }
+        topStatus.setVisibility(needsPairing ? View.VISIBLE : View.GONE);
+        bottomStatus.setVisibility(needsPairing ? View.GONE : View.VISIBLE);
     }
 
     private void renderSync() {
@@ -472,7 +526,14 @@ public class MainActivity extends ProtectedActivity {
         boolean online = online();
         boolean paired = store.paired();
         boolean revoked = store.pairingRevoked();
-        boolean attention = revoked || !online || store.pending();
+        boolean canSync = store.canSync();
+        placeSyncStatus(!canSync);
+        if (canSync && pairingPrompt.contains(PROMPTED_PAIRING)) {
+            pairingPrompt.edit().remove(PROMPTED_PAIRING).apply();
+        } else if (!canSync && !meals) {
+            home.post(this::offerPairing);
+        }
+        boolean attention = !canSync || !online || store.pending();
         status.setBackground(shape(attention ? AMBER_BG : MINT, 17, Color.TRANSPARENT));
         LinearLayout row = horizontal();
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -503,13 +564,12 @@ public class MainActivity extends ProtectedActivity {
         if (detail != null && !detail.isEmpty() && !detail.equals(heading)) {
             add(copy, text(detail, 13, MUTED, false), 3);
         }
-        boolean stacked=revoked || getResources().getConfiguration().screenWidthDp<350
+        boolean stacked=!canSync || getResources().getConfiguration().screenWidthDp<350
                 || getResources().getConfiguration().fontScale>1.18f;
         if (stacked) row.setOrientation(LinearLayout.VERTICAL);
         row.addView(copy,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
-        boolean canSync = store.canSync();
-        String actionLabel = revoked ? "Erneut koppeln" : canSync ? "Abgleichen" : "Koppeln";
-        Button action = button(actionLabel, revoked,
+        String actionLabel = revoked ? "Erneut koppeln" : canSync ? "Abgleichen" : "Gerät koppeln";
+        Button action = button(actionLabel, !canSync,
                 canSync ? view -> requestSync(true) : view -> showPairing());
         action.setEnabled(!syncing && !pairing && !changingAccount);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
@@ -759,13 +819,26 @@ public class MainActivity extends ProtectedActivity {
                 }).show();
     }
 
+    private String pairingNeed() {
+        return store.pairingRevoked() ? "revoked" : "unpaired";
+    }
+
+    private void offerPairing() {
+        if (meals || !resumed || !hasWindowFocus() || isFinishing() || isDestroyed() || !isAppUnlocked()
+                || store.canSync() || pairingNeed().equals(pairingPrompt.getString(PROMPTED_PAIRING,""))) return;
+        showPairing();
+    }
+
     private void showPairing() {
-        if (pairing || pairingDialog != null || changingAccount) return;
+        if (pairing || pairingDialog != null || changingAccount || store.canSync() || !isAppUnlocked()) return;
         boolean revoked = store.pairingRevoked();
         LinearLayout form = vertical();
         form.setPadding(dp(20), dp(6), dp(20), dp(4));
-        add(form, text("Erzeuge in der Web-App unter „Konto → Android-App“ einen einmaligen Kopplungscode.", 15, MUTED, false), 0);
-        add(form, button("Kopplung in der Web-App öffnen", false,
+        add(form, text("Kopplungscode",14,INK,true),0);
+        PairingCodeInput code = new PairingCodeInput(this);
+        add(form, code, 4);
+        add(form, text("Erzeuge den Code in der Web-App unter Einstellungen → Geräte und Daten → Android-App.", 15, MUTED, false), 12);
+        add(form, button("Android-App in der Web-App öffnen", false,
                 v -> {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PAIR_PAGE)));
@@ -773,16 +846,14 @@ public class MainActivity extends ProtectedActivity {
                         tell("Auf diesem Gerät ist kein Browser verfügbar.");
                     }
                 }), 5);
-        EditText code = field("Kopplungscode", "XXXXX-XXXXX", "", 1, form);
-        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        code.setFilters(new InputFilter[] { new InputFilter.AllCaps(), new InputFilter.LengthFilter(11) });
         TextView message = text("", 14, DANGER, false);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(form, message, 6);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
         AlertDialog dialog = secureDialog()
                 .setTitle(revoked ? "Gerät erneut koppeln" : "Gerät koppeln")
-                .setView(form)
+                .setView(scroll)
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton(revoked ? "Erneut koppeln" : "Koppeln", null)
                 .create();
@@ -790,10 +861,12 @@ public class MainActivity extends ProtectedActivity {
         dialog.setOnDismissListener(ignored -> pairingDialog = null);
         dialog.setOnShowListener(ignored -> {
             Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            code.onDone(submit::performClick);
             submit.setOnClickListener(view -> {
-                String value = code.getText().toString().trim();
-                if (!value.matches("[0-9A-Z]{5}-?[0-9A-Z]{5}")) {
-                    code.setError("Der Code besteht aus zehn Zeichen.");
+                if (pairing) return;
+                String value = code.value();
+                if (value.isEmpty()) {
+                    code.showIncomplete();
                     return;
                 }
                 if (!online()) {
@@ -834,7 +907,10 @@ public class MainActivity extends ProtectedActivity {
                 });
             });
         });
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.show();
+        pairingPrompt.edit().putString(PROMPTED_PAIRING,pairingNeed()).apply();
     }
 
     private void requestSync(boolean userAction) {

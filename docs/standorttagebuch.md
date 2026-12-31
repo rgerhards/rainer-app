@@ -2,7 +2,7 @@
 
 Die serverseitige Auswertung für die Tageskarte ist in [Auswertung des Standorttagebuchs in der Zeitachse](zeitachse-algorithmus.md) beschrieben.
 
-Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Einstellungen“ → „Geräte und Daten“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Erweiterte Android-Diagnose ab 0.5.5
 
@@ -246,4 +246,6 @@ Die bisherige Endzeit gilt weiter. Eine manuell beendete Aufzeichnung bleibt bee
 
 Wenn du einen weiteren Sicherheitsschlüssel bestätigst, bleiben gültige Android-Kopplungen bestehen. Im Web meldest du dich danach erneut an.
 
-Meldet die App „Kopplung ungültig oder widerrufen“, wähle auf der Startseite „Erneut koppeln“. Erzeuge im Web unter „Konto → Android-App“ einen neuen Code für dasselbe Konto. Der Code gilt zehn Minuten. Das Telefon muss den Server erreichen können. Du kannst die bisherige Kopplung bis zur erfolgreichen Prüfung des neuen Codes stehen lassen. Ausstehende Einträge bleiben dem bisherigen Konto zugeordnet.
+Ab Version 0.7.25 stehen fällige Erinnerungen und Hinweise ganz oben auf der Startseite. Wenn eine Kopplung nötig ist, öffnet sich die Eingabe einmal automatisch. Nach „Abbrechen“ kannst du lokal weiterarbeiten und die Eingabe direkt unter den Hinweisen wieder öffnen.
+
+Erzeuge im Web unter „Einstellungen → Geräte und Daten → Android-App“ einen neuen Code für dasselbe Konto. Gib die beiden Fünfergruppen ein oder füge den ganzen Code ein. Der Bindestrich steht schon im Dialog. Der Code gilt einmalig für zehn Minuten. Das Telefon muss den Server erreichen können. Du brauchst die bisherige Kopplung dafür nicht zu lösen. Ausstehende Einträge bleiben dem bisherigen Konto zugeordnet.
