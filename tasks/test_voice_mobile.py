@@ -102,6 +102,12 @@ class VoiceMobileTests(TestCase):
         self.assertEqual(second.json(), {"ok": True})
         self.assertEqual(Task.objects.filter(owner=self.account.user, title="Milch kaufen").count(), 1)
 
+    def test_reviewed_repeat_interval(self):
+        for invalid in ("-1", "36501", None, True, "2.5"):
+            self.assertEqual(self._save(repeat_days=invalid).status_code, 400)
+        self.assertEqual(self._save(repeat_days="1").status_code, 200)
+        self.assertEqual(Task.objects.get(owner=self.account.user).repeat_days, 1)
+
     def test_invalid_form_is_rejected_without_receipt_or_task(self):
         response = self._save(title="")
         self.assertEqual(response.status_code, 400)

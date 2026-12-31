@@ -317,6 +317,27 @@ class TaskViewsTests(TestCase):
         self.assertNotContains(self.client.get(self.inbox_url, secure=True), task.title)
 
     @patch("tasks.voice.HTTPSConnection")
+    def test_daily_voice_reminder_is_reviewed_and_repeats_on_completion(self, connect):
+        import json
+
+        text = "Erinnere mich jeden Abend um 18.45 Uhr daran, dass ich ans Essen denken muss."
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = json.dumps({"text": text, "task": {"titel": "Ans Essen denken"}}).encode()
+        draft = self.client.post(reverse("tasks:voice"), {"text": text}, secure=True).json()["draft"]
+        today = timezone.localdate()
+        self.assertEqual(draft["remind_at"], f"{today}T18:45")
+        self.assertEqual(draft["repeat_days"], 1)
+        self.assertFalse(Task.objects.exists())
+        self.assertEqual(self.client.post(self.index_url, draft, secure=True).status_code, 302)
+        task = Task.objects.get()
+        self.assertEqual(task.repeat_days, 1)
+        services.complete(task)
+        following = Task.objects.get(completed_at__isnull=True)
+        self.assertEqual(timezone.localtime(following.remind_at).date(), today + timedelta(days=1))
+        self.assertEqual(timezone.localtime(following.remind_at).time(), time(18, 45))
+
+    @patch("tasks.voice.HTTPSConnection")
     def test_voice_pilot_is_private_and_never_creates_tasks(self, connect):
         from django.core.files.uploadedfile import SimpleUploadedFile
 

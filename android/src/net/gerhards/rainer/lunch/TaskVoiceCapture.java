@@ -17,6 +17,7 @@ import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -24,6 +25,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.Chronometer;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -49,8 +51,9 @@ final class TaskVoiceCapture {
     private final AppStyle style;
     private final LinearLayout card, composer, recordings;
     private final TextView status;
+    private final Chronometer elapsed;
     private final EditText input;
-    private final ImageButton capture, send;
+    private final ImageButton cancel, capture, send;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeLimit = () -> stop(Stop.LOCAL);
     private final Runnable keepDraft = this::persistDraft;
@@ -67,7 +70,7 @@ final class TaskVoiceCapture {
     private boolean busy, foreground, dictated, changingText, draftDirty;
 
     private enum Stop { LOCAL, TRANSCRIBE, EVALUATE }
-    private enum Icon { MIC, STOP, SEND }
+    private enum Icon { MIC, STOP, SEND, CANCEL }
 
     TaskVoiceCapture(RemindersActivity activity, Store store, AppStyle style, LinearLayout page) {
         this.activity = activity;
@@ -96,6 +99,11 @@ final class TaskVoiceCapture {
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setGravity(Gravity.END);
+        cancel = iconButton("Diktat verwerfen", Icon.CANCEL, false, view -> cancelRecording());
+        cancel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cancelSize = new LinearLayout.LayoutParams(style.dp(52), style.dp(52));
+        cancelSize.setMarginEnd(style.dp(8));
+        actions.addView(cancel, cancelSize);
         capture = iconButton("Diktat starten", Icon.MIC, false, view -> {
             if (recorder == null) requestCapture();
             else stop(Stop.TRANSCRIBE);
@@ -110,6 +118,12 @@ final class TaskVoiceCapture {
         status = style.text("", 15, AppStyle.MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         style.add(card, status, 6);
+        elapsed = new Chronometer(activity);
+        elapsed.setTextColor(AppStyle.MUTED);
+        elapsed.setTextSize(15);
+        elapsed.setFormat("Aufnahmezeit %s");
+        elapsed.setVisibility(View.GONE);
+        style.add(card, elapsed, 2);
         recordings = style.column();
         style.add(card, recordings, 0);
         input.addTextChangedListener(new TextWatcher() {
@@ -183,6 +197,8 @@ final class TaskVoiceCapture {
 
     private void updateActions() {
         boolean recording = recorder != null;
+        cancel.setVisibility(recording ? View.VISIBLE : View.GONE);
+        elapsed.setVisibility(recording ? View.VISIBLE : View.GONE);
         String label = recording ? "Diktat beenden" : "Diktat starten";
         if (!label.contentEquals(capture.getContentDescription())) {
             capture.setContentDescription(label);
@@ -313,6 +329,8 @@ final class TaskVoiceCapture {
             input.prepare();
             active = new VoiceRecording(System.currentTimeMillis(), UUID.randomUUID());
             input.start();
+            elapsed.setBase(SystemClock.elapsedRealtime());
+            elapsed.start();
             handler.postDelayed(timeLimit, VoiceRecording.MAX_MILLIS - 250);
             message = "Diktat läuft · bis zu 20 Sekunden.";
         } catch (IOException | RuntimeException failure) {
@@ -331,6 +349,13 @@ final class TaskVoiceCapture {
         if (!SyncJob.reachable(activity)) return;
         if (action == Stop.TRANSCRIBE || !text().isEmpty()) transcribe(finished, action == Stop.EVALUATE);
         else propose(finished, finished, "");
+    }
+
+    private void cancelRecording() {
+        if (recorder == null) return;
+        release();
+        message = "Diktat verworfen.";
+        render();
     }
 
     private VoiceRecording finishRecording() {
@@ -376,6 +401,8 @@ final class TaskVoiceCapture {
 
     private void release() {
         handler.removeCallbacks(timeLimit);
+        elapsed.stop();
+        elapsed.setVisibility(View.GONE);
         if (recorder != null) {
             recorder.release();
             recorder = null;
@@ -582,6 +609,10 @@ final class TaskVoiceCapture {
                     canvas.drawLine(12, 19, 12, 5, pen);
                     canvas.drawLine(12, 5, 6, 11, pen);
                     canvas.drawLine(12, 5, 18, 11, pen);
+                    break;
+                case CANCEL:
+                    canvas.drawLine(6, 6, 18, 18, pen);
+                    canvas.drawLine(18, 6, 6, 18, pen);
                     break;
             }
             canvas.restore();
