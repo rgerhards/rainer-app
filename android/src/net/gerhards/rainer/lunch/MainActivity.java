@@ -154,7 +154,7 @@ public class MainActivity extends Activity {
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
         selected = state == null ? today : restoredDate(state.getString("selected"));
-        if (store.paired()) SyncJob.watch(this);
+        if (store.cacheAllowed()) SyncJob.watch(this);
         buildHome();
 
         if (meals && store.module("lunch") && state != null && state.containsKey("editing")) {
@@ -351,19 +351,20 @@ public class MainActivity extends Activity {
     }
 
     private String modules() {
-        StringBuilder key = new StringBuilder().append(store.paired());
+        StringBuilder key = new StringBuilder().append(store.paired()).append(store.pairingRevoked());
         for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water", "purchases"})
             key.append(store.module(module));
         return key.toString();
     }
 
     private void unlink() {
-        if (changingAccount) return;
+        if (changingAccount || pairingDialog != null) return;
         new AlertDialog.Builder(this).setTitle("Kopplung lösen?")
                 .setMessage("Das Konto und seine Erinnerungen verschwinden von diesem Gerät. Nicht übertragene Einträge bleiben dem bisherigen Konto zugeordnet.")
                 .setNegativeButton("Abbrechen",null)
                 .setPositiveButton("Kopplung lösen",(dialog,which)->{
                     changingAccount = true;
+                    renderSync();
                     Tracking.suspend(this);
                     SyncJob.cancel(this);
                     networkWorker.execute(()->{
@@ -374,8 +375,8 @@ public class MainActivity extends Activity {
                         runOnUiThread(()->{
                             changingAccount = false;
                             if (isFinishing() || isDestroyed()) return;
-                            if (done) renderHome();
-                            else tell("Kopplung konnte nicht gelöst werden.");
+                            renderHome();
+                            if (!done) tell("Kopplung konnte nicht gelöst werden.");
                         });
                     });
                 }).show();
@@ -468,19 +469,23 @@ public class MainActivity extends Activity {
         status.setPadding(dp(14), dp(9), dp(9), dp(9));
         boolean online = online();
         boolean paired = store.paired();
-        boolean attention = !online || store.pending();
+        boolean revoked = store.pairingRevoked();
+        boolean attention = revoked || !online || store.pending();
         status.setBackground(shape(attention ? AMBER_BG : MINT, 17, Color.TRANSPARENT));
         LinearLayout row = horizontal();
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout copy = vertical();
         String heading;
         String detail;
-        if (!paired) {
-            heading = "Gerät noch nicht gekoppelt";
-            detail = "Einmal koppeln. Danach kannst du auch offline eintragen.";
-        } else if (changingAccount) {
+        if (changingAccount) {
             heading = "Kopplung wird gelöst";
             detail = null;
+        } else if (revoked) {
+            heading = "Kopplung ungültig oder widerrufen";
+            detail = "Erzeuge in der Web-App einen neuen Kopplungscode.";
+        } else if (!paired) {
+            heading = "Gerät noch nicht gekoppelt";
+            detail = "Einmal koppeln. Danach kannst du auch offline eintragen.";
         } else if (syncing) {
             heading = "Abgleich läuft";
             detail = null;
@@ -496,12 +501,14 @@ public class MainActivity extends Activity {
         if (detail != null && !detail.isEmpty() && !detail.equals(heading)) {
             add(copy, text(detail, 13, MUTED, false), 3);
         }
-        boolean stacked=getResources().getConfiguration().screenWidthDp<350
+        boolean stacked=revoked || getResources().getConfiguration().screenWidthDp<350
                 || getResources().getConfiguration().fontScale>1.18f;
         if (stacked) row.setOrientation(LinearLayout.VERTICAL);
         row.addView(copy,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
-        Button action = button(paired ? "Abgleichen" : "Koppeln", false,
-                paired ? view -> requestSync(true) : view -> showPairing());
+        boolean canSync = paired && !revoked;
+        String actionLabel = revoked ? "Erneut koppeln" : canSync ? "Abgleichen" : "Koppeln";
+        Button action = button(actionLabel, revoked,
+                canSync ? view -> requestSync(true) : view -> showPairing());
         action.setEnabled(!syncing && !pairing && !changingAccount);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-2, -2);
         if (stacked) actionParams.topMargin=dp(6);
@@ -751,7 +758,8 @@ public class MainActivity extends Activity {
     }
 
     private void showPairing() {
-        if (pairing || pairingDialog != null) return;
+        if (pairing || pairingDialog != null || changingAccount) return;
+        boolean revoked = store.pairingRevoked();
         LinearLayout form = vertical();
         form.setPadding(dp(20), dp(6), dp(20), dp(4));
         add(form, text("Erzeuge in der Web-App unter „Konto → Android-App“ einen einmaligen Kopplungscode.", 15, MUTED, false), 0);
@@ -771,10 +779,10 @@ public class MainActivity extends Activity {
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(form, message, 6);
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Gerät koppeln")
+                .setTitle(revoked ? "Gerät erneut koppeln" : "Gerät koppeln")
                 .setView(form)
                 .setNegativeButton("Abbrechen", null)
-                .setPositiveButton("Koppeln", null)
+                .setPositiveButton(revoked ? "Erneut koppeln" : "Koppeln", null)
                 .create();
         pairingDialog = dialog;
         dialog.setOnDismissListener(ignored -> pairingDialog = null);
@@ -832,7 +840,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestSync(boolean userAction, boolean staleOnly) {
-        if (!store.paired() || pairing || changingAccount) return;
+        if (!store.cacheAllowed() || pairing || changingAccount) return;
         if (!online()) {
             if (userAction) SyncJob.schedule(this);
             return;

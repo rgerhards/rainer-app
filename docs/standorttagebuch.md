@@ -225,3 +225,9 @@ Bei einer vorläufigen Ausstiegsmeldung bleibt die Abfahrtsphase bis zu vier Min
 Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand während einer Fahrt eine einzelne Messung auslösen. Der letzte gespeicherte Punkt muss mindestens 30 Sekunden alt sein. Zwischen solchen Zusatzversuchen liegen mindestens 90 Sekunden. Während Deep Doze erfolgt keine solche Zusatzmessung.
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
+
+## Erneut koppeln ab Android 0.7.22
+
+Wenn du einen weiteren Sicherheitsschlüssel bestätigst, bleiben gültige Android-Kopplungen bestehen. Im Web meldest du dich danach erneut an.
+
+Meldet die App „Kopplung ungültig oder widerrufen“, wähle auf der Startseite „Erneut koppeln“. Erzeuge im Web unter „Konto → Android-App“ einen neuen Code für dasselbe Konto. Der Code gilt zehn Minuten. Das Telefon muss den Server erreichen können. Du kannst die bisherige Kopplung bis zur erfolgreichen Prüfung des neuen Codes stehen lassen. Ausstehende Einträge bleiben dem bisherigen Konto zugeordnet.
