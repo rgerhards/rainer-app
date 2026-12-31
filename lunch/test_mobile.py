@@ -58,7 +58,8 @@ class MobileLunchTests(TestCase):
 
     def _code(self, browser=None):
         response = (browser or self.browser).post(reverse("lunch:mobile_manage"), secure=True)
-        self.assertContains(response, "Kopplungscode erstellen")
+        self.assertContains(response, "Neuen Kopplungscode erstellen")
+        self.assertContains(response, f'<code>{response.context["pairing_code"]}</code>', html=True)
         self.assertIn("no-store", response.headers["Cache-Control"])
         return response.context["pairing_code"]
 
