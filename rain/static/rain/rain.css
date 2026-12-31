@@ -5,7 +5,7 @@
 .rain-hint { color: var(--muted); font-size: .9rem; }
 
 .rain-table th[scope="row"], .rain-table td { white-space: nowrap; }
-.rain-table th:nth-child(3), .rain-table td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.rain-table th:nth-child(2), .rain-table td:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
 .rain-table thead th { position: relative; }
 .rain-table .rain-note { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
 .rain-table .text-link { display: inline-flex; align-items: center; min-height: 44px; }
