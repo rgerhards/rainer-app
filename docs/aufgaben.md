@@ -124,7 +124,7 @@ angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
 enthalten, insbesondere bei mehreren Terminen.
 
 Der Pilot auf rg-ws läuft unabhängig vom grfcloud-Release. Das Arbeitsverzeichnis
-ist ~/rainer-voice-pilot mit deploy/voice_pilot.py als voice_v3.py,
+ist ~/rainer-voice-pilot mit deploy/voice_pilot.py als voice_v4.py,
 Qwen2.5-3B-Instruct Q4_K_M als three.gguf, Systran/faster-whisper-small
 unter small/ und den Python-3.11-Paketen llama-cpp-python und faster-whisper
 unter lib/. Der private Schlüssel voice.key bleibt dort. Der öffentliche
@@ -136,14 +136,16 @@ Der Container hat keinen Autostart. Nach einem Neustart auf rg-ws mit
 `docker start rainer-voice-pilot` starten. Mit `docker stop rainer-voice-pilot`
 anhalten. Bei Ausfall bleibt die normale Aufgabenerfassung unabhängig.
 Whisper nutzt vier Threads, Qwen anschließend sechs. Der Dienst lädt
-jedes Modell erst bei Bedarf. Eine Textanfrage lädt nur Qwen. Nach zehn
-Minuten ohne Verwendung gibt der Dienst jedes Modell separat zwischen
-zwei Anfragen frei. Die erste Auswertung danach enthält die Ladezeiten.
-Der Linux-Dateicache kann Modelldaten bis zum nächsten Speicherbedarf
-behalten. Das Entladen benötigt keinen Swap.
+jedes Modell erst bei Bedarf. Eine Textanfrage lädt nur Qwen. Im Versuch mit
+`VOICE_KEEP_LOADED=1` bleiben die Modelle bis zum Prozessende initialisiert.
+Linux kann ihre Speicherseiten bei Bedarf verwerfen oder auslagern. Im
+Container ist die Swappiness 80, auf der VM bleibt sie bei 60. Das
+RAM-Limit von 3400 MiB begrenzt auf diesem Host nicht den Swapverbrauch.
+Ohne die Variable gibt der Dienst jedes Modell separat nach zehn Minuten
+ohne Verwendung zwischen zwei Anfragen frei.
 
 Start nach Bereitstellung der Dateien
 
 ```sh
-cd ~/rainer-voice-pilot && docker run -d --name rainer-voice-pilot --cpus=6 --memory=3400m --pids-limit 128 --security-opt no-new-privileges --cap-drop ALL --read-only -u "$(id -u):$(id -g)" -v "$PWD:/pilot:ro" -w /pilot -p 172.19.2.4:18473:18473 -e PYTHONPATH=/pilot/lib -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=4 python:3.11-slim-bookworm nice -n 15 python -Bu voice_v3.py
+cd ~/rainer-voice-pilot && docker run -d --name rainer-voice-pilot --cpus=6 --memory=3400m --memory-swappiness=80 -e VOICE_KEEP_LOADED=1 --pids-limit 128 --security-opt no-new-privileges --cap-drop ALL --read-only -u "$(id -u):$(id -g)" -v "$PWD:/pilot:ro" -w /pilot -p 172.19.2.4:18473:18473 -e PYTHONPATH=/pilot/lib -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=4 python:3.11-slim-bookworm nice -n 15 python -Bu voice_v4.py
 ```

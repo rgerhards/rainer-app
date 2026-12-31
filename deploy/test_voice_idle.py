@@ -97,6 +97,28 @@ class IdleModelTests(unittest.TestCase):
         self.assertIs(model.get(), second)
         self.assertEqual(factory.call_count, 2)
 
+    def test_keep_loaded_prevents_service_actions_from_expiring_models(self):
+        whisper_instance, qwen_instance = MagicMock(), MagicMock()
+        whisper_factory = MagicMock(return_value=whisper_instance)
+        qwen_factory = MagicMock(return_value=qwen_instance)
+        whisper = IdleModel(whisper_factory)
+        qwen = IdleModel(qwen_factory)
+        whisper.get()
+        qwen.get()
+
+        self.clock = 701.0
+        with (patch.object(voice_pilot, "KEEP_LOADED", True),
+              patch.object(voice_pilot, "whisper", whisper),
+              patch.object(voice_pilot, "model", qwen)):
+            voice_pilot.Server.service_actions(None)
+
+        self.assertIs(whisper.get(), whisper_instance)
+        self.assertIs(qwen.get(), qwen_instance)
+        whisper_instance.close.assert_not_called()
+        qwen_instance.close.assert_not_called()
+        whisper_factory.assert_called_once_with()
+        qwen_factory.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

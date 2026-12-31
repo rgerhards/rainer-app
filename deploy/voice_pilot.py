@@ -3,6 +3,7 @@ import ctypes
 import gc
 import io
 import json
+import os
 import ssl
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -123,8 +124,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+KEEP_LOADED = os.environ.get("VOICE_KEEP_LOADED") == "1"
+
+
 class Server(HTTPServer):
     def service_actions(self):
+        if KEEP_LOADED:
+            return
         released = [name for name, slot in (("Whisper", whisper), ("Qwen", model)) if slot.expire()]
         if released:
             gc.collect()
