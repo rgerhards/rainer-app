@@ -225,3 +225,17 @@ Bei einer vorläufigen Ausstiegsmeldung bleibt die Abfahrtsphase bis zu vier Min
 Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand während einer Fahrt eine einzelne Messung auslösen. Der letzte gespeicherte Punkt muss mindestens 30 Sekunden alt sein. Zwischen solchen Zusatzversuchen liegen mindestens 90 Sekunden. Während Deep Doze erfolgt keine solche Zusatzmessung.
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
+
+## Lokale Anmeldung ab App-Version 0.7.23
+
+Wenn du Family öffnest oder aus dem Hintergrund zurückholst, bestätigst du deine Identität über die Android-Gerätesperre. Das funktioniert auch ohne Netz. Ab Android 11 kannst du auf unterstützten Geräten auch starke Biometrie verwenden. Ohne eingerichtete Gerätesperre führt die App zu den Sicherheitseinstellungen. Die App speichert dafür kein Serverpasswort.
+
+Die Sperre schützt die Bedienoberfläche. Eine laufende Standortaufzeichnung und der automatische Abgleich arbeiten mit den bisherigen Berechtigungen und Zeitplänen weiter. Benachrichtigungen bleiben sichtbar. Was Android davon auf dem Sperrbildschirm zeigt, legst du in den Systemeinstellungen fest.
+
+Für die erste oder erneute Kopplung und für den Datenabgleich ist weiterhin eine Verbindung zum Server erforderlich. Ein serverseitiger Widerruf kann erst beim nächsten Kontakt erkannt werden.
+
+## Erneut koppeln
+
+Wenn du einen weiteren Sicherheitsschlüssel bestätigst, bleiben gültige Android-Kopplungen bestehen. Im Web meldest du dich danach erneut an.
+
+Meldet die App „Kopplung ungültig oder widerrufen“, wähle auf der Startseite „Erneut koppeln“. Erzeuge im Web unter „Konto → Android-App“ einen neuen Code für dasselbe Konto. Der Code gilt zehn Minuten. Das Telefon muss den Server erreichen können. Du kannst die bisherige Kopplung bis zur erfolgreichen Prüfung des neuen Codes stehen lassen. Ausstehende Einträge bleiben dem bisherigen Konto zugeordnet.

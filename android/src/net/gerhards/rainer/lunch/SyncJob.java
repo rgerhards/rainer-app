@@ -81,7 +81,7 @@ public final class SyncJob extends JobService {
                 boolean returned=connected && away;
                 away=!connected;
                 vpn=usesVpn?n:null;
-                if ((openedVpn || returned) && new Store(c).paired()) requestNow(c,true);
+                if ((openedVpn || returned) && new Store(c).cacheAllowed()) requestNow(c,true);
             }
         };
         manager.registerDefaultNetworkCallback(observer);
@@ -123,7 +123,7 @@ public final class SyncJob extends JobService {
             boolean retry=false;
             try {
                 Store store=new Store(this);
-                if (store.paired()) {
+                if (store.cacheAllowed()) {
                     if (reachable(this)) store.sync();
                     else retry=true;
                 }

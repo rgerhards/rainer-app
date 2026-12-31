@@ -98,8 +98,8 @@ public final class VacationActivity extends ModuleActivity {
             load();
         }
     }
-    @Override public void onBackPressed() {
-        if (draft==null) super.onBackPressed();
+    @Override protected void onUnlockedBackPressed() {
+        if (draft==null) super.onUnlockedBackPressed();
         else backToList();
     }
 
@@ -200,7 +200,7 @@ public final class VacationActivity extends ModuleActivity {
             if (!rejected && row.has("title")) noteButton(panel,row,true);
             if (rejected) {
                 ui.add(panel,ui.text("Der Server hat diesen Eintrag abgelehnt. Bitte prüfe die Reisedaten und erstelle ihn erneut.",15,AppStyle.AMBER,false),8);
-                ui.add(panel,ui.button("Lokalen Eintrag entfernen",false,v->new AlertDialog.Builder(this)
+                ui.add(panel,ui.button("Lokalen Eintrag entfernen",false,v->secureDialog()
                     .setTitle("Abgelehnten Eintrag löschen?")
                     .setMessage("Dieser Text ist nur auf diesem Gerät gespeichert.")
                     .setNegativeButton("Behalten",null)
@@ -317,7 +317,7 @@ public final class VacationActivity extends ModuleActivity {
             showList();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Eingabe verwerfen?")
+        secureDialog().setTitle("Eingabe verwerfen?")
             .setMessage("Der Text wurde noch nicht gespeichert.")
             .setNegativeButton("Weiter bearbeiten",null)
             .setPositiveButton("Verwerfen",(d,i)->showList()).show();
@@ -423,7 +423,7 @@ public final class VacationActivity extends ModuleActivity {
                 d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
         if (min!=null) dialog.getDatePicker().setMinDate(LocalDate.parse(min).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
         if (max!=null) dialog.getDatePicker().setMaxDate(LocalDate.parse(max).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
-        dialog.show();
+        protectDialog(dialog).show();
     }
 
     private EditText input(LinearLayout parent,String label,String hint,String value,int lines,int limit) {

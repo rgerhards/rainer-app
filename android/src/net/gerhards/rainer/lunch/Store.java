@@ -405,7 +405,11 @@ final class Store {
     }
 
     boolean cacheAllowed() {
-        synchronized (LOCK) { return samePairing() && paired() && !state.optBoolean("revoked"); }
+        synchronized (LOCK) { return paired() && !state.optBoolean("revoked"); }
+    }
+
+    boolean pairingRevoked() {
+        synchronized (LOCK) { return paired() && state.optBoolean("revoked"); }
     }
 
     private void revokeCaches(String token) throws Exception {
@@ -485,7 +489,7 @@ final class Store {
         if (!paired()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
         if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
         synchronized (NETWORK) {
-            if (!samePairing()) throw new IOException("Kopplung aufgehoben.");
+            if (!cacheAllowed()) throw new IOException("Kopplung aufgehoben.");
             String token=pairing();
             applyProfile(profile(token), token);
             return request(endpoint,null,token);
@@ -763,22 +767,24 @@ final class Store {
 
     void pair(String code) throws Exception {
         synchronized (NETWORK) {
-            if (paired()) return;
+            if (cacheAllowed()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
                 String token = reply.getString("token");
                 JSONObject profile = profile(token);
-                synchronized (LOCK) {
-                    String account = profile.getString("account");
-                    JSONArray modules = profile.getJSONArray("modules");
-                    JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
-                    JSONObject parked = copy(object(state, "parked"));
-                    JSONObject restored = copy(object(parked, account));
-                    parked.remove(account);
-                    commit(restored.put("parked", parked).put("token", token).put("account", account)
-                            .put("scope", restored.optString("scope", "-" + account))
-                            .put("notification_scope", UUID.randomUUID().toString())
-                            .put("modules", modules).put("departure_settings", departure));
+                synchronized (CACHE) {
+                    synchronized (LOCK) {
+                        String account = profile.getString("account");
+                        JSONArray modules = profile.getJSONArray("modules");
+                        JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
+                        JSONObject parked = parkCurrentPairing();
+                        JSONObject restored = copy(object(parked, account));
+                        parked.remove(account);
+                        commit(restored.put("parked", parked).put("token", token).put("account", account)
+                                .put("scope", restored.optString("scope", "-" + account))
+                                .put("notification_scope", UUID.randomUUID().toString())
+                                .put("modules", modules).put("departure_settings", departure));
+                    }
                 }
                 message = "";
                 SyncJob.schedule(context);
@@ -790,27 +796,34 @@ final class Store {
         }
     }
 
+    // Called under CACHE and LOCK. Read the reminder outbox before replacing the token
+    // that binds its encrypted cache, and keep each account's other outboxes in its own scope.
+    private JSONObject parkCurrentPairing() throws Exception {
+        JSONObject parked = copy(object(state, "parked"));
+        String account = state.optString("account");
+        if (!account.isEmpty()) {
+            JSONObject local = new JSONObject().put("scope", scope());
+            for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
+                    "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
+                    "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
+                if (state.has(key)) local.put(key, state.get(key));
+            }
+            JSONObject reminders = readCache("reminders");
+            if (!local.has("remindersOutbox") && reminders.has("pending"))
+                local.put("remindersOutbox", reminders.getJSONArray("pending"));
+            parked.put(account, local);
+        } else if (paired()) {
+            // Keep unverified legacy data sealed, with nothing available to the next account.
+            parked.put("legacy", copy(state).put("parked", (Object)null));
+        }
+        return parked;
+    }
+
     void unpair() throws Exception {
         synchronized (NETWORK) {
             synchronized (CACHE) {
                 synchronized (LOCK) {
-                    JSONObject parked = copy(object(state, "parked"));
-                    String account = state.optString("account");
-                    if (!account.isEmpty()) {
-                        JSONObject local = new JSONObject().put("scope", scope());
-                        for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
-                                "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
-                                "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
-                            if (state.has(key)) local.put(key, state.get(key));
-                        }
-                        JSONObject reminders = readCache("reminders");
-                        if (reminders.has("pending")) local.put("remindersOutbox",reminders.getJSONArray("pending"));
-                        parked.put(account, local);
-                    } else if (paired()) {
-                        // Keep unverified legacy data sealed, with nothing available to the next account.
-                        parked.put("legacy", copy(state).put("parked", (Object)null));
-                    }
-                    commit(new JSONObject().put("parked", parked));
+                    commit(new JSONObject().put("parked", parkCurrentPairing()));
                     message = "";
                 }
             }
@@ -945,7 +958,7 @@ final class Store {
     void syncIfStale(long maxAgeMs) throws Exception {
         synchronized (NETWORK) {
             if (SyncTiming.due(System.currentTimeMillis(),lastFullSync(),maxAgeMs)
-                    && paired() && SyncJob.reachable(context)) sync();
+                    && cacheAllowed() && SyncJob.reachable(context)) sync();
         }
     }
 
@@ -1072,7 +1085,7 @@ final class Store {
 
     void sync() throws Exception {
         synchronized (NETWORK) {
-            if (!paired()) return;
+            if (!cacheAllowed()) return;
             if (!SyncJob.reachable(context)) {
                 SyncJob.schedule(context);
                 return;
@@ -1114,12 +1127,14 @@ final class Store {
                 if (remindersFailure != null) throw remindersFailure;
                 if (receiptFailure != null) throw receiptFailure;
                 synchronized (LOCK) {
+                    if (!cacheAllowed()) return;
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
                     commit(copy(state).put("last",now));
                     message = "";
                 }
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
+                if (pairingRevoked()) return;
                 if (!checkedReminders) Reminders.syncFailed(context,this);
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";

@@ -1,6 +1,5 @@
 package net.gerhards.rainer.lunch;
 
-import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -8,7 +7,7 @@ import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
 
-abstract class ModuleActivity extends Activity {
+abstract class ModuleActivity extends ProtectedActivity {
     private Store access;
     private String pairing;
     private final BroadcastReceiver profiles = new BroadcastReceiver() {
@@ -21,7 +20,6 @@ abstract class ModuleActivity extends Activity {
         super.onCreate(state);
         access = new Store(this);
         pairing = access.pairing();
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         verify();
     }
 
