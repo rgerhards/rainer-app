@@ -1,4 +1,5 @@
 """Standalone rg-ws pilot, outside the Django image. No request or audio logs."""
+import ctypes
 import gc
 import io
 import json
@@ -22,6 +23,37 @@ Behalte relative Tage bei. Keine Angaben erfinden. Fehlende Werte sind null.
 {"titel":"Müll rausbringen","erinnerung":"morgen 08:00","frist":null}"""
 
 
+class IdleModel:
+    """Only accessed by the single-threaded HTTPServer between or during requests."""
+
+    def __init__(self, factory):
+        self.factory = factory
+        self.instance = None
+        self.last_used = 0
+
+    def get(self):
+        if self.instance is None:
+            self.instance = self.factory()
+        self.touch()
+        return self.instance
+
+    def touch(self):
+        self.last_used = time.monotonic()
+
+    def expire(self):
+        if self.instance is None or time.monotonic() - self.last_used < 600:
+            return False
+        instance, self.instance = self.instance, None
+        if hasattr(instance, "close"):
+            instance.close()
+        return True
+
+
+whisper = IdleModel(lambda: WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4))
+model = IdleModel(lambda: Llama(model_path="three.gguf", n_ctx=1536, n_threads=6,
+                                n_threads_batch=6, chat_format="chatml", verbose=False))
+
+
 def transcribe(data):
     # Bound decoded samples even for highly compressed files.
     samples = []
@@ -37,7 +69,7 @@ def transcribe(data):
                 samples.append(chunk.to_ndarray().flatten())
     if count < 3200:
         raise ValueError
-    segments, _ = whisper.transcribe(np.concatenate(samples), language="de", beam_size=3)
+    segments, _ = whisper.get().transcribe(np.concatenate(samples), language="de", beam_size=3)
     return "".join(segment.text for segment in segments).strip()
 
 
@@ -47,7 +79,7 @@ def evaluate(data, audio):
     if not 0 < len(text) <= 500:
         raise ValueError
     split = time.monotonic()
-    result = model.create_chat_completion(
+    result = model.get().create_chat_completion(
         messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
         temperature=0, max_tokens=128, response_format={"type": "json_object"},
     )
@@ -66,16 +98,22 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        started = time.monotonic()
+        audio = self.headers["Content-Type"] != "text/plain"
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 2097152:
                 raise ValueError
-            result = evaluate(self.rfile.read(size), self.headers["Content-Type"] != "text/plain")
+            result = evaluate(self.rfile.read(size), audio)
             body = json.dumps(result).encode()
         except (ValueError, TypeError, IndexError, KeyError, av.error.FFmpegError):
             self.send_error(422)
             return
         finally:
+            if audio and whisper.last_used >= started:
+                whisper.touch()
+            if model.last_used >= started:
+                model.touch()
             # Release cyclic PyAV references and decoder threads between uploads.
             gc.collect()
         self.send_response(200)
@@ -86,6 +124,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(HTTPServer):
+    def service_actions(self):
+        released = [name for name, slot in (("Whisper", whisper), ("Qwen", model)) if slot.expire()]
+        if released:
+            gc.collect()
+            # Return unused allocator arenas to Linux in the Debian container.
+            trim = getattr(ctypes.CDLL(None), "malloc_trim", None)
+            if trim:
+                trim(0)
+            print("Idle unload", *released, flush=True)
+
     def verify_request(self, request, address):
         return address[0] == "172.19.2.2"
 
@@ -101,8 +149,5 @@ class Server(HTTPServer):
 if __name__ == "__main__":
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("voice.pem", "voice.key")
-    whisper = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4)
-    model = Llama(model_path="three.gguf", n_ctx=1536, n_threads=6, n_threads_batch=6,
-                  chat_format="chatml", verbose=False)
     with Server(("0.0.0.0", 18473), Handler) as server:
         server.serve_forever()
