@@ -180,6 +180,7 @@
   }
 
   transcript.addEventListener("input", () => {
+    transcriptionMs = undefined;
     invalidateResult();
     updateControls();
   });
