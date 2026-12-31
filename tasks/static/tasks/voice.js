@@ -1,10 +1,12 @@
 (() => {
   const controls = document.querySelector("[data-task-voice]");
-  const audioForm = document.querySelector("#voice-audio-form");
   const textForm = document.querySelector("#voice-text-form");
   const recordButton = document.querySelector("#voice-record");
-  const audioButton = audioForm.querySelector('button[type="submit"]');
-  const textButton = textForm.querySelector('button[type="submit"]');
+  const fileButton = document.querySelector("#voice-file-send");
+  const discardButton = document.querySelector("#voice-discard");
+  const sendButton = document.querySelector("#voice-send");
+  const micIcon = document.querySelector("#voice-mic-icon");
+  const stopIcon = document.querySelector("#voice-stop-icon");
   const audioInput = document.querySelector("#voice-audio");
   const recordedOn = document.querySelector("#voice-recorded-on");
   const transcript = document.querySelector("#voice-text");
@@ -36,16 +38,29 @@
 
   let clip;
   let recorder;
+  let stopAction;
+  let transcriptionMs;
   let awaitingMicrophone = false;
   let processing = false;
 
   function updateControls() {
     const capturingAudio = awaitingMicrophone || Boolean(recorder);
-    recordButton.disabled = awaitingMicrophone || processing;
+    const stopping = recorder?.state === "inactive";
+    const recordLabel = recorder ? "Stoppen und transkribieren" : clip ? "Aufnahme transkribieren" : "Aufnahme starten";
+    const sendLabel = recorder || clip ? "Aufnahme zur Prüfung senden" : "Zur Prüfung senden";
+    recordButton.setAttribute("aria-label", recordLabel);
+    recordButton.title = recordLabel;
+    sendButton.setAttribute("aria-label", sendLabel);
+    sendButton.title = sendLabel;
+    micIcon.toggleAttribute("hidden", Boolean(recorder));
+    stopIcon.toggleAttribute("hidden", !recorder);
+    recordButton.disabled = awaitingMicrophone || processing || stopping;
+    sendButton.disabled = awaitingMicrophone || processing || stopping || !(recorder || clip || transcript.value.trim());
+    discardButton.hidden = !clip;
+    discardButton.disabled = processing;
     audioInput.disabled = capturingAudio || processing;
     recordedOn.readOnly = capturingAudio || processing;
-    audioButton.disabled = capturingAudio || processing || !(clip || audioInput.files.length);
-    textButton.disabled = capturingAudio || processing;
+    fileButton.disabled = capturingAudio || processing || Boolean(clip) || !audioInput.files.length;
     transcript.readOnly = processing;
   }
 
@@ -54,12 +69,25 @@
     recordingStatus.textContent = "Die Mikrofonaufnahme ist hier nicht verfügbar. Du kannst eine Audiodatei auswählen.";
   }
   controls.hidden = false;
+  updateControls();
+
+  function finishRecording(action) {
+    if (recorder?.state !== "recording") return;
+    stopAction = action;
+    recorder.stop();
+    updateControls();
+  }
 
   recordButton.addEventListener("click", async () => {
     if (recorder) {
-      if (recorder.state === "recording") recorder.stop();
+      finishRecording("transcribe");
       return;
     }
+    if (clip) {
+      transcribe(clip);
+      return;
+    }
+    if (!checkDate()) return;
 
     let stream;
     awaitingMicrophone = true;
@@ -73,11 +101,17 @@
       const chunks = [];
       let timeout;
       let failed = false;
+      let leaving = false;
 
       function stopTracks() {
         window.clearTimeout(timeout);
         for (const track of stream.getTracks()) track.stop();
-        window.removeEventListener("pagehide", stopTracks);
+        window.removeEventListener("pagehide", abandon);
+      }
+
+      function abandon() {
+        leaving = true;
+        stopTracks();
       }
 
       current.addEventListener("dataavailable", (event) => {
@@ -90,32 +124,33 @@
       current.addEventListener("stop", () => {
         stopTracks();
         recorder = undefined;
-        recordButton.textContent = "Aufnahme starten";
+        updateControls();
 
-        const recording = new Blob(chunks, { type: current.mimeType || format.type });
-        if (failed || !recording.size) {
+        const recording = new File(chunks, `aufnahme.${format.extension}`, { type: current.mimeType || format.type });
+        if (leaving) {
+          recordingStatus.textContent = "";
+        } else if (failed || !recording.size) {
           recordingStatus.textContent = "Die Aufnahme ist fehlgeschlagen. Du kannst es erneut versuchen oder eine Datei auswählen.";
         } else if (recording.size > maxBytes) {
           recordingStatus.textContent = "Die Aufnahme ist größer als 2 MB. Versuche eine kürzere Aufnahme.";
         } else {
           clip = recording;
-          recordingStatus.textContent = "Die Aufnahme ist bereit zur Auswertung.";
+          if (stopAction) {
+            transcribe(clip, stopAction === "review");
+          } else {
+            recordingStatus.textContent = "Aufnahme beendet. Du kannst sie transkribieren, zur Prüfung senden oder verwerfen.";
+          }
         }
         updateControls();
       });
 
       current.start();
       recorder = current;
-      clip = undefined;
-      audioInput.value = "";
-      recordedOn.value = recordedOn.defaultValue;
+      stopAction = undefined;
       invalidateResult();
-      window.addEventListener("pagehide", stopTracks);
-      timeout = window.setTimeout(() => {
-        if (current.state === "recording") current.stop();
-      }, maxDurationMs);
-      recordButton.textContent = "Aufnahme beenden";
-      recordingStatus.textContent = "Aufnahme läuft. Sie endet spätestens nach 20 Sekunden.";
+      window.addEventListener("pagehide", abandon);
+      timeout = window.setTimeout(() => finishRecording(), maxDurationMs);
+      recordingStatus.textContent = "Aufnahme läuft. Sie endet nach spätestens 20 Sekunden.";
     } catch {
       for (const track of stream?.getTracks() ?? []) track.stop();
       recordingStatus.textContent = "Das Mikrofon konnte nicht geöffnet werden. Prüfe die Berechtigung oder wähle eine Audiodatei.";
@@ -125,14 +160,16 @@
     }
   });
 
-  audioInput.addEventListener("change", () => {
-    if (audioInput.files.length) {
-      clip = undefined;
-      if (format) recordingStatus.textContent = "";
-      invalidateResult();
-    }
+  discardButton.addEventListener("click", () => {
+    clip = undefined;
+    recordingStatus.textContent = "Aufnahme verworfen.";
+    error.textContent = "";
     updateControls();
+    recordButton.focus();
   });
+
+  audioInput.addEventListener("change", updateControls);
+  fileButton.addEventListener("click", () => transcribe(audioInput.files[0]));
 
   function invalidateResult() {
     if (!result.hidden) {
@@ -142,7 +179,10 @@
     }
   }
 
-  transcript.addEventListener("input", invalidateResult);
+  transcript.addEventListener("input", () => {
+    invalidateResult();
+    updateControls();
+  });
   recordedOn.addEventListener("input", invalidateResult);
 
   function showDraft(draft) {
@@ -191,72 +231,110 @@
     if (persisted && saveButton.disabled) invalidateResult();
   });
 
-  async function submit(form, payload, fromAudio) {
-    processing = true;
-    invalidateResult();
-    error.textContent = "";
-    status.textContent = fromAudio ? "Audio wird ausgewertet …" : "Text wird ausgewertet …";
-    updateControls();
+  function checkDate() {
+    if (recordedOn.validity.valid) return true;
+    recordedOn.closest("details").open = true;
+    return recordedOn.reportValidity();
+  }
 
+  async function request(values, message) {
+    const payload = new FormData();
+    payload.set("csrfmiddlewaretoken", textForm.elements.namedItem("csrfmiddlewaretoken").value);
+    payload.set("recorded_on", recordedOn.value);
+    for (const [field, value] of Object.entries(values)) payload.set(field, value);
     try {
-      const response = await fetch(form.action, {
+      const response = await fetch(textForm.action, {
         method: "POST",
         headers: { Accept: "application/json" },
         body: payload,
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.task || typeof data.text !== "string") {
-        error.textContent = data?.error || "Die Auswertung ist fehlgeschlagen. Versuche es erneut.";
-        return;
-      }
-
-      transcript.value = data.text;
-      resultTitle.textContent = data.task.titel || "Kein Titel erkannt";
-      resultReminder.textContent = data.task.erinnerung || "Keine Erinnerung erkannt";
-      resultDue.textContent = data.task.frist || "Keine Frist erkannt";
-
-      const timings = [];
-      if (fromAudio && Number.isFinite(data.asr_ms)) timings.push(`Transkription: ${milliseconds.format(data.asr_ms)} ms`);
-      if (Number.isFinite(data.llm_ms)) timings.push(`Aufgabenvorschlag: ${milliseconds.format(data.llm_ms)} ms`);
-      resultTimings.textContent = timings.join(" · ");
-      showDraft(data.draft);
-      result.hidden = false;
-      status.textContent = "Der Aufgabenvorschlag ist bereit.";
-      resultHeading.focus();
+      if (response.ok && typeof data?.text === "string" && data.text.trim()) return data;
+      error.textContent = data?.error || message;
     } catch {
-      error.textContent = "Die Verbindung zur Auswertung konnte nicht hergestellt werden. Versuche es erneut.";
-    } finally {
-      if (result.hidden) status.textContent = "";
-      processing = false;
-      updateControls();
+      error.textContent = "Die Verbindung ist fehlgeschlagen. Versuche es erneut.";
     }
+    return null;
   }
 
-  audioForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const selectedAudio = clip || audioInput.files[0];
-    if (audioButton.disabled || !selectedAudio) return;
-    if (selectedAudio.size > maxBytes) {
+  function setProcessing(message) {
+    processing = true;
+    invalidateResult();
+    error.textContent = "";
+    recordingStatus.textContent = "";
+    status.textContent = message;
+    updateControls();
+  }
+
+  async function transcribe(audio, review = false) {
+    if (!audio || !checkDate()) return;
+    if (audio.size > maxBytes) {
       error.textContent = "Die Audiodatei ist größer als 2 MB.";
       return;
     }
-    const payload = new FormData(audioForm);
-    if (clip) payload.set("audio", clip, `aufnahme.${format.extension}`);
-    submit(audioForm, payload, true);
-  });
+    setProcessing("Aufnahme wird transkribiert …");
+    const data = await request({ audio, mode: "transcribe" }, "Die Aufnahme konnte nicht transkribiert werden.");
+    processing = false;
+    status.textContent = "";
+    if (data) {
+      const existing = transcript.value.trimEnd();
+      transcript.value = existing ? `${existing}\n${data.text.trim()}` : data.text.trim();
+      transcriptionMs = data.asr_ms;
+      if (audio === clip) clip = undefined;
+      else audioInput.value = "";
+      if (transcript.value.length > 500) {
+        error.textContent = "Kürze den ergänzten Aufgabentext auf höchstens 500 Zeichen.";
+      } else {
+        const duration = Number.isFinite(transcriptionMs) ? ` (${milliseconds.format(transcriptionMs)} ms)` : "";
+        recordingStatus.textContent = `Diktat ergänzt${duration}.`;
+        if (review) {
+          evaluateText();
+          return;
+        }
+      }
+      transcript.focus();
+    } else if (clip) {
+      recordingStatus.textContent = "Die Aufnahme ist für einen erneuten Versuch verfügbar.";
+    }
+    updateControls();
+  }
 
-  textForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (textButton.disabled || !recordedOn.reportValidity()) return;
+  async function evaluateText() {
+    if (!checkDate()) return;
     const text = transcript.value.trim();
     if (!text || text.length > 500) {
       error.textContent = "Gib einen Aufgabentext mit 1 bis 500 Zeichen ein.";
       transcript.focus();
       return;
     }
-    const payload = new FormData(textForm);
-    payload.set("text", text);
-    payload.set("recorded_on", recordedOn.value);
-    submit(textForm, payload, false);
+    setProcessing("Aufgabenvorschlag wird erstellt …");
+    const data = await request({ text }, "Die Auswertung ist fehlgeschlagen. Versuche es erneut.");
+    if (data?.task) {
+      resultTitle.textContent = data.task.titel || "Kein Titel erkannt";
+      resultReminder.textContent = data.task.erinnerung || "Keine Erinnerung erkannt";
+      resultDue.textContent = data.task.frist || "Keine Frist erkannt";
+
+      const timings = [];
+      if (Number.isFinite(transcriptionMs)) timings.push(`Transkription: ${milliseconds.format(transcriptionMs)} ms`);
+      if (Number.isFinite(data.llm_ms)) timings.push(`Aufgabenvorschlag: ${milliseconds.format(data.llm_ms)} ms`);
+      resultTimings.textContent = timings.join(" · ");
+      showDraft(data.draft);
+      result.hidden = false;
+      status.textContent = "Der Aufgabenvorschlag ist bereit.";
+      resultHeading.focus();
+    } else {
+      status.textContent = "";
+      if (data) error.textContent = "Die Auswertung konnte keinen Aufgabenvorschlag erstellen.";
+    }
+    processing = false;
+    updateControls();
+  }
+
+  textForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (sendButton.disabled) return;
+    if (recorder) finishRecording("review");
+    else if (clip) transcribe(clip, true);
+    else evaluateText();
   });
 })();

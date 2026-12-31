@@ -14,7 +14,7 @@ def load_voice_module():
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     fake_modules = {
-        "av": MagicMock(),
+        "av": types.SimpleNamespace(error=types.SimpleNamespace(FFmpegError=RuntimeError)),
         "numpy": MagicMock(),
         "faster_whisper": types.SimpleNamespace(WhisperModel=MagicMock()),
         "llama_cpp": types.SimpleNamespace(Llama=MagicMock()),
@@ -29,6 +29,31 @@ IdleModel = voice_pilot.IdleModel
 
 
 class IdleModelTests(unittest.TestCase):
+    def test_dictation_route_rejects_text_and_unknown_sources(self):
+        handler = object.__new__(voice_pilot.Handler)
+        handler.path = "/transcribe"
+        handler.client_address = ("172.19.2.2", 1234)
+        handler.headers = {"Content-Type": "text/plain", "Content-Length": "5"}
+        handler.send_error = MagicMock()
+        with patch.object(voice_pilot, "evaluate") as evaluate:
+            handler.do_PUT()
+            handler.send_error.assert_called_with(422)
+            handler.do_POST()
+            handler.send_error.assert_called_with(403)
+            handler.client_address = ("127.0.0.1", 1234)
+            handler.headers["Content-Type"] = "application/octet-stream"
+            handler.do_PUT()
+            handler.send_error.assert_called_with(403)
+            evaluate.assert_not_called()
+
+    def test_dictation_skips_language_model(self):
+        with patch.object(voice_pilot, "transcribe", return_value="Beim Zahnarzt anrufen"), \
+                patch.object(voice_pilot.model, "get") as get_model:
+            result = voice_pilot.evaluate(b"audio", True, transcribe_only=True)
+        get_model.assert_not_called()
+        self.assertEqual(set(result), {"text", "asr_ms"})
+        self.assertEqual(result["text"], "Beim Zahnarzt anrufen")
+
     def setUp(self):
         self.clock = 100.0
         self.monotonic = patch.object(voice_pilot.time, "monotonic", side_effect=lambda: self.clock)

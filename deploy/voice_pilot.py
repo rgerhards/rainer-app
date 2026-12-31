@@ -74,12 +74,14 @@ def transcribe(data):
     return "".join(segment.text for segment in segments).strip()
 
 
-def evaluate(data, audio):
+def evaluate(data, audio, *, transcribe_only=False):
     start = time.monotonic()
     text = transcribe(data) if audio else data.decode().strip()
     if not 0 < len(text) <= 500:
         raise ValueError
     split = time.monotonic()
+    if transcribe_only:
+        return dict(text=text, asr_ms=round((split-start)*1000))
     result = model.get().create_chat_completion(
         messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
         temperature=0, max_tokens=128, response_format={"type": "json_object"},
@@ -106,7 +108,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if self.client_address[0] != "172.19.2.2" or self.path != "/":
+        self._process("/", False)
+
+    def do_PUT(self):
+        # Older pilots interpret every POST with Qwen regardless of the path.
+        self._process("/transcribe", True)
+
+    def _process(self, path, transcribe_only):
+        if self.client_address[0] != "172.19.2.2" or self.path != path:
             self.send_error(403)
             return
         started = time.monotonic()
@@ -115,7 +124,9 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 2097152:
                 raise ValueError
-            result = evaluate(self.rfile.read(size), audio)
+            if transcribe_only and not audio:
+                raise ValueError
+            result = evaluate(self.rfile.read(size), audio, transcribe_only=transcribe_only)
             body = json.dumps(result).encode()
         except (ValueError, TypeError, IndexError, KeyError, av.error.FFmpegError):
             self.send_error(422)

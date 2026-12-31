@@ -57,20 +57,42 @@ def voice_mobile(request):
     _, _, denied = _device_owner(request)
     if denied is not None:
         return denied
-    if request.content_type not in {"application/octet-stream", "audio/mp4"}:
-        return JsonResponse({"error": "Die Audioaufnahme hat ein ungültiges Format."}, status=400)
     try:
         recorded_on = _recorded_day(request.headers.get("X-Recorded-At"))
-        data = request.read(MAX_AUDIO_BYTES + 1)
-        if not data or len(data) > MAX_AUDIO_BYTES:
-            raise ValueError
     except (ValueError, OverflowError, OSError, UnreadablePostError):
-        return JsonResponse({"error": "Die Aufnahme muss eine gültige Zeitangabe haben und darf höchstens 2 MB groß sein."}, status=400)
+        return JsonResponse({"error": "Bitte den Aufnahmetag prüfen."}, status=400)
+
+    try:
+        if request.content_type in {"application/octet-stream", "audio/mp4"}:
+            mode = request.headers.get("X-Voice-Mode", "")
+            if mode not in {"", "transcribe"}:
+                raise ValueError
+            data = request.read(MAX_AUDIO_BYTES + 1)
+            if not data or len(data) > MAX_AUDIO_BYTES:
+                raise ValueError
+            kind = "application/octet-stream"
+            transcribe_only = mode == "transcribe"
+        elif request.content_type == "text/plain":
+            if request.headers.get("X-Voice-Mode"):
+                raise ValueError
+            data = request.read(2001)
+            if len(data) > 2000:
+                raise ValueError
+            text = data.decode("utf-8").strip()
+            if not text or len(text) > 500:
+                raise ValueError
+            data, kind, transcribe_only = text.encode("utf-8"), "text/plain", False
+        else:
+            return JsonResponse({"error": "Die Spracheingabe hat ein ungültiges Format."}, status=400)
+    except (ValueError, UnicodeDecodeError, OverflowError, OSError, UnreadablePostError):
+        return JsonResponse({"error": "Bitte prüfe den Aufnahmetag, das Format und die Länge der Eingabe."}, status=400)
 
     from . import voice
 
     try:
-        return voice.interpret(data, "application/octet-stream", recorded_on=recorded_on)
+        if transcribe_only:
+            return voice.interpret(data, kind, recorded_on=recorded_on, transcribe_only=True)
+        return voice.interpret(data, kind, recorded_on=recorded_on)
     except (OSError, HTTPException, ValueError):
         return JsonResponse({"error": "Die Sprachauswertung ist gerade nicht verfügbar."}, status=503)
 
