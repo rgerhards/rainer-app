@@ -21,7 +21,7 @@
       <div class="task-voice-composer">
         <textarea id="voice-text" name="text" rows="3" maxlength="500" placeholder="Was möchtest du erledigen?" aria-describedby="voice-text-hint"></textarea>
         <div class="task-voice-actions">
-          <button class="button subtle" type="button" id="voice-discard" hidden>Aufnahme verwerfen</button>
+          <button class="button subtle" type="button" id="voice-discard" aria-label="Aufnahme verwerfen" hidden>Verwerfen</button>
           <button class="button secondary task-voice-icon" type="button" id="voice-record" aria-label="Aufnahme starten" title="Aufnahme starten" aria-describedby="voice-text-hint" hidden>
             <svg id="voice-mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
@@ -36,14 +36,22 @@
             </svg>
           </button>
         </div>
+        <div id="voice-live" hidden>
+          <div class="task-voice-live-heading">
+            <strong>Aufnahme</strong>
+            <span role="timer"><span id="voice-timer">0:00</span> / 0:20</span>
+          </div>
+          <meter id="voice-level" aria-label="Mikrofonpegel" min="0" max="100" value="0" hidden></meter>
+        </div>
       </div>
-      <p id="voice-text-hint">Maximal 500 Zeichen. Das experimentelle Diktat sendet beim Stoppen Audio an Whisper Small auf rg-ws und ergänzt den Text. Der Pfeil sendet zur Prüfung an Qwen 3B und stoppt dabei eine laufende Aufnahme.</p>
       <p id="voice-record-status" role="status"></p>
+      <p id="voice-text-hint">Stopp überträgt das Diktat und ergänzt den Text. Der Pfeil sendet zur Prüfung. „Verwerfen“ löscht die Aufnahme ohne Übertragung. Maximal 500 Zeichen.</p>
       <details>
         <summary>Audiodatei und Aufnahmedatum</summary>
         <div class="task-field">
           <label for="voice-audio">Audiodatei auswählen</label>
           <input id="voice-audio" type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,.webm,.ogg,.mp4,.m4a,.wav" aria-describedby="voice-audio-hint">
+          <button class="button secondary" type="button" id="voice-file-discard" hidden>Datei entfernen</button>
           <p id="voice-audio-hint">WebM, Ogg, MP4 oder WAV bis 20 Sekunden und 2 MB.</p>
         </div>
         <div class="task-field">

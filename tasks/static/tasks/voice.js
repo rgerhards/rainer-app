@@ -4,6 +4,10 @@
   const recordButton = document.querySelector("#voice-record");
   const fileButton = document.querySelector("#voice-file-send");
   const discardButton = document.querySelector("#voice-discard");
+  const removeFile = document.querySelector("#voice-file-discard");
+  const live = document.querySelector("#voice-live");
+  const timer = document.querySelector("#voice-timer");
+  const level = document.querySelector("#voice-level");
   const sendButton = document.querySelector("#voice-send");
   const micIcon = document.querySelector("#voice-mic-icon");
   const stopIcon = document.querySelector("#voice-stop-icon");
@@ -43,6 +47,47 @@
   let awaitingMicrophone = false;
   let processing = false;
 
+  function showRecording(stream) {
+    const started = performance.now();
+    live.hidden = false;
+    timer.textContent = "0:00";
+    let context, analyser, samples;
+    try {
+      context = new AudioContext();
+      analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      samples = new Float32Array(analyser.fftSize);
+      context.createMediaStreamSource(stream).connect(analyser);
+      context.resume().catch(() => {});
+    } catch {
+      // Recording and elapsed time also work without Web Audio.
+      analyser = null;
+    }
+    const tick = window.setInterval(() => {
+      const seconds = Math.floor(Math.min(maxDurationMs, performance.now() - started) / 1000);
+      const label = `0:${String(seconds).padStart(2, "0")}`;
+      if (timer.textContent !== label) timer.textContent = label;
+      if (!analyser || context.state !== "running") {
+        level.hidden = true;
+        return;
+      }
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += sample * sample;
+      // Scale the input's RMS amplitude logarithmically over the top 60 dB.
+      const db = 10 * Math.log10(Math.max(1e-6, sum / samples.length));
+      level.value = Math.max(level.value * 0.65, (db + 60) * 100 / 60);
+      level.hidden = false;
+    }, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 250 : 80);
+    return () => {
+      window.clearInterval(tick);
+      live.hidden = true;
+      level.hidden = true;
+      level.value = 0;
+      context?.close().catch(() => {});
+    };
+  }
+
   function updateControls() {
     const capturingAudio = awaitingMicrophone || Boolean(recorder);
     const stopping = recorder?.state === "inactive";
@@ -50,14 +95,17 @@
     const sendLabel = recorder || clip ? "Aufnahme zur Prüfung senden" : "Zur Prüfung senden";
     recordButton.setAttribute("aria-label", recordLabel);
     recordButton.title = recordLabel;
+    recordButton.setAttribute("aria-pressed", String(Boolean(recorder)));
     sendButton.setAttribute("aria-label", sendLabel);
     sendButton.title = sendLabel;
     micIcon.toggleAttribute("hidden", Boolean(recorder));
     stopIcon.toggleAttribute("hidden", !recorder);
     recordButton.disabled = awaitingMicrophone || processing || stopping;
     sendButton.disabled = awaitingMicrophone || processing || stopping || !(recorder || clip || transcript.value.trim());
-    discardButton.hidden = !clip;
-    discardButton.disabled = processing;
+    discardButton.hidden = !clip && !recorder;
+    discardButton.disabled = processing || stopping;
+    removeFile.hidden = !audioInput.files.length;
+    removeFile.disabled = capturingAudio || processing;
     audioInput.disabled = capturingAudio || processing;
     recordedOn.readOnly = capturingAudio || processing;
     fileButton.disabled = capturingAudio || processing || Boolean(clip) || !audioInput.files.length;
@@ -100,11 +148,14 @@
       const current = new MediaRecorder(stream, { mimeType: format.type });
       const chunks = [];
       let timeout;
+      let hideRecording;
       let failed = false;
       let leaving = false;
 
       function stopTracks() {
         window.clearTimeout(timeout);
+        hideRecording?.();
+        hideRecording = undefined;
         for (const track of stream.getTracks()) track.stop();
         window.removeEventListener("pagehide", abandon);
       }
@@ -126,10 +177,14 @@
         recorder = undefined;
         updateControls();
 
+        if (leaving || stopAction === "discard") {
+          chunks.length = 0;
+          recordingStatus.textContent = leaving ? "" : "Aufnahme verworfen.";
+          if (!leaving) recordButton.focus();
+          return;
+        }
         const recording = new File(chunks, `aufnahme.${format.extension}`, { type: current.mimeType || format.type });
-        if (leaving) {
-          recordingStatus.textContent = "";
-        } else if (failed || !recording.size) {
+        if (failed || !recording.size) {
           recordingStatus.textContent = "Die Aufnahme ist fehlgeschlagen. Du kannst es erneut versuchen oder eine Datei auswählen.";
         } else if (recording.size > maxBytes) {
           recordingStatus.textContent = "Die Aufnahme ist größer als 2 MB. Versuche eine kürzere Aufnahme.";
@@ -150,6 +205,7 @@
       invalidateResult();
       window.addEventListener("pagehide", abandon);
       timeout = window.setTimeout(() => finishRecording(), maxDurationMs);
+      hideRecording = showRecording(stream);
       recordingStatus.textContent = "Aufnahme läuft. Sie endet nach spätestens 20 Sekunden.";
     } catch {
       for (const track of stream?.getTracks() ?? []) track.stop();
@@ -161,6 +217,10 @@
   });
 
   discardButton.addEventListener("click", () => {
+    if (recorder) {
+      finishRecording("discard");
+      return;
+    }
     clip = undefined;
     recordingStatus.textContent = "Aufnahme verworfen.";
     error.textContent = "";
@@ -169,6 +229,13 @@
   });
 
   audioInput.addEventListener("change", updateControls);
+  removeFile.addEventListener("click", () => {
+    audioInput.value = "";
+    error.textContent = "";
+    recordingStatus.textContent = "Dateiauswahl entfernt. Die Originaldatei bleibt auf deinem Gerät.";
+    updateControls();
+    audioInput.focus();
+  });
   fileButton.addEventListener("click", () => transcribe(audioInput.files[0]));
 
   function invalidateResult() {
@@ -215,6 +282,7 @@
     mode.value = draft.reminder_mode || "off";
     mode.dispatchEvent(new Event("change"));
     reminder.value = draft.remind_at || "";
+    draftForm.elements.namedItem("repeat_days").value = draft.repeat_days || "";
     draftWarning.textContent = draft.warning || "";
     draftWarning.hidden = !draftWarning.textContent;
     draftForm.querySelector("details").open = true;
