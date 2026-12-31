@@ -117,7 +117,10 @@ def voice_mobile_save(request):
         if len(raw) > 8192:
             raise ValueError
         payload = json.loads(raw.decode("utf-8"))
-        if not isinstance(payload, dict) or payload.keys() != VOICE_FIELDS:
+        if not isinstance(payload, dict) or payload.keys() - {"repeat_days"} != VOICE_FIELDS:
+            raise ValueError
+        repeat = payload.get("repeat_days", "0")
+        if not isinstance(repeat, str) or not re.fullmatch(r"[0-9]{1,5}", repeat):
             raise ValueError
         from lunch.mobile import _uuid
 
@@ -135,7 +138,7 @@ def voice_mobile_save(request):
         "due_time": payload["due_time"],
         "remind_at": payload["remind_at"],
         "reminder_mode": payload["reminder_mode"],
-        "repeat_days": "0",
+        "repeat_days": repeat,
     }
     form = WebTaskForm(form_data)
     if not form.is_valid():

@@ -125,6 +125,12 @@ eine Aufnahme. Beim manuellen Stopp ergänzt Whisper den vorhandenen Text,
 wenn der Dienst erreichbar ist. Du kannst den Text korrigieren. Erst der
 Pfeil fordert einen Aufgabenvorschlag von Qwen an. Während der Aufnahme
 beendet der Pfeil das Diktat und fordert direkt den Vorschlag an.
+Während der Aufnahme zeigt eine Uhr die verstrichene Zeit. „Verwerfen“
+bricht das Diktat ohne Upload ab. Der getippte Text bleibt erhalten.
+Im Web zeigt ein Pegel das Mikrofonsignal an, wenn der Browser es unterstützt.
+Eine erfolgreiche Transkription gibt die Aufnahme im Browser frei. Nach
+einem Fehler oder am Zeitlimit kann man sie erneut senden oder verwerfen.
+„Datei entfernen“ hebt nur die Auswahl einer eigenen Audiodatei auf.
 Das Mikrofon wird im Web nur auf
 dieser Seite zugelassen. Aufnahme oder korrigierter Text gehen über die
 angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
@@ -141,5 +147,9 @@ werden pro Konto anhand einer UUID erkannt.
 Für „morgen“ zählt der Aufnahmetag in Europe/Berlin. Bei einer Datei im Web
 das Aufnahmedatum selbst einstellen. Eine Erinnerung ohne erkannte Uhrzeit
 schlägt 09:00 Uhr vor. Wochentage meinen das nächste Vorkommen.
+
+Für „jeden Abend um 18.45 Uhr“ schlägt die App die nächste Erinnerung
+um 18:45 Uhr und eine tägliche Wiederholung vor. Wie bei manuell
+erfassten Aufgaben entsteht die Folgeaufgabe erst beim Erledigen.
 
 Der [Sprachdienst auf rg-ws](../deploy/voice-service/README.md) läuft getrennt von grfcloud. Dort stehen Host, Container, Modellversionen, Wiederanlauf und Deployment.

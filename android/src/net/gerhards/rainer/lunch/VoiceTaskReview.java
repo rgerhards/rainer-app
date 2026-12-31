@@ -33,12 +33,13 @@ final class VoiceTaskReview {
 
     private static final String[] MODES = {"off", "due", "custom"};
     private static final String[] MODE_LABELS = {"Keine Erinnerung", "Zur Fälligkeit", "Eigener Zeitpunkt"};
+    private static final int MAX_REPEAT_DAYS = 36_500;
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
 
     private final RemindersActivity activity;
-    private final EditText title;
+    private final EditText title, repeatDays;
     private final Button dueDate, dueTime, reminderDate, reminderTime;
     private final Spinner reminderMode;
     private final LinearLayout customReminder;
@@ -90,6 +91,15 @@ final class VoiceTaskReview {
         }, "Uhrzeit entfernen"));
         style.add(fields, dueDate, 4);
         style.add(fields, dueTime, 6);
+
+        repeatDays = new EditText(activity);
+        repeatDays.setSingleLine(true);
+        repeatDays.setInputType(InputType.TYPE_CLASS_NUMBER);
+        repeatDays.setHint("Leer für einmalig");
+        int suggestedInterval = draft.optInt("repeat_days");
+        if (suggestedInterval > 0) repeatDays.setText(Integer.toString(suggestedInterval));
+        label(style, fields, repeatDays, "Wiederholen alle … Tage");
+        style.add(fields, repeatDays, 0);
 
         reminderMode = new Spinner(activity);
         ArrayAdapter<String> options = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, MODE_LABELS);
@@ -207,6 +217,16 @@ final class VoiceTaskReview {
             failed("Wähle Datum und Uhrzeit der Erinnerung.");
             return;
         }
+        String interval = repeatDays.getText().toString().trim();
+        int days;
+        try {
+            days = interval.isEmpty() ? 0 : Integer.parseInt(interval);
+            if (days < 0 || days > MAX_REPEAT_DAYS) throw new NumberFormatException();
+        } catch (NumberFormatException invalid) {
+            repeatDays.setError("Gib eine ganze Zahl zwischen 0 und 36.500 Tagen ein.");
+            repeatDays.requestFocus();
+            return;
+        }
         try {
             JSONObject data = new JSONObject()
                     .put("title", value)
@@ -214,6 +234,7 @@ final class VoiceTaskReview {
                     .put("due_time", due == null || time == null ? "" : TIME.format(time))
                     .put("remind_at", mode != 2 ? "" : reminder.toLocalDate() + "T" + TIME.format(reminder))
                     .put("reminder_mode", MODES[mode]);
+            if (days > 0) data.put("repeat_days", Integer.toString(days));
             busy(true);
             setMessage("Aufgabe wird gespeichert …");
             save.submit(this, data);
@@ -227,7 +248,7 @@ final class VoiceTaskReview {
         dialog.setCanceledOnTouchOutside(!busy);
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(!busy);
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(!busy);
-        for (View field : new View[]{title, dueDate, dueTime, reminderMode, reminderDate, reminderTime}) {
+        for (View field : new View[]{title, dueDate, dueTime, repeatDays, reminderMode, reminderDate, reminderTime}) {
             field.setEnabled(!busy);
         }
     }

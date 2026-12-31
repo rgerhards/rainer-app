@@ -37,7 +37,8 @@ def interpret(data, kind, recorded_on=None, *, transcribe_only=False):
         task = result.get("task")
         if not isinstance(task, dict) or not isinstance(task.get("titel"), str):
             raise ValueError
-        result["draft"] = draft(result["text"], task["titel"], recorded_on or timezone.localdate())
+        now = timezone.localtime()
+        result["draft"] = draft(result["text"], task["titel"], recorded_on or now.date(), now=now)
         return JsonResponse(result)
     finally:
         connection.close()
