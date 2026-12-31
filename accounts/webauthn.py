@@ -3,6 +3,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.db import IntegrityError, transaction
@@ -278,6 +279,18 @@ def locked_context(request, details):
     return account, None
 
 
+def invalidate_after_key_verification(account):
+    """Caller holds the account lock inside the key verification transaction."""
+    previous_epoch = account.epoch
+    invalidate(account)
+    if not account.emergency and apps.is_installed("lunch"):
+        # A paired token outlives its original one-time code's expiry.
+        account.mobiledevice_set.filter(
+            account_epoch=previous_epoch, paired_at__isnull=False,
+            token_digest__isnull=False,
+        ).update(account_epoch=account.epoch)
+
+
 def resolve_login(request, details, response):
     key = SecurityKey.objects.filter(
         credential_hash=digest(response.raw_id), enrollment__isnull=True,
@@ -342,7 +355,7 @@ def complete(request, purpose):
                 key.save(update_fields=["tested_at"])
                 audit("key_verified", account, account)
                 if enrollment is None:
-                    invalidate(account)
+                    invalidate_after_key_verification(account)
     except (*CEREMONY_ERRORS, Account.DoesNotExist, SecurityKey.DoesNotExist, IntegrityError):
         return rejected()
 

@@ -8,13 +8,15 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from base64 import b32decode
 from datetime import timedelta
+from unittest import skipUnless
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db import close_old_connections
+from django.db import close_old_connections, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
@@ -404,6 +406,72 @@ class WebAuthnTests(TestCase):
                 payload = self.device.registration(options, flags=flags)
                 self.assertEqual(self.complete("register", payload).status_code, 400)
         self.assertFalse(SecurityKey.objects.exists())
+
+    @skipUnless(apps.is_installed("lunch"), "requires mobile device pairing")
+    def test_verifying_an_additional_key_keeps_current_paired_tokens(self):
+        from lunch.mobile import _digest, _lock_device_account
+        from lunch.models import MobileDevice
+
+        account = account_fixture("existing-user")
+        account.epoch = 1
+        account.save(update_fields=["epoch"])
+        existing_key = VirtualAuthenticator()
+        SecurityKey.objects.create(
+            account=account, label="Bestehender Schlüssel",
+            credential=bytes(existing_key.credential_data(uuid.uuid4().bytes)),
+            credential_hash=digest(existing_key.raw_id), tested_at=timezone.now(),
+        )
+        browser = https_client()
+        self.assertRedirects(password_login(browser, account), reverse("home"),
+                             fetch_redirect_response=False)
+
+        now = timezone.now()
+        token, stale_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        paired = MobileDevice.objects.create(
+            account=account, account_epoch=account.epoch,
+            token_digest=_digest("token", token), paired_at=now - timedelta(hours=1),
+            expires_at=now - timedelta(minutes=50),
+        )
+        stale = MobileDevice.objects.create(
+            account=account, account_epoch=account.epoch - 1,
+            token_digest=_digest("token", stale_token), paired_at=now - timedelta(days=1),
+            expires_at=now - timedelta(hours=23),
+        )
+        code = "ABCDE23456"
+        pending = MobileDevice.objects.create(
+            account=account, account_epoch=account.epoch,
+            code_digest=_digest("code", code), expires_at=now + timedelta(minutes=10),
+        )
+        api = https_client()
+        modules_url = reverse("lunch:mobile_modules")
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(api.get(modules_url, secure=True, headers=headers).status_code, 200)
+
+        options = self.begin("register", {"label": "Zusätzlicher Schlüssel"}, browser)
+        self.assertEqual(self.complete("register", self.device.registration(options), browser).status_code, 200)
+        key = account.securitykey_set.get(tested_at__isnull=True)
+        options = self.begin("test", {"key": key.pk}, browser)
+        assertion = self.device.assertion(options, counter=1, user_handle=websafe_encode(account.handle.bytes))
+        verified = self.complete("test", assertion, browser)
+        self.assertEqual(verified.json(), {"redirect": reverse("accounts:login")})
+        self.assertRedirects(browser.get(reverse("accounts:security"), secure=True), reverse("accounts:login"),
+                             fetch_redirect_response=False)
+
+        account.refresh_from_db()
+        self.assertEqual(account.epoch, 2)
+        self.assertEqual(api.get(modules_url, secure=True, headers=headers).status_code, 200)
+        self.assertEqual(api.get(
+            modules_url, secure=True, headers={"Authorization": f"Bearer {stale_token}"},
+        ).status_code, 401)
+        self.assertEqual(api.post(
+            reverse("lunch:mobile_pair"), {"code": code}, secure=True, content_type="application/json",
+        ).status_code, 401)
+        # A request authenticated before verification must be able to finish its write.
+        with transaction.atomic():
+            self.assertEqual(_lock_device_account(paired), account)
+            self.assertIsNone(_lock_device_account(stale))
+        pending.refresh_from_db()
+        self.assertEqual(pending.account_epoch, 1)
 
     def test_emergency_account_only_accepts_device_bound_security_keys(self):
         account = account_fixture("not-admin")
