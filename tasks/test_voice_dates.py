@@ -43,7 +43,8 @@ class DateTests(TestCase):
         self.assertEqual(self.proposal("Bis Über   Morgen Bericht abgeben")["due"], "2027-01-02")
 
     def test_morgen_keeps_its_meaning(self):
-        for phrase in ("Morgen einkaufen", "Mit Paul über morgen sprechen", "Gegenüber morgen anrufen"):
+        for phrase in ("Morgen einkaufen", "Mit Paul über morgen sprechen", "Gegenüber morgen anrufen",
+                       "Ich möchte über morgen nachdenken", "Zeit, um über morgen zu sprechen"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(self.proposal(phrase)["due"], "2027-01-01")
 

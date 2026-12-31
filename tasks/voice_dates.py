@@ -61,7 +61,12 @@ def draft(text, title, recorded_on):
                   remind_at="", reminder_mode="off", warning="")
     text = " ".join(text.lower().split())
     # Whisper sometimes splits the date. Keep the original transcript for review.
-    text = re.sub(r"\büber morgen\b(?! (?:sprechen|reden|diskutieren)\b)", "übermorgen", text)
+    # Limit the correction to time expressions, not "über morgen nachdenken".
+    text = re.sub(
+        r"(^|\b(?:bis|für|erinnere? mich) )über morgen\b|"
+        r"\büber morgen (?=(?:um|früh|morgens|mittags|nachmittags|abends|\d{1,2})\b)",
+        lambda match: match.group().replace("über morgen", "übermorgen"), text,
+    )
     days = list(DAY.finditer(text))
     warning = "Bitte Datum und Uhrzeit prüfen und fehlende Angaben ergänzen."
     if not days or len(days) > 2:
