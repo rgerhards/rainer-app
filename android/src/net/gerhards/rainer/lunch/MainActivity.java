@@ -152,7 +152,7 @@ public class MainActivity extends ProtectedActivity {
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
         selected = state == null ? today : restoredDate(state.getString("selected"));
-        if (store.cacheAllowed()) SyncJob.watch(this);
+        if (store.canSync()) SyncJob.watch(this);
         buildHome();
 
         if (meals && store.module("lunch") && state != null && state.containsKey("editing")) {
@@ -271,6 +271,10 @@ public class MainActivity extends ProtectedActivity {
             todayLabel=text("",15,MUTED,false);
             add(home,todayLabel,2);
             add(home,text("Mein Tag",34,INK,true),0);
+            Button lock = button("App sperren", false, view -> lockApp());
+            LinearLayout.LayoutParams lockLayout = new LinearLayout.LayoutParams(-2, -2);
+            lockLayout.topMargin = dp(8);
+            home.addView(lock, lockLayout);
 
             if (store.module("tasks")) {
                 reminderWarning = ui.card(home,"Aufgaben & Hinweise");
@@ -480,7 +484,7 @@ public class MainActivity extends ProtectedActivity {
             detail = null;
         } else if (revoked) {
             heading = "Kopplung ungültig oder widerrufen";
-            detail = "Erzeuge in der Web-App einen neuen Kopplungscode.";
+            detail = "Du kannst lokal weiterarbeiten. Für den Abgleich erneut koppeln.";
         } else if (!paired) {
             heading = "Gerät noch nicht gekoppelt";
             detail = "Einmal koppeln. Danach kannst du auch offline eintragen.";
@@ -503,7 +507,7 @@ public class MainActivity extends ProtectedActivity {
                 || getResources().getConfiguration().fontScale>1.18f;
         if (stacked) row.setOrientation(LinearLayout.VERTICAL);
         row.addView(copy,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
-        boolean canSync = paired && !revoked;
+        boolean canSync = store.canSync();
         String actionLabel = revoked ? "Erneut koppeln" : canSync ? "Abgleichen" : "Koppeln";
         Button action = button(actionLabel, revoked,
                 canSync ? view -> requestSync(true) : view -> showPairing());
@@ -838,7 +842,7 @@ public class MainActivity extends ProtectedActivity {
     }
 
     private void requestSync(boolean userAction, boolean staleOnly) {
-        if (!store.cacheAllowed() || pairing || changingAccount) return;
+        if (!store.canSync() || pairing || changingAccount) return;
         if (!online()) {
             if (userAction) SyncJob.schedule(this);
             return;

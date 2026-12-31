@@ -144,7 +144,7 @@ public final class VacationActivity extends ModuleActivity {
             JSONObject result=store.cache("trips");
             JSONArray onlineTrips = new JSONArray();
             String info="Offline · letzter gespeicherter Stand";
-            if (SyncJob.reachable(this)) {
+            if (store.canSync() && SyncJob.reachable(this)) {
                 try {
                     if (store.travelPending().length()>0) store.sync();
                     result=store.fetch("reisen");
@@ -156,6 +156,7 @@ public final class VacationActivity extends ModuleActivity {
                     info="Letzter gespeicherter Stand · Abgleich vorgemerkt";
                 }
             }
+            if (store.pairingRevoked()) info="Lokaler Stand · Für den Abgleich erneut koppeln.";
             if (!store.module("vacations") || !account.equals(store.pairing())) {
                 result=new JSONObject();
                 onlineTrips = new JSONArray();
