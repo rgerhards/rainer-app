@@ -1,0 +1,13 @@
+.rain-form { display: grid; gap: 14px; max-width: 760px; padding: 18px 20px; }
+.rain-form p { margin: 0; }
+.rain-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.rain-field textarea { width: 100%; resize: vertical; }
+.rain-hint { color: var(--muted); font-size: .9rem; }
+
+.rain-table th[scope="row"], .rain-table td { white-space: nowrap; }
+.rain-table th:nth-child(3), .rain-table td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.rain-table thead th { position: relative; }
+.rain-table .rain-note { min-width: 12rem; white-space: normal; overflow-wrap: anywhere; }
+.rain-table .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+.rain-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.rain-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; }

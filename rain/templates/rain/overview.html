@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Regen · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'rain/rain.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <h1>Regen</h1>
+  <div class="page-actions"><a class="button primary" href="{% url 'rain:create' %}">Regen erfassen</a></div>
+</header>
+{% if not page.object_list %}
+<p class="card empty">Noch keine Messungen.</p>
+{% else %}
+<section class="card" aria-labelledby="rain-measurements">
+  <div class="card-heading"><h2 id="rain-measurements">Messungen</h2></div>
+  <div class="table-wrap">
+    <table class="rain-table">
+      <thead><tr><th scope="col">Regen vom</th><th scope="col">Gemessen</th><th scope="col">Menge</th><th scope="col">Bemerkung</th><th scope="col"><span class="rain-hidden">Aktion</span></th></tr></thead>
+      <tbody>
+      {% for row in page %}
+        <tr>
+          <th scope="row">{{ row.rain_day|date:"D, d.m.Y" }}</th>
+          <td>{{ row.measured_at|date:"d.m.Y, H:i" }}</td>
+          <td>{{ row.amount_text }} mm</td>
+          <td class="rain-note">{{ row.note }}</td>
+          <td><a class="text-link" href="{% url 'rain:edit' row.pk %}" aria-label="Messung vom {{ row.measured_at|date:'d.m.Y, H:i' }} bearbeiten">Bearbeiten</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <nav class="rain-pages" aria-label="Seiten der Messungen">
+    {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number|unlocalize }}">Neuere</a>{% endif %}
+    <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number|unlocalize }}">Ältere</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Messung löschen · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'rain/rain.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'rain:edit' measurement.pk %}">Messung bearbeiten</a>
+<header class="page-heading"><h1>Messung löschen</h1></header>
+<form method="post" class="card rain-form">
+  {% csrf_token %}
+  <p>Messung vom {{ measurement.measured_at|date:"d.m.Y, H:i" }} Uhr mit {{ measurement.amount_text }} mm endgültig löschen?</p>
+  <div class="page-actions">
+    <button class="button primary" type="submit">Löschen</button>
+    <a class="button secondary" href="{% url 'rain:edit' measurement.pk %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

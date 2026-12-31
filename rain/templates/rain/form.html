@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'rain/rain.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'rain:overview' %}">Regen</a>
+<header class="page-heading"><h1>{{ title }}</h1></header>
+<form method="post" class="card rain-form" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% if latest %}<p>Letzte Messung: <strong>{{ latest.amount_text }} mm</strong> am {{ latest.measured_at|date:"d.m.Y, H:i" }} Uhr</p>{% endif %}
+  {% for field in form %}
+  <div class="rain-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="rain-hint" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}</div>
+  {% endfor %}
+  <div class="page-actions">
+    <button class="button primary" type="submit">Speichern</button>
+    {% if measurement.pk %}<a class="button subtle" href="{% url 'rain:delete' measurement.pk %}">Löschen …</a>{% endif %}
+  </div>
+</form>
+{% endblock %}

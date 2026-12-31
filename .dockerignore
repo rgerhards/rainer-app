@@ -28,6 +28,8 @@
 !tasks/**
 !water/
 !water/**
+!rain/
+!rain/**
 !static/
 !static/**
 !templates/
