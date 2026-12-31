@@ -99,7 +99,7 @@ final class VehicleStore {
 
     static void sync(Store store, Context context) throws Exception {
         VehicleStore before = read(store);
-        if (before.remote != null || !store.cacheAllowed()) return;
+        if (before.remote != null || !store.canSync()) return;
         JSONObject reply;
         try {
             reply = store.vehicleRequest(new JSONObject());
@@ -122,7 +122,7 @@ final class VehicleStore {
             if (!web.equals(merged)) throw new IOException("Fahrzeugabgleich nicht bestätigt");
         }
         synchronized (VehicleStore.class) {
-            if (!store.cacheAllowed()) return;
+            if (!store.canSync()) return;
             VehicleStore current = read(store);
             boolean concurrent = before.generation != current.generation;
             if (concurrent && !write) throw new IOException("Fahrzeuge inzwischen geändert");

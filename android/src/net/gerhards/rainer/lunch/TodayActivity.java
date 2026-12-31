@@ -66,7 +66,7 @@ public final class TodayActivity extends ModuleActivity {
                 JSONArray local=store.localPoints(from,to);
                 JSONObject saved=store.cache("today");
                 if (!day.toString().equals(saved.optString("date"))) saved=new JSONObject();
-                boolean online=store.paired() && SyncJob.reachable(this);
+                boolean online=store.canSync() && SyncJob.reachable(this);
                 display(request,heading,local,saved,online?"Server wird abgefragt …":
                         saved.length()==0?"Auf dem Telefon":"Letzter Abruf und lokale Punkte",!online);
                 if (!online) return;
@@ -78,9 +78,8 @@ public final class TodayActivity extends ModuleActivity {
             } catch (Exception offline) {
                 runOnUiThread(()->{
                     if (generation!=request) return;
-                    if (store.paired() && !store.cacheAllowed()) {
-                        status.setText(heading+" · Kopplung ungültig oder widerrufen.");
-                        content.removeAllViews();
+                    if (store.pairingRevoked()) {
+                        status.setText(heading+" · Lokaler Stand · Für den Abgleich erneut koppeln.");
                     } else status.setText(heading+" · Aktualisierung fehlgeschlagen. Verbindung zum Heimnetz oder VPN prüfen.");
                     reload.setEnabled(true);
                 });

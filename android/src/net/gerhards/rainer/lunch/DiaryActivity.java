@@ -161,7 +161,7 @@ public final class DiaryActivity extends ModuleActivity {
         hourly.setChecked(prefs.getBoolean("hourly",true));
         hourly.setOnCheckedChangeListener((v,on)->{
             prefs.edit().putBoolean("hourly",on).apply();
-            if (new Store(this).paired()) SyncJob.watch(this);
+            if (new Store(this).canSync()) SyncJob.watch(this);
         });
         body.addView(hourly);
         CheckBox quick = new CheckBox(this);
@@ -314,7 +314,7 @@ public final class DiaryActivity extends ModuleActivity {
     }
 
     private void resolvePlaces(Store store,boolean web,long generation) {
-        new AlertDialog.Builder(this).setTitle(web?"Alle Orte vom Server übernehmen?":"Alle Orte vom Telefon übernehmen?")
+        secureDialog().setTitle(web?"Alle Orte vom Server übernehmen?":"Alle Orte vom Telefon übernehmen?")
             .setMessage(web?"Die lokale Liste wird ersetzt.":"Die Liste im Web wird beim nächsten Abgleich ersetzt.")
             .setNegativeButton("Abbrechen",null)
             .setPositiveButton("Übernehmen",(d,i)->{
@@ -330,7 +330,7 @@ public final class DiaryActivity extends ModuleActivity {
         Store store=new Store(this);
         long generation=store.wifiGeneration();
         if (store.wifiConflictNeedsRefresh()) {
-            new AlertDialog.Builder(this).setTitle("Abgleich der bekannten Orte")
+            secureDialog().setTitle("Abgleich der bekannten Orte")
                 .setMessage("Lade die vollständige Liste aus dem Web, bevor du den bestehenden Konflikt auflöst.")
                 .setPositiveButton("Jetzt synchronisieren",(d,i)->SyncJob.requestNow(this))
                 .setNegativeButton("Schließen",null).show();
@@ -338,7 +338,7 @@ public final class DiaryActivity extends ModuleActivity {
         }
         if (store.wifiConflict()) {
             try {
-                new AlertDialog.Builder(this).setTitle("Bekannte Orte auf beiden Seiten geändert")
+                secureDialog().setTitle("Bekannte Orte auf beiden Seiten geändert")
                     .setMessage("Bitte eine vollständige Liste auswählen. Bis dahin bleiben beide erhalten.\n\nTelefon:"
                         +placeSummary(store.wifiPlaces())+"\n\nWeb:"+placeSummary(store.wifiRemote()))
                     .setPositiveButton("Web",(d,i)->resolvePlaces(store,true,generation))
@@ -360,7 +360,7 @@ public final class DiaryActivity extends ModuleActivity {
         }
         if (incomplete) options.add("Heimnetz-Koordinaten ergänzen · "+WifiPlaces.displaySsid(prefs.getString("home",null)));
         options.add("Ort hinzufügen");
-        new AlertDialog.Builder(this).setTitle("Bekannte Orte")
+        secureDialog().setTitle("Bekannte Orte")
             .setItems(options.toArray(new String[0]),(dialog,index)->{
                 if (index<pois.size()) chooseArea(pois.get(index), generation);
                 else editArea(null,null,incomplete && index==pois.size(), generation);
@@ -377,7 +377,7 @@ public final class DiaryActivity extends ModuleActivity {
                 +String.format(Locale.GERMANY,"\n%.5f° · %.5f°",p.lat,p.lon);
         }
         items[group.size()+1]="Bereich hinzufügen";
-        new AlertDialog.Builder(this).setTitle(first.name)
+        secureDialog().setTitle(first.name)
             .setItems(items,(d,i)->{
                 if (i == 0) editPlaceSettings(first, generation);
                 else editArea(i<=group.size()?group.get(i-1):null,first,false,generation);
@@ -523,7 +523,7 @@ public final class DiaryActivity extends ModuleActivity {
     private AlertDialog.Builder placeEditor(LinearLayout form, String title) {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
-        return new AlertDialog.Builder(this).setTitle(title).setView(scroll)
+        return secureDialog().setTitle(title).setView(scroll)
             .setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null);
     }
 
@@ -613,7 +613,7 @@ public final class DiaryActivity extends ModuleActivity {
     }
 
     private void confirmPlaceRemoval(WifiPlaces.Place place, boolean whole, long generation, Runnable done) {
-        new AlertDialog.Builder(this).setTitle(whole?"Ort löschen?":"Bereich löschen?")
+        secureDialog().setTitle(whole?"Ort löschen?":"Bereich löschen?")
             .setMessage(whole?place.name+" und alle zugehörigen Bereiche werden gelöscht.":place.label())
             .setNegativeButton("Abbrechen",null)
             .setPositiveButton("Löschen",(dialog,index)->{
@@ -633,7 +633,7 @@ public final class DiaryActivity extends ModuleActivity {
     private void wifiPlacesChanged() {
         if (WifiPlaces.home(this) != null) prefs.edit().remove("home").apply();
         WifiStay.changed(this);
-        if (new Store(this).paired()) SyncJob.schedule(this);
+        if (new Store(this).canSync()) SyncJob.schedule(this);
         refresh();
     }
 
@@ -737,7 +737,7 @@ public final class DiaryActivity extends ModuleActivity {
             items[i] = intervalLabel(INTERVAL_SECONDS[i]);
             if (INTERVAL_SECONDS[i] == current) selected = i;
         }
-        new AlertDialog.Builder(this).setTitle("Messintervall")
+        secureDialog().setTitle("Messintervall")
             .setSingleChoiceItems(items, selected, (dialog, index) -> {
                 int seconds = INTERVAL_SECONDS[index];
                 prefs.edit().putInt("interval_s", seconds).apply();
@@ -1015,7 +1015,7 @@ public final class DiaryActivity extends ModuleActivity {
         for (int n:minutes) if (n*60000L<=available)
             labels.add(n==30 ? "30 Minuten" : n==60 ? "1 Stunde" : n/60+" Stunden");
         if (labels.isEmpty()) { toast("Maximal 5 Stunden pro Track. Danach einen neuen Track starten."); return; }
-        new AlertDialog.Builder(this).setTitle(active ? "Track verlängern um" : "Track aufzeichnen für")
+        secureDialog().setTitle(active ? "Track verlängern um" : "Track aufzeichnen für")
             .setItems(labels.toArray(new String[0]),(dialog,index)->{
                 if (!active && !ActivityTransitions.allowed(this)) {
                     pendingTrackMinutes=minutes[index];
@@ -1034,7 +1034,7 @@ public final class DiaryActivity extends ModuleActivity {
     private void duration() {
         if (!permissions()) return;
         int[] hours = {1,2,4,8,12};
-        new AlertDialog.Builder(this).setTitle(Tracking.manualUntil(this)>0?"Verlängern um":"Aufzeichnen für")
+        secureDialog().setTitle(Tracking.manualUntil(this)>0?"Verlängern um":"Aufzeichnen für")
             .setItems(new String[]{"1 Stunde","2 Stunden","4 Stunden","8 Stunden","12 Stunden"},
             (dialog,index)->{
                 long base = Math.max(Tracking.manualUntil(this),System.currentTimeMillis());
@@ -1061,10 +1061,10 @@ public final class DiaryActivity extends ModuleActivity {
             String prefix = i==0?"Von ":"Bis ";
             b.setText(prefix+hm(limits[k]));
             b.setEnabled(!allDay.isChecked());
-            b.setOnClickListener(v->new TimePickerDialog(this,(picker,h,m)->{
+            b.setOnClickListener(v->protectDialog(new TimePickerDialog(this,(picker,h,m)->{
                 limits[k]=h*60+m;
                 b.setText(prefix+hm(limits[k]));
-            },limits[k]/60,limits[k]%60,true).show());
+            },limits[k]/60,limits[k]%60,true)).show());
             form.addView(b);
         }
         allDay.setOnCheckedChangeListener((view, checked) -> {
@@ -1081,7 +1081,7 @@ public final class DiaryActivity extends ModuleActivity {
         }
         ScrollView scroll=new ScrollView(this);
         scroll.addView(form);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Zeitfenster · Ortszeit")
+        AlertDialog dialog=secureDialog().setTitle("Zeitfenster · Ortszeit")
             .setView(scroll).setNeutralButton("Ausschalten",(d,i)->{
                 prefs.edit().putBoolean("window",false).apply();
                 Tracking.schedule(this);

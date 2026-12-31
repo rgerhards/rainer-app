@@ -81,7 +81,7 @@ public final class SyncJob extends JobService {
                 boolean returned=connected && away;
                 away=!connected;
                 vpn=usesVpn?n:null;
-                if ((openedVpn || returned) && new Store(c).paired()) requestNow(c,true);
+                if ((openedVpn || returned) && new Store(c).canSync()) requestNow(c,true);
             }
         };
         manager.registerDefaultNetworkCallback(observer);
@@ -110,7 +110,14 @@ public final class SyncJob extends JobService {
         schedule(c,reachable(c)?ONCE:RETURN);
     }
 
+    static void restoreAfterRestart(Context c) {
+        // Keep a persisted attempt and its backoff if Android already restored the job.
+        if (new Store(c).canSync()) schedule(c);
+        else cancel(c);
+    }
+
     private static void schedule(Context c,int id) {
+        if (!new Store(c).canSync()) return;
         watch(c);
         JobScheduler scheduler=c.getSystemService(JobScheduler.class);
         if (scheduler.getPendingJob(id)==null)
@@ -123,7 +130,7 @@ public final class SyncJob extends JobService {
             boolean retry=false;
             try {
                 Store store=new Store(this);
-                if (store.paired()) {
+                if (store.canSync()) {
                     if (reachable(this)) store.sync();
                     else retry=true;
                 }

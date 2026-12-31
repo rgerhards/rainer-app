@@ -25,6 +25,7 @@ final class Store {
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
     private static final String WATER = HOST + "/wasser/mobil/";
     private static final String RECEIPTS = HOST + "/einkaeufe/mobil/belege/";
+    private static final String PAIRING_REVOKED = "Kopplung ungültig oder widerrufen";
     static String webUrl(String path) { return HOST + path; }
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
@@ -163,7 +164,11 @@ final class Store {
     }
 
     private JSONObject profile(String token) throws Exception {
-        JSONObject profile = request("module", null, token);
+        return profile(token, false);
+    }
+
+    private JSONObject profile(String token, boolean newPairing) throws Exception {
+        JSONObject profile = request("module", null, null, token, newPairing);
         UUID.fromString(profile.getString("account"));
         profile.getJSONArray("modules");
         return profile;
@@ -182,12 +187,12 @@ final class Store {
             accountChanged = token.equals(pairing()) && !previous.isEmpty() && !account.equals(previous);
         }
         if (accountChanged) {
-            revokeCaches(token);
+            revokeSync(token);
             throw new IOException("Konto der Kopplung geändert.");
         }
         synchronized (CACHE) {
             synchronized (LOCK) {
-                if (!token.equals(pairing()) || !cacheAllowed()) throw new IOException("Kopplung aufgehoben.");
+                checkServerAccess(token, null);
                 String previous = state.optString("account");
                 if (!previous.isEmpty() && !account.equals(previous))
                     throw new IOException("Konto der Kopplung geändert.");
@@ -421,24 +426,26 @@ final class Store {
     }
 
     boolean cacheAllowed() {
-        synchronized (LOCK) { return samePairing() && paired() && !state.optBoolean("revoked"); }
+        return paired();
     }
 
-    private void revokeCaches(String token) throws Exception {
+    boolean canSync() {
+        synchronized (LOCK) { return paired() && !state.optBoolean("revoked"); }
+    }
+
+    boolean pairingRevoked() {
+        synchronized (LOCK) { return paired() && state.optBoolean("revoked"); }
+    }
+
+    private void revokeSync(String token) throws Exception {
         synchronized (CACHE) {
             synchronized (LOCK) {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
-                commit(copy(state).put("revoked",true).put("waterLatest", (Object)null)
-                        .put("departure_settings", (Object)null));
+                commit(copy(state).put("revoked", true));
             }
-            for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
             VoiceRecording.clear(context);
-            File[] files=context.getNoBackupFilesDir().listFiles();
-            if(files!=null) for(File f:files)
-                if(f.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(f).delete();
+            SyncJob.cancel(context);
         }
-        Reminders.revoke(context);
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> Tracking.suspend(context));
         broadcastProfile();
     }
 
@@ -502,7 +509,6 @@ final class Store {
         if (!paired()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
         if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
         synchronized (NETWORK) {
-            if (!samePairing()) throw new IOException("Kopplung aufgehoben.");
             String token=pairing();
             applyProfile(profile(token), token);
             return request(endpoint,null,token);
@@ -780,22 +786,37 @@ final class Store {
 
     void pair(String code) throws Exception {
         synchronized (NETWORK) {
-            if (paired()) return;
+            if (canSync()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
                 String token = reply.getString("token");
-                JSONObject profile = profile(token);
-                synchronized (LOCK) {
-                    String account = profile.getString("account");
-                    JSONArray modules = profile.getJSONArray("modules");
-                    JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
-                    JSONObject parked = copy(object(state, "parked"));
-                    JSONObject restored = copy(object(parked, account));
-                    parked.remove(account);
-                    commit(restored.put("parked", parked).put("token", token).put("account", account)
-                            .put("scope", restored.optString("scope", "-" + account))
-                            .put("notification_scope", UUID.randomUUID().toString())
-                            .put("modules", modules).put("departure_settings", departure));
+                JSONObject profile = profile(token, true);
+                synchronized (CACHE) {
+                    synchronized (LOCK) {
+                        String account = profile.getString("account");
+                        String currentAccount = state.optString("account");
+                        if (!currentAccount.isEmpty() && !account.equals(currentAccount)) {
+                            throw new ApiError(409, "Der Kopplungscode gehört zu einem anderen Konto. Verwende einen Code für das bisherige Konto.");
+                        }
+                        JSONArray modules = profile.getJSONArray("modules");
+                        JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
+                        JSONObject parked = parkCurrentPairing();
+                        JSONObject restored = copy(object(parked, account));
+                        parked.remove(account);
+                        // Keep the last offline readings until the first successful refresh.
+                        // A new pairing may have a smaller set of modules.
+                        if (account.equals(currentAccount)) {
+                            if (contains(modules, "water") && state.has("waterLatest"))
+                                restored.put("waterLatest", state.getJSONObject("waterLatest"));
+                            if (contains(modules, "lunch") && state.has("entries"))
+                                restored.put("entries", state.getJSONObject("entries"));
+                        }
+                        commit(restored.put("parked", parked).put("token", token).put("account", account)
+                                .put("scope", restored.optString("scope", "-" + account))
+                                .put("notification_scope", UUID.randomUUID().toString())
+                                .put("modules", modules).put("departure_settings", departure));
+                        VoiceRecording.clear(context);
+                    }
                 }
                 message = "";
                 SyncJob.schedule(context);
@@ -807,27 +828,34 @@ final class Store {
         }
     }
 
+    // Called under CACHE and LOCK. Read the reminder outbox before replacing the token
+    // that binds its encrypted cache, and keep each account's other outboxes in its own scope.
+    private JSONObject parkCurrentPairing() throws Exception {
+        JSONObject parked = copy(object(state, "parked"));
+        String account = state.optString("account");
+        if (!account.isEmpty()) {
+            JSONObject local = new JSONObject().put("scope", scope());
+            for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
+                    "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
+                    "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
+                if (state.has(key)) local.put(key, state.get(key));
+            }
+            JSONObject reminders = readCache("reminders");
+            if (!local.has("remindersOutbox") && reminders.has("pending"))
+                local.put("remindersOutbox", reminders.getJSONArray("pending"));
+            parked.put(account, local);
+        } else if (paired()) {
+            // Keep unverified legacy data sealed, with nothing available to the next account.
+            parked.put("legacy", copy(state).put("parked", (Object)null));
+        }
+        return parked;
+    }
+
     void unpair() throws Exception {
         synchronized (NETWORK) {
             synchronized (CACHE) {
                 synchronized (LOCK) {
-                    JSONObject parked = copy(object(state, "parked"));
-                    String account = state.optString("account");
-                    if (!account.isEmpty()) {
-                        JSONObject local = new JSONObject().put("scope", scope());
-                        for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
-                                "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
-                                "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
-                            if (state.has(key)) local.put(key, state.get(key));
-                        }
-                        JSONObject reminders = readCache("reminders");
-                        if (reminders.has("pending")) local.put("remindersOutbox",reminders.getJSONArray("pending"));
-                        parked.put(account, local);
-                    } else if (paired()) {
-                        // Keep unverified legacy data sealed, with nothing available to the next account.
-                        parked.put("legacy", copy(state).put("parked", (Object)null));
-                    }
-                    commit(new JSONObject().put("parked", parked));
+                    commit(new JSONObject().put("parked", parkCurrentPairing()));
                     VoiceRecording.clear(context);
                     message = "";
                 }
@@ -963,13 +991,13 @@ final class Store {
     void syncIfStale(long maxAgeMs) throws Exception {
         synchronized (NETWORK) {
             if (SyncTiming.due(System.currentTimeMillis(),lastFullSync(),maxAgeMs)
-                    && paired() && SyncJob.reachable(context)) sync();
+                    && canSync() && SyncJob.reachable(context)) sync();
         }
     }
 
     void syncDiaryIfDue() throws Exception {
         synchronized (NETWORK) {
-            if (!module("timeline") || (queued()==0 && rests()==0 && measurements()==0 && events()==0
+            if (!canSync() || !module("timeline") || (queued()==0 && rests()==0 && measurements()==0 && events()==0
                     && overnightReceipt(restDraft(),System.currentTimeMillis())==null)
                     || !DiaryUpload.begin(context)) return;
             String token = pairing();
@@ -1077,13 +1105,13 @@ final class Store {
             if (!canOpenReceipts()) throw new IOException("Belege derzeit nicht verfügbar.");
             if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
             return requestBytes("receipt/" + scan + "/seiten/" + page + "/", null, null, pairing(),
-                    1024 * 1024, true);
+                    1024 * 1024, true, false);
         }
     }
 
     List<VoiceRecording> voiceRecordings() {
         synchronized (CACHE) {
-            return module("tasks") ? VoiceRecording.pending(context) : Collections.emptyList();
+            return canSync() && module("tasks") ? VoiceRecording.pending(context) : Collections.emptyList();
         }
     }
 
@@ -1091,7 +1119,7 @@ final class Store {
         if (audio.length == 0 || audio.length > VoiceRecording.MAX_BYTES)
             throw new IOException("Aufnahme ist leer oder zu groß.");
         synchronized (CACHE) {
-            if (!module("tasks")) throw new IOException("Modul derzeit nicht verfügbar.");
+            checkServerAccess(pairing(), "tasks");
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key());
             cipher.updateAAD(binding(recording.filename()));
@@ -1124,7 +1152,8 @@ final class Store {
 
     JSONObject analyzeVoiceRecording(VoiceRecording recording) throws Exception {
         synchronized (NETWORK) {
-            if (!module("tasks")) throw new IOException("Modul derzeit nicht verfügbar.");
+            String token = pairing();
+            checkServerAccess(token, "tasks");
             if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Senden mit WLAN oder VPN.");
             byte[] audio;
             synchronized (CACHE) {
@@ -1136,19 +1165,21 @@ final class Store {
                 cipher.updateAAD(binding(recording.filename()));
                 audio = cipher.doFinal(raw, 12, raw.length - 12);
             }
-            return new JSONObject(new String(requestBytes("voice", null, audio, pairing(),
-                    65536, false, recording.recordedAt), StandardCharsets.UTF_8));
+            return new JSONObject(new String(requestBytes("voice", null, audio, token,
+                    65536, false, false, recording.recordedAt), StandardCharsets.UTF_8));
         }
     }
 
     void saveVoiceTask(VoiceRecording recording, JSONObject draft) throws Exception {
         synchronized (NETWORK) {
-            if (!module("tasks") || !recording.file(context).getBaseFile().isFile())
+            String token = pairing();
+            checkServerAccess(token, "tasks");
+            if (!recording.file(context).getBaseFile().isFile())
                 throw new ApiError(0, "Die Aufnahme ist nicht mehr verfügbar.");
             if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Speichern mit WLAN oder VPN.");
             draft.put("id", recording.id.toString());
-            JSONObject reply = new JSONObject(new String(requestBytes("voice-save", draft, null, pairing(),
-                    65536, false), StandardCharsets.UTF_8));
+            JSONObject reply = new JSONObject(new String(requestBytes("voice-save", draft, null, token,
+                    65536, false, false), StandardCharsets.UTF_8));
             if (!reply.optBoolean("ok")) throw new ApiError(0, reply.optString("error", "Aufgabe konnte nicht gespeichert werden."));
             if (!deleteVoiceRecording(recording))
                 throw new ApiError(0, "Aufgabe gespeichert. Die Aufnahme konnte lokal nicht gelöscht werden. Erneut speichern oder die Aufnahme löschen.");
@@ -1165,7 +1196,7 @@ final class Store {
 
     void sync() throws Exception {
         synchronized (NETWORK) {
-            if (!paired()) return;
+            if (!canSync()) return;
             if (!SyncJob.reachable(context)) {
                 SyncJob.schedule(context);
                 return;
@@ -1207,12 +1238,14 @@ final class Store {
                 if (remindersFailure != null) throw remindersFailure;
                 if (receiptFailure != null) throw receiptFailure;
                 synchronized (LOCK) {
+                    if (!canSync()) return;
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
                     commit(copy(state).put("last",now));
                     message = "";
                 }
                 Diary.prefs(context).edit().putLong(DiaryUpload.FULL,System.currentTimeMillis()).apply();
             } catch (Exception e) {
+                if (pairingRevoked()) return;
                 if (!checkedReminders) Reminders.syncFailed(context,this);
                 message = e instanceof ApiError && ((ApiError)e).code < 500
                     ? e.getMessage() : "Abgleich vorgemerkt";
@@ -1280,20 +1313,33 @@ final class Store {
     }
 
     private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token) throws Exception {
-        return new JSONObject(new String(requestBytes(endpoint, body, jpeg, token, 16 * 1024 * 1024, false),
+        return request(endpoint, body, jpeg, token, false);
+    }
+
+    private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token,
+                               boolean newPairing) throws Exception {
+        return new JSONObject(new String(requestBytes(endpoint, body, jpeg, token, 16 * 1024 * 1024, false, newPairing),
                 StandardCharsets.UTF_8));
     }
 
+    private void checkServerAccess(String token, String module) throws IOException {
+        synchronized (LOCK) {
+            if (!token.equals(pairing()) || !paired()) throw new IOException("Kopplung aufgehoben.");
+            if (!canSync()) throw new ApiError(401, PAIRING_REVOKED);
+            if (module != null && !module(module)) throw new IOException("Modul derzeit nicht verfügbar.");
+        }
+    }
+
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] jpeg, String token,
-                                int maxBytes, boolean image) throws Exception {
-        return requestBytes(endpoint, body, jpeg, token, maxBytes, image, 0);
+                                int maxBytes, boolean image, boolean newPairing) throws Exception {
+        return requestBytes(endpoint, body, jpeg, token, maxBytes, image, newPairing, 0);
     }
 
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] attachment, String token,
-                                int maxBytes, boolean image, long recordedAt) throws Exception {
+                                int maxBytes, boolean image, boolean newPairing, long recordedAt) throws Exception {
         String module = endpointModule(endpoint);
-        if (module != null && (!token.equals(pairing()) || !module(module)))
-            throw new IOException("Modul derzeit nicht verfügbar.");
+        boolean usesCurrentPairing = !newPairing && !"koppeln".equals(endpoint);
+        if (usesCurrentPairing) checkServerAccess(token, module);
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null);
         try (InputStream pem=context.getAssets().open("ca.pem")) {
@@ -1364,14 +1410,14 @@ final class Store {
                 }
             }
             int code=http.getResponseCode();
-            if (code==401 && !token.isEmpty()) revokeCaches(token);
-            if (code==403 && module!=null && token.equals(pairing())) applyProfile(profile(token), token);
+            if (code==401 && usesCurrentPairing) revokeSync(token);
+            if (code==403 && module!=null) applyProfile(profile(token), token);
             if ((voice || voiceSave) && code >= 400 && code != 401 && code != 403) {
                 String error = voiceError(http);
                 if (!error.isEmpty()) throw new ApiError(code, error);
             }
             if (code!=200 && !(voiceSave && code==201)) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
-                code==401 ? "Kopplung ungültig oder widerrufen" :
+                code==401 ? PAIRING_REVOKED :
                 code==403 ? "Modul derzeit nicht verfügbar" : "Abgleich fehlgeschlagen ("+code+")");
             if (image && !"image/jpeg".equals(http.getContentType())) throw new IOException("Ungültiges Belegbild.");
             try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
@@ -1380,8 +1426,7 @@ final class Store {
                     if (data.size()+n>maxBytes) throw new IOException("Antwort zu groß");
                     data.write(buffer,0,n);
                 }
-                if (module != null && (!token.equals(pairing()) || !module(module)))
-                    throw new IOException("Modul derzeit nicht verfügbar.");
+                if (usesCurrentPairing) checkServerAccess(token, module);
                 return data.toByteArray();
             }
         } finally { http.disconnect(); }

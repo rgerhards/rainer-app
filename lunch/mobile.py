@@ -119,9 +119,11 @@ def _lock_device_account(device):
     # Recheck after acquiring the lock shared with revocation and web edits.
     account = lock_active_account(device.account_id)
     if (
-        account is None or account.epoch != device.account_epoch
+        account is None
         or (hasattr(device, "required_module") and device.required_module not in account.module_keys)
-        or not MobileDevice.objects.filter(pk=device.pk, token_digest=device.token_digest).exists()
+        or not MobileDevice.objects.filter(
+            pk=device.pk, token_digest=device.token_digest, account_epoch=account.epoch,
+        ).exists()
     ):
         return None
     return account

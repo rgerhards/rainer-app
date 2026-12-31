@@ -1,25 +1,39 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Android-App · {{ app_name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'lunch/pairing.css' %}">
+{% endblock %}
 {% block content %}
 <a class="back-link" href="{% url 'app_settings' %}">Einstellungen</a>
 <header class="page-heading"><h1>Android-App</h1></header>
 <section class="card" aria-labelledby="lunch-pair">
   <h2 id="lunch-pair">Gerät koppeln</h2>
-  {% if apk_available %}
-    <p><a class="button secondary" href="{% url 'lunch:mobile_download' %}">Android-App herunterladen</a></p>
-  {% endif %}
-  <p>Deine Geräte verwenden die Auswahl unter „Meine Module“. Beim Wechsel des Kontos zuerst die Kopplung auf dem Gerät trennen.</p>
   {% if pairing_code %}
-    <p>Kopiere diesen Code in die Android-App. Er gilt einmalig für zehn Minuten.</p>
-    <p><strong><code>{{ pairing_code }}</code></strong></p>
+    <div class="pairing-code">
+      <strong><code>{{ pairing_code }}</code></strong>
+      <span>Einmal verwendbar · 10 Minuten gültig</span>
+    </div>
+    <p>Gib die beiden Gruppen in Family auf dem Handy ein. Der Bindestrich steht schon dort.</p>
+  {% else %}
+    <p>Erstelle hier den Code und gib ihn in Family auf dem Handy ein.</p>
   {% endif %}
-  <form method="post">
+  <form method="post" class="page-actions">
     {% csrf_token %}
-    <button class="button primary" type="submit">Kopplungscode erstellen</button>
+    {% if pairing_code %}
+      <button class="button secondary" type="submit">Neuen Kopplungscode erstellen</button>
+    {% else %}
+      <button class="button primary" type="submit">Kopplungscode erstellen</button>
+    {% endif %}
+    {% if apk_available %}
+      <a class="button secondary" href="{% url 'lunch:mobile_download' %}">Android-App herunterladen</a>
+    {% endif %}
   </form>
+  {% if pairing_code %}<p>Ein neuer Code macht den bisherigen ungültig.</p>{% endif %}
 </section>
 <section class="card" aria-labelledby="lunch-devices">
   <h2 id="lunch-devices">Gekoppelte Geräte</h2>
+  <p>Deine Geräte verwenden die Auswahl unter „Meine Module“. Beim Wechsel des Kontos zuerst die Kopplung auf dem Gerät trennen.</p>
   {% if devices %}
     <ul>
       {% for device in devices %}

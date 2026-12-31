@@ -3,6 +3,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.db import IntegrityError, transaction
@@ -228,12 +229,14 @@ def register(account, enrollment, details, credential):
     if eligible != expected_eligibility:
         return rejected("backup_eligibility" if expected_eligibility else "rejected")
     with transaction.atomic():
-        SecurityKey.objects.create(
+        key = SecurityKey.objects.create(
             account=account, enrollment=enrollment, credential=bytes(registered_credential),
             credential_hash=digest(registered_credential.credential_id), counter=data.counter,
             label=details["label"], backup_eligible=eligible,
         )
     audit("key_registered_pending", account, account)
+    destination = reverse("accounts:setup" if enrollment else "accounts:security")
+    return JsonResponse({"redirect": f"{destination}?pruefen={key.pk}"})
 
 
 def verified_assertion(response, state, account, key):
@@ -276,6 +279,18 @@ def locked_context(request, details):
     if details["enrollment"] is not None or not account.user.is_active:
         return None, None
     return account, None
+
+
+def invalidate_after_key_verification(account):
+    """Caller holds the account lock inside the key verification transaction."""
+    previous_epoch = account.epoch
+    invalidate(account)
+    if not account.emergency and apps.is_installed("lunch"):
+        # A paired token outlives its original one-time code's expiry.
+        account.mobiledevice_set.filter(
+            account_epoch=previous_epoch, paired_at__isnull=False,
+            token_digest__isnull=False,
+        ).update(account_epoch=account.epoch)
 
 
 def resolve_login(request, details, response):
@@ -329,9 +344,7 @@ def complete(request, purpose):
             if account is None:
                 return rejected("forbidden", 403)
             if purpose == "register":
-                failure = register(account, enrollment, details, body["credential"])
-                if failure is not None:
-                    return failure
+                return register(account, enrollment, details, body["credential"])
             elif purpose == "test":
                 key = candidate_keys(account, enrollment).get(
                     pk=details["key"], tested_at__isnull=True
@@ -342,7 +355,7 @@ def complete(request, purpose):
                 key.save(update_fields=["tested_at"])
                 audit("key_verified", account, account)
                 if enrollment is None:
-                    invalidate(account)
+                    invalidate_after_key_verification(account)
     except (*CEREMONY_ERRORS, Account.DoesNotExist, SecurityKey.DoesNotExist, IntegrityError):
         return rejected()
 

@@ -2,6 +2,7 @@ package net.gerhards.rainer.lunch;
 
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.app.Dialog;
 import android.app.TimePickerDialog;
 import android.content.DialogInterface;
 import android.graphics.Rect;
@@ -43,6 +44,7 @@ final class VoiceTaskReview {
     private final LinearLayout customReminder;
     private final TextView message;
     private final AlertDialog dialog;
+    private Dialog picker;
     private LocalDate due;
     private LocalTime time;
     private LocalDateTime reminder;
@@ -126,9 +128,11 @@ final class VoiceTaskReview {
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         message.setVisibility(View.GONE);
         style.add(fields, message, 10);
-        dialog = new AlertDialog.Builder(activity).setTitle("Aufgabe prüfen").setView(scroll)
+        dialog = activity.secureDialog().setTitle("Aufgabe prüfen").setView(scroll)
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Aufgabe speichern", null).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(dismissed -> {
+            if (picker != null) picker.dismiss();
+        });
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         fields.requestFocus();
@@ -166,8 +170,7 @@ final class VoiceTaskReview {
         picker.setTitle(label);
         if (clear != null && current != null) picker.setButton(DialogInterface.BUTTON_NEUTRAL, clear,
                 (dialog, button) -> selected.accept(null));
-        picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        picker.show();
+        showPicker(picker);
     }
 
     private void chooseTime(String label, LocalTime current, Consumer<LocalTime> selected,
@@ -179,7 +182,12 @@ final class VoiceTaskReview {
         picker.setTitle(label);
         if (clear != null && current != null) picker.setButton(DialogInterface.BUTTON_NEUTRAL, clear,
                 (dialog, button) -> selected.accept(null));
-        picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        showPicker(picker);
+    }
+
+    private void showPicker(Dialog picker) {
+        this.picker = activity.protectDialog(picker);
+        picker.setOnDismissListener(dismissed -> this.picker = null);
         picker.show();
     }
 

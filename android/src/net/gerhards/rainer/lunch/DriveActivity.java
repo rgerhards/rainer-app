@@ -112,11 +112,11 @@ public final class DriveActivity extends ModuleActivity implements LocationListe
             names[i]=row.optString("alias",row.optString("name"))+" · "+km(row.optDouble("distance"))
                 +(row.optInt("count")>0?" · "+row.optInt("count")+(row.optInt("count")==1?" Alternative":" Alternativen"):"");
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Routenbibliothek")
+        secureDialog().setTitle("Routenbibliothek")
             .setItems(names,(dialog,i)->{
                 JSONObject row=entries.optJSONObject(i);
                 String id=row.optString("id");
-                new android.app.AlertDialog.Builder(this).setTitle(names[i])
+                secureDialog().setTitle(names[i])
                     .setItems(new String[]{"Öffnen","Umbenennen","Vom Gerät löschen"},(d,action)->{
                         if(action==0) load("select",id,"");
                         else if(action==1) {
@@ -124,10 +124,10 @@ public final class DriveActivity extends ModuleActivity implements LocationListe
                             edit.setSingleLine();
                             edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
                             edit.setText(row.optString("alias",row.optString("name")));
-                            new android.app.AlertDialog.Builder(this).setTitle("Name auf diesem Gerät").setView(edit)
+                            secureDialog().setTitle("Name auf diesem Gerät").setView(edit)
                                 .setPositiveButton("Speichern",(a,b)->load("rename",id,edit.getText().toString()))
                                 .setNegativeButton("Abbrechen",null).show();
-                        } else new android.app.AlertDialog.Builder(this).setMessage(names[i]+" mit allen Varianten löschen?")
+                        } else secureDialog().setMessage(names[i]+" mit allen Varianten löschen?")
                             .setPositiveButton("Löschen",(a,b)->load("remove",id,""))
                             .setNegativeButton("Abbrechen",null).show();
                     }).show();
@@ -141,7 +141,7 @@ public final class DriveActivity extends ModuleActivity implements LocationListe
             names[i]=(i==0?"Hauptroute":"Über "+p.optString("via"))+" · "+km(p.optDouble("distance_m"))
                 +" · ca. "+Math.round(p.optDouble("duration_s")/60)+" Min.";
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Strecke wählen")
+        secureDialog().setTitle("Strecke wählen")
             .setSingleChoiceItems(names,variant,(d,i)->{
                 d.dismiss();
                 load("variant",selected,Integer.toString(i));

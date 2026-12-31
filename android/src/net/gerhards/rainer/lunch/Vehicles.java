@@ -92,7 +92,7 @@ final class Vehicles {
         }
     }
 
-    static void open(Activity activity) {
+    static void open(ProtectedActivity activity) {
         boolean allowed = BluetoothDiagnostics.allowed(activity);
         Store store;
         VehicleStore state;
@@ -154,7 +154,7 @@ final class Vehicles {
         for (Choice choice : choices) choice.show(activity, style, body);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Eigene Fahrzeuge")
+        AlertDialog dialog = activity.secureDialog().setTitle("Eigene Fahrzeuge")
             .setView(scroll).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null).show();
         if (permissionButton != null) {
             permissionButton.setOnClickListener(view -> {
@@ -188,8 +188,8 @@ final class Vehicles {
         return choices.isEmpty() ? "Keine Fahrzeuge" : String.join(", ", choices.values());
     }
 
-    private static void conflict(Activity activity, Store store, VehicleStore state) {
-        new AlertDialog.Builder(activity).setTitle("Konflikt bei Fahrzeugen")
+    private static void conflict(ProtectedActivity activity, Store store, VehicleStore state) {
+        activity.secureDialog().setTitle("Konflikt bei Fahrzeugen")
             .setMessage("Fahrzeuge wurden in der App und im Web geändert. Welche Seite hat bei widersprüchlichen Änderungen Vorrang?"
                 + "\n\nApp: " + summary(state.local) + "\n\nWeb: " + summary(state.remote))
             .setNeutralButton("Später", null)
@@ -198,7 +198,7 @@ final class Vehicles {
             .show();
     }
 
-    private static void resolve(Activity activity, Store store, VehicleStore state, boolean useWeb) {
+    private static void resolve(ProtectedActivity activity, Store store, VehicleStore state, boolean useWeb) {
         try {
             VehicleStore.resolve(store, state, useWeb);
             saved(activity, state.local.keySet());

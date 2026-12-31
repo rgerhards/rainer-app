@@ -2,7 +2,7 @@
 
 Die serverseitige Auswertung für die Tageskarte ist in [Auswertung des Standorttagebuchs in der Zeitachse](zeitachse-algorithmus.md) beschrieben.
 
-Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Konto“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
+Unter „Standort & Akku“ → „Bekannte Orte“ einen Ort hinzufügen, WLAN übernehmen, Koordinaten per GPS oder manuell setzen und den Radius prüfen (Standard 150 m). Für den Serverzugriff genau einen Ort als Heimnetz markieren. Außerhalb der Aufzeichnung „Ort prüfen“ wählen und anschließend auf der Startseite koppeln. Bei früher eingerichteten Heimnetzen unter „Standort & Akku“ direkt „Heimnetz-Koordinaten ergänzen“ wählen. WLAN-Name und Heimnetz-Auswahl sind vorbelegt. In der Web-App führen „Einstellungen“ → „Geräte und Daten“ → „Android-App“ und der gleichnamige Link in der Zeitachse zu Download und Kopplung. Für den Server sind die Lunch-Migrationen bis einschließlich 0016 und für die Tageskarte das Modul Zeitachse erforderlich.
 
 ## Erweiterte Android-Diagnose ab 0.5.5
 
@@ -225,3 +225,27 @@ Bei einer vorläufigen Ausstiegsmeldung bleibt die Abfahrtsphase bis zu vier Min
 Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand während einer Fahrt eine einzelne Messung auslösen. Der letzte gespeicherte Punkt muss mindestens 30 Sekunden alt sein. Zwischen solchen Zusatzversuchen liegen mindestens 90 Sekunden. Während Deep Doze erfolgt keine solche Zusatzmessung.
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
+
+## Freiwillige App-Sperre ab Version 0.7.24
+
+Family öffnet sich ohne zusätzliche Anmeldung. Nur wenn du auf der Startseite „App sperren“ wählst, bleibt die Oberfläche gesperrt, auch nach einem Neustart. Tippe auf „Entsperren“ und bestätige deine Identität über die Android-Gerätesperre. Das funktioniert auch ohne Netz. Ab Android 11 kannst du auf unterstützten Geräten starke Biometrie verwenden. Die App speichert dafür kein Serverpasswort.
+
+Die Sperre schützt die Bedienoberfläche. Eine laufende Standortaufzeichnung und der automatische Abgleich arbeiten mit den bisherigen Berechtigungen und Zeitplänen weiter. Benachrichtigungen bleiben sichtbar. Was Android davon auf dem Sperrbildschirm zeigt, legst du in den Systemeinstellungen fest.
+
+Für die erste oder erneute Kopplung und für den Datenabgleich ist eine Verbindung zum Server erforderlich. Ist die Kopplung ungültig oder wurde sie im Web widerrufen, kannst du mit bereits vorhandenen Daten und den Offline-Funktionen weiterarbeiten. Die Standortaufzeichnung läuft lokal weiter. Der Serverzugriff bleibt bis zur erneuten Kopplung gesperrt. Ein Widerruf im Web löscht keine lokalen Kopien und sperrt die App auf dem Telefon nicht.
+
+## Nach einem Neustart ab App-Version 0.7.24
+
+Entsperre nach dem Einschalten einmal das Handy. Erst dann kann Family auf die geschützten Kontodaten zugreifen. Du kannst das Display danach wieder ausschalten. Du musst Family weder öffnen noch in der App deine Identität bestätigen.
+
+Bei gültiger Kopplung plant Family den Abgleich wieder ein. Android entscheidet, wann der Auftrag ausgeführt wird. Zum Übertragen braucht das Gerät eine passende Netzverbindung. Für die automatische Wiederaufnahme einer laufenden Aufzeichnung benötigt Family die Standortberechtigung „Immer zulassen“ und aktivierte Benachrichtigungen. Für automatische Zeitfenster ist außerdem die Berechtigung für genaue Alarme erforderlich.
+
+Die bisherige Endzeit gilt weiter. Eine manuell beendete Aufzeichnung bleibt beendet, eine Flugpause bleibt erhalten. Während das Telefon ausgeschaltet ist und bis zur ersten Geräteentsperrung entstehen keine neuen Messpunkte.
+
+## Erneut koppeln
+
+Wenn du einen weiteren Sicherheitsschlüssel bestätigst, bleiben gültige Android-Kopplungen bestehen. Im Web meldest du dich danach erneut an.
+
+Ab Version 0.7.25 stehen fällige Erinnerungen und Hinweise ganz oben auf der Startseite. Wenn eine Kopplung nötig ist, öffnet sich die Eingabe einmal automatisch. Nach „Abbrechen“ kannst du lokal weiterarbeiten und die Eingabe direkt unter den Hinweisen wieder öffnen.
+
+Erzeuge im Web unter „Einstellungen → Geräte und Daten → Android-App“ einen neuen Code für dasselbe Konto. Gib die beiden Fünfergruppen ein oder füge den ganzen Code ein. Der Bindestrich steht schon im Dialog. Der Code gilt einmalig für zehn Minuten. Das Telefon muss den Server erreichen können. Du brauchst die bisherige Kopplung dafür nicht zu lösen. Ausstehende Einträge bleiben dem bisherigen Konto zugeordnet.

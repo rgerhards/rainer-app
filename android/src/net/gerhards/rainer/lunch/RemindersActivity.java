@@ -71,6 +71,10 @@ public final class RemindersActivity extends ModuleActivity {
         syncDetail = style.text("",15,AppStyle.MUTED,false);
         style.add(syncing,syncDetail,4);
         style.add(syncing,style.button("Aufgaben und Hinweise abgleichen",false,v -> {
+            if (!store.canSync()) {
+                Toast.makeText(this, "Für den Abgleich auf der Startseite erneut koppeln.", Toast.LENGTH_LONG).show();
+                return;
+            }
             SyncJob.requestNow(this);
             Toast.makeText(this,SyncJob.reachable(this) ? "Abgleich angefordert."
                     : "Abgleich vorgemerkt. Verbinde dich mit WLAN oder VPN.",Toast.LENGTH_SHORT).show();
@@ -78,7 +82,7 @@ public final class RemindersActivity extends ModuleActivity {
         items = style.column();
         style.add(page,items,0);
         JSONObject snapshot = Reminders.snapshot(store);
-        if (store.cacheAllowed() && (!snapshot.has("tasks")
+        if (store.canSync() && (!snapshot.has("tasks")
                 || Reminders.syncStatus(snapshot) != ReminderSyncStatus.State.CURRENT)) SyncJob.schedule(this);
     }
 

@@ -2,6 +2,10 @@ package net.gerhards.rainer.lunch;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaRecorder;
@@ -35,6 +39,9 @@ final class TaskVoiceCapture {
     private final Button capture;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable timeLimit = this::stop;
+    private final BroadcastReceiver profiles = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { render(); }
+    };
     private MediaRecorder recorder;
     private RandomAccessFile output;
     private VoiceRecording active;
@@ -58,12 +65,24 @@ final class TaskVoiceCapture {
         style.add(card, capture, 8);
         recordings = style.column();
         style.add(card, recordings, 0);
+        IntentFilter filter = new IntentFilter(Store.PROFILE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) activity.registerReceiver(profiles, filter, Context.RECEIVER_NOT_EXPORTED);
+        else activity.registerReceiver(profiles, filter);
     }
 
     void render() {
         boolean available = store.module("tasks");
         card.setVisibility(available ? View.VISIBLE : View.GONE);
-        if (!available) return;
+        boolean canRecord = available && store.canSync();
+        if (!canRecord) {
+            release();
+            dismissDialogs();
+            recordings.removeAllViews();
+            capture.setVisibility(View.GONE);
+            status.setText("Für Sprachaufnahmen ist eine neue Kopplung erforderlich.");
+            return;
+        }
+        capture.setVisibility(View.VISIBLE);
         status.setText(message.isEmpty()
                 ? "Bis zu 20 Sekunden. Jede Aufnahme wird lokal gespeichert und nur auf Wunsch gesendet." : message);
         capture.setText(recorder == null ? "Aufnahme starten" : "Aufnahme beenden");
@@ -84,6 +103,7 @@ final class TaskVoiceCapture {
     }
 
     private void requestCapture() {
+        if (!visible()) return;
         if (!activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) {
             message = "Dieses Gerät hat kein Mikrofon.";
             render();
@@ -101,7 +121,7 @@ final class TaskVoiceCapture {
     }
 
     private void start() {
-        if (active != null || busy || activity.isFinishing() || !store.module("tasks")) return;
+        if (active != null || busy || !visible()) return;
         File temporary = null;
         try {
             temporary = File.createTempFile("task-voice-", ".tmp", activity.getCacheDir());
@@ -197,13 +217,18 @@ final class TaskVoiceCapture {
     }
 
     void close() {
+        activity.unregisterReceiver(profiles);
         release();
+        dismissDialogs();
+    }
+
+    private void dismissDialogs() {
         if (review != null) review.dismiss();
         if (deleteConfirmation != null) deleteConfirmation.dismiss();
     }
 
     private void confirmDelete(VoiceRecording recording) {
-        deleteConfirmation = new AlertDialog.Builder(activity).setTitle("Aufnahme löschen?")
+        deleteConfirmation = activity.secureDialog().setTitle("Aufnahme löschen?")
                 .setMessage("Die Aufnahme wird von diesem Gerät gelöscht.")
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Löschen", (dialog, button) -> {
@@ -214,6 +239,7 @@ final class TaskVoiceCapture {
     }
 
     private void analyze(VoiceRecording recording) {
+        if (!visible()) return;
         busy = true;
         message = "Aufnahme wird ausgewertet …";
         render();
@@ -224,19 +250,19 @@ final class TaskVoiceCapture {
                 if (draft == null) throw new Store.ApiError(0, result.optString("error",
                         "Die Aufnahme konnte nicht ausgewertet werden."));
                 activity.runOnUiThread(() -> {
-                    if (!visible()) return;
                     busy = false;
                     message = "";
+                    if (activity.isDestroyed()) return;
                     render();
+                    if (!visible()) return;
                     review = new VoiceTaskReview(activity, style, result.optString("text"), draft,
                             (form, values) -> save(recording, form, values));
                 });
             } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
-                    if (!visible()) return;
                     busy = false;
                     message = error(failure, "Die Aufnahme konnte nicht ausgewertet werden.");
-                    render();
+                    if (!activity.isDestroyed()) render();
                 });
             }
         }, "task-voice-analysis").start();
@@ -249,16 +275,16 @@ final class TaskVoiceCapture {
             try {
                 store.saveVoiceTask(recording, values);
                 activity.runOnUiThread(() -> {
-                    if (!visible()) return;
                     busy = false;
+                    if (activity.isDestroyed()) return;
                     form.dismiss();
                     message = "Aufgabe gespeichert.";
                     render();
                 });
             } catch (Exception failure) {
                 activity.runOnUiThread(() -> {
-                    if (!visible()) return;
                     busy = false;
+                    if (activity.isDestroyed()) return;
                     form.failed(error(failure, "Die Aufgabe konnte nicht gespeichert werden."));
                     render();
                 });
@@ -267,7 +293,8 @@ final class TaskVoiceCapture {
     }
 
     private boolean visible() {
-        return !activity.isFinishing() && !activity.isDestroyed() && store.module("tasks");
+        return !activity.isFinishing() && !activity.isDestroyed() && activity.isAppUnlocked()
+                && store.canSync() && store.module("tasks");
     }
 
     private static String error(Exception failure, String fallback) {

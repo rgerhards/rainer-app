@@ -15,6 +15,7 @@ import org.json.JSONObject;
 /** Append encrypted fixes to the existing outbox. Only closed tracks can leave the phone. */
 final class TrackStore {
     static final String ID="track_id", START="track_start", END="track_until", STATUS="track_status";
+    static final String FINISH_REASON="track_finish_reason", FINISH_AT="track_finish_at";
     private static final String CLOSED="finished_tracks";
     private final Context context;
     private final String id;
@@ -31,7 +32,7 @@ final class TrackStore {
         SharedPreferences p=Diary.prefs(c);
         if (p.contains(ID)) return false;
         return p.edit().putString(ID,UUID.randomUUID().toString()).putLong(START,now)
-            .putLong(END,end).remove(STATUS).commit();
+            .putLong(END,end).remove(STATUS).remove(FINISH_REASON).remove(FINISH_AT).commit();
     }
 
     TrackStore(Context c) {
@@ -101,7 +102,16 @@ final class TrackStore {
     }
 
     boolean finish(String reason,long until) {
+        SharedPreferences p=Diary.prefs(context);
         try {
+            // Record the cut before writing the outbox so an interrupted stop cannot restart GPS.
+            if (!p.contains(FINISH_REASON)
+                    && !p.edit().putString(FINISH_REASON,reason).putLong(FINISH_AT,until).commit()) {
+                error();
+                return false;
+            }
+            reason=p.getString(FINISH_REASON,reason);
+            until=p.getLong(FINISH_AT,until);
             DiaryQueue q=DiaryQueue.get(context);
             SQLiteDatabase db=q.getWritableDatabase();
             long end=Math.max(start,until);
@@ -113,10 +123,13 @@ final class TrackStore {
                 "suspected_car".equals(reason) ? "Beendet · Autofahrt ohne Bluetooth vermutet" :
                 "car".equals(reason) ? "Beendet · Fahrt im eigenen Fahrzeug erkannt" :
                 "timeout".equals(reason) ? "Beendet · Zeit abgelaufen" : "Track beendet";
-            Diary.prefs(context).edit().remove(ID).remove(START).remove(END).putString(STATUS,result)
-                .putBoolean("miss",true).commit();
+            if (!p.edit().remove(ID).remove(START).remove(END).remove(FINISH_REASON).remove(FINISH_AT)
+                    .putString(STATUS,result).putBoolean("miss",true).commit()) {
+                error();
+                return false;
+            }
             try {
-                if (count>0 && new Store(context).paired()) SyncJob.schedule(context);
+                if (count>0 && new Store(context).canSync()) SyncJob.schedule(context);
             } catch (RuntimeException unavailable) {
                 // Already queued. The next normal sync will retry.
             }
