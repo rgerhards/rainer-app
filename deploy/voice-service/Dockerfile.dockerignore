@@ -1,0 +1,9 @@
+**
+!deploy/
+!deploy/voice_pilot.py
+!deploy/voice-service/
+!deploy/voice-service/requirements.lock
+!deploy/voice-service/smoke.py
+!deploy/voice-service/health.py
+!tasks/
+!tasks/voice.pem

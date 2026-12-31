@@ -98,4 +98,4 @@ Für einen dedizierten internen Host setzt die Anwendung HSTS auf dessen Namen. 
 
 ## Aufgaben und Benachrichtigungen
 
-[Private Aufgaben, Benachrichtigungen, Android-Erinnerungen und Agentenzugriff](docs/aufgaben.md).
+[Private Aufgaben, Benachrichtigungen, Android-Erinnerungen und Agentenzugriff](docs/aufgaben.md). Der [Sprachdienst auf rg-ws](deploy/voice-service/README.md) wird eigenständig ausgeliefert.

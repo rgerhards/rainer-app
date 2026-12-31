@@ -115,28 +115,25 @@ und welche Erinnerungen überflüssig sind. Danach den größten Störfaktor
 Quellkennung, Abgleich externer IDs, Urlaubsruhe je Bereich und eine
 Zusammenfassung noch offener Meldungen bei Rückkehr zu ergänzen.
 
-## Sprachtest
+## Aufgabe per Sprache
 
-Unter Aufgaben öffnet „Aufgabe per Sprache“ eine Vorschau ohne Speichern.
+Unter Aufgaben öffnet „Aufgabe per Sprache“ eine bearbeitbare Vorschau.
+Erst „Aufgabe speichern“ legt eine Aufgabe mit optionaler Fälligkeit und
+Erinnerung an. Es entsteht kein separater Kalendereintrag.
 Die Auswertung erfolgt erst nach dem Absenden. Das Mikrofon wird nur auf
 dieser Seite zugelassen. Aufnahme oder korrigierter Text gehen über die
 angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
 enthalten, insbesondere bei mehreren Terminen.
 
-Der Pilot auf rg-ws läuft unabhängig vom grfcloud-Release. Das Arbeitsverzeichnis
-ist ~/rainer-voice-pilot mit deploy/voice_pilot.py als voice_pilot.py,
-Qwen2.5-1.5B-Instruct Q4_K_M als big.gguf, Systran/faster-whisper-base
-unter base/ und den Python-3.11-Paketen llama-cpp-python und faster-whisper
-unter lib/. Der private Schlüssel voice.key bleibt dort. Der öffentliche
-Vertrauensanker voice.pem entspricht tasks/voice.pem und ist bis 30.03.2027
-gültig. Bei Erneuerung beide Seiten zusammen aktualisieren. Nur Anfragen
-von grfcloud (172.19.2.2) werden bearbeitet, jeweils eine zur Zeit.
+In Android unter „Aufgaben & Hinweise“ bis zu 20 Sekunden aufnehmen.
+Die verschlüsselte Aufnahme bleibt lokal, auch wenn wieder Netz verfügbar ist.
+Einzeln löschen oder „Zur Auswertung senden“ wählen. Vor dem Speichern
+Titel, Datum, Uhrzeit und Erinnerung prüfen. Nach erfolgreichem Speichern
+wird die Aufnahme entfernt. Wiederholte Speicheranfragen derselben Aufnahme
+werden pro Konto anhand einer UUID erkannt.
 
-Der Container hat keinen Autostart. Nach einem Neustart auf rg-ws mit
-`docker start rainer-voice-pilot` starten. Mit `docker stop rainer-voice-pilot`
-anhalten. Bei Ausfall bleibt die normale Aufgabenerfassung unabhängig.
-Die ursprüngliche Einrichtung nach Bereitstellung der Dateien war
+Für „morgen“ zählt der Aufnahmetag in Europe/Berlin. Bei einer Datei im Web
+das Aufnahmedatum selbst einstellen. Eine Erinnerung ohne erkannte Uhrzeit
+schlägt 09:00 Uhr vor. Wochentage meinen das nächste Vorkommen.
 
-```sh
-cd ~/rainer-voice-pilot && docker run -d --name rainer-voice-pilot --cpus=2 --memory=2200m --pids-limit 80 --security-opt no-new-privileges --cap-drop ALL --read-only -u "$(id -u):$(id -g)" -v "$PWD:/pilot:ro" -w /pilot -p 172.19.2.4:18473:18473 -e PYTHONPATH=/pilot/lib -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=2 python:3.11-slim-bookworm nice -n 15 python -Bu voice_pilot.py
-```
+Der [Sprachdienst auf rg-ws](../deploy/voice-service/README.md) läuft getrennt von grfcloud. Dort stehen Host, Container, Modellversionen, Wiederanlauf und Deployment.

@@ -7,6 +7,17 @@ from django.db import models
 from django.utils import timezone
 
 
+class VoiceReceipt(models.Model):
+    """Keep retries idempotent even after the task has been deleted."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "request_id"], name="task_voice_owner_request")
+        ]
+
+
 class Task(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     title = models.CharField(max_length=240)

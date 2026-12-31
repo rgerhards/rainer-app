@@ -34,6 +34,7 @@ public final class RemindersActivity extends ModuleActivity {
 
     private Store store;
     private AppStyle style;
+    private TaskVoiceCapture voice;
     private LinearLayout items;
     private LinearLayout notifications, syncing;
     private Button permissionAction;
@@ -54,6 +55,7 @@ public final class RemindersActivity extends ModuleActivity {
         store = new Store(this,true);
         style = new AppStyle(this);
         LinearLayout page = style.page("Aufgaben & Hinweise");
+        voice = new TaskVoiceCapture(this, store, style, page);
         notifications = style.card(page,"Gerätebenachrichtigungen");
         notificationStatus = style.text("",15,AppStyle.MUTED,false);
         notificationStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -94,11 +96,13 @@ public final class RemindersActivity extends ModuleActivity {
     @Override protected void onResume() {
         super.onResume();
         Reminders.refresh(this);
+        voice.render();
         render();
         syncStatus.postDelayed(updateSyncStatus,60_000L);
     }
 
     @Override protected void onPause() {
+        voice.stop();
         syncStatus.removeCallbacks(updateSyncStatus);
         super.onPause();
     }
@@ -106,6 +110,11 @@ public final class RemindersActivity extends ModuleActivity {
     @Override protected void onStop() {
         unregisterReceiver(changes);
         super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        voice.close();
+        super.onDestroy();
     }
 
     private void toggleNotifications() {
@@ -133,6 +142,10 @@ public final class RemindersActivity extends ModuleActivity {
 
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(code,permissions,grants);
+        if (code == TaskVoiceCapture.REQUEST_MICROPHONE) {
+            voice.permissionResult(grants);
+            return;
+        }
         if (code != REQUEST_NOTIFICATIONS) return;
         Reminders.refresh(this);
         render();

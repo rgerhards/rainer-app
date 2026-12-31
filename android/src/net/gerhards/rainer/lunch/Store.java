@@ -55,6 +55,10 @@ final class Store {
                 } catch (Exception error) {
                     throw new IllegalStateException("Lokale Daten konnten nicht entschlüsselt werden.", error);
                 }
+                VoiceRecording.cleanInterruptedStart(context);
+                JSONArray modules = state.optJSONArray("modules");
+                if (state.optString("token").isEmpty() || state.optBoolean("revoked")
+                        || modules == null || !contains(modules, "tasks")) VoiceRecording.clear(context);
             }
             boundToken = bindToPairing ? state.optString("token") : null;
         }
@@ -152,7 +156,7 @@ final class Store {
             case "koppeln": case "module": return null;
             case "daten": case "speichern": case "loeschen": return "lunch";
             case "reisen": case "shared-trips": return "vacations";
-            case "reminders": return "tasks";
+            case "reminders": case "voice": case "voice-save": return "tasks";
             case "water-photo": case "water-previous": case "water-confirm": return "water";
             case "tracks": return "tracks";
             default: return "timeline";
@@ -176,10 +180,19 @@ final class Store {
 
     private void applyProfile(JSONObject profile, String token) throws Exception {
         boolean lostTasks, lostLocation;
+        String account = profile.getString("account");
+        boolean accountChanged;
+        synchronized (LOCK) {
+            String previous = state.optString("account");
+            accountChanged = token.equals(pairing()) && !previous.isEmpty() && !account.equals(previous);
+        }
+        if (accountChanged) {
+            revokeSync(token);
+            throw new IOException("Konto der Kopplung geändert.");
+        }
         synchronized (CACHE) {
             synchronized (LOCK) {
                 checkServerAccess(token, null);
-                String account = profile.getString("account");
                 String previous = state.optString("account");
                 if (!previous.isEmpty() && !account.equals(previous))
                     throw new IOException("Konto der Kopplung geändert.");
@@ -213,7 +226,10 @@ final class Store {
                 lostTasks = hadTasks && !module("tasks") || old == null;
                 lostLocation = hadTimeline && !module("timeline") || hadTracks && !module("tracks");
             }
-            if (!module("tasks")) cacheFile("reminders").delete();
+            if (!module("tasks")) {
+                cacheFile("reminders").delete();
+                VoiceRecording.clear(context);
+            }
             if (!module("vacations")) cacheFile("trips").delete();
             if (!module("timeline")) {
                 for (String name : new String[]{"drive", "drives", "today"}) cacheFile(name).delete();
@@ -422,9 +438,12 @@ final class Store {
     }
 
     private void revokeSync(String token) throws Exception {
-        synchronized (LOCK) {
-            if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
-            commit(copy(state).put("revoked", true));
+        synchronized (CACHE) {
+            synchronized (LOCK) {
+                if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
+                commit(copy(state).put("revoked", true));
+            }
+            VoiceRecording.clear(context);
             SyncJob.cancel(context);
         }
         broadcastProfile();
@@ -796,6 +815,7 @@ final class Store {
                                 .put("scope", restored.optString("scope", "-" + account))
                                 .put("notification_scope", UUID.randomUUID().toString())
                                 .put("modules", modules).put("departure_settings", departure));
+                        VoiceRecording.clear(context);
                     }
                 }
                 message = "";
@@ -836,6 +856,7 @@ final class Store {
             synchronized (CACHE) {
                 synchronized (LOCK) {
                     commit(new JSONObject().put("parked", parkCurrentPairing()));
+                    VoiceRecording.clear(context);
                     message = "";
                 }
             }
@@ -1088,6 +1109,84 @@ final class Store {
         }
     }
 
+    List<VoiceRecording> voiceRecordings() {
+        synchronized (CACHE) {
+            return canSync() && module("tasks") ? VoiceRecording.pending(context) : Collections.emptyList();
+        }
+    }
+
+    void addVoiceRecording(VoiceRecording recording, byte[] audio) throws Exception {
+        if (audio.length == 0 || audio.length > VoiceRecording.MAX_BYTES)
+            throw new IOException("Aufnahme ist leer oder zu groß.");
+        synchronized (CACHE) {
+            checkServerAccess(pairing(), "tasks");
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, key());
+            cipher.updateAAD(binding(recording.filename()));
+            byte[] encrypted = cipher.doFinal(audio);
+            AtomicFile dest = recording.file(context);
+            FileOutputStream out = dest.startWrite();
+            try {
+                out.write(cipher.getIV());
+                out.write(encrypted);
+                dest.finishWrite(out);
+            } catch (IOException failure) {
+                dest.failWrite(out);
+                throw failure;
+            }
+            if (!dest.getBaseFile().isFile()) {
+                dest.delete();
+                throw new IOException("Aufnahme konnte nicht lokal gespeichert werden.");
+            }
+        }
+    }
+
+    boolean deleteVoiceRecording(VoiceRecording recording) {
+        synchronized (CACHE) {
+            if (!module("tasks")) return false;
+            AtomicFile dest = recording.file(context);
+            dest.delete();
+            return !dest.getBaseFile().exists();
+        }
+    }
+
+    JSONObject analyzeVoiceRecording(VoiceRecording recording) throws Exception {
+        synchronized (NETWORK) {
+            String token = pairing();
+            checkServerAccess(token, "tasks");
+            if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Senden mit WLAN oder VPN.");
+            byte[] audio;
+            synchronized (CACHE) {
+                byte[] raw = recording.file(context).readFully();
+                if (raw.length <= 28 || raw.length > VoiceRecording.MAX_BYTES + 28)
+                    throw new IOException("Aufnahme ist leer oder zu groß.");
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, raw, 0, 12));
+                cipher.updateAAD(binding(recording.filename()));
+                audio = cipher.doFinal(raw, 12, raw.length - 12);
+            }
+            return new JSONObject(new String(requestBytes("voice", null, audio, token,
+                    65536, false, false, recording.recordedAt), StandardCharsets.UTF_8));
+        }
+    }
+
+    void saveVoiceTask(VoiceRecording recording, JSONObject draft) throws Exception {
+        synchronized (NETWORK) {
+            String token = pairing();
+            checkServerAccess(token, "tasks");
+            if (!recording.file(context).getBaseFile().isFile())
+                throw new ApiError(0, "Die Aufnahme ist nicht mehr verfügbar.");
+            if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Speichern mit WLAN oder VPN.");
+            draft.put("id", recording.id.toString());
+            JSONObject reply = new JSONObject(new String(requestBytes("voice-save", draft, null, token,
+                    65536, false, false), StandardCharsets.UTF_8));
+            if (!reply.optBoolean("ok")) throw new ApiError(0, reply.optString("error", "Aufgabe konnte nicht gespeichert werden."));
+            if (!deleteVoiceRecording(recording))
+                throw new ApiError(0, "Aufgabe gespeichert. Die Aufnahme konnte lokal nicht gelöscht werden. Erneut speichern oder die Aufnahme löschen.");
+            SyncJob.requestNow(context);
+        }
+    }
+
     private void syncReceipts(String token) throws Exception {
         try (ReceiptQueue queue = receiptQueue()) {
             queue.drain(body -> request("receipt", body, token), () -> context.sendBroadcast(
@@ -1233,6 +1332,11 @@ final class Store {
 
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] jpeg, String token,
                                 int maxBytes, boolean image, boolean newPairing) throws Exception {
+        return requestBytes(endpoint, body, jpeg, token, maxBytes, image, newPairing, 0);
+    }
+
+    private byte[] requestBytes(String endpoint, JSONObject body, byte[] attachment, String token,
+                                int maxBytes, boolean image, boolean newPairing, long recordedAt) throws Exception {
         String module = endpointModule(endpoint);
         boolean usesCurrentPairing = !newPairing && !"koppeln".equals(endpoint);
         if (usesCurrentPairing) checkServerAccess(token, module);
@@ -1251,6 +1355,8 @@ final class Store {
             address = RECEIPTS + (suffix.startsWith("/") ? suffix.substring(1) : suffix);
         } else switch (endpoint) {
             case "reminders": address = REMINDERS; break;
+            case "voice": address = HOST + "/tasks/mobile/voice/"; break;
+            case "voice-save": address = HOST + "/tasks/mobile/voice/save/"; break;
             case "shared-trips": address = BASE + "reisen/?shared=1"; break;
             case "water-photo": address = WATER + "foto/"; break;
             case "water-previous": address = WATER + "vortag/"; break;
@@ -1262,17 +1368,20 @@ final class Store {
             http.setSSLSocketFactory(ssl.getSocketFactory());
             http.setInstanceFollowRedirects(false);
             http.setConnectTimeout(6000);
-            http.setReadTimeout(jpeg == null && !endpoint.startsWith("receipt") ? 20000 : 45000);
+            boolean voice = "voice".equals(endpoint);
+            boolean voiceSave = "voice-save".equals(endpoint);
+            http.setReadTimeout(voice ? 120000 : attachment == null && !endpoint.startsWith("receipt") ? 20000 : 45000);
             http.setRequestProperty("X-Rainer-App-Version", Diary.appVersion(context));
             if (!token.isEmpty()) http.setRequestProperty("Authorization","Bearer "+token);
-            if (jpeg != null) {
+            if (attachment != null) {
                 http.setRequestMethod("POST");
                 http.setDoOutput(true);
-                http.setRequestProperty("Content-Type","image/jpeg");
-                http.setRequestProperty("X-Water-Capture",body.getString("capture"));
-                http.setFixedLengthStreamingMode(jpeg.length);
+                http.setRequestProperty("Content-Type", voice ? "audio/mp4" : "image/jpeg");
+                if (voice) http.setRequestProperty("X-Recorded-At", Long.toString(recordedAt));
+                else http.setRequestProperty("X-Water-Capture",body.getString("capture"));
+                http.setFixedLengthStreamingMode(attachment.length);
                 try (OutputStream out=http.getOutputStream()) {
-                    out.write(jpeg);
+                    out.write(attachment);
                 }
             } else if (body!=null || "wlan-orte".equals(endpoint)) {
                 // WLAN reads are POST {} even when no local changes need uploading.
@@ -1303,7 +1412,11 @@ final class Store {
             int code=http.getResponseCode();
             if (code==401 && usesCurrentPairing) revokeSync(token);
             if (code==403 && module!=null) applyProfile(profile(token), token);
-            if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
+            if ((voice || voiceSave) && code >= 400 && code != 401 && code != 403) {
+                String error = voiceError(http);
+                if (!error.isEmpty()) throw new ApiError(code, error);
+            }
+            if (code!=200 && !(voiceSave && code==201)) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
                 code==401 ? PAIRING_REVOKED :
                 code==403 ? "Modul derzeit nicht verfügbar" : "Abgleich fehlgeschlagen ("+code+")");
             if (image && !"image/jpeg".equals(http.getContentType())) throw new IOException("Ungültiges Belegbild.");
@@ -1317,5 +1430,20 @@ final class Store {
                 return data.toByteArray();
             }
         } finally { http.disconnect(); }
+    }
+
+    private static String voiceError(HttpsURLConnection http) {
+        try (InputStream in = http.getErrorStream()) {
+            if (in == null) return "";
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            for (int count; (count = in.read(buffer)) != -1;) {
+                if (data.size() + count > 8192) return "";
+                data.write(buffer, 0, count);
+            }
+            return new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8)).optString("error");
+        } catch (Exception unavailable) {
+            return "";
+        }
     }
 }

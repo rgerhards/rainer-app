@@ -343,6 +343,10 @@ class TaskViewsTests(TestCase):
             "POST", "/", b"sample", {"Content-Type": "application/octet-stream"})
         self.assertIn("no-store", result["Cache-Control"])
         self.assertEqual(post(text="Test").status_code, 200)
+        self.assertEqual(post(text="Test", recorded_on="invalid").status_code, 400)
+        response.read.return_value = b'{"text":"Morgen um halb elf","task":{"titel":"Praxis","frist":"2029"}}'
+        proposal = post(text="Morgen um halb elf", recorded_on="2025-12-31").json()["draft"]
+        self.assertEqual((proposal["due"], proposal["due_time"]), ("2026-01-01", "10:30"))
         response.status = 422
         self.assertEqual(post(text="Test").status_code, 422)
         connect.side_effect = TimeoutError

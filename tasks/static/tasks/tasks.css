@@ -112,3 +112,5 @@
 .task-voice-result dt { font-weight: 650; }
 .task-voice-result dd { margin: 0; }
 .task-voice-result p { font-size: .875rem; }
+.task-voice-result .task-form { padding: 0; }
+.task-voice-result #voice-draft-warning { color: var(--warning-ink); }
