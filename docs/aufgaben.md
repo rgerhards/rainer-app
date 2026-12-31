@@ -115,12 +115,25 @@ und welche Erinnerungen überflüssig sind. Danach den größten Störfaktor
 Quellkennung, Abgleich externer IDs, Urlaubsruhe je Bereich und eine
 Zusammenfassung noch offener Meldungen bei Rückkehr zu ergänzen.
 
-## Sprachtest
+## Aufgabe per Sprache
 
-Unter Aufgaben öffnet „Aufgabe per Sprache“ eine Vorschau ohne Speichern.
+Unter Aufgaben öffnet „Aufgabe per Sprache“ eine bearbeitbare Vorschau.
+Erst „Aufgabe speichern“ legt eine Aufgabe mit optionaler Fälligkeit und
+Erinnerung an. Es entsteht kein separater Kalendereintrag.
 Die Auswertung erfolgt erst nach dem Absenden. Das Mikrofon wird nur auf
 dieser Seite zugelassen. Aufnahme oder korrigierter Text gehen über die
 angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
 enthalten, insbesondere bei mehreren Terminen.
+
+In Android unter „Aufgaben & Hinweise“ bis zu 20 Sekunden aufnehmen.
+Die verschlüsselte Aufnahme bleibt lokal, auch wenn wieder Netz verfügbar ist.
+Einzeln löschen oder „Zur Auswertung senden“ wählen. Vor dem Speichern
+Titel, Datum, Uhrzeit und Erinnerung prüfen. Nach erfolgreichem Speichern
+wird die Aufnahme entfernt. Wiederholte Speicheranfragen derselben Aufnahme
+werden pro Konto anhand einer UUID erkannt.
+
+Für „morgen“ zählt der Aufnahmetag in Europe/Berlin. Bei einer Datei im Web
+das Aufnahmedatum selbst einstellen. Eine Erinnerung ohne erkannte Uhrzeit
+schlägt 09:00 Uhr vor. Wochentage meinen das nächste Vorkommen.
 
 Der [Sprachdienst auf rg-ws](../deploy/voice-service/README.md) läuft getrennt von grfcloud. Dort stehen Host, Container, Modellversionen, Wiederanlauf und Deployment.

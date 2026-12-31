@@ -1,19 +1,22 @@
-"""Local speech pilot. Only the authenticated Django view talks to rg-ws."""
+"""Forward authenticated speech requests to rg-ws for review before saving."""
 import json
 import ssl
+from datetime import date
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
 
 @sensitive_variables()
-def interpret(data, kind):
+def interpret(data, kind, recorded_on=None):
+    from .voice_dates import draft
     context = ssl.create_default_context(cafile=str(Path(__file__).with_name("voice.pem")))
     connection = HTTPSConnection("172.19.2.4", 18473, timeout=40, context=context)
     try:
@@ -29,6 +32,7 @@ def interpret(data, kind):
         task = result.get("task")
         if not isinstance(task, dict) or not isinstance(task.get("titel"), str):
             raise ValueError
+        result["draft"] = draft(result["text"], task["titel"], recorded_on or timezone.localdate())
         return JsonResponse(result)
     finally:
         connection.close()
@@ -41,7 +45,14 @@ def interpret(data, kind):
 @sensitive_variables()
 def voice(request):
     if request.method == "GET":
-        return render(request, "tasks/voice.html")
+        from .forms import WebTaskForm
+        return render(request, "tasks/voice.html", {"form": WebTaskForm(), "today": timezone.localdate()})
+    try:
+        recorded_on = date.fromisoformat(request.POST.get("recorded_on", timezone.localdate().isoformat()))
+        if recorded_on > timezone.localdate():
+            raise ValueError
+    except ValueError:
+        return JsonResponse({"error": "Bitte den Aufnahmetag prüfen."}, status=400)
     audio = request.FILES.get("audio")
     text = request.POST.get("text", "").strip()
     if audio and not text and audio.size <= 2 * 1024 * 1024:
@@ -51,6 +62,6 @@ def voice(request):
     else:
         return JsonResponse({"error": "Eine Aufnahme bis 2 MB oder einen Text bis 500 Zeichen wählen."}, status=400)
     try:
-        return interpret(data, kind)
+        return interpret(data, kind, recorded_on=recorded_on)
     except (OSError, HTTPException, ValueError):
-        return JsonResponse({"error": "Sprachtest gerade nicht verfügbar. Bitte später erneut versuchen."}, status=503)
+        return JsonResponse({"error": "Sprachauswertung gerade nicht verfügbar. Bitte später erneut versuchen."}, status=503)

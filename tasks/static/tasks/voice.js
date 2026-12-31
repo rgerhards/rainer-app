@@ -6,15 +6,21 @@
   const audioButton = audioForm.querySelector('button[type="submit"]');
   const textButton = textForm.querySelector('button[type="submit"]');
   const audioInput = document.querySelector("#voice-audio");
+  const recordedOn = document.querySelector("#voice-recorded-on");
   const transcript = document.querySelector("#voice-text");
   const recordingStatus = document.querySelector("#voice-record-status");
   const status = document.querySelector("#voice-status");
   const error = document.querySelector("#voice-error");
   const result = document.querySelector("#voice-result");
+  const resultHeading = document.querySelector("#voice-result-heading");
+  const resultSummary = document.querySelector("#voice-result-summary");
   const resultTitle = document.querySelector("#voice-result-title");
   const resultReminder = document.querySelector("#voice-result-reminder");
   const resultDue = document.querySelector("#voice-result-due");
   const resultTimings = document.querySelector("#voice-result-timings");
+  const draftForm = document.querySelector("#voice-draft-form");
+  const draftWarning = document.querySelector("#voice-draft-warning");
+  const saveButton = draftForm.querySelector('button[type="submit"]');
 
   const maxBytes = 2 * 1024 * 1024;
   const maxDurationMs = 20_000;
@@ -37,6 +43,7 @@
     const capturingAudio = awaitingMicrophone || Boolean(recorder);
     recordButton.disabled = awaitingMicrophone || processing;
     audioInput.disabled = capturingAudio || processing;
+    recordedOn.readOnly = capturingAudio || processing;
     audioButton.disabled = capturingAudio || processing || !(clip || audioInput.files.length);
     textButton.disabled = capturingAudio || processing;
     transcript.readOnly = processing;
@@ -101,6 +108,8 @@
       recorder = current;
       clip = undefined;
       audioInput.value = "";
+      recordedOn.value = recordedOn.defaultValue;
+      invalidateResult();
       window.addEventListener("pagehide", stopTracks);
       timeout = window.setTimeout(() => {
         if (current.state === "recording") current.stop();
@@ -120,20 +129,71 @@
     if (audioInput.files.length) {
       clip = undefined;
       if (format) recordingStatus.textContent = "";
+      invalidateResult();
     }
     updateControls();
   });
 
-  transcript.addEventListener("input", () => {
+  function invalidateResult() {
     if (!result.hidden) {
       result.hidden = true;
+      saveButton.disabled = true;
       status.textContent = "";
     }
+  }
+
+  transcript.addEventListener("input", invalidateResult);
+  recordedOn.addEventListener("input", invalidateResult);
+
+  function showDraft(draft) {
+    const title = draftForm.elements.namedItem("title");
+    const hasDraft = Boolean(title && typeof draft?.title === "string" && draft.title.trim());
+    resultSummary.hidden = hasDraft;
+    draftForm.hidden = !hasDraft;
+    saveButton.disabled = !hasDraft;
+    if (!hasDraft) return;
+
+    draftForm.reset();
+    title.value = draft.title;
+    const due = draftForm.querySelector("#id_due");
+    const dueTime = draftForm.querySelector("#id_due_time");
+    const withTime = draftForm.querySelector('[data-schedule="due"] input[type="checkbox"]');
+    const day = draft.due || "";
+    const clock = draft.due_time || "";
+    if (withTime) {
+      withTime.checked = Boolean(day && clock);
+      withTime.dispatchEvent(new Event("change"));
+      due.value = withTime.checked ? `${day}T${clock}` : day;
+    } else {
+      due.value = day;
+      dueTime.value = clock;
+    }
+
+    const mode = draftForm.elements.namedItem("reminder_mode");
+    const reminder = draftForm.elements.namedItem("remind_at");
+    mode.value = draft.reminder_mode || "off";
+    mode.dispatchEvent(new Event("change"));
+    reminder.value = draft.remind_at || "";
+    draftWarning.textContent = draft.warning || "";
+    draftWarning.hidden = !draftWarning.textContent;
+    draftForm.querySelector("details").open = true;
+  }
+
+  draftForm.addEventListener("submit", (event) => {
+    if (result.hidden || draftForm.hidden || saveButton.disabled) {
+      event.preventDefault();
+    } else {
+      saveButton.disabled = true;
+    }
+  });
+
+  window.addEventListener("pageshow", ({ persisted }) => {
+    if (persisted && saveButton.disabled) invalidateResult();
   });
 
   async function submit(form, payload, fromAudio) {
     processing = true;
-    result.hidden = true;
+    invalidateResult();
     error.textContent = "";
     status.textContent = fromAudio ? "Audio wird ausgewertet …" : "Text wird ausgewertet …";
     updateControls();
@@ -159,8 +219,10 @@
       if (fromAudio && Number.isFinite(data.asr_ms)) timings.push(`Transkription: ${milliseconds.format(data.asr_ms)} ms`);
       if (Number.isFinite(data.llm_ms)) timings.push(`Aufgabenvorschlag: ${milliseconds.format(data.llm_ms)} ms`);
       resultTimings.textContent = timings.join(" · ");
+      showDraft(data.draft);
       result.hidden = false;
       status.textContent = "Der Aufgabenvorschlag ist bereit.";
+      resultHeading.focus();
     } catch {
       error.textContent = "Die Verbindung zur Auswertung konnte nicht hergestellt werden. Versuche es erneut.";
     } finally {
@@ -185,7 +247,7 @@
 
   textForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (textButton.disabled) return;
+    if (textButton.disabled || !recordedOn.reportValidity()) return;
     const text = transcript.value.trim();
     if (!text || text.length > 500) {
       error.textContent = "Gib einen Aufgabentext mit 1 bis 500 Zeichen ein.";
@@ -194,6 +256,7 @@
     }
     const payload = new FormData(textForm);
     payload.set("text", text);
+    payload.set("recorded_on", recordedOn.value);
     submit(textForm, payload, false);
   });
 })();

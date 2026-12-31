@@ -10,10 +10,10 @@
   <header class="task-heading">
     <a class="back-link" href="{% url 'tasks:index' %}">Zurück zu den Aufgaben</a>
     <h1>Aufgabe per Sprache</h1>
-    <p>Prüfe den Vorschlag. Es wird keine Aufgabe angelegt. Audio und Text werden vorübergehend lokal auf rg-ws mit Whisper Small und Qwen 3B verarbeitet.</p>
+    <p>Prüfe und speichere den Aufgabenvorschlag. Audio und Text werden vorübergehend lokal auf rg-ws mit Whisper Small und Qwen 3B verarbeitet.</p>
   </header>
 
-  <noscript><p>Für den Sprachpilot muss JavaScript aktiviert sein.</p></noscript>
+  <noscript><p>Für die Spracheingabe muss JavaScript aktiviert sein.</p></noscript>
   <div class="task-voice-controls" data-task-voice hidden>
     <form method="post" action="{% url 'tasks:voice' %}" enctype="multipart/form-data" class="card task-form" id="voice-audio-form" aria-labelledby="voice-audio-heading">
       {% csrf_token %}
@@ -26,6 +26,11 @@
         <label for="voice-audio">Audiodatei auswählen</label>
         <input id="voice-audio" type="file" name="audio" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,.webm,.ogg,.mp4,.m4a,.wav" aria-describedby="voice-audio-hint">
         <p id="voice-audio-hint">WebM, Ogg, MP4 oder WAV bis 20 Sekunden und 2 MB.</p>
+      </div>
+      <div class="task-field">
+        <label for="voice-recorded-on">Aufnahmedatum</label>
+        <input id="voice-recorded-on" type="date" name="recorded_on" value="{{ today|date:'Y-m-d' }}" required aria-describedby="voice-recorded-on-hint">
+        <p id="voice-recorded-on-hint">Bei älteren Aufnahmen beziehen sich Angaben wie „morgen“ auf dieses Datum.</p>
       </div>
       <div class="page-actions">
         <button class="button primary" type="submit" disabled>Audio auswerten</button>
@@ -50,8 +55,8 @@
       <p class="task-voice-error" id="voice-error" role="alert"></p>
     </div>
     <section class="card task-form task-voice-result" id="voice-result" aria-labelledby="voice-result-heading" hidden>
-      <h2 id="voice-result-heading">Aufgabenvorschlag</h2>
-      <dl>
+      <h2 id="voice-result-heading" tabindex="-1">Aufgabenvorschlag</h2>
+      <dl id="voice-result-summary">
         <dt>Titel</dt>
         <dd id="voice-result-title"></dd>
         <dt>Erinnerung</dt>
@@ -59,6 +64,15 @@
         <dt>Frist</dt>
         <dd id="voice-result-due"></dd>
       </dl>
+      <form method="post" action="{% url 'tasks:index' %}" class="task-form" id="voice-draft-form" aria-labelledby="voice-result-heading" hidden>
+        {% csrf_token %}
+        <p id="voice-draft-warning" role="status" hidden></p>
+        {% include "tasks/field.html" with field=form.title only %}
+        {% include "tasks/schedule.html" %}
+        <div class="page-actions">
+          <button class="button primary" type="submit">Aufgabe speichern</button>
+        </div>
+      </form>
       <p id="voice-result-timings"></p>
     </section>
   </div>
