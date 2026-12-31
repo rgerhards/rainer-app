@@ -33,6 +33,20 @@ class DateTests(TestCase):
             self.assertEqual(result["remind_at"], "2027-01-02T09:00")
             self.assertEqual(result["reminder_mode"], "custom")
 
+    def test_split_uebermorgen_from_whisper(self):
+        phrase = "Erinnere mich über morgen um viertel nach acht daran die gelbe Tonne rauszustellen."
+        result = self.proposal(phrase)
+        self.assertEqual(result["remind_at"], "2027-01-02T08:15")
+        self.assertEqual(result, self.proposal(phrase.replace("über morgen", "übermorgen")))
+
+    def test_split_uebermorgen_deadline(self):
+        self.assertEqual(self.proposal("Bis Über   Morgen Bericht abgeben")["due"], "2027-01-02")
+
+    def test_morgen_keeps_its_meaning(self):
+        for phrase in ("Morgen einkaufen", "Mit Paul über morgen sprechen", "Gegenüber morgen anrufen"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.proposal(phrase)["due"], "2027-01-01")
+
     def test_invalid_or_missing(self):
         for phrase in ("Nistkasten 17 kontrollieren", "31. Februar", "morgen um 25:30"):
             result = self.proposal(phrase)
