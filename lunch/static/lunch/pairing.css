@@ -1,0 +1,23 @@
+.pairing-code {
+  container-type: inline-size;
+  box-sizing: border-box;
+  max-inline-size: 26rem;
+  margin-block: 1rem;
+  padding: 1rem min(4%, 1rem);
+  background: var(--inset);
+  border: 1px solid var(--green);
+  border-radius: 1rem;
+  color: var(--ink);
+  text-align: center;
+}
+
+.pairing-code code {
+  display: block;
+  margin-block-end: .4rem;
+  font: 700 1.5rem/1.25 ui-monospace, Consolas, monospace;
+  font-size: min(2.5rem, 11.5cqi);
+  font-variant-numeric: slashed-zero;
+  letter-spacing: .075em;
+  white-space: nowrap;
+  user-select: all;
+}
