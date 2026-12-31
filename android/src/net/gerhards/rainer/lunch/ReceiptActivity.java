@@ -1,6 +1,5 @@
 package net.gerhards.rainer.lunch;
 
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -80,7 +79,7 @@ public final class ReceiptActivity extends ModuleActivity {
         ui.add(page, content, 0);
         boolean startScan = state == null && getIntent().getBooleanExtra(SCAN, false);
         readLocal(() -> {
-            if (startScan && draft == null) takePhoto();
+            if (startScan && draft == null && isAppUnlocked()) takePhoto();
             refresh(0, true);
         });
     }
@@ -246,7 +245,7 @@ public final class ReceiptActivity extends ModuleActivity {
     }
 
     private void confirmDiscard(ReceiptQueue.Scan scan) {
-        new AlertDialog.Builder(this).setTitle("Bon verwerfen?")
+        secureDialog().setTitle("Bon verwerfen?")
                 .setMessage("Die auf diesem Gerät gespeicherten Seiten werden gelöscht.")
                 .setNegativeButton("Abbrechen", null)
                 .setPositiveButton("Verwerfen", (dialog, which) -> updateLocal(queue -> queue.discard(scan), this::closePreview))
@@ -299,9 +298,9 @@ public final class ReceiptActivity extends ModuleActivity {
         render();
     }
 
-    @Override public void onBackPressed() {
+    @Override protected void onUnlockedBackPressed() {
         if (selectedLocal != null || selectedRemote != null) closePreview();
-        else super.onBackPressed();
+        else super.onUnlockedBackPressed();
     }
 
     private void render() {

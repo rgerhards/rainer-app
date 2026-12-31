@@ -92,6 +92,10 @@ abstract class PrivateCamera extends ModuleActivity implements SurfaceHolder.Cal
     }
     @Override protected void onResume() { super.onResume(); resumed=true; open(); }
     @Override protected void onPause() { resumed=false; release(); super.onPause(); }
+    @Override protected void onAppAccessChanged(boolean allowed) {
+        if (allowed) open();
+        else release();
+    }
     public void surfaceCreated(SurfaceHolder h) { open(); }
     public void surfaceChanged(SurfaceHolder h,int format,int w,int height) {}
     public void surfaceDestroyed(SurfaceHolder h) { release(); }
@@ -117,7 +121,7 @@ abstract class PrivateCamera extends ModuleActivity implements SurfaceHolder.Cal
     }
 
     private void open() {
-        if (!resumed || opening || processingCapture() || isFinishing()
+        if (!resumed || !isAppUnlocked() || opening || processingCapture() || isFinishing()
                 || view==null || !view.getHolder().getSurface().isValid()) return;
         opening=true;
         final int run=++generation;

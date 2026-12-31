@@ -1,6 +1,5 @@
 package net.gerhards.rainer.lunch;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -49,7 +48,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ProtectedActivity {
     private static final int PAPER = AppStyle.PAPER;
     private static final int WHITE = AppStyle.CARD;
     private static final int INK = AppStyle.INK;
@@ -149,7 +148,6 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store = new Store(this);
         connections = getSystemService(ConnectivityManager.class);
         today = LocalDate.now(BERLIN);
@@ -230,7 +228,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("selected", selected.toString());
-        if (editorDialog != null && editorDialog.isShowing()) {
+        if (editorDialog != null) {
             state.putString("editing", editingDate.toString());
             state.putString("meal", mealInput.getText().toString());
             state.putString("comment", commentInput.getText().toString());
@@ -359,7 +357,7 @@ public class MainActivity extends Activity {
 
     private void unlink() {
         if (changingAccount || pairingDialog != null) return;
-        new AlertDialog.Builder(this).setTitle("Kopplung lösen?")
+        secureDialog().setTitle("Kopplung lösen?")
                 .setMessage("Das Konto und seine Erinnerungen verschwinden von diesem Gerät. Nicht übertragene Einträge bleiben dem bisherigen Konto zugeordnet.")
                 .setNegativeButton("Abbrechen",null)
                 .setPositiveButton("Kopplung lösen",(dialog,which)->{
@@ -671,7 +669,7 @@ public class MainActivity extends Activity {
             editingDate = null;
         });
         sheet.setFocusableInTouchMode(true);
-        editorDialog.show();
+        protectDialog(editorDialog).show();
         sheet.requestFocus();
         Window window = editorDialog.getWindow();
         if (window != null) {
@@ -723,7 +721,7 @@ public class MainActivity extends Activity {
 
     private void askDelete(LocalDate date) {
         String expectedVersion = editingVersion;
-        new AlertDialog.Builder(this)
+        secureDialog()
                 .setTitle("Mittagessen löschen?")
                 .setMessage(LONG.format(date))
                 .setNegativeButton("Abbrechen", null)
@@ -742,7 +740,7 @@ public class MainActivity extends Activity {
     }
 
     private void askDiscard(LocalDate date) {
-        new AlertDialog.Builder(this)
+        secureDialog()
                 .setTitle("Web-Version übernehmen?")
                 .setMessage("Deine noch nicht abgeglichene Änderung für diesen Tag wird verworfen.")
                 .setNegativeButton("Abbrechen", null)
@@ -778,7 +776,7 @@ public class MainActivity extends Activity {
         TextView message = text("", 14, DANGER, false);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(form, message, 6);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = secureDialog()
                 .setTitle(revoked ? "Gerät erneut koppeln" : "Gerät koppeln")
                 .setView(form)
                 .setNegativeButton("Abbrechen", null)
@@ -885,7 +883,7 @@ public class MainActivity extends Activity {
         options.add("Kamera öffnen");
         options.add("Bild auswählen");
         if (!editedPhoto.isEmpty()) options.add("Foto entfernen");
-        new AlertDialog.Builder(this).setTitle("Foto zum Mittagessen")
+        secureDialog().setTitle("Foto zum Mittagessen")
                 .setItems(options.toArray(new String[0]), (dialog, which) -> {
                     if (which == 0) takePhoto();
                     else if (which == 1) pickPhoto();

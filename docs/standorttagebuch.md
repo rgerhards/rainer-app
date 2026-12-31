@@ -226,7 +226,15 @@ Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand währen
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
 
-## Erneut koppeln ab Android 0.7.22
+## Lokale Anmeldung ab App-Version 0.7.23
+
+Wenn du Family öffnest oder aus dem Hintergrund zurückholst, bestätigst du deine Identität über die Android-Gerätesperre. Das funktioniert auch ohne Netz. Ab Android 11 kannst du auf unterstützten Geräten auch starke Biometrie verwenden. Ohne eingerichtete Gerätesperre führt die App zu den Sicherheitseinstellungen. Die App speichert dafür kein Serverpasswort.
+
+Die Sperre schützt die Bedienoberfläche. Eine laufende Standortaufzeichnung und der automatische Abgleich arbeiten mit den bisherigen Berechtigungen und Zeitplänen weiter. Benachrichtigungen bleiben sichtbar. Was Android davon auf dem Sperrbildschirm zeigt, legst du in den Systemeinstellungen fest.
+
+Für die erste oder erneute Kopplung und für den Datenabgleich ist weiterhin eine Verbindung zum Server erforderlich. Ein serverseitiger Widerruf kann erst beim nächsten Kontakt erkannt werden.
+
+## Erneut koppeln
 
 Wenn du einen weiteren Sicherheitsschlüssel bestätigst, bleiben gültige Android-Kopplungen bestehen. Im Web meldest du dich danach erneut an.
 

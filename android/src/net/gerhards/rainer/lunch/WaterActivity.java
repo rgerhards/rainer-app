@@ -304,7 +304,7 @@ public final class WaterActivity extends ModuleActivity {
         int height=width*session.preview.getHeight()/session.preview.getWidth();
         down.addView(zoom,new android.widget.FrameLayout.LayoutParams(width,height));
         across.addView(down);
-        enlarged = new AlertDialog.Builder(this).setTitle(session.previousReading).setView(across)
+        enlarged = secureDialog().setTitle(session.previousReading).setView(across)
                 .setPositiveButton("Schließen",null).show();
         enlarged.setOnDismissListener(dialog -> enlarged = null);
         across.post(()->{ across.scrollTo((width-across.getWidth())/2,0);
