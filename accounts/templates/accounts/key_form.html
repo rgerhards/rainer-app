@@ -9,7 +9,10 @@
     <input id="{% if hardware %}key-label{% else %}passkey-label{% endif %}" name="label" maxlength="80" required></p>
   {% elif purpose == 'test' %}
   <input type="hidden" name="key" value="{{ key.pk }}">
+  {% if key.pk|stringformat:"s" == request.GET.pruefen %}
+  <p id="schluessel-registriert">Prüfe „{{ key.label }}“ jetzt, um die Anmeldung damit zu aktivieren.</p>
   {% endif %}
-  <button class="button primary" type="submit">{{ caption }}</button>
+  {% endif %}
+  <button class="button primary" type="submit"{% if purpose == 'test' and key.pk|stringformat:"s" == request.GET.pruefen %} id="schluessel-pruefen" autofocus aria-describedby="schluessel-registriert"{% endif %}>{{ caption }}</button>
   <p role="status" data-webauthn-status></p>
 </form>
