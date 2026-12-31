@@ -5,10 +5,8 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Build;
@@ -25,24 +23,23 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Covers the app UI until Android verifies the person using it. */
+/** Covers the app UI after a manual lock until Android verifies the person using it. */
 abstract class ProtectedActivity extends Activity {
     private static final String TITLE = "Family entsperren";
     private static final int CONFIRM_DEVICE = 9821;
-    private static final int NO_TASK = -1;
+    private static final String LOCKED = "locked";
     private static final Set<ProtectedActivity> activities = new HashSet<>();
-    private static int unlockedTask = NO_TASK;
-    private static boolean watchingScreen;
 
     private final WeakHashMap<Dialog, Boolean> dialogs = new WeakHashMap<>();
     private KeyguardManager keyguard;
-    private int task = NO_TASK;
-    private boolean started, resumed, showingContent, offerPrompt = true;
+    private SharedPreferences lockState;
+    private boolean resumed, showingContent;
     private boolean confirmingCredential, confirmationReceived;
     private CancellationSignal biometric;
     private View content, cover;
@@ -52,24 +49,9 @@ abstract class ProtectedActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        task = getTaskId();
         keyguard = getSystemService(KeyguardManager.class);
+        lockState = getSharedPreferences("app_lock", MODE_PRIVATE);
         activities.add(this);
-        if (!watchingScreen) {
-            Context application = getApplicationContext();
-            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-            BroadcastReceiver screen = new BroadcastReceiver() {
-                @Override public void onReceive(Context context, Intent intent) {
-                    if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) lockScreen();
-                }
-            };
-            if (Build.VERSION.SDK_INT >= 33) {
-                application.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                application.registerReceiver(screen, filter);
-            }
-            watchingScreen = true;
-        }
     }
 
     @Override public final void setContentView(View view) {
@@ -82,54 +64,25 @@ abstract class ProtectedActivity extends Activity {
         super.setContentView(root);
     }
 
-    @Override protected void onStart() {
-        super.onStart();
-        started = true;
-        updateCover();
-    }
-
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
-        if (!hasDeviceCredential()) lockTask(task);
         updateCover();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) offerAuthentication();
+        if (focused) acceptConfirmation();
     }
 
     @Override protected void onPostResume() {
         super.onPostResume();
-        if (cover != null) cover.post(this::offerAuthentication);
-    }
-
-    private void offerAuthentication() {
-        if (!hasWindowFocus() || !resumed || isFinishing() || cover == null) return;
-        if (confirmationReceived) {
-            acceptConfirmation();
-        } else if (offerPrompt && !isAppUnlocked() && hasDeviceCredential()) {
-            authenticate();
-        }
+        acceptConfirmation();
     }
 
     @Override protected void onPause() {
         resumed = false;
         super.onPause();
-    }
-
-    @Override protected void onStop() {
-        started = false;
-        // Android starts the next activity in the same task before stopping this one.
-        for (ProtectedActivity activity : activities) {
-            if (activity.task == task && activity.started) {
-                super.onStop();
-                return;
-            }
-        }
-        lockTask(task);
-        super.onStop();
     }
 
     @Override protected void onDestroy() {
@@ -139,19 +92,8 @@ abstract class ProtectedActivity extends Activity {
     }
 
     @Override protected void onUserLeaveHint() {
-        lockTask(task);
         cancelAuthentication();
         super.onUserLeaveHint();
-    }
-
-    @Override public void startActivityForResult(Intent intent, int request, Bundle options) {
-        // Normal in-app navigation stays inside the same unlocked task.
-        if (intent.getComponent() != null
-                && getPackageName().equals(intent.getComponent().getPackageName())
-                && (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) == 0) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION);
-        }
-        super.startActivityForResult(intent, request, options);
     }
 
     @Override public final void onBackPressed() {
@@ -166,20 +108,29 @@ abstract class ProtectedActivity extends Activity {
     protected void onAppAccessChanged(boolean allowed) {}
 
     final boolean isAppUnlocked() {
-        return task != NO_TASK && task == unlockedTask;
+        return !lockState.getBoolean(LOCKED, false);
     }
 
-    private static void lockTask(int task) {
-        if (task == NO_TASK || unlockedTask != task) return;
-        unlockedTask = NO_TASK;
-        for (ProtectedActivity activity : activities) {
-            if (activity.task == task) activity.updateCover();
+    final void lockApp() {
+        if (!isAppUnlocked()) return;
+        if (!hasDeviceCredential()) {
+            secureDialog().setTitle("Gerätesperre einrichten")
+                    .setMessage("Zum Sperren der App brauchst du eine Android-PIN, ein Muster oder ein Passwort.")
+                    .setNegativeButton("Abbrechen", null)
+                    .setPositiveButton("Einstellungen öffnen", (dialog, button) -> openSecuritySettings())
+                    .show();
+        } else if (!saveLock(true)) {
+            Toast.makeText(this, "Die App-Sperre konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show();
         }
     }
 
-    private static void lockScreen() {
+    private boolean saveLock(boolean locked) {
+        if (!lockState.edit().putBoolean(LOCKED, locked).commit()) {
+            lockState.edit().putBoolean(LOCKED, !locked).apply();
+            return false;
+        }
         for (ProtectedActivity activity : activities) activity.cancelAuthentication();
-        lockTask(unlockedTask);
+        return true;
     }
 
     private boolean hasDeviceCredential() {
@@ -224,7 +175,6 @@ abstract class ProtectedActivity extends Activity {
         if (cover == null) return;
         boolean allowed = isAppUnlocked();
         if (showingContent && !allowed) {
-            offerPrompt = true;
             feedback.setText("");
             hideKeyboard(content);
         }
@@ -283,14 +233,15 @@ abstract class ProtectedActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
         } catch (ActivityNotFoundException | SecurityException unavailable) {
-            feedback.setText("Öffne in den Android-Einstellungen den Bereich für die Displaysperre.");
+            String hint = "Öffne in den Android-Einstellungen den Bereich für die Displaysperre.";
+            if (isAppUnlocked()) Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
+            else feedback.setText(hint);
         }
     }
 
     private void authenticate() {
         if (!resumed || !hasWindowFocus() || isAppUnlocked() || !hasDeviceCredential()
                 || biometric != null || confirmingCredential) return;
-        offerPrompt = false;
         feedback.setText("");
         try {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -354,10 +305,8 @@ abstract class ProtectedActivity extends Activity {
         confirmationReceived = false;
         PowerManager power = getSystemService(PowerManager.class);
         if (!hasDeviceCredential() || keyguard.isDeviceLocked() || power == null || !power.isInteractive()) return;
-        lockTask(unlockedTask);
-        unlockedTask = task;
-        for (ProtectedActivity activity : activities) {
-            if (activity.task == task) activity.updateCover();
+        if (!isAppUnlocked() && !saveLock(false)) {
+            feedback.setText("Die App konnte nicht entsperrt werden. Versuche es erneut.");
         }
     }
 

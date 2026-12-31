@@ -226,13 +226,21 @@ Bei eingeschalteten Aktivitätsmessungen kann ein Wechsel auf Stillstand währen
 
 Die Zeitachse kann bei bestätigter Autofahrt über eine Doze-Lücke von höchstens vier Minuten eine Straßenroute schätzen. Manuelle Wegpunkte haben Vorrang. Die Messpunkte bleiben unverändert.
 
-## Lokale Anmeldung ab App-Version 0.7.23
+## Freiwillige App-Sperre ab Version 0.7.24
 
-Wenn du Family öffnest oder aus dem Hintergrund zurückholst, bestätigst du deine Identität über die Android-Gerätesperre. Das funktioniert auch ohne Netz. Ab Android 11 kannst du auf unterstützten Geräten auch starke Biometrie verwenden. Ohne eingerichtete Gerätesperre führt die App zu den Sicherheitseinstellungen. Die App speichert dafür kein Serverpasswort.
+Family öffnet sich ohne zusätzliche Anmeldung. Nur wenn du auf der Startseite „App sperren“ wählst, bleibt die Oberfläche gesperrt, auch nach einem Neustart. Tippe auf „Entsperren“ und bestätige deine Identität über die Android-Gerätesperre. Das funktioniert auch ohne Netz. Ab Android 11 kannst du auf unterstützten Geräten starke Biometrie verwenden. Die App speichert dafür kein Serverpasswort.
 
 Die Sperre schützt die Bedienoberfläche. Eine laufende Standortaufzeichnung und der automatische Abgleich arbeiten mit den bisherigen Berechtigungen und Zeitplänen weiter. Benachrichtigungen bleiben sichtbar. Was Android davon auf dem Sperrbildschirm zeigt, legst du in den Systemeinstellungen fest.
 
-Für die erste oder erneute Kopplung und für den Datenabgleich ist weiterhin eine Verbindung zum Server erforderlich. Ein serverseitiger Widerruf kann erst beim nächsten Kontakt erkannt werden.
+Für die erste oder erneute Kopplung und für den Datenabgleich ist eine Verbindung zum Server erforderlich. Ist die Kopplung ungültig oder wurde sie im Web widerrufen, kannst du mit bereits vorhandenen Daten und den Offline-Funktionen weiterarbeiten. Die Standortaufzeichnung läuft lokal weiter. Der Serverzugriff bleibt bis zur erneuten Kopplung gesperrt. Ein Widerruf im Web löscht keine lokalen Kopien und sperrt die App auf dem Telefon nicht.
+
+## Nach einem Neustart ab App-Version 0.7.24
+
+Entsperre nach dem Einschalten einmal das Handy. Erst dann kann Family auf die geschützten Kontodaten zugreifen. Du kannst das Display danach wieder ausschalten. Du musst Family weder öffnen noch in der App deine Identität bestätigen.
+
+Bei gültiger Kopplung plant Family den Abgleich wieder ein. Android entscheidet, wann der Auftrag ausgeführt wird. Zum Übertragen braucht das Gerät eine passende Netzverbindung. Für die automatische Wiederaufnahme einer laufenden Aufzeichnung benötigt Family die Standortberechtigung „Immer zulassen“ und aktivierte Benachrichtigungen. Für automatische Zeitfenster ist außerdem die Berechtigung für genaue Alarme erforderlich.
+
+Die bisherige Endzeit gilt weiter. Eine manuell beendete Aufzeichnung bleibt beendet, eine Flugpause bleibt erhalten. Während das Telefon ausgeschaltet ist und bis zur ersten Geräteentsperrung entstehen keine neuen Messpunkte.
 
 ## Erneut koppeln
 

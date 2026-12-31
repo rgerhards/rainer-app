@@ -25,6 +25,7 @@ final class Store {
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
     private static final String WATER = HOST + "/wasser/mobil/";
     private static final String RECEIPTS = HOST + "/einkaeufe/mobil/belege/";
+    private static final String PAIRING_REVOKED = "Kopplung ungültig oder widerrufen";
     static String webUrl(String path) { return HOST + path; }
     private static final String ALIAS = "lunch-poc-v1";
     private static final Object LOCK = new Object();
@@ -159,7 +160,11 @@ final class Store {
     }
 
     private JSONObject profile(String token) throws Exception {
-        JSONObject profile = request("module", null, token);
+        return profile(token, false);
+    }
+
+    private JSONObject profile(String token, boolean newPairing) throws Exception {
+        JSONObject profile = request("module", null, null, token, newPairing);
         UUID.fromString(profile.getString("account"));
         profile.getJSONArray("modules");
         return profile;
@@ -173,7 +178,7 @@ final class Store {
         boolean lostTasks, lostLocation;
         synchronized (CACHE) {
             synchronized (LOCK) {
-                if (!token.equals(pairing()) || !cacheAllowed()) throw new IOException("Kopplung aufgehoben.");
+                checkServerAccess(token, null);
                 String account = profile.getString("account");
                 String previous = state.optString("account");
                 if (!previous.isEmpty() && !account.equals(previous))
@@ -405,6 +410,10 @@ final class Store {
     }
 
     boolean cacheAllowed() {
+        return paired();
+    }
+
+    boolean canSync() {
         synchronized (LOCK) { return paired() && !state.optBoolean("revoked"); }
     }
 
@@ -412,20 +421,12 @@ final class Store {
         synchronized (LOCK) { return paired() && state.optBoolean("revoked"); }
     }
 
-    private void revokeCaches(String token) throws Exception {
-        synchronized (CACHE) {
-            synchronized (LOCK) {
-                if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
-                commit(copy(state).put("revoked",true).put("waterLatest", (Object)null)
-                        .put("departure_settings", (Object)null));
-            }
-            for (String name:new String[]{"drive","drives","trips","today"}) cacheFile(name).delete();
-            File[] files=context.getNoBackupFilesDir().listFiles();
-            if(files!=null) for(File f:files)
-                if(f.getName().matches("mobile-road[a-z]{16}[.]enc")) new AtomicFile(f).delete();
+    private void revokeSync(String token) throws Exception {
+        synchronized (LOCK) {
+            if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
+            commit(copy(state).put("revoked", true));
+            SyncJob.cancel(context);
         }
-        Reminders.revoke(context);
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> Tracking.suspend(context));
         broadcastProfile();
     }
 
@@ -489,7 +490,6 @@ final class Store {
         if (!paired()) throw new IOException("Bitte zuerst auf der Startseite koppeln.");
         if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
         synchronized (NETWORK) {
-            if (!cacheAllowed()) throw new IOException("Kopplung aufgehoben.");
             String token=pairing();
             applyProfile(profile(token), token);
             return request(endpoint,null,token);
@@ -767,19 +767,31 @@ final class Store {
 
     void pair(String code) throws Exception {
         synchronized (NETWORK) {
-            if (cacheAllowed()) return;
+            if (canSync()) return;
             try {
                 JSONObject reply = request("koppeln",new JSONObject().put("code",code),"");
                 String token = reply.getString("token");
-                JSONObject profile = profile(token);
+                JSONObject profile = profile(token, true);
                 synchronized (CACHE) {
                     synchronized (LOCK) {
                         String account = profile.getString("account");
+                        String currentAccount = state.optString("account");
+                        if (!currentAccount.isEmpty() && !account.equals(currentAccount)) {
+                            throw new ApiError(409, "Der Kopplungscode gehört zu einem anderen Konto. Verwende einen Code für das bisherige Konto.");
+                        }
                         JSONArray modules = profile.getJSONArray("modules");
                         JSONObject departure = contains(modules, "timeline") ? profile.optJSONObject("departure_settings") : null;
                         JSONObject parked = parkCurrentPairing();
                         JSONObject restored = copy(object(parked, account));
                         parked.remove(account);
+                        // Keep the last offline readings until the first successful refresh.
+                        // A new pairing may have a smaller set of modules.
+                        if (account.equals(currentAccount)) {
+                            if (contains(modules, "water") && state.has("waterLatest"))
+                                restored.put("waterLatest", state.getJSONObject("waterLatest"));
+                            if (contains(modules, "lunch") && state.has("entries"))
+                                restored.put("entries", state.getJSONObject("entries"));
+                        }
                         commit(restored.put("parked", parked).put("token", token).put("account", account)
                                 .put("scope", restored.optString("scope", "-" + account))
                                 .put("notification_scope", UUID.randomUUID().toString())
@@ -958,13 +970,13 @@ final class Store {
     void syncIfStale(long maxAgeMs) throws Exception {
         synchronized (NETWORK) {
             if (SyncTiming.due(System.currentTimeMillis(),lastFullSync(),maxAgeMs)
-                    && cacheAllowed() && SyncJob.reachable(context)) sync();
+                    && canSync() && SyncJob.reachable(context)) sync();
         }
     }
 
     void syncDiaryIfDue() throws Exception {
         synchronized (NETWORK) {
-            if (!module("timeline") || (queued()==0 && rests()==0 && measurements()==0 && events()==0
+            if (!canSync() || !module("timeline") || (queued()==0 && rests()==0 && measurements()==0 && events()==0
                     && overnightReceipt(restDraft(),System.currentTimeMillis())==null)
                     || !DiaryUpload.begin(context)) return;
             String token = pairing();
@@ -1072,7 +1084,7 @@ final class Store {
             if (!canOpenReceipts()) throw new IOException("Belege derzeit nicht verfügbar.");
             if (!SyncJob.reachable(context)) throw new IOException("Heimnetz oder VPN erforderlich.");
             return requestBytes("receipt/" + scan + "/seiten/" + page + "/", null, null, pairing(),
-                    1024 * 1024, true);
+                    1024 * 1024, true, false);
         }
     }
 
@@ -1085,7 +1097,7 @@ final class Store {
 
     void sync() throws Exception {
         synchronized (NETWORK) {
-            if (!cacheAllowed()) return;
+            if (!canSync()) return;
             if (!SyncJob.reachable(context)) {
                 SyncJob.schedule(context);
                 return;
@@ -1127,7 +1139,7 @@ final class Store {
                 if (remindersFailure != null) throw remindersFailure;
                 if (receiptFailure != null) throw receiptFailure;
                 synchronized (LOCK) {
-                    if (!cacheAllowed()) return;
+                    if (!canSync()) return;
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
                     commit(copy(state).put("last",now));
                     message = "";
@@ -1202,15 +1214,28 @@ final class Store {
     }
 
     private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token) throws Exception {
-        return new JSONObject(new String(requestBytes(endpoint, body, jpeg, token, 16 * 1024 * 1024, false),
+        return request(endpoint, body, jpeg, token, false);
+    }
+
+    private JSONObject request(String endpoint, JSONObject body, byte[] jpeg, String token,
+                               boolean newPairing) throws Exception {
+        return new JSONObject(new String(requestBytes(endpoint, body, jpeg, token, 16 * 1024 * 1024, false, newPairing),
                 StandardCharsets.UTF_8));
     }
 
+    private void checkServerAccess(String token, String module) throws IOException {
+        synchronized (LOCK) {
+            if (!token.equals(pairing()) || !paired()) throw new IOException("Kopplung aufgehoben.");
+            if (!canSync()) throw new ApiError(401, PAIRING_REVOKED);
+            if (module != null && !module(module)) throw new IOException("Modul derzeit nicht verfügbar.");
+        }
+    }
+
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] jpeg, String token,
-                                int maxBytes, boolean image) throws Exception {
+                                int maxBytes, boolean image, boolean newPairing) throws Exception {
         String module = endpointModule(endpoint);
-        if (module != null && (!token.equals(pairing()) || !module(module)))
-            throw new IOException("Modul derzeit nicht verfügbar.");
+        boolean usesCurrentPairing = !newPairing && !"koppeln".equals(endpoint);
+        if (usesCurrentPairing) checkServerAccess(token, module);
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null);
         try (InputStream pem=context.getAssets().open("ca.pem")) {
@@ -1276,10 +1301,10 @@ final class Store {
                 }
             }
             int code=http.getResponseCode();
-            if (code==401 && !token.isEmpty()) revokeCaches(token);
-            if (code==403 && module!=null && token.equals(pairing())) applyProfile(profile(token), token);
+            if (code==401 && usesCurrentPairing) revokeSync(token);
+            if (code==403 && module!=null) applyProfile(profile(token), token);
             if (code!=200) throw new ApiError(code,token.isEmpty() ? "Kopplung fehlgeschlagen. Code prüfen." :
-                code==401 ? "Kopplung ungültig oder widerrufen" :
+                code==401 ? PAIRING_REVOKED :
                 code==403 ? "Modul derzeit nicht verfügbar" : "Abgleich fehlgeschlagen ("+code+")");
             if (image && !"image/jpeg".equals(http.getContentType())) throw new IOException("Ungültiges Belegbild.");
             try (InputStream in=http.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
@@ -1288,8 +1313,7 @@ final class Store {
                     if (data.size()+n>maxBytes) throw new IOException("Antwort zu groß");
                     data.write(buffer,0,n);
                 }
-                if (module != null && (!token.equals(pairing()) || !module(module)))
-                    throw new IOException("Modul derzeit nicht verfügbar.");
+                if (usesCurrentPairing) checkServerAccess(token, module);
                 return data.toByteArray();
             }
         } finally { http.disconnect(); }

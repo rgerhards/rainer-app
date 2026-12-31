@@ -161,7 +161,7 @@ public final class DiaryActivity extends ModuleActivity {
         hourly.setChecked(prefs.getBoolean("hourly",true));
         hourly.setOnCheckedChangeListener((v,on)->{
             prefs.edit().putBoolean("hourly",on).apply();
-            if (new Store(this).paired()) SyncJob.watch(this);
+            if (new Store(this).canSync()) SyncJob.watch(this);
         });
         body.addView(hourly);
         CheckBox quick = new CheckBox(this);
@@ -633,7 +633,7 @@ public final class DiaryActivity extends ModuleActivity {
     private void wifiPlacesChanged() {
         if (WifiPlaces.home(this) != null) prefs.edit().remove("home").apply();
         WifiStay.changed(this);
-        if (new Store(this).paired()) SyncJob.schedule(this);
+        if (new Store(this).canSync()) SyncJob.schedule(this);
         refresh();
     }
 

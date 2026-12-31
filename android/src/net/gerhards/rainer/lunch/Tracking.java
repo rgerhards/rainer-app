@@ -23,6 +23,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.UserManager;
 import android.util.Log;
 
 import java.text.DateFormat;
@@ -90,10 +91,8 @@ public final class Tracking extends Service {
 
     static void resumeTrack(Context c) {
         if (!trackActive(c) || active()) return;
-        long now=System.currentTimeMillis();
-        long end=settings(c).getLong(TrackStore.END,0);
-        if (end<=now) new TrackStore(c).finish("timeout",end);
-        else if (ready(c)) requestStart(c);
+        if (finishSavedTrackIfNeeded(c, System.currentTimeMillis())) return;
+        if (!flightPaused(c) && new Store(c).module("tracks") && ready(c)) requestStart(c);
     }
 
     static boolean startTrack(Context c,int minutes) {
@@ -101,6 +100,7 @@ public final class Tracking extends Service {
         if (!new Store(c).module("tracks") || !ready(c) || minutes<=0 || minutes>240) return false;
         SharedPreferences p=settings(c);
         if (trackActive(c)) {
+            if (p.contains(TrackStore.FINISH_REASON)) return false;
             long end=p.getLong(TrackStore.END,0);
             long limit=p.getLong(TrackStore.START,0)+5*3600000L;
             if (end<=now || end>=limit) return false;
@@ -233,8 +233,10 @@ public final class Tracking extends Service {
 
     private boolean runTrack() {
         if (!trackActive(this)) return false;
-        long remaining=settings(this).getLong(TrackStore.END,0)-System.currentTimeMillis();
-        if (pendingReason!=null || remaining<=0 || !ready(this)) {
+        SharedPreferences preferences=settings(this);
+        long remaining=preferences.getLong(TrackStore.END,0)-System.currentTimeMillis();
+        if (pendingReason!=null || preferences.contains(TrackStore.FINISH_REASON)
+                || remaining<=0 || !new Store(this).module("tracks") || !ready(this)) {
             finishTrack(remaining<=0?"timeout":"manual",System.currentTimeMillis());
             return trackActive(this);
         }
@@ -538,11 +540,14 @@ public final class Tracking extends Service {
                 && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
     }
 
+    private static boolean canRunInBackground(Context context) {
+        return ready(context) && (Build.VERSION.SDK_INT < 29
+                || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION));
+    }
+
     static boolean canSchedule(Context context) {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
-        return new Store(context).module("timeline") && ready(context)
-                && (Build.VERSION.SDK_INT < 29
-                    || granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        return new Store(context).module("timeline") && canRunInBackground(context)
                 && (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms());
     }
 
@@ -563,6 +568,7 @@ public final class Tracking extends Service {
     }
 
     private static long manualEnd(Context context) {
+        if (!new Store(context).module("timeline")) return 0L;
         SharedPreferences preferences = settings(context);
         long legacy = preferences.getBoolean(LEGACY_AUTOMATIC, false)
                 ? 0L : preferences.getLong(LEGACY_END, 0L);
@@ -576,8 +582,24 @@ public final class Tracking extends Service {
     }
 
     private static long deadline(Context context) {
-        return Math.max(settings(context).getLong(TrackStore.END,0),
-            Math.max(manualEnd(context), automaticEnd(context)));
+        return Math.max(trackEnd(context), Math.max(manualEnd(context), automaticEnd(context)));
+    }
+
+    private static long trackEnd(Context context) {
+        SharedPreferences preferences = settings(context);
+        return preferences.contains(TrackStore.ID) && !preferences.contains(TrackStore.FINISH_REASON)
+                && new Store(context).module("tracks") ? preferences.getLong(TrackStore.END, 0L) : 0L;
+    }
+
+    private static boolean finishSavedTrackIfNeeded(Context context, long now) {
+        SharedPreferences preferences = settings(context);
+        if (!preferences.contains(TrackStore.ID)) return false;
+        long end = preferences.getLong(TrackStore.END, 0L);
+        String reason = RecordingRecovery.trackFinishReason(now, end,
+                preferences.getString(TrackStore.FINISH_REASON, null));
+        if (reason == null) return false;
+        new TrackStore(context).finish(reason, Math.min(end, now));
+        return true;
     }
 
     static boolean start(Context context, long end) {
@@ -586,7 +608,7 @@ public final class Tracking extends Service {
         SharedPreferences preferences = settings(context);
         long previous = preferences.getLong(MANUAL_END, -1L);
         long previousEnd = active() ? manualEnd(context) : 0L;
-        preferences.edit().putLong(MANUAL_END, Math.max(previousEnd, end)).apply();
+        if (!preferences.edit().putLong(MANUAL_END, Math.max(previousEnd, end)).commit()) return false;
         if (requestStart(context)) return true;
         SharedPreferences.Editor restore = preferences.edit();
         if (previous == -1L) restore.remove(MANUAL_END);
@@ -613,11 +635,37 @@ public final class Tracking extends Service {
     }
 
     private static void recoverService(Context c) {
-        if (active() || deadline(c)<=System.currentTimeMillis()) return;
+        if (active() || flightPaused(c) || deadline(c)<=System.currentTimeMillis()) return;
         recovering=true;
-        if (!ready(c) || !requestStart(c)) {
+        if (!canRunInBackground(c) || !requestStart(c)) {
             recovering=false;
             reportBlocked(c);
+        }
+    }
+
+    private static void restoreAfterRestart(Context c) {
+        UserManager user = c.getSystemService(UserManager.class);
+        if (user == null || !user.isUserUnlocked()) return;
+        try {
+            if (!new Store(c).cacheAllowed()) {
+                SyncJob.cancel(c);
+                return;
+            }
+            try {
+                if (!active()) {
+                    long now = System.currentTimeMillis();
+                    finishSavedTrackIfNeeded(c, now);
+                    if (RecordingRecovery.shouldResume(now, canRunInBackground(c), flightPaused(c),
+                            manualEnd(c), automaticEnd(c), trackEnd(c))) {
+                        recoverService(c);
+                    }
+                }
+                schedule(c);
+            } finally {
+                SyncJob.restoreAfterRestart(c);
+            }
+        } catch (RuntimeException unavailable) {
+            Log.w("LocationDiary", "Could not restore background work", unavailable);
         }
     }
 
@@ -631,23 +679,26 @@ public final class Tracking extends Service {
         SharedPreferences preferences = settings(context);
         ZonedDateTime now = ZonedDateTime.now();
         Window current = currentWindow(preferences, now);
+        SharedPreferences.Editor stopped = removeManualSession(preferences.edit());
         if (current != null) {
-            SharedPreferences.Editor skip = preferences.edit();
             if (preferences.getBoolean("all_day", false)) {
-                skip.putLong(SKIP_DAY, now.toLocalDate().toEpochDay());
+                stopped.putLong(SKIP_DAY, now.toLocalDate().toEpochDay());
             } else {
-                skip.putLong(SKIP_WINDOW, current.start);
+                stopped.putLong(SKIP_WINDOW, current.start);
             }
-            skip.apply();
         }
-        clearSession(context);
+        stopped.commit();
         // A pending start must still be allowed to meet the foreground-service deadline.
         if (instance != null) instance.endTracking();
         schedule(context, false);
     }
 
     private static void clearSession(Context context) {
-        settings(context).edit().remove(MANUAL_END).remove(LEGACY_END).remove(LEGACY_AUTOMATIC).apply();
+        removeManualSession(settings(context).edit()).apply();
+    }
+
+    private static SharedPreferences.Editor removeManualSession(SharedPreferences.Editor editor) {
+        return editor.remove(MANUAL_END).remove(LEGACY_END).remove(LEGACY_AUTOMATIC);
     }
 
     static void suspend(Context context) {
@@ -677,7 +728,8 @@ public final class Tracking extends Service {
 
         ZonedDateTime now = ZonedDateTime.now();
         long epoch = now.toInstant().toEpochMilli();
-        if (includeCurrent && !active() && allowedWindow(context, now) != null) return epoch + SECOND;
+        if (includeCurrent && !active() && !flightPaused(context)
+                && allowedWindow(context, now) != null) return epoch + SECOND;
         for (int offset = 0; offset <= 7; offset++) {
             Window candidate = window(preferences, now.toLocalDate().plusDays(offset), now.getZone());
             if (candidate != null && candidate.start > epoch) return candidate.start;
@@ -757,8 +809,7 @@ public final class Tracking extends Service {
         starting = false;
         boolean recovered = recovering || intent==null;
         recovering=false;
-        if (trackActive(this) && (settings(this).getLong(TrackStore.END,0)<=System.currentTimeMillis() || !ready(this)))
-            new TrackStore(this).finish("timeout",System.currentTimeMillis());
+        finishSavedTrackIfNeeded(this, System.currentTimeMillis());
         long end = deadline(this);
         if (!ready(this)) {
             clearSession(this);
@@ -1285,15 +1336,15 @@ public final class Tracking extends Service {
                 if (instance != null) instance.tick();
                 else recoverService(context);
             } else if (OPEN_WINDOW.equals(action)) {
-                if (allowedWindow(context, ZonedDateTime.now()) != null) requestStart(context);
+                if (!flightPaused(context) && allowedWindow(context, ZonedDateTime.now()) != null)
+                    requestStart(context);
                 schedule(context, false);
-            } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)) {
-                if (until(context) == 0L) clearSession(context);
-                schedule(context);
+            } else if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+                restoreAfterRestart(context);
             } else if (Intent.ACTION_TIME_CHANGED.equals(action)
                     || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
-                    || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)
-                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+                    || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)) {
                 schedule(context);
             }
         }

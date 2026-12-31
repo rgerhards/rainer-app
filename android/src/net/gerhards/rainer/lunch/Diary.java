@@ -51,7 +51,7 @@ final class Diary {
 
     static void flush(Context c) {
         Store store = new Store(c);
-        if (store.paired() && (store.queued()>0 || store.measurements()>0 || store.rests()>0 || store.events()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
+        if (store.canSync() && (store.queued()>0 || store.measurements()>0 || store.rests()>0 || store.events()>0) && !SyncJob.reachable(c)) SyncJob.schedule(c);
     }
 
     static boolean live(Context c, Location fix, long durationMs, boolean first) {
@@ -80,7 +80,7 @@ final class Diary {
     }
 
     static void begin(Context c) {
-        if (new Store(c).paired()) SyncJob.watch(c);
+        if (new Store(c).canSync()) SyncJob.watch(c);
         anchor = null;
         reusablePoint = null;
         prefs(c).edit().putLong("session",System.currentTimeMillis())
@@ -164,7 +164,7 @@ final class Diary {
             } else if (periodic && !vehicle && fix==null && !"cancelled".equals(result)) {
                 edit.putBoolean("miss",true);
             }
-            if (store.paired() && now-p.getLong("job",0)>=3600000L && !SyncJob.reachable(c)) {
+            if (store.canSync() && now-p.getLong("job",0)>=3600000L && !SyncJob.reachable(c)) {
                 SyncJob.schedule(c);
                 edit.putLong("job",now);
             }
