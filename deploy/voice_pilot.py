@@ -98,7 +98,17 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        if self.client_address[0] != "127.0.0.1" or self.path != "/healthz":
+            self.send_error(404)
+            return
+        self.send_response(204)
+        self.end_headers()
+
     def do_POST(self):
+        if self.client_address[0] != "172.19.2.2" or self.path != "/":
+            self.send_error(403)
+            return
         started = time.monotonic()
         audio = self.headers["Content-Type"] != "text/plain"
         try:
@@ -141,7 +151,7 @@ class Server(HTTPServer):
             print("Idle unload", *released, flush=True)
 
     def verify_request(self, request, address):
-        return address[0] == "172.19.2.2"
+        return address[0] in {"172.19.2.2", "127.0.0.1"}
 
     def finish_request(self, request, client_address):
         request.settimeout(8)

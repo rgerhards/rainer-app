@@ -1,2 +1,4 @@
 deploy/*.sh text eol=lf
 deploy/*.py text eol=lf
+deploy/voice-service/** text eol=lf
+deploy/voice.ps1 text eol=lf

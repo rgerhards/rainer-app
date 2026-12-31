@@ -62,6 +62,8 @@ Die Android-Kopplung verwendet zusätzlich `lunch`. Die Migration
 [Modulwechsel](../docs/aufgaben.md#einführung-und-nächste-iteration)
 und [Releaseablauf](RELEASE.md) beachten.
 
+Der [Sprachdienst auf rg-ws](voice-service/README.md) läuft auf 172.19.2.4 im Container `rainer-voice-pilot`. Für ihn gilt ein eigener Build- und Releaseablauf.
+
 ### Wasserverbrauch aktivieren
 
 Import der bisherigen Ablesungen und Aktivierung stehen in der

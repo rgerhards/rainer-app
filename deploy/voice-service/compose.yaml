@@ -1,0 +1,46 @@
+services:
+  voice:
+    image: rainer-voice:${VOICE_REVISION:?}
+    build:
+      context: ../..
+      dockerfile: deploy/voice-service/Dockerfile
+    container_name: rainer-voice-pilot
+    labels:
+      net.gerhards.voice.revision: ${VOICE_REVISION:?}
+    user: "${VOICE_UID:?}:${VOICE_GID:?}"
+    restart: "no"
+    network_mode: bridge
+    ports:
+      - "172.19.2.4:18473:18473"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cpus: 6
+    mem_limit: 3400m
+    mem_swappiness: 80
+    pids_limit: 128
+    environment:
+      VOICE_KEEP_LOADED: "1"
+    volumes:
+      - type: bind
+        source: ${VOICE_HOME:?}/small
+        target: /pilot/small
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${VOICE_HOME:?}/three.gguf
+        target: /pilot/three.gguf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${VOICE_HOME:?}/voice.key
+        target: /pilot/voice.key
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      test: ["CMD", "python", "-B", "health.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+      start_interval: 3s
