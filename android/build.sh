@@ -67,6 +67,11 @@ while read -r digest maven_path; do
     fi
 done < "$app_dir/dependencies.lock"
 
+if [[ -d "$app_dir/res" ]]; then
+    "$tools_dir/aapt2" compile --dir "$app_dir/res" -o "$work_dir/app-resources.zip"
+    compiled_resources+=("$work_dir/app-resources.zip")
+fi
+
 "$tools_dir/aapt2" link -I "$platform" --manifest "$app_dir/AndroidManifest.xml" \
     -A "$work_dir/assets" --java "$work_dir/generated" \
     --extra-packages "androidx.coordinatorlayout:androidx.core:com.google.android.gms.base:com.google.android.gms.common" \

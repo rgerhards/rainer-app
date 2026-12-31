@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Keep the web app's mountains and sun within the central 66dp circle. -->
+    <path
+        android:fillColor="#124F47"
+        android:pathData="M26,68 L45,36 L59,60 L66,49 L82,68 H46 L51,61 L46,53 L37,68 Z" />
+    <path
+        android:fillColor="#E58739"
+        android:pathData="M65,31 a8,8 0,1 0,0 16 a8,8 0,1 0,0 -16 Z" />
+</vector>
