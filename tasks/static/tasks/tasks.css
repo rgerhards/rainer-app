@@ -97,8 +97,21 @@
 .task-voice h2 { font-size: 1.25rem; }
 .task-voice-controls { display: grid; gap: 1rem; }
 .task-voice [hidden] { display: none; }
-.task-voice-record-action:has([hidden]) { display: none; }
 .task-voice #voice-record-status:empty { margin-top: -.75rem; }
+.task-voice-composer {
+  display: grid;
+  padding: .5rem;
+  gap: .25rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.task-voice-composer textarea { width: 100%; resize: vertical; border-color: transparent; }
+.task-voice-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.task-voice-icon { width: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
+.task-voice-icon svg { width: 24px; height: 24px; }
+.task-voice details .task-field + .task-field,
+.task-voice #voice-file-send { margin-top: .75rem; }
 .task-voice-feedback p { color: var(--ink); }
 .task-voice-feedback .task-voice-error { color: var(--error-ink); }
 .task-voice-feedback:has(p:empty + p:empty) { margin-top: -1rem; }

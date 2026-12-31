@@ -8,6 +8,11 @@
 | Quellen | [Python-Dienst](../voice_pilot.py), [Dockerfile](Dockerfile), [Paketversionen und SHA-256](requirements.lock), [Compose](compose.yaml), [Deployment](deploy.sh), [Django-Client](../../tasks/voice.py). |
 
 Der Sprachdienst hat einen eigenen Releasezyklus. Das grfcloud-Deployment aktualisiert ihn nicht.
+Für das experimentelle Diktat zuerst den Sprachdienst auf rg-ws aktualisieren,
+danach Web und APK. Der neue interne Aufruf `PUT /transcribe` liefert nur
+`text` und `asr_ms` aus Whisper. Die eigene HTTP-Methode verhindert, dass ein
+älterer Pilot die Aufnahme als Aufgabenanfrage verarbeitet. Für Vorschläge
+verwendet Django weiterhin `POST /` mit Text oder Audio.
 Bei Ausfall bleiben manuelle Aufgaben benutzbar. Der Dienst verarbeitet eine Anfrage zur Zeit.
 Whisper Small nutzt vier Threads, Qwen2.5 3B Instruct Q4_K_M sechs. Beide laden erst bei Bedarf
 und bleiben mit `VOICE_KEEP_LOADED=1` initialisiert. Ohne diese Variable gilt pro Modell ein

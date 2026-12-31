@@ -60,6 +60,40 @@ class VoiceMobileTests(TestCase):
         self.assertEqual(response.status_code, 200)
         interpret.assert_called_once_with(b"audio fixture", "application/octet-stream", recorded_on=expected_day)
 
+    def test_audio_transcribe_mode_returns_text_without_proposal(self):
+        recorded_at = int(datetime(2026, 12, 30, 23, 30, tzinfo=UTC).timestamp() * 1000)
+        from zoneinfo import ZoneInfo
+        expected_day = datetime(2026, 12, 31, 0, 30, tzinfo=ZoneInfo("Europe/Berlin")).date()
+        with patch("tasks.voice.interpret", return_value=JsonResponse({"text": "Milch kaufen"})) as interpret:
+            response = self.client.post(
+                self.voice_url, data=b"audio fixture", content_type="audio/mp4",
+                headers={**self.headers, "X-Recorded-At": str(recorded_at), "X-Voice-Mode": "transcribe"},
+                secure=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        interpret.assert_called_once_with(
+            b"audio fixture", "application/octet-stream", recorded_on=expected_day, transcribe_only=True,
+        )
+
+    def test_text_proposal_is_utf8_and_limited_by_characters(self):
+        recorded_at = int(datetime(2026, 12, 30, 23, 30, tzinfo=UTC).timestamp() * 1000)
+        from zoneinfo import ZoneInfo
+        expected_day = datetime(2026, 12, 31, 0, 30, tzinfo=ZoneInfo("Europe/Berlin")).date()
+        text = "ä" * 500
+        with patch("tasks.voice.interpret", return_value=JsonResponse({"text": text})) as interpret:
+            response = self.client.post(
+                self.voice_url, data=text.encode("utf-8"), content_type="text/plain; charset=utf-8",
+                headers={**self.headers, "X-Recorded-At": str(recorded_at)}, secure=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        interpret.assert_called_once_with(text.encode("utf-8"), "text/plain", recorded_on=expected_day)
+
+        too_long = self.client.post(
+            self.voice_url, data=("ä" * 501).encode("utf-8"), content_type="text/plain; charset=utf-8",
+            headers={**self.headers, "X-Recorded-At": str(recorded_at)}, secure=True,
+        )
+        self.assertEqual(too_long.status_code, 400)
+
     def test_duplicate_save_creates_one_task(self):
         request_id = str(uuid4())
         first = self._save(id=request_id)

@@ -120,14 +120,20 @@ Zusammenfassung noch offener Meldungen bei Rückkehr zu ergänzen.
 Unter Aufgaben öffnet „Aufgabe per Sprache“ eine bearbeitbare Vorschau.
 Erst „Aufgabe speichern“ legt eine Aufgabe mit optionaler Fälligkeit und
 Erinnerung an. Es entsteht kein separater Kalendereintrag.
-Die Auswertung erfolgt erst nach dem Absenden. Das Mikrofon wird nur auf
+Im Eingabefeld kannst du schreiben und diktieren. Das Mikrofon startet
+eine Aufnahme. Beim manuellen Stopp ergänzt Whisper den vorhandenen Text,
+wenn der Dienst erreichbar ist. Du kannst den Text korrigieren. Erst der
+Pfeil fordert einen Aufgabenvorschlag von Qwen an. Während der Aufnahme
+beendet der Pfeil das Diktat und fordert direkt den Vorschlag an.
+Das Mikrofon wird im Web nur auf
 dieser Seite zugelassen. Aufnahme oder korrigierter Text gehen über die
 angemeldete Django-Sitzung und HTTPS an rg-ws. Vorschläge können Fehler
 enthalten, insbesondere bei mehreren Terminen.
 
 In Android unter „Aufgaben & Hinweise“ bis zu 20 Sekunden aufnehmen.
+Ohne Verbindung bleibt das Diktat auf dem Gerät.
 Die verschlüsselte Aufnahme bleibt lokal, auch wenn wieder Netz verfügbar ist.
-Einzeln löschen oder „Zur Auswertung senden“ wählen. Vor dem Speichern
+Einzeln löschen, in den Text übernehmen oder „Zur Auswertung senden“ wählen. Vor dem Speichern
 Titel, Datum, Uhrzeit und Erinnerung prüfen. Nach erfolgreichem Speichern
 wird die Aufnahme entfernt. Wiederholte Speicheranfragen derselben Aufnahme
 werden pro Konto anhand einer UUID erkannt.

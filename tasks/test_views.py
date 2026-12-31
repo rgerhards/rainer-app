@@ -342,6 +342,11 @@ class TaskViewsTests(TestCase):
         connect.return_value.request.assert_called_once_with(
             "POST", "/", b"sample", {"Content-Type": "application/octet-stream"})
         self.assertIn("no-store", result["Cache-Control"])
+        self.assertEqual(post(text="Test", mode="transcribe").status_code, 400)
+        result = post(audio=SimpleUploadedFile("a.webm", b"sample"), mode="transcribe")
+        self.assertEqual(result.json(), {"text": "Test", "asr_ms": None})
+        connect.return_value.request.assert_called_with(
+            "PUT", "/transcribe", b"sample", {"Content-Type": "application/octet-stream"})
         self.assertEqual(post(text="Test").status_code, 200)
         self.assertEqual(post(text="Test", recorded_on="invalid").status_code, 400)
         response.read.return_value = b'{"text":"Morgen um halb elf","task":{"titel":"Praxis","frist":"2029"}}'

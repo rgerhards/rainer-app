@@ -10,44 +10,49 @@
   <header class="task-heading">
     <a class="back-link" href="{% url 'tasks:index' %}">Zurück zu den Aufgaben</a>
     <h1>Aufgabe per Sprache</h1>
-    <p>Prüfe und speichere den Aufgabenvorschlag. Audio und Text werden vorübergehend lokal auf rg-ws mit Whisper Small und Qwen 3B verarbeitet.</p>
+    <p>Schreibe oder diktiere eine Aufgabe und prüfe sie vor dem Speichern.</p>
   </header>
 
-  <noscript><p>Für die Spracheingabe muss JavaScript aktiviert sein.</p></noscript>
+  <noscript><p>Für diesen Aufgabenentwurf muss JavaScript aktiviert sein.</p></noscript>
   <div class="task-voice-controls" data-task-voice hidden>
-    <form method="post" action="{% url 'tasks:voice' %}" enctype="multipart/form-data" class="card task-form" id="voice-audio-form" aria-labelledby="voice-audio-heading">
+    <form method="post" action="{% url 'tasks:voice' %}" enctype="multipart/form-data" class="card task-form" id="voice-text-form" aria-label="Aufgabe erfassen" novalidate>
       {% csrf_token %}
-      <h2 id="voice-audio-heading">Spracheingabe</h2>
-      <div class="page-actions task-voice-record-action">
-        <button class="button secondary" type="button" id="voice-record" aria-describedby="voice-record-status" hidden>Aufnahme starten</button>
+      <label for="voice-text">Aufgabentext</label>
+      <div class="task-voice-composer">
+        <textarea id="voice-text" name="text" rows="3" maxlength="500" placeholder="Was möchtest du erledigen?" aria-describedby="voice-text-hint"></textarea>
+        <div class="task-voice-actions">
+          <button class="button subtle" type="button" id="voice-discard" hidden>Aufnahme verwerfen</button>
+          <button class="button secondary task-voice-icon" type="button" id="voice-record" aria-label="Aufnahme starten" title="Aufnahme starten" aria-describedby="voice-text-hint" hidden>
+            <svg id="voice-mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+            </svg>
+            <svg id="voice-stop-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+          </button>
+          <button class="button primary task-voice-icon" type="submit" id="voice-send" aria-label="Zur Prüfung senden" title="Zur Prüfung senden" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 19V5m-6 6 6-6 6 6"/>
+            </svg>
+          </button>
+        </div>
       </div>
+      <p id="voice-text-hint">Maximal 500 Zeichen. Das experimentelle Diktat sendet beim Stoppen Audio an Whisper Small auf rg-ws und ergänzt den Text. Der Pfeil sendet zur Prüfung an Qwen 3B und stoppt dabei eine laufende Aufnahme.</p>
       <p id="voice-record-status" role="status"></p>
-      <div class="task-field">
-        <label for="voice-audio">Audiodatei auswählen</label>
-        <input id="voice-audio" type="file" name="audio" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,.webm,.ogg,.mp4,.m4a,.wav" aria-describedby="voice-audio-hint">
-        <p id="voice-audio-hint">WebM, Ogg, MP4 oder WAV bis 20 Sekunden und 2 MB.</p>
-      </div>
-      <div class="task-field">
-        <label for="voice-recorded-on">Aufnahmedatum</label>
-        <input id="voice-recorded-on" type="date" name="recorded_on" value="{{ today|date:'Y-m-d' }}" required aria-describedby="voice-recorded-on-hint">
-        <p id="voice-recorded-on-hint">Bei älteren Aufnahmen beziehen sich Angaben wie „morgen“ auf dieses Datum.</p>
-      </div>
-      <div class="page-actions">
-        <button class="button primary" type="submit" disabled>Audio auswerten</button>
-      </div>
-    </form>
-
-    <form method="post" action="{% url 'tasks:voice' %}" class="card task-form" id="voice-text-form" aria-labelledby="voice-text-heading">
-      {% csrf_token %}
-      <h2 id="voice-text-heading">Erkannter Text</h2>
-      <div class="task-field">
-        <label for="voice-text">Aufgabentext</label>
-        <textarea id="voice-text" name="text" rows="3" maxlength="500" required aria-describedby="voice-text-hint"></textarea>
-        <p id="voice-text-hint">Korrigiere den erkannten Text oder gib direkt einen Aufgabentext ein. Maximal 500 Zeichen.</p>
-      </div>
-      <div class="page-actions">
-        <button class="button secondary" type="submit">Text auswerten</button>
-      </div>
+      <details>
+        <summary>Audiodatei und Aufnahmedatum</summary>
+        <div class="task-field">
+          <label for="voice-audio">Audiodatei auswählen</label>
+          <input id="voice-audio" type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,.webm,.ogg,.mp4,.m4a,.wav" aria-describedby="voice-audio-hint">
+          <p id="voice-audio-hint">WebM, Ogg, MP4 oder WAV bis 20 Sekunden und 2 MB.</p>
+        </div>
+        <div class="task-field">
+          <label for="voice-recorded-on">Aufnahmedatum</label>
+          <input id="voice-recorded-on" type="date" name="recorded_on" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required aria-describedby="voice-recorded-on-hint">
+          <p id="voice-recorded-on-hint">Angaben wie „morgen“ beziehen sich auf dieses Datum.</p>
+        </div>
+        <button class="button secondary" type="button" id="voice-file-send" disabled>Datei transkribieren</button>
+      </details>
     </form>
 
     <div class="task-voice-feedback">

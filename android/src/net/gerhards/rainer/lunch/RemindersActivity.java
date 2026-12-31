@@ -96,13 +96,13 @@ public final class RemindersActivity extends ModuleActivity {
     @Override protected void onResume() {
         super.onResume();
         Reminders.refresh(this);
-        voice.render();
+        voice.resume();
         render();
         syncStatus.postDelayed(updateSyncStatus,60_000L);
     }
 
     @Override protected void onPause() {
-        voice.stop();
+        voice.pause();
         syncStatus.removeCallbacks(updateSyncStatus);
         super.onPause();
     }

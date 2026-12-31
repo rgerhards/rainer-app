@@ -23,6 +23,7 @@ final class Store {
     private static final String HOST = "https://rainerapp.grf.gerhards.net";
     private static final String BASE = HOST + "/mittagessen/mobil/";
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
+    private static final String VOICE_COMPOSER = "voicecomposer";
     private static final String WATER = HOST + "/wasser/mobil/";
     private static final String RECEIPTS = HOST + "/einkaeufe/mobil/belege/";
     private static final String PAIRING_REVOKED = "Kopplung ungültig oder widerrufen";
@@ -58,7 +59,7 @@ final class Store {
                 VoiceRecording.cleanInterruptedStart(context);
                 JSONArray modules = state.optJSONArray("modules");
                 if (state.optString("token").isEmpty() || state.optBoolean("revoked")
-                        || modules == null || !contains(modules, "tasks")) VoiceRecording.clear(context);
+                        || modules == null || !contains(modules, "tasks")) clearVoice();
             }
             boundToken = bindToPairing ? state.optString("token") : null;
         }
@@ -145,7 +146,7 @@ final class Store {
     private static String cacheModule(String name) {
         switch (name) {
             case "trips": return "vacations";
-            case "reminders": return "tasks";
+            case "reminders": case VOICE_COMPOSER: return "tasks";
             default: return "timeline";
         }
     }
@@ -228,7 +229,7 @@ final class Store {
             }
             if (!module("tasks")) {
                 cacheFile("reminders").delete();
-                VoiceRecording.clear(context);
+                clearVoice();
             }
             if (!module("vacations")) cacheFile("trips").delete();
             if (!module("timeline")) {
@@ -443,7 +444,7 @@ final class Store {
                 if (!token.equals(state.optString("token")) || state.optBoolean("revoked")) return;
                 commit(copy(state).put("revoked", true));
             }
-            VoiceRecording.clear(context);
+            clearVoice();
             SyncJob.cancel(context);
         }
         broadcastProfile();
@@ -815,7 +816,7 @@ final class Store {
                                 .put("scope", restored.optString("scope", "-" + account))
                                 .put("notification_scope", UUID.randomUUID().toString())
                                 .put("modules", modules).put("departure_settings", departure));
-                        VoiceRecording.clear(context);
+                        clearVoice();
                     }
                 }
                 message = "";
@@ -856,7 +857,7 @@ final class Store {
             synchronized (CACHE) {
                 synchronized (LOCK) {
                     commit(new JSONObject().put("parked", parkCurrentPairing()));
-                    VoiceRecording.clear(context);
+                    clearVoice();
                     message = "";
                 }
             }
@@ -1109,6 +1110,24 @@ final class Store {
         }
     }
 
+    private void clearVoice() {
+        VoiceRecording.clear(context);
+        cacheFile(VOICE_COMPOSER).delete();
+    }
+
+    JSONObject voiceComposer() {
+        synchronized (CACHE) {
+            return canSync() ? cache(VOICE_COMPOSER) : new JSONObject();
+        }
+    }
+
+    void voiceComposer(JSONObject value) throws Exception {
+        synchronized (CACHE) {
+            checkServerAccess(pairing(), "tasks");
+            cache(VOICE_COMPOSER, value);
+        }
+    }
+
     List<VoiceRecording> voiceRecordings() {
         synchronized (CACHE) {
             return canSync() && module("tasks") ? VoiceRecording.pending(context) : Collections.emptyList();
@@ -1150,7 +1169,7 @@ final class Store {
         }
     }
 
-    JSONObject analyzeVoiceRecording(VoiceRecording recording) throws Exception {
+    JSONObject voiceRecording(VoiceRecording recording, boolean transcribe) throws Exception {
         synchronized (NETWORK) {
             String token = pairing();
             checkServerAccess(token, "tasks");
@@ -1165,24 +1184,39 @@ final class Store {
                 cipher.updateAAD(binding(recording.filename()));
                 audio = cipher.doFinal(raw, 12, raw.length - 12);
             }
-            return new JSONObject(new String(requestBytes("voice", null, audio, token,
-                    65536, false, false, recording.recordedAt), StandardCharsets.UTF_8));
+            return voiceRequest(token, audio, recording.recordedAt, "audio/mp4", transcribe);
         }
     }
 
-    void saveVoiceTask(VoiceRecording recording, JSONObject draft) throws Exception {
+    JSONObject analyzeVoiceText(String text, long recordedAt) throws Exception {
         synchronized (NETWORK) {
             String token = pairing();
             checkServerAccess(token, "tasks");
-            if (!recording.file(context).getBaseFile().isFile())
+            if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Senden mit WLAN oder VPN.");
+            return voiceRequest(token, text.getBytes(StandardCharsets.UTF_8), recordedAt, "text/plain; charset=UTF-8", false);
+        }
+    }
+
+    private JSONObject voiceRequest(String token, byte[] payload, long recordedAt, String contentType,
+                                    boolean transcribe) throws Exception {
+        return new JSONObject(new String(requestBytes("voice", null, payload, token, 65536, false,
+                false, recordedAt, contentType, transcribe), StandardCharsets.UTF_8));
+    }
+
+    void saveVoiceTask(UUID id, VoiceRecording recording, JSONObject draft) throws Exception {
+        synchronized (NETWORK) {
+            String token = pairing();
+            checkServerAccess(token, "tasks");
+            if (recording != null && !recording.file(context).getBaseFile().isFile())
                 throw new ApiError(0, "Die Aufnahme ist nicht mehr verfügbar.");
             if (!SyncJob.reachable(context)) throw new ApiError(0, "Verbinde dich zum Speichern mit WLAN oder VPN.");
-            draft.put("id", recording.id.toString());
+            draft.put("id", id.toString());
             JSONObject reply = new JSONObject(new String(requestBytes("voice-save", draft, null, token,
                     65536, false, false), StandardCharsets.UTF_8));
             if (!reply.optBoolean("ok")) throw new ApiError(0, reply.optString("error", "Aufgabe konnte nicht gespeichert werden."));
-            if (!deleteVoiceRecording(recording))
+            if (recording != null && !deleteVoiceRecording(recording))
                 throw new ApiError(0, "Aufgabe gespeichert. Die Aufnahme konnte lokal nicht gelöscht werden. Erneut speichern oder die Aufnahme löschen.");
+            if (recording == null && id.toString().equals(voiceComposer().optString("id"))) voiceComposer(null);
             SyncJob.requestNow(context);
         }
     }
@@ -1332,11 +1366,12 @@ final class Store {
 
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] jpeg, String token,
                                 int maxBytes, boolean image, boolean newPairing) throws Exception {
-        return requestBytes(endpoint, body, jpeg, token, maxBytes, image, newPairing, 0);
+        return requestBytes(endpoint, body, jpeg, token, maxBytes, image, newPairing, 0, null, false);
     }
 
     private byte[] requestBytes(String endpoint, JSONObject body, byte[] attachment, String token,
-                                int maxBytes, boolean image, boolean newPairing, long recordedAt) throws Exception {
+                                int maxBytes, boolean image, boolean newPairing, long recordedAt,
+                                String voiceContentType, boolean transcribe) throws Exception {
         String module = endpointModule(endpoint);
         boolean usesCurrentPairing = !newPairing && !"koppeln".equals(endpoint);
         if (usesCurrentPairing) checkServerAccess(token, module);
@@ -1376,9 +1411,11 @@ final class Store {
             if (attachment != null) {
                 http.setRequestMethod("POST");
                 http.setDoOutput(true);
-                http.setRequestProperty("Content-Type", voice ? "audio/mp4" : "image/jpeg");
-                if (voice) http.setRequestProperty("X-Recorded-At", Long.toString(recordedAt));
-                else http.setRequestProperty("X-Water-Capture",body.getString("capture"));
+                http.setRequestProperty("Content-Type", voice ? voiceContentType : "image/jpeg");
+                if (voice) {
+                    http.setRequestProperty("X-Recorded-At", Long.toString(recordedAt));
+                    if (transcribe) http.setRequestProperty("X-Voice-Mode", "transcribe");
+                } else http.setRequestProperty("X-Water-Capture",body.getString("capture"));
                 http.setFixedLengthStreamingMode(attachment.length);
                 try (OutputStream out=http.getOutputStream()) {
                     out.write(attachment);

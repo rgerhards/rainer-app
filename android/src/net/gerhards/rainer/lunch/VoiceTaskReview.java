@@ -65,7 +65,7 @@ final class VoiceTaskReview {
         fields.setFocusableInTouchMode(true);
         scroll.addView(fields);
         if (!transcript.trim().isEmpty()) {
-            style.add(fields, style.text("Erkannter Wortlaut", 15, AppStyle.INK, true), 4);
+            style.add(fields, style.text("Eingabe", 15, AppStyle.INK, true), 4);
             style.add(fields, style.text(transcript, 15, AppStyle.MUTED, false), 2);
         }
         String warning = string(draft, "warning");
