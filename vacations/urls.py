@@ -1,10 +1,11 @@
 from django.urls import include, path
 
-from . import itinerary, atlas, atlas_agent, detail_views, lodging, sharing_views, views
+from . import road, itinerary, atlas, atlas_agent, detail_views, lodging, sharing_views, views
 
 
 app_name = "vacations"
 urlpatterns = [
+    path("planung/<int:pk>/route/<int:start>/<int:end>/", road.leg, name="road_leg"),
     path("planung/", include("vacations.portfolio_urls")),
     path("planung/<int:pk>/", itinerary.itinerary, name="itinerary"),
     path("planung/reise/<int:trip>/", itinerary.start_plan, name="start_plan"),

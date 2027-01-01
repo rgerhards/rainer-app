@@ -31,4 +31,5 @@ urlpatterns = [
     path("tagebuch/wegpunkt/strasse/", road_gap.preview, name="road_gap"),
     path("tagebuch/wegpunkt/speichern/", waypoints.waypoint_save, name="waypoint_save"),
     path("tagebuch/wegpunkt/entfernen/", waypoints.waypoint_delete, name="waypoint_delete"),
+    path("tagebuch/routingvergleich/", views.routing_comparison, name="routing_comparison"),
 ]

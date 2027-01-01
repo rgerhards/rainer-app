@@ -41,11 +41,12 @@ class AtlasTests(TestCase):
         self.link = {"action": "grant", "trip": self.trip.pk, "entry": self.entry.pk}
 
     def test_long_lived_idea_becomes_guide_without_trip_or_copy(self):
-        response = self.client.post(self.index, {"action": "new_draft", "title": "Roadtrip Iberien"})
+        response = self.client.post(self.index, {"action": "new_draft", "title": "Roadtrip Iberien"}, follow=True)
         draft = PlanningDraft.objects.get()
         self.assertIsNone(draft.guide_id)
         url = reverse("vacations:atlas_goal", args=[draft.space_id])
-        self.assertRedirects(response, url)
+        self.assertRedirects(response, reverse("vacations:itinerary", args=[draft.pk]), fetch_redirect_response=False)
+        self.assertContains(response, f'<a href="{url}">Zum Atlas</a>', html=True)
         new = {"action": "quick_link", "source": "www.booking.com/hotel/es/example.html"}
         self.client.post(url, new)
         self.client.post(url, new)
@@ -62,10 +63,12 @@ class AtlasTests(TestCase):
         self.assertEqual(VacationSource.objects.count(), 1)
 
     def test_draft_access_and_explicit_conversion(self):
-        resp = self.client.post(self.url, {"action": "new_draft", "title": "Ausflug"})
-        url = resp.url
+        response = self.client.post(self.url, {"action": "new_draft", "title": "Ausflug"}, follow=True)
         draft = PlanningDraft.objects.get()
         self.assertEqual(draft.guide, self.goal)
+        url = reverse("vacations:atlas_goal", args=[draft.space_id])
+        self.assertRedirects(response, reverse("vacations:itinerary", args=[draft.pk]), fetch_redirect_response=False)
+        self.assertContains(response, f'<a href="{url}">Zum Atlas</a>', html=True)
         create = reverse("vacations:create") + f"?draft={draft.pk}"
         self.goal.entries.create(title="Privates Hotel")
         self.client.post(self.url, {"action": "select_draft", "draft": draft.pk, "entry": self.entry.pk})

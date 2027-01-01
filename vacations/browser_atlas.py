@@ -204,7 +204,9 @@ class Browser(StaticLiveServerTestCase):
             page.get_by_role("link", name="Reiseidee anlegen").click()
             page.locator("#id_title").fill("Roadtrip Iberien")
             page.get_by_role("button", name="Speichern").click()
-            page.get_by_role("heading", name="Roadtrip Iberien").wait_for()
+            expect(page.get_by_role("heading", name="Roadtrip Iberien")).to_be_visible()
+            expect(page.get_by_role("heading", name="Zeitstrahl", exact=True)).to_be_visible()
+            page.get_by_role("link", name="Zum Atlas", exact=True).click()
             page.locator("#topics summary").click()
             for name in ("Klima und Reisezeit", "Flug und Mietwagen"):
                 page.get_by_role("button", name=name + " im Fokus").click()

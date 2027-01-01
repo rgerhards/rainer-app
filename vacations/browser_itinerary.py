@@ -23,10 +23,15 @@ class JourneyBrowser(StaticLiveServerTestCase):
         url = self.live_server_url + reverse("vacations:itinerary", args=[draft.pk])
         errors = []
 
+        simulate_road = False
+
         def intercept(route):
             host = urlsplit(route.request.url).hostname
             if host == "tile.openstreetmap.org":
                 return route.fulfill(content_type="image/svg+xml", body=TILE_IMAGE)
+            if host == urlsplit(self.live_server_url).hostname and "/route/" in route.request.url:
+                return route.fulfill(json={"points": [[49, 9], [49.1, 9.2], [49.2, 9.3]],
+                                           "meters": 21400, "seconds": 4020} if simulate_road else {})
             if host == urlsplit(self.live_server_url).hostname:
                 return route.continue_()
             errors.append(host)
@@ -54,6 +59,11 @@ class JourneyBrowser(StaticLiveServerTestCase):
                 page.fill("#id_day", f"2030-07-0{n}")
                 page.get_by_text("Station speichern").click()
                 expect(page.locator(".pin")).to_have_count(n)
+            expect(page.locator("#road-summary")).to_contain_text("Luftlinie")
+            simulate_road = True
+            page.reload()
+            expect(page.locator("#road-summary")).to_contain_text("21,4 km · 1 Std. 7 Min.")
+            expect(page.locator(".schedule")).to_contain_text("Ab Etappe 1")
             page.fill("#id_since", "2030-07-02")
             page.fill("#id_until", "2030-07-02")
             page.locator("#id_until").press("Enter")

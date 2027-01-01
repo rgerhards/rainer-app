@@ -97,7 +97,7 @@
       // The control still works when storage is disabled.
     }
     pathMode.addEventListener("change", () => {
-      if (pathMode.disabled) return;
+      if (pathMode.disabled || pathMode.dataset.comparing) return;
       try {
         localStorage.setItem(key, pathMode.value);
       } catch {
@@ -140,6 +140,7 @@
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
   const aircraftColor = "#006a80";
+  const diaryColor = () => pathMode?.dataset.comparing ? "#595d63" : "#b64c19";
   const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
   const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
   for (const source of sources) {
@@ -233,7 +234,7 @@
         }
         // A manual line replaces its measured edge. Never draw a competing
         // estimate through it, or guess indices within a resampled path.
-        if (source.segmentWaypoints) {
+        if (source.segmentWaypoints && !pathMode?.dataset.comparing) {
           source.points[segmentIndex].forEach((sample, i) => {
             if (!source.segmentWaypoints[sample.id]?.length) return;
             sections = sections.filter(s => s.to_index <= i || s.from_index > i);
@@ -308,6 +309,7 @@
       }
       rawOutline.setLatLngs(raw);
       rawLines.setLatLngs(raw);
+      if (source.key === "diary") rawLines.setStyle({color: diaryColor()});
       if (foot.length) {
         result.point ??= foot[0][0];
         L.polyline(foot, {...overlay, color: "#fff", weight: 9, interactive: false}).addTo(estimated);
@@ -317,7 +319,7 @@
       }
       if (result.road || foot.length) corrections.set(source, result);
     }
-    if (roads.size || dozeRoads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
+    if (source.key === "diary") pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -330,6 +332,7 @@
       drawSourceLines(group, source, style);
     }
     if (source.key === "diary") {
+      const measurementMarkers = [];
       // Bridges are display-only. Never add interpolated fixes to the time cursor.
       source.gaps.forEach((gap, i) => {
         if (!gap.connected || gap.flight) return;
@@ -340,6 +343,7 @@
         const line = L.polyline([before, endpoint], {
           color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
+        pathMode?.addEventListener("change", () => line.setStyle({color: diaryColor()}));
         const replacesGap = source.movement?.some(s => s.geometry && s.map_kind === "drive" &&
           ((s.segment === i + 1 && s.from_stay) || (s.doze_bridge && s.gap_index === i)));
         if (replacesGap) {
@@ -429,13 +433,17 @@
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
         });
-        L.circleMarker(point, {
+        const marker = L.circleMarker(point, {
           color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
         }).bindPopup(`${sample.time} · Genauigkeit ca. ${Math.round(sample.accuracy)} m`)
           .on("popupopen", () => { select(index, false); radius.addTo(map).bringToBack(); })
           .on("popupclose", () => radius.remove())
           .addTo(map);
+        measurementMarkers.push(marker);
       }));
+      pathMode?.addEventListener("change", () => {
+        measurementMarkers.forEach(marker => marker.setStyle({fillColor: diaryColor()}));
+      });
       if (track.length && control) {
         diaryTrack = {track, saved: source.segmentWaypoints, slider};
         if (document.getElementById("diary-interval")) {
@@ -530,6 +538,7 @@
     document.getElementById("timeline-road-info").hidden = false;
   }
   window.enableTimelineWaypoints?.(map, editableGaps, pathMode, diaryTrack);
+  window.enableTimelineRoutingComparison?.(map, pathMode, unwrapLine);
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const panel = document.getElementById("timeline-map-panel");

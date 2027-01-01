@@ -185,8 +185,8 @@ def atlas(request, goal=None, trip=None):
         )
         if post and form.is_valid():
             space = form.save()
-            PlanningDraft.objects.create(space=space, guide=dest)
-            return redirect("vacations:atlas_goal", goal=space.pk)
+            draft = PlanningDraft.objects.create(space=space, guide=dest)
+            return redirect("vacations:itinerary", draft.pk)
         return render(
             request,
             "vacations/atlas_edit.html",
