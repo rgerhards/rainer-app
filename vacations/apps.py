@@ -9,6 +9,7 @@ class VacationsConfig(AppConfig):
         "vacations", "Urlaubshistorie", "vacations:overview", "urlaubshistorie/", "vacations.urls",
         offline=False,
         agent_scopes=(
+            ("vacations.booking_import", "Buchungen in eigene private Reiseentwürfe importieren"),
             ("vacations.atlas_read", "Eigene Reiseatlas-Einträge lesen"),
             ("vacations.atlas_write", "Eigene Reiseatlas-Einträge anlegen und bearbeiten"),
         ),

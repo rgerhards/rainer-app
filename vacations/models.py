@@ -420,3 +420,14 @@ from .location_models import VacationLocationDay, VacationLocationShare  # noqa:
 from .atlas_models import AtlasEntry, AtlasLink, Destination, PlanningDraft  # noqa: E402, F401
 from .itinerary_models import Itinerary, Stage  # noqa: E402, F401
 from .portfolio_models import PlanningTask, TravelDocument  # noqa: E402, F401
+
+
+class BookingReceipt(models.Model):
+    draft = models.ForeignKey("PlanningDraft", on_delete=models.CASCADE)
+    key = models.CharField(max_length=128)
+    digest = models.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["draft", "key"], name="unique_draft_booking"),
+        ]
