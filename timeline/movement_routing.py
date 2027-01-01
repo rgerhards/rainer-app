@@ -185,7 +185,7 @@ def _valhalla_match(base, points, direct_distance):
     ]
     try:
         result = request_valhalla(base, "trace_attributes", {
-            "shape": shape, "shape_match": "map_snap", "best_paths": 2, "units": "kilometers",
+            "shape": shape, "shape_match": "map_snap", "alternates": 1, "units": "kilometers",
             "trace_options": {"search_radius": 12},
             "filters": {
                 "action": "include",

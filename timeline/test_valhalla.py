@@ -77,7 +77,7 @@ class ValhallaAdapterTests(SimpleTestCase):
         distance = distance_between(ANCHORS[0], ANCHORS[-1])
         self.assertEqual(road_match(PROVIDER, self.fixes, distance), (ANCHORS, round(distance), DISPLAY_CONFIDENCE))
         self.assertEqual(request.call_args.args[1], "trace_attributes")
-        self.assertEqual(request.call_args.args[2]["best_paths"], 2)
+        self.assertEqual(request.call_args.args[2]["alternates"], 1)
 
         separated = deepcopy(request.return_value)
         separated["matched_points"][1]["end_route_discontinuity"] = True
