@@ -15,6 +15,7 @@ from django.conf import settings
 from django.db.models import Avg, Max, Min
 from django.views.decorators.debug import sensitive_variables
 
+from core.valhalla import ValhallaUnavailable
 from .ev_models import ChargingSite
 
 
@@ -161,7 +162,8 @@ def candidates(route, along):
     return sorted(result, key=lambda x: x["at_m"])
 
 
-def reachable(route, along, stops, deadline):
+def reachable(route, along, stops, deadline, *, router=None):
+    router = router or request_osrm
     # Compare travel via each station with the direct journey between two
     # route anchors. A station across a divided motorway may be kilometres away.
     groups = defaultdict(list)
@@ -174,9 +176,10 @@ def reachable(route, along, stops, deadline):
         for offset in range(0, len(group), 72):
             batch = group[offset:offset+72]
             locations = [route[before], route[after], *((s["lat"], s["lon"]) for s in batch)]
-            if monotonic() >= deadline:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
                 raise PlanningError("Die Berechnung dauert zu lange. Bitte eine kürzere Etappe wählen.")
-            table = request_osrm("table", locations, "annotations=distance,duration", 3)
+            table = router("table", locations, "annotations=distance,duration", min(3, remaining))
             dist, times = table["distances"], table["durations"]
             for i, stop in enumerate(batch, 2):
                 if table["sources"][i]["distance"] > 120:
@@ -197,11 +200,30 @@ def reachable(route, along, stops, deadline):
 
 
 @sensitive_variables()
-def plan(start, end, *, via=None):
+def plan(start, end, *, via=None, provider=None):
+    deadline = monotonic() + 18
+    selected = provider or settings.EV_ROUTER
+    try:
+        return _plan(start, end, via, selected, deadline)
+    except ValhallaUnavailable:
+        # Restart the entire main plan. Never mix one engine's anchors with
+        # another engine's station matrix or change an existing plan's router.
+        if provider is None and selected == "valhalla" and settings.OSRM_URL:
+            return _plan(start, end, via, "osrm", deadline)
+        raise PlanningError("Der lokale Routendienst ist nicht verfügbar.") from None
+
+
+@sensitive_variables()
+def _plan(start, end, via, provider, deadline):
+    if provider == "valhalla":
+        from .ev_valhalla import request as router
+    elif provider == "osrm":
+        router = request_osrm
+    else:
+        raise PlanningError("Unbekannter Routendienst.")
     stamp = ChargingSite.objects.values_list("data_date", flat=True).first()
     if stamp is None:
         raise PlanningError("Das Ladesäulenregister wurde noch nicht importiert.")
-    deadline = monotonic() + 18
     try:
         locations = [resolve(start), resolve(end)]
         if via is not None:
@@ -209,7 +231,10 @@ def plan(start, end, *, via=None):
             if any(meters(waypoint, endpoint) < 100 for endpoint in locations):
                 raise PlanningError("Bitte einen Zwischenort mit Abstand zu Start und Ziel wählen.")
             locations.insert(1, waypoint)
-        data = request_osrm("route", locations, "overview=full&geometries=geojson&steps=false", 5)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise PlanningError("Die Berechnung dauert zu lange. Bitte eine kürzere Etappe wählen.")
+        data = router("route", locations, "overview=full&geometries=geojson&steps=false", min(5, remaining))
         if any(w["distance"] > 1500 for w in data["waypoints"]):
             raise PlanningError("Einer der gewählten Punkte liegt außerhalb des verfügbaren Straßennetzes.")
         best = data["routes"][0]
@@ -219,9 +244,9 @@ def plan(start, end, *, via=None):
         if len(route) < 2 or not all(30 <= lat <= 75 and -30 <= lon <= 50 for lat, lon in route):
             raise PlanningError("Keine passende Route ermittelt.")
         along = along_route(route, best["distance"])
-        stops = list(reachable(route, along, candidates(route, along), deadline))
+        stops = list(reachable(route, along, candidates(route, along), deadline, router=router))
         result = {
-            "version": 1, "created_at": datetime.now(timezone.utc).isoformat(),
+            "version": 1, "router": provider, "created_at": datetime.now(timezone.utc).isoformat(),
             "name": f"{start} → {end}", "start": start, "end": end, "data_date": stamp.isoformat(),
             "distance_m": round(best["distance"]), "duration_s": round(best["duration"]),
             "route": route, "stops": stops,

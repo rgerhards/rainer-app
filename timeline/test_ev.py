@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from core.tests.profiles import full_account
+from core.valhalla import ValhallaUnavailable
 
 from .ev_models import ChargingSite, DrivePlan
 from .ev_routing import PlanningError, plan, reachable
@@ -42,7 +43,7 @@ class RegisterTests(TestCase):
         self.assertEqual(ChargingSite.objects.get().pk, "123")
 
 
-@override_settings(OSRM_URL="http://127.0.0.1:5000")
+@override_settings(OSRM_URL="http://127.0.0.1:5000", EV_ROUTER="osrm")
 class PlannerTests(TestCase):
     def setUp(self):
         self.owner = full_account(user=get_user_model().objects.create_user(username="ev-test"))
@@ -56,6 +57,35 @@ class PlannerTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+
+    @override_settings(EV_ROUTER="valhalla", VALHALLA_URL="http://valhalla:8002")
+    @patch("timeline.ev_routing.request_osrm")
+    @patch("timeline.ev_valhalla.request")
+    def test_ev_provider_and_whole_plan_fallback(self, valhalla, osrm):
+        route = {"routes": [{"distance": 1460, "duration": 120, "geometry": {
+            "coordinates": [[7, 49], [7.01, 49], [7.02, 49]],
+        }}], "waypoints": [{"distance": 0}, {"distance": 0}]}
+        table = {"distances": [[0, 1460, 900], [], [0, 860]], "durations": [[0, 120, 80], [], [0, 90]],
+                 "sources": [{"distance": 0}] * 3}
+        valhalla.side_effect = [route, table]
+        data = {"start": "49,7", "end": "49,7.02"}
+        self.assertRedirects(self.client.post(self.url, data), self.url)
+        stored = DrivePlan.objects.get(owner=self.owner).payload
+        self.assertEqual(stored["router"], "valhalla")
+        self.assertEqual(stored["stops"][0]["detour_m"], 300)
+        osrm.assert_not_called()
+        valhalla.side_effect = PlanningError("Keine Verbindung")
+        self.assertContains(self.client.post(self.url, data), "Keine Verbindung")
+        osrm.assert_not_called()
+        valhalla.side_effect = ValhallaUnavailable
+        with self.assertRaises(PlanningError):
+            plan(**data, via="49.001,7.01", provider=stored["router"])
+        osrm.assert_not_called()
+        valhalla.side_effect = [route, ValhallaUnavailable()]
+        osrm.side_effect = [route, table]
+        self.assertRedirects(self.client.post(self.url, data), self.url)
+        self.assertEqual(DrivePlan.objects.get(owner=self.owner).payload["router"], "osrm")
+        self.assertEqual([call.args[0] for call in osrm.call_args_list], ["route", "table"])
 
     @patch("timeline.ev_routing.request_osrm")
     def test_private_plan_includes_access_distance_and_grouped_sites(self, osrm):
