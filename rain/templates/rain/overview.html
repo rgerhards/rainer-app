@@ -7,6 +7,15 @@
   <h1>Regen</h1>
   <div class="page-actions"><a class="button primary" href="{% url 'rain:create' %}">Regen erfassen</a></div>
 </header>
+{% if sync %}
+<section class="card rain-sync" aria-labelledby="rain-sync">
+  <h2 id="rain-sync">Übertragung zur Wetterseite</h2>
+  {% if sync.error %}<p class="warning rain-alert">{{ sync.error }}</p>{% endif %}
+  <p>{% if sync.pending %}{{ sync.pending }} Änderung{{ sync.pending|pluralize:"en" }} noch nicht übertragen.{% else %}Keine Änderungen offen.{% endif %}
+  {% if sync.succeeded_at %}Letzte erfolgreiche Übertragung am {{ sync.succeeded_at|date:"d.m.Y, H:i" }} Uhr.{% endif %}</p>
+  {% for row in sync.rejected %}<p class="warning rain-alert">{% if row.deleted %}Gelöschte Messung vom {{ row.measured_at|date:"d.m.Y, H:i" }}{% else %}<a href="{% url 'rain:edit' row.pk %}">Messung vom {{ row.measured_at|date:"d.m.Y, H:i" }}</a>{% endif %} nicht übertragen: {{ row.sync_error }}</p>{% endfor %}
+</section>
+{% endif %}
 {% if not page.object_list %}
 <p class="card empty">Noch keine Messungen.</p>
 {% else %}
@@ -14,13 +23,14 @@
   <div class="card-heading"><h2 id="rain-measurements">Messungen</h2></div>
   <div class="table-wrap">
     <table class="rain-table">
-      <thead><tr><th scope="col">Regen vom</th><th scope="col">Menge</th><th scope="col">Gemessen</th><th scope="col">Bemerkung</th><th scope="col"><span class="rain-hidden">Aktion</span></th></tr></thead>
+      <thead><tr><th scope="col">Regen vom</th><th scope="col">Menge</th><th scope="col">Gemessen</th><th scope="col">Schnee</th><th scope="col">Bemerkung</th><th scope="col"><span class="rain-hidden">Aktion</span></th></tr></thead>
       <tbody>
       {% for row in page %}
         <tr>
           <th scope="row">{{ row.rain_day|date:"D, d.m.Y" }}</th>
           <td>{{ row.amount_text }} mm</td>
           <td>{{ row.measured_at|date:"d.m.Y, H:i" }}</td>
+          <td>{{ row.snow_text|default:"–" }}</td>
           <td class="rain-note">{{ row.note }}</td>
           <td><a class="text-link" href="{% url 'rain:edit' row.pk %}" aria-label="Messung vom {{ row.measured_at|date:'d.m.Y, H:i' }} bearbeiten">Bearbeiten</a></td>
         </tr>

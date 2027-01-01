@@ -12,13 +12,14 @@ from accounts.models import Account
 
 from .forms import MeasurementForm
 from .models import Measurement
+from .sync import status
 
 
 @login_required
 @require_safe
 def overview(request):
-    page = Paginator(Measurement.objects.filter(owner=request.user), 30).get_page(request.GET.get("seite"))
-    return render(request, "rain/overview.html", {"page": page})
+    page = Paginator(Measurement.objects.visible(request.user), 30).get_page(request.GET.get("seite"))
+    return render(request, "rain/overview.html", {"page": page, "sync": status(request.user)})
 
 
 def _lock_for_write(request):
@@ -27,13 +28,23 @@ def _lock_for_write(request):
         Account.objects.select_for_update().get(user_id=request.user.pk)
 
 
+def _get(request, pk):
+    rows = Measurement.objects.visible(request.user)
+    if request.method == "POST":
+        # Der Abgleich schreibt ohne Kontosperre in dieselbe Zeile.
+        rows = rows.select_for_update()
+    return get_object_or_404(rows, pk=pk)
+
+
 def _form_page(request, measurement, title, success):
     form = MeasurementForm(request.POST if request.method == "POST" else None, instance=measurement)
     if form.is_valid():
+        if measurement.pk and form.has_changed():
+            measurement.next_version()
         form.save()
         messages.success(request, success)
         return redirect("rain:overview")
-    latest = None if measurement.pk else Measurement.objects.filter(owner=request.user).first()
+    latest = None if measurement.pk else Measurement.objects.visible(request.user).first()
     return render(request, "rain/form.html", {
         "form": form, "title": title, "measurement": measurement, "latest": latest,
     })
@@ -53,7 +64,7 @@ def create(request):
 @transaction.atomic
 def edit(request, pk):
     _lock_for_write(request)
-    measurement = get_object_or_404(Measurement, owner=request.user, pk=pk)
+    measurement = _get(request, pk)
     return _form_page(request, measurement, "Messung bearbeiten", "Messung geändert.")
 
 
@@ -62,9 +73,9 @@ def edit(request, pk):
 @transaction.atomic
 def delete(request, pk):
     _lock_for_write(request)
-    measurement = get_object_or_404(Measurement, owner=request.user, pk=pk)
+    measurement = _get(request, pk)
     if request.method == "POST":
-        measurement.delete()
+        measurement.remove()
         messages.success(request, "Messung gelöscht.")
         return redirect("rain:overview")
     return render(request, "rain/delete.html", {"measurement": measurement})
@@ -72,7 +83,7 @@ def delete(request, pk):
 
 def dashboard_cards(request):
     def latest_card():
-        latest = Measurement.objects.filter(owner=request.user).first()
+        latest = Measurement.objects.visible(request.user).first()
         return {
             "title": "Regen",
             "value": f"{latest.amount_text} mm" if latest else "Noch keine Messung",
