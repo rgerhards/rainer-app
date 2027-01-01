@@ -98,6 +98,7 @@ def planner(request):
                         raise PlanningError(STALE_MAIN)
                     result = None if remove else plan(
                         payload["start"], payload["end"], via=alternative_form.cleaned_data["via"],
+                        provider=payload.get("router", "osrm"),
                     )
                     store_alternative(saved, created, slot, result)
                 except PlanningError as error:
@@ -122,7 +123,9 @@ def planner(request):
         from lunch.cards import annotate_stops
         annotate_stops(request.account, payload["stops"])
     return render(request, "timeline/ev.html", {
-        "form": form, "plan": payload, "routing_enabled": bool(settings.OSRM_URL),
+        "form": form, "plan": payload, "routing_enabled": bool(
+            settings.VALHALLA_URL if settings.EV_ROUTER == "valhalla" else settings.OSRM_URL
+        ),
         "alternatives": alternatives, "alternative_preview": preview, "alternative_error": alternative_error,
         "data_date": ChargingSite.objects.values_list("data_date", flat=True).first(),
     })
