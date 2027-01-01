@@ -69,7 +69,10 @@ def _candidate(fixes, points, raw_length, missing, line):
         return None
     length = _length(line)
     chord = distance_between(points[0], points[-1])
-    if not 0.94 * raw_length <= length <= min(1.55 * chord, raw_length + 190):
+    # The routed line also includes the two short connectors to the fixes.
+    # Bound their allowance by the uncertainty of the two ends.
+    allowance = min(25, fixes[0].accuracy + fixes[-1].accuracy)
+    if not 0.94 * raw_length <= length <= min(1.55 * chord + allowance, raw_length + 190):
         return None
     offsets = [min(60, max(MAX_OFFSET, 3.5 * p.accuracy)) for p in fixes[1:-1]]
     parts = _split_pause(line, points, offsets=offsets)

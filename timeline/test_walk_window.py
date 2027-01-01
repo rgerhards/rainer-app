@@ -94,6 +94,10 @@ class WalkWindowTests(SimpleTestCase):
         self.apply()
         self.route.assert_called_once()
         self.assertEqual(self.geometry, before)
+        # With less precise endpoints the extra 9.5 m fit the connector allowance.
+        self.fixes[0].accuracy = self.fixes[-1].accuracy = 8
+        self.apply()
+        self.assertIn("1", self.geometry["footEdges"]["0"])
 
     def test_four_edge_window_preserves_all_indices(self):
         self.fixes = [fix(i, 16.59 if i == 2 else 4) for i in range(5)]

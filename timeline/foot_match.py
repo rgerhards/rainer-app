@@ -521,7 +521,7 @@ class FootIndex:
             return None
         display = [start, *interior, end]
         length = sum(_distance(a, b) for a, b in pairwise(display))
-        limit = distance * 1.55 if window else distance * 1.2 + 5
+        limit = distance * 1.55 + 25 if window else distance * 1.2 + 5
         if seconds is not None:
             limit = min(distance * 2.3, seconds * 2.4)
         if length > limit:
