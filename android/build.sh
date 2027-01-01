@@ -29,6 +29,7 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf -- "$work_dir"' EXIT
 mkdir -p "$work_dir/classes" "$work_dir/dex" "$work_dir/assets" "$cache_dir"
 cp "$LUNCH_ASSETS/ca.pem" "$work_dir/assets/ca.pem"
+cp "$app_dir/../health/static/health/weight-ocr.js" "$work_dir/assets/weight-ocr.js"
 
 # These AARs contain Java code and resources. Link resources before compiling so
 # Java and D8 see the R classes generated for the libraries' package names.

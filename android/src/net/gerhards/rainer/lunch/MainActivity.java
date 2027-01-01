@@ -335,6 +335,7 @@ public class MainActivity extends ProtectedActivity {
             else if (lunch) add(home,button("Mittagessen",false,v -> open(MainActivity.class)),12);
             else if (travel) add(home,button("Reisen",false,v -> open(VacationActivity.class)),12);
             if (store.module("water")) add(home,button("Wasserzähler ablesen",false,v -> open(WaterActivity.class)),12);
+            if (store.module("health")) add(home,button("Gewicht erfassen",false,v -> open(WeightActivity.class)),12);
             if (store.module("purchases")) {
                 add(home,button("Bon scannen",false,v -> startActivity(
                         new Intent(this, ReceiptActivity.class).putExtra(ReceiptActivity.SCAN,true))),12);
@@ -370,7 +371,7 @@ public class MainActivity extends ProtectedActivity {
 
     private String modules() {
         StringBuilder key = new StringBuilder().append(store.paired()).append(store.pairingRevoked());
-        for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water", "purchases"})
+        for (String module : new String[]{"timeline", "tracks", "lunch", "vacations", "tasks", "water", "health", "purchases"})
             key.append(store.module(module));
         return key.toString();
     }

@@ -214,12 +214,27 @@
     return weight >= 10 && weight <= 350 ? weight : null;
   }
 
-  // The caller supplies a tight, upright crop of a scale configured to show kilograms.
+  // The caller centers the upright digits of a scale configured to show kilograms.
   // Return a suggestion for confirmation or null when the read is uncertain.
   globalThis.recognizeWeight = function recognizeWeight(imageData) {
     if (!imageData || !Number.isInteger(imageData.width) || !Number.isInteger(imageData.height) ||
         imageData.width < 20 || imageData.height < 20 ||
         imageData.data?.length !== imageData.width * imageData.height * 4) return null;
+    // A portrait camera frame often contains much more housing than LCD.
+    // Try the horizontal band first. Never trim the sides of the digit row.
+    const band = Math.round(imageData.width * 0.56);
+    if (imageData.height > imageData.width && band >= 20) {
+      const start = Math.floor((imageData.height - band) / 2) * imageData.width * 4;
+      const reading = recognizeCrop({
+        width: imageData.width, height: band,
+        data: imageData.data.subarray(start, start + band * imageData.width * 4),
+      });
+      if (reading !== null) return reading;
+    }
+    return recognizeCrop(imageData);
+  };
+
+  function recognizeCrop(imageData) {
     const grayscale = getGrayscale(imageData);
     const {width, height, histogram} = grayscale;
     if (width < 20 || height < 20) return null;
@@ -235,5 +250,5 @@
       }
     }
     return candidates.size === 1 ? candidates.values().next().value : null;
-  };
+  }
 }

@@ -20,6 +20,7 @@ import javax.net.ssl.*;
 
 final class Store {
     static final String PROFILE_CHANGED = "net.gerhards.rainer.lunch.PROFILE_CHANGED";
+    static final String WEIGHT_CHANGED = "net.gerhards.rainer.lunch.WEIGHT_CHANGED";
     private static final String HOST = "https://rainerapp.grf.gerhards.net";
     private static final String BASE = HOST + "/mittagessen/mobil/";
     private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
@@ -159,6 +160,7 @@ final class Store {
             case "reisen": case "shared-trips": return "vacations";
             case "reminders": case "voice": case "voice-save": return "tasks";
             case "water-photo": case "water-previous": case "water-confirm": return "water";
+            case "weight": return "health";
             case "tracks": return "tracks";
             default: return "timeline";
         }
@@ -217,6 +219,7 @@ final class Store {
                 }
                 if (!contains(modules, "lunch")) next.remove("entries");
                 if (!contains(modules, "water")) next.remove("waterLatest");
+                if (!contains(modules, "health")) next.remove("weightLatest");
                 if (previous.isEmpty()) {
                     // This token already existed before profiles. Its data belongs to its verified account.
                     next.put("scope", "");
@@ -436,6 +439,104 @@ final class Store {
 
     boolean pairingRevoked() {
         synchronized (LOCK) { return paired() && state.optBoolean("revoked"); }
+    }
+
+    JSONObject cachedWeight() {
+        synchronized (LOCK) {
+            return canSync() && module("health") ? object(state, "weightLatest") : new JSONObject();
+        }
+    }
+
+    JSONObject weightOutbox() {
+        synchronized (LOCK) {
+            return canSync() && module("health") ? object(state, "weightOutbox") : new JSONObject();
+        }
+    }
+
+    void queueWeight(String id, String kilograms, String measuredAt) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(pairing(), "health");
+            JSONObject rows = copy(object(state, "weightOutbox"));
+            if (!rows.has(id)) {
+                rows.put(id, new JSONObject().put("client_id", id).put("kilograms", kilograms)
+                        .put("measured_at", measuredAt));
+                commit(copy(state).put("weightOutbox", rows));
+            }
+        }
+        SyncJob.schedule(context);
+    }
+
+    void discardRejectedWeight(String id) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(pairing(), "health");
+            JSONObject rows = copy(object(state, "weightOutbox"));
+            if (!object(rows, id).optBoolean("rejected")) return;
+            rows.remove(id);
+            commit(copy(state).put("weightOutbox", rows));
+        }
+        weightChanged();
+    }
+
+    void refreshWeight() throws Exception {
+        synchronized (NETWORK) {
+            if (canSync() && module("health") && SyncJob.reachable(context)) syncWeight(pairing());
+        }
+    }
+
+    private void weightChanged() {
+        context.sendBroadcast(new android.content.Intent(WEIGHT_CHANGED).setPackage(context.getPackageName()));
+    }
+
+    // Idempotent client IDs survive timeouts and are kept with the account when unpairing.
+    private void syncWeight(String token) throws Exception {
+        List<String> ids = new ArrayList<>();
+        synchronized (LOCK) { object(state, "weightOutbox").keys().forEachRemaining(ids::add); }
+        for (String id : ids) {
+            JSONObject row;
+            synchronized (LOCK) { row = object(object(state, "weightOutbox"), id); }
+            if (row.optBoolean("rejected")) continue;
+            boolean rejected = false;
+            JSONObject reply = null;
+            try {
+                reply = request("weight", row, token);
+                reply.getBoolean("exported");
+                reply.getBoolean("write_authorized");
+            } catch (ApiError invalid) {
+                if (invalid.code != 400 && invalid.code != 409) throw invalid;
+                rejected = true;
+            }
+            synchronized (LOCK) {
+                checkServerAccess(token, "health");
+                JSONObject rows = copy(object(state, "weightOutbox"));
+                JSONObject latest = object(state, "weightLatest");
+                if (rejected) rows.put(id, copy(row).put("rejected", true));
+                else {
+                    rows.remove(id);
+                    Instant old = WeightValue.time(latest.optString("measured_at"));
+                    Instant measured = WeightValue.time(row.getString("measured_at"));
+                    if (old == null || measured.isAfter(old)) {
+                        latest = copy(latest).put("kilograms", row.getString("kilograms"))
+                                .put("measured_at", row.getString("measured_at"));
+                    }
+                    latest = copy(latest).put("write_authorized", reply.getBoolean("write_authorized"));
+                    if (reply.has("connected")) latest.put("connected", reply.getBoolean("connected"));
+                }
+                commit(copy(state).put("weightOutbox", rows).put("weightLatest", latest));
+            }
+            weightChanged();
+        }
+        JSONObject latest = request("weight", null, token);
+        latest.getBoolean("write_authorized");
+        latest.getBoolean("connected");
+        if (!latest.isNull("kilograms") && (WeightValue.parse(latest.getString("kilograms")) == null
+                || WeightValue.time(latest.getString("measured_at")) == null)) {
+            throw new IOException("Ungültiges letztes Gewicht.");
+        }
+        synchronized (LOCK) {
+            checkServerAccess(token, "health");
+            commit(copy(state).put("weightLatest", latest));
+        }
+        weightChanged();
     }
 
     private void revokeSync(String token) throws Exception {
@@ -809,6 +910,8 @@ final class Store {
                         if (account.equals(currentAccount)) {
                             if (contains(modules, "water") && state.has("waterLatest"))
                                 restored.put("waterLatest", state.getJSONObject("waterLatest"));
+                            if (contains(modules, "health") && state.has("weightLatest"))
+                                restored.put("weightLatest", state.getJSONObject("weightLatest"));
                             if (contains(modules, "lunch") && state.has("entries"))
                                 restored.put("entries", state.getJSONObject("entries"));
                         }
@@ -838,7 +941,7 @@ final class Store {
             JSONObject local = new JSONObject().put("scope", scope());
             for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
                     "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
-                    "remindersOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
+                    "remindersOutbox", "weightOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
                 if (state.has(key)) local.put(key, state.get(key));
             }
             JSONObject reminders = readCache("reminders");
@@ -1244,6 +1347,11 @@ final class Store {
                     try { syncReceipts(token); }
                     catch (Exception unavailable) { receiptFailure = unavailable; }
                 }
+                Exception weightFailure = null;
+                if (module("health")) {
+                    try { syncWeight(token); }
+                    catch (Exception unavailable) { weightFailure = unavailable; }
+                }
                 Exception remindersFailure = null;
                 if (module("tasks")) {
                     try { Reminders.sync(context, this, body -> request("reminders",body,token)); }
@@ -1271,6 +1379,7 @@ final class Store {
                 }
                 if (remindersFailure != null) throw remindersFailure;
                 if (receiptFailure != null) throw receiptFailure;
+                if (weightFailure != null) throw weightFailure;
                 synchronized (LOCK) {
                     if (!canSync()) return;
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
@@ -1396,6 +1505,7 @@ final class Store {
             case "water-photo": address = WATER + "foto/"; break;
             case "water-previous": address = WATER + "vortag/"; break;
             case "water-confirm": address = WATER + "speichern/"; break;
+            case "weight": address = HOST + "/gesundheit/mobil/gewicht/"; break;
             default: address = BASE + endpoint + "/";
         }
         HttpsURLConnection http=(HttpsURLConnection)new URL(address).openConnection();

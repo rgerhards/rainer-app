@@ -62,6 +62,8 @@
         <activity android:name=".RemindersActivity" android:exported="false" />
         <activity android:name=".WaterActivity" android:exported="false" />
         <activity android:name=".WaterCamera" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".WeightActivity" android:exported="false" />
+        <activity android:name=".WeightCamera" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".ReceiptActivity" android:exported="false" />
         <activity android:name=".ReceiptCamera" android:exported="false" android:screenOrientation="portrait" />
         <service

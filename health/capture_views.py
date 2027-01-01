@@ -38,9 +38,9 @@ def _save(user, data, device=None):
     if kg <= 0:
         raise ValidationError("Ungültiges Gewicht.", code="invalid_weight")
     measured_at = datetime.fromisoformat(data["measured_at"].replace("Z", "+00:00"))
-    if timezone.is_naive(measured_at):
+    if timezone.is_naive(measured_at) or not 1900 <= measured_at.year <= 9998:
         raise ValueError
-    return capture_weight(user, kilograms=kg, measured_at=measured_at,
+    return capture_weight(user, kilograms=kg, measured_at=timezone.localtime(measured_at),
                           client_id=UUID(data["client_id"]), device=device)
 
 

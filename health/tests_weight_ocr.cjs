@@ -85,3 +85,11 @@ test("declines flat, weak, out-of-range, or ambiguously punctuated displays", ()
   assert.equal(recognizeWeight(display("97..4")), null);
   assert.equal(recognizeWeight(null), null);
 });
+
+test("finds a centered low contrast LCD inside a portrait photo of the scale", () => {
+  const lcd = display("96.5", {background: 147, ink: 118, gradient: 13});
+  const height = 320;
+  const data = new Uint8ClampedArray(lcd.width * height * 4).fill(240);
+  data.set(lcd.data, (height - lcd.height) / 2 * lcd.width * 4);
+  assert.equal(recognizeWeight({data, width: lcd.width, height}), 96.5);
+});
