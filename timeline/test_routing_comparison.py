@@ -185,9 +185,10 @@ class DiaryRoutingComparisonTests(TestCase):
         self.assertTrue(MovementDay.objects.get(owner=self.owner, day=DAY).segments[0]["geometry"])
 
     @override_settings(DIARY_ROUTER_USER="routing-comparison-owner")
+    @patch("timeline.valhalla_walk.walk_shape")
     @patch("timeline.modes.road_match", return_value=None)
     @patch("timeline.manual_routing.manual_shapes")
-    def test_normal_map_and_manual_gap_save_use_valhalla(self, manual, auto_match):
+    def test_normal_map_and_manual_gap_save_use_valhalla(self, manual, auto_match, walk):
         def shapes(owner, points, *, deadline, base=None, include_foot=True, fresh=False):
             result = {"foot": points} if include_foot else {}
             if base:
@@ -197,6 +198,7 @@ class DiaryRoutingComparisonTests(TestCase):
             return result
 
         manual.side_effect = shapes
+        walk.side_effect = lambda points, deadline: [*points[:-1], [49.020, 9.0004], points[-1]]
         before, after = self.points[1:]
         after.missed = True
         after.save(update_fields=["missed"])
@@ -209,16 +211,41 @@ class DiaryRoutingComparisonTests(TestCase):
         url = reverse("timeline:overview") + f"?tag={DAY}"
         self.client.post(url, {"diary_router": "valhalla"})
         manual.reset_mock()
+        walk.reset_mock()
         page = self.client.get(url)
         routes = page.context["diary"]["gaps"][0]["routes"]
         self.assertEqual(routes["road"], [[49.012, 9], [49.018, 9.0004], [49.020, 9.001], [49.024, 9]])
-        self.assertEqual(routes["foot"], [[49.012, 9], [49.018, 9.0004], [49.024, 9]])
-        self.assertEqual(manual.call_args.kwargs["base"], "")
+        self.assertEqual(routes["foot"], [[49.012, 9], [49.018, 9.0004], [49.020, 9.0004], [49.024, 9]])
+        manual.assert_not_called()
+        walk.assert_not_called()
         response = self.client.post(reverse("timeline:waypoint_save"), {
             "day": DAY.isoformat(), "before": before.point_id, "after": after.point_id,
             "latitude": "49.019", "longitude": "9.0005", "waypoint": waypoint.pk,
         })
         self.assertEqual(response.json()["routes"]["road"][1:3], [[49.019, 9.0005], [49.020, 9.001]])
         self.assertEqual(manual.call_args.kwargs["base"], "valhalla+" + VALHALLA)
+        self.assertFalse(manual.call_args.kwargs["include_foot"])
+        self.assertEqual(response.json()["routes"]["foot"][1:3], [[49.019, 9.0005], [49.020, 9.0004]])
         page = self.client.get(url)
         self.assertEqual(page.context["diary"]["gaps"][0]["routes"]["road"], response.json()["routes"]["road"])
+        self.assertEqual(page.context["diary"]["gaps"][0]["routes"]["foot"], response.json()["routes"]["foot"])
+
+    @override_settings(DIARY_ROUTER_USER="a-different-account")
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.valhalla_walk.compare_walks", return_value=({}, False))
+    def test_walking_comparison_is_gated_to_the_trial_account(self, walk, road):
+        result = compare_day(self.owner, DAY)
+        self.assertFalse(result["walks_pending"])
+        walk.assert_not_called()
+        with self.settings(DIARY_ROUTER_USER=self.owner.username):
+            compare_day(self.owner, DAY)
+        walk.assert_called_once()
+
+    @override_settings(DIARY_ROUTER_USER="routing-comparison-owner")
+    @patch("timeline.modes.road_match", return_value=None)
+    @patch("timeline.valhalla_walk.compare_walks", side_effect=[({}, True), ({}, False)])
+    def test_walking_outage_does_not_leave_a_permanent_incomplete_result(self, walk, road):
+        self.assertTrue(compare_day(self.owner, DAY)["walks_pending"])
+        self.assertFalse(RoutingComparisonDay.objects.exists())
+        self.assertFalse(compare_day(self.owner, DAY)["walks_pending"])
+        self.assertTrue(RoutingComparisonDay.objects.exists())
