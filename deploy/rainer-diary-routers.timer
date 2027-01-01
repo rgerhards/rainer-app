@@ -1,0 +1,9 @@
+[Unit]
+Description=Temporary diary routing comparison schedule
+
+[Timer]
+OnCalendar=*-*-* *:10,25,40,55:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

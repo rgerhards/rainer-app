@@ -16,9 +16,10 @@ from . import manual_routing, modes
 from .location_diary import _diary_data
 from .mode_models import RoutingComparisonDay
 from .movement_routing import RoutingUnavailable
+from .waypoints import anchor_points, anchor_shape_key
 
 
-COMPARISON_VERSION = 1
+COMPARISON_VERSION = 3
 MANUAL_BUDGET_SECONDS = 3
 MAX_DIFFERENCES = 12
 
@@ -29,6 +30,17 @@ def routing_bases():
     if osrm and valhalla and apps.is_installed("lunch"):
         return {"osrm": osrm, "valhalla": "valhalla+" + valhalla}
     return {}
+
+
+def diary_router_enabled(owner):
+    allowed_username = getattr(settings, "DIARY_ROUTER_USER", "")
+    return bool(allowed_username and owner.get_username() == allowed_username and routing_bases())
+
+
+def selected_diary_router(request):
+    if diary_router_enabled(request.user) and request.session.get("diary_router") == "valhalla":
+        return "valhalla"
+    return "osrm"
 
 
 @sensitive_variables()
@@ -74,7 +86,30 @@ def _automatic_lines(sections, diary):
 
 
 @sensitive_variables()
-def _provider_lines(owner, day, base, snapshot, segments, diary, anchors, seconds):
+def _walking_render(owner, day, flights_enabled, sections, anchors, deadline):
+    from .valhalla_walk import compare_walks, walk_shape
+
+    pending = False
+    manual = {}
+    for _, _, _, left, via, right in anchors:
+        started = monotonic()
+        if deadline is not None and started >= deadline:
+            pending = True
+            break
+        end = started + MANUAL_BUDGET_SECONDS
+        points = anchor_points([left.latitude, left.longitude], via, [right.latitude, right.longitude])
+        try:
+            if shape := walk_shape(points, min(end, deadline) if deadline is not None else end):
+                manual[anchor_shape_key(points)] = shape
+        except RoutingUnavailable:
+            pending = True
+            break
+    walks, automatic_pending = compare_walks(owner, day, flights_enabled, sections, deadline)
+    return {"manual_foot": manual, "walks": walks, "walks_pending": pending or automatic_pending}
+
+
+@sensitive_variables()
+def _provider_lines(owner, day, base, snapshot, segments, diary, anchors, seconds, *, flights_enabled, with_walks):
     started = monotonic()
     deadline = started + seconds if seconds is not None else None
     measured, _, events, _, departures, bridges = snapshot
@@ -83,35 +118,36 @@ def _provider_lines(owner, day, base, snapshot, segments, diary, anchors, second
     )
     rendered = modes.map_movement(owner, day, segments, diary["doze_edges"], sections=sections)
     lines = dict(_automatic_lines(rendered, diary))
-    manual_deadline = monotonic() + MANUAL_BUDGET_SECONDS
-    if deadline is not None:
-        manual_deadline = min(manual_deadline, deadline)
+    manual = {}
+    manual_deadline = min(monotonic() + MANUAL_BUDGET_SECONDS, deadline) if deadline is not None else None
     for key, start, end, left, via, right in anchors:
-        if monotonic() >= manual_deadline:
+        anchor_started = monotonic()
+        if manual_deadline is not None and anchor_started >= manual_deadline:
             pending = True
             break
-        points = [
-            [left.latitude, left.longitude],
-            *([point["latitude"], point["longitude"]] for point in via),
-            [right.latitude, right.longitude],
-        ]
+        points = anchor_points([left.latitude, left.longitude], via, [right.latitude, right.longitude])
+        anchor_deadline = manual_deadline if manual_deadline is not None else anchor_started + MANUAL_BUDGET_SECONDS
         try:
             routes = manual_routing.manual_shapes(
-                owner.pk, points, deadline=manual_deadline, base=base, include_foot=False, fresh=True,
+                owner.pk, points, deadline=anchor_deadline, base=base, include_foot=False, fresh=True,
             )
         except RoutingUnavailable:
             pending = True
             break
         if shape := routes.get("road"):
             lines[key] = (start, end, shape)
+            manual[anchor_shape_key(points)] = shape
     elapsed_ms = round((monotonic() - started) * 1000)
+    render = {"sections": sections, "manual": manual}
+    if with_walks:
+        render.update(_walking_render(owner, day, flights_enabled, sections, anchors, deadline))
     return lines, {
         "sections": len(lines),
         "distance_m": round(sum(_length(shape) for _, _, shape in lines.values())),
         "calculation_ms": elapsed_ms,
         "pending": pending,
         "lines": [shape for _, _, shape in lines.values()],
-    }
+    }, render
 
 
 @sensitive_variables()
@@ -192,10 +228,11 @@ def _differences(osrm, valhalla):
 
 
 @sensitive_variables()
-def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_seconds=None):
+def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_seconds=None, include_render=False):
     bases = routing_bases()
     if not bases:
         return None
+    walks_enabled = diary_router_enabled(owner)
     segments, limited, diary = _diary_data(
         owner, day, flights_enabled=flights_enabled, for_routing_comparison=True,
     )
@@ -210,7 +247,7 @@ def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_sec
     layout = [[modes._point_ref(point) for point in segment] for segment in segments]
     doze_gaps = [(i, modes._point_ref(a), modes._point_ref(b)) for i, a, b, _ in diary["doze_edges"]]
     fingerprint = hashlib.sha256(json.dumps([
-        COMPARISON_VERSION, bases, snapshot[1], layout, doze_gaps, diary["gaps"], edits,
+        COMPARISON_VERSION, walks_enabled, bases, snapshot[1], layout, doze_gaps, diary["gaps"], edits,
     ], sort_keys=True).encode()).hexdigest()
     identity = {"owner": owner, "day": day, "flights_enabled": flights_enabled}
     if not refresh:
@@ -218,19 +255,28 @@ def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_sec
             "result", flat=True,
         ).first()
         if previous is not None:
+            if not include_render:
+                previous.pop("valhalla_render")
             return previous
     lines = {}
     providers = {}
     for name, base in bases.items():
-        lines[name], providers[name] = _provider_lines(
+        lines[name], providers[name], render = _provider_lines(
             owner, day, base, snapshot, segments, diary, anchors, provider_seconds,
+            flights_enabled=flights_enabled, with_walks=walks_enabled and name == "valhalla",
         )
+        if name == "valhalla":
+            valhalla_render = render
     complete = not any(provider["pending"] for provider in providers.values())
     result = {
         "providers": providers,
         "differences": _differences(lines["osrm"], lines["valhalla"]) if complete else [],
         "limited": limited,
+        "valhalla_render": valhalla_render,
+        "walks_pending": valhalla_render.get("walks_pending", False),
     }
-    if complete:
+    if complete and not result["walks_pending"]:
         RoutingComparisonDay.objects.update_or_create(**identity, defaults={"fingerprint": fingerprint, "result": result})
+    if not include_render:
+        result.pop("valhalla_render")
     return result

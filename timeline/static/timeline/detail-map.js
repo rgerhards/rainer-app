@@ -579,4 +579,39 @@
   reset.hidden = false;
   const toggle = document.getElementById("timeline-map-tiles");
   window.enableOptionalMapBackground(map, toggle, document.getElementById("timeline-map-status"));
+  const router = document.getElementById("timeline-diary-router");
+  if (router) {
+    const showHint = () => {
+      document.getElementById("timeline-router-hint").hidden = pathMode.value !== "original";
+    };
+    pathMode.addEventListener("change", showHint);
+    showHint();
+    const key = "rainer.timeline.router-view:" + router.dataset.viewportKey;
+    router.addEventListener("submit", (event) => {
+      if (pathMode?.disabled || pathMode?.dataset.comparing ||
+          document.querySelector("#timeline-waypoint-editor:not([hidden])")) {
+        event.preventDefault();
+        return;
+      }
+      try {
+        const {lat, lng} = map.getCenter();
+        sessionStorage.setItem(key, JSON.stringify([lat, lng, map.getZoom()]));
+      } catch {
+        // The form still works when storage is disabled.
+      }
+    });
+    try {
+      const saved = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (saved && location.hash === "#timeline-map-panel") {
+        const [lat, lng, zoom] = JSON.parse(saved);
+        if ([lat, lng, zoom].every(Number.isFinite)) {
+          map.setView([lat, lng], zoom, {animate: false});
+          router.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+        }
+      }
+    } catch {
+      // Use the ordinary map extent if a previous view could not be restored.
+    }
+  }
 })();

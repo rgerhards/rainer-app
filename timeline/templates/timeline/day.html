@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Zeitachse · {{ app_name }}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=11">
+<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=12">
 <script src="{% static 'timeline/day.js' %}" defer></script>
 {% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
 {% if map_segments or wifi_visits %}
@@ -11,7 +11,7 @@
   <script src="{% static 'js/map-background.js' %}" defer></script>
   <script src="{% static 'timeline/waypoints.js' %}?v=12" defer></script>
   {% if routing_comparison_url %}<script src="{% static 'timeline/routing-comparison.js' %}" defer></script>{% endif %}
-  <script src="{% static 'timeline/detail-map.js' %}?v=16" defer></script>
+  <script src="{% static 'timeline/detail-map.js' %}?v=17" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -100,6 +100,17 @@
             <option value="both" selected>Beide vergleichen</option>
           </select>
         </div>
+      {% endif %}
+      {% if diary_router_enabled and diary.segments %}
+        <form method="post" id="timeline-diary-router" aria-labelledby="timeline-diary-router-label" data-viewport-key="{{ request.user.pk }}:{{ day|date:'Y-m-d' }}">
+          {% csrf_token %}
+          <span id="timeline-diary-router-label">Glättungsmodell</span>
+          <button type="submit" class="button secondary" name="diary_router" value="osrm" aria-pressed="{% if diary_router == 'osrm' %}true{% else %}false{% endif %}">OSRM</button>
+          <button type="submit" class="button secondary" name="diary_router" value="valhalla" aria-pressed="{% if diary_router == 'valhalla' %}true{% else %}false{% endif %}">Valhalla</button>
+          <p>Für Spazierwege nutzt die App bei OSRM den lokalen Abgleich und bei Valhalla das Fußgängerprofil.</p>
+          <p id="timeline-router-hint" hidden>Im Original siehst du die Messpunkte ohne Glättung.</p>
+          {% if diary_router_pending %}<p role="status">Die Straßenglättung ist noch unvollständig.</p>{% endif %}
+        </form>
       {% endif %}
       {% if map_segments %}
         <div class="timeline-path-feedback">

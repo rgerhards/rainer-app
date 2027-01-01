@@ -17,7 +17,10 @@ from core.tests.profiles import full_account
 from .browser_known_places import TILE_HOST, TILE_IMAGE
 
 
-@override_settings(OSRM_URL="http://127.0.0.1:5000", VALHALLA_URL="http://127.0.0.1:8002")
+@override_settings(
+    OSRM_URL="http://127.0.0.1:5000", VALHALLA_URL="http://127.0.0.1:8002",
+    DIARY_ROUTER_USER="routing-comparison-browser",
+)
 class Browser(StaticLiveServerTestCase):
     def test_compare_matches_on_the_day_map(self):
         begin = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
@@ -83,10 +86,31 @@ class Browser(StaticLiveServerTestCase):
                 ordinary = page.locator("#timeline-path-mode")
                 self.assertTrue(ordinary.count(), (page.url, errors, page.locator("body").inner_text()[:500]))
                 ordinary.select_option("foot")
+                router = page.locator("#timeline-diary-router")
+                osrm_router = router.get_by_role("button", name="OSRM", exact=True)
+                valhalla_router = router.get_by_role("button", name="Valhalla", exact=True)
+                expect(osrm_router).to_have_attribute("aria-pressed", "true")
+                editor = page.locator("#diary-map-edit")
+                editor.press("Enter")
+                expect(router).to_be_hidden()
+                editor.press("Enter")
+                expect(router).to_be_visible()
+                self.check_router_layout(page, router, valhalla_router)
+                scale = page.locator("#timeline-map .leaflet-control-scale-line")
+                initial_scale = scale.inner_text()
+                page.locator("#timeline-map .leaflet-control-zoom-in").press("Enter")
+                expect(scale).not_to_have_text(initial_scale)
+                zoomed_scale = scale.inner_text()
+                valhalla_router.press("Enter")
+                expect(page).to_have_url(day_url + "#timeline-map-panel")
+                expect(valhalla_router).to_have_attribute("aria-pressed", "true")
+                expect(scale).to_have_text(zoomed_scale)
+                expect(ordinary).to_have_value("foot")
                 toggle = page.locator("#timeline-comparison-toggle")
                 expect(toggle).to_have_text("Glättung vergleichen")
                 self.assertEqual(comparison_requests, [])
                 toggle.press("Enter")
+                expect(router).to_be_hidden()
                 osrm = page.locator("#timeline-map .timeline-comparison-line-osrm")
                 valhalla = page.locator("#timeline-map .timeline-comparison-line-valhalla")
                 expect(osrm).to_have_count(1)
@@ -130,7 +154,26 @@ class Browser(StaticLiveServerTestCase):
                 expect(comparison).to_have_value("both")
                 expect(osrm).to_have_count(1)
                 expect(valhalla).to_have_count(1)
+                toggle.press("Enter")
+                expect(valhalla_router).to_have_attribute("aria-pressed", "true")
+                osrm_router.press("Enter")
+                expect(page).to_have_url(day_url + "#timeline-map-panel")
+                expect(osrm_router).to_have_attribute("aria-pressed", "true")
                 self.assertEqual(errors, [])
                 self.assertEqual(bad_requests, [])
             finally:
                 browser.close()
+
+    def check_router_layout(self, page, router, button):
+        for width in (320, 390, 1440):
+            for scheme in ("light", "dark"):
+                with self.subTest(router_width=width, scheme=scheme):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.emulate_media(color_scheme=scheme)
+                    page.evaluate("document.documentElement.style.fontSize = '200%'")
+                    self.assertGreaterEqual(button.bounding_box()["height"], 44)
+                    self.assertTrue(router.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.set_viewport_size({"width": 390, "height": 900})
+        page.emulate_media(color_scheme="light")
+        page.evaluate("document.documentElement.style.removeProperty('font-size')")

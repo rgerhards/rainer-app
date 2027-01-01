@@ -1,7 +1,9 @@
+from unittest import skipUnless
 from unittest.mock import patch
 from uuid import uuid4
 
-from django.test import SimpleTestCase, RequestFactory
+from django.apps import apps
+from django.test import SimpleTestCase, RequestFactory, override_settings
 from django.contrib.auth.models import User
 
 from .road_gap import preview, road_line
@@ -43,3 +45,32 @@ class RoadGapTests(SimpleTestCase):
         }
         with self.assertRaises(ValueError):
             road_line([[49, 7], [49, 8], [49, 9]])
+
+    @patch("timeline.road_gap._road_shape")
+    def test_valhalla_preserves_chunk_anchors_and_endpoint_limits(self, shape):
+        points = [[49, 7 + i / 1000] for i in range(120)]
+        shape.side_effect = lambda chunk, *args, **kwargs: chunk
+        self.assertEqual(road_line(points, valhalla_base="valhalla+http://localhost:8002"), points)
+        first, middle, last = shape.call_args_list
+        self.assertEqual(first.kwargs["limits"], [100, *([30] * 49)])
+        self.assertEqual(middle.kwargs["limits"], [30] * 50)
+        self.assertEqual(last.kwargs["limits"], [*([30] * 21), 100])
+        self.assertEqual(first.args[0][-1], middle.args[0][0])
+
+    @skipUnless(apps.is_installed("lunch"), "Lunch module is disabled")
+    @override_settings(
+        DIARY_ROUTER_USER="preview-owner", OSRM_URL="http://localhost:5000", VALHALLA_URL="http://localhost:8002",
+    )
+    @patch("timeline.road_gap.diary_map")
+    @patch("timeline.road_gap.road_line")
+    def test_preview_uses_the_private_selection(self, line, diary):
+        before, after = str(uuid4()), str(uuid4())
+        request = RequestFactory().post("/", dict(before=before, after=after, day="2026-03-05"))
+        request.user = User(username="preview-owner")
+        request.session = {"diary_router": "valhalla"}
+        points = [[49, 10], [49, 7]]
+        gap = dict(before=before, after=after, connected=True, waypoints=[])
+        diary.return_value = ([[points[0]], [points[1]]], False, {"gaps": [gap]})
+        line.return_value = points
+        self.assertEqual(preview(request).status_code, 200)
+        line.assert_called_once_with(points, valhalla_base="valhalla+http://localhost:8002")

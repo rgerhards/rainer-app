@@ -9,6 +9,7 @@ FOOT_OSM_FILE = os.environ.get("FOOT_OSM_FILE", "")
 OSRM_URL = os.environ.get("OSRM_URL", "").rstrip("/")
 OSRM_ME_URL = os.environ.get("OSRM_ME_URL", "").rstrip("/")
 VALHALLA_URL = os.environ.get("VALHALLA_URL", "").rstrip("/")
+DIARY_ROUTER_USER = os.environ.get("DIARY_ROUTER_USER", "").strip()
 VACATION_ROUTER = os.environ.get("VACATION_ROUTER", "osrm")
 if VACATION_ROUTER not in {"osrm", "valhalla"}:
     raise ImproperlyConfigured("VACATION_ROUTER must be osrm or valhalla.")

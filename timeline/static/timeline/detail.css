@@ -400,9 +400,33 @@
 .timeline-map-toolbar > button {
   margin-inline-start: auto;
 }
+.timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden]), #diary-map-edit[aria-pressed="true"]) > #timeline-diary-router,
 .timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden])) > :is(#diary-map-edit, #timeline-path-choice, #timeline-comparison-toggle, .timeline-path-feedback),
-.is-routing-comparison .timeline-map-toolbar > :is(#diary-map-edit, #timeline-path-choice, .timeline-path-feedback) {
+.is-routing-comparison .timeline-map-toolbar > :is(#diary-map-edit, #timeline-path-choice, #timeline-diary-router, .timeline-path-feedback) {
   display: none;
+}
+#timeline-diary-router {
+  display: flex;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .5rem;
+  overflow-wrap: anywhere;
+}
+#timeline-diary-router button {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+}
+#timeline-diary-router button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+  font-weight: 700;
+}
+#timeline-diary-router p {
+  flex-basis: 100%;
+  margin: 0;
 }
 #timeline-comparison-controls:not([hidden]) {
   min-inline-size: 0;

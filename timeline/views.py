@@ -27,7 +27,7 @@ from .location_rests import day_rests, has_day_rests, latest_rest_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
 from .models import Flight, TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
-from .routing_comparison import compare_day, routing_bases
+from .routing_comparison import compare_day, diary_router_enabled, routing_bases, selected_diary_router
 from .track_fallback import latest_track_day
 
 
@@ -35,7 +35,7 @@ MAP_POINT_LIMIT = 2000
 
 
 @sensitive_variables()
-def _default_day(owner, today, flights_enabled=True):
+def _default_day(owner, today, flights_enabled=True, *, diary_router="osrm"):
     google_day = latest_map_day(owner)
     fallback_days = [latest_track_day(owner), latest_diary_day(owner), latest_rest_day(owner)]
     if flights_enabled:
@@ -46,7 +46,9 @@ def _default_day(owner, today, flights_enabled=True):
     if not google_day or not FIRST_MAP_DAY <= google_day <= LAST_MAP_DAY or (fallback_day and fallback_day > google_day):
         return fallback_day or today, None
 
-    segments, limited, legend = mixed_day_map(owner, google_day, flights_enabled=flights_enabled)
+    segments, limited, legend = mixed_day_map(
+        owner, google_day, flights_enabled=flights_enabled, diary_router=diary_router,
+    )
     if segments or limited:
         return google_day, (segments, limited, legend)
 
@@ -78,12 +80,24 @@ def _day_trip(owner, day, requested):
 @sensitive_variables()
 def overview(request):
     if request.method == "POST":
+        if "diary_router" in request.POST:
+            if not diary_router_enabled(request.user):
+                raise Http404
+            router = request.POST["diary_router"]
+            if router not in ("osrm", "valhalla"):
+                return HttpResponse(status=400)
+            request.session["diary_router"] = router
+            query = request.GET.copy()
+            query.pop("vergleich", None)
+            url = request.path + ("?" + query.urlencode() if query else "")
+            return redirect(url + "#timeline-map-panel")
         if request.POST.get("flight_mode") in ("on", "off"):
             request.session["timeline_flights"] = request.POST["flight_mode"] == "on"
             return redirect(request.get_full_path() + "#flight-mode")
         return _records(request)
 
     flights_enabled = request.session.get("timeline_flights", True)
+    diary_router = selected_diary_router(request)
     today = timezone.localdate()
     day_form = TimelineDay(request.GET if "tag" in request.GET else None)
     month_submitted = "monat" in request.GET or "jahr" in request.GET
@@ -95,9 +109,9 @@ def overview(request):
         day = date(month_form.cleaned_data["jahr"], month_form.cleaned_data["monat"], 1)
     selected_geometry = None
     if day is None:
-        day, selected_geometry = _default_day(request.user, today, flights_enabled)
+        day, selected_geometry = _default_day(request.user, today, flights_enabled, diary_router=diary_router)
     segments, limited, source_legend = selected_geometry or mixed_day_map(
-        request.user, day, flights_enabled=flights_enabled,
+        request.user, day, flights_enabled=flights_enabled, diary_router=diary_router,
     )
     if not day_form.is_bound:
         day_form = TimelineDay(initial={"tag": day})
@@ -158,6 +172,9 @@ def overview(request):
         "has_pause_phases": any(not phase["light_doze"] for phase in rest_phases),
         "has_measurements_page": apps.is_installed("lunch"),
         "diary": diary,
+        "diary_router_enabled": diary_router_enabled(request.user),
+        "diary_router": diary_router,
+        "diary_router_pending": bool(diary and diary.get("routingPending")),
         "routing_comparison_url": comparison_url,
     })
     if "health" in keys:

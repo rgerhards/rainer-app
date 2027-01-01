@@ -15,7 +15,6 @@ from .location_diary import diary_map
 from .models import TimelinePoint, TimelineRecord
 from .queries import DAY_MAP_KINDS, records_in_period
 from .track_fallback import timed_track_segments
-from .waypoints import add_manual_routes
 
 
 DAY_RECORD_LIMIT = 500
@@ -229,7 +228,7 @@ def _flight_geometry(segments, kinds, coverage, aircraft_intervals=()):
 
 
 @sensitive_variables()
-def mixed_day_map(owner, day, *, flights_enabled=True):
+def mixed_day_map(owner, day, *, flights_enabled=True, diary_router="osrm"):
     """Overlay independently recorded routes and keep Google points outside their spans."""
     kinds, event_records = {}, {}
     google, google_limited = _day_point_segments(owner, day, kinds if flights_enabled else None, event_records)
@@ -282,9 +281,10 @@ def mixed_day_map(owner, day, *, flights_enabled=True):
             if key == "aircraft":
                 legend[-1]["flightPoints"] = aircraft_points
             segments.extend(geometry)
-    diary, diary_limited, diary_source = diary_map(owner, day, flights_enabled=flights_enabled)
+    diary, diary_limited, diary_source = diary_map(
+        owner, day, flights_enabled=flights_enabled, router=diary_router, with_manual_routes=True,
+    )
     if diary_source is not None:
-        add_manual_routes(owner, diary, diary_source)
         segments.extend(diary)
         legend.append(diary_source)
     limited = google_limited or tracks_limited or health_limited or diary_limited or aircraft_limited
