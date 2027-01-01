@@ -117,7 +117,11 @@ class Browser(StaticLiveServerTestCase):
                                 page.evaluate("size => document.documentElement.style.fontSize = size", size)
                                 expect(comparison).to_be_visible()
                                 self.assertGreaterEqual(comparison.bounding_box()["height"], 44)
-                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"),
+                                                page.evaluate("""[...document.querySelectorAll('body *')]
+                                                  .filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth
+                                                    && !e.closest('.leaflet-container'))
+                                                  .map(e => [e.tagName,e.id,e.className,e.offsetWidth]).slice(0,12)"""))
                 toggle.press("Enter")
                 expect(comparison).to_be_hidden()
                 expect(ordinary).to_have_value("foot")

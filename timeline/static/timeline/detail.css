@@ -405,6 +405,8 @@
   display: none;
 }
 #timeline-comparison-controls:not([hidden]) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex: 1 1 100%;
   flex-wrap: wrap;
@@ -414,8 +416,14 @@
 #timeline-comparison-controls select,
 #timeline-comparison-toggle,
 #timeline-comparison-retry {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   min-block-size: 44px;
   max-inline-size: 100%;
+}
+#timeline-comparison-info, .timeline-comparison-stats > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 #timeline-comparison-status:empty { display: none; }
 .timeline-comparison-stats:not([hidden]) {
