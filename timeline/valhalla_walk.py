@@ -114,6 +114,7 @@ def compare_walks(owner, day, flights_enabled, sections, deadline):
             part = [(p.recorded_at, raw[i]) for i, p in enumerate(segment[start:end + 1], start)]
             anchors = {i for i in range(start, end)
                        if summary["points"][n][i]["id"] in summary["segmentWaypoints"]}
+            accepted = {}
             for i in range(start, end):
                 a, b = segment[i:i + 2]
                 seconds = (b.recorded_at - a.recorded_at).total_seconds()
@@ -122,7 +123,19 @@ def compare_walks(owner, day, flights_enabled, sections, deadline):
                     continue
                 shape = walk_shape(raw[i:i + 2], deadline)
                 if shape and 0.45 <= _length(shape) / seconds <= 2.4:
-                    geometry.setdefault("footEdges", {}).setdefault(str(n), {})[str(i)] = shape
+                    # walk_shape wraps each routed leg in its two raw fixes.
+                    # Only remove the shared fix when both legs already meet
+                    # at exactly the same projected vertex. Keep the vertex
+                    # even on a U-turn and never span a gap or manual edge.
+                    previous = accepted.get(i - 1)
+                    if previous and previous[-2] == shape[1]:
+                        previous.pop()
+                        shape = shape[1:]
+                    accepted[i] = shape
+            if accepted:
+                geometry.setdefault("footEdges", {}).setdefault(str(n), {}).update(
+                    {str(i): path for i, path in accepted.items()}
+                )
             for lo, hi in _runs(part):
                 if hi - lo < 6 or any(i in anchors for i in range(start + lo, start + hi - 1)):
                     continue

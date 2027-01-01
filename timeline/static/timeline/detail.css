@@ -133,6 +133,35 @@
   margin-top: 0.75rem;
 }
 
+#timeline-source-visibility {
+  min-inline-size: 0;
+  margin: .75rem 0;
+  padding: .25rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+.timeline-source-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.timeline-source-options label {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+}
+.timeline-source-options input {
+  flex: none;
+  margin: 0;
+}
+.timeline-source-message:empty { display: none; }
+.map-diary-hidden .timeline-map-toolbar > :is(#diary-map-edit, #timeline-path-choice, #timeline-diary-router, #timeline-comparison-toggle, .timeline-path-feedback),
+.map-diary-hidden :is(#timeline-source-gap, #timeline-source-road, #timeline-source-foot, #timeline-source-road-preview, #timeline-road-info, #timeline-road-status) {
+  display: none;
+}
+
 .timeline-map-legend {
   display: flex;
   flex-wrap: wrap;

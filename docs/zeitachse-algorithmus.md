@@ -122,3 +122,9 @@ Auf grfcloud läuft die reguläre Bewegungsanalyse unverändert. Zwei Minuten na
 Die beiden Unit-Dateien aus `deploy/` gehören nach `/etc/systemd/system/`, das gleichnamige Python-Skript nach `/usr/local/lib/`. Als root mit Modus 0644 installieren und vor Aktivierung die lokalen Containernamen und cgroup-Pfade prüfen. Die Journalmeldungen vor und nach jedem Lauf enthalten Speicherwerte in MiB, den belegten Notswap in KiB, die kumulierten Swap-Seitenzähler und den vollständigen Speicherdruck über 60 Sekunden. Peak-Werte gelten seit Containerstart. Ein übersprungener Lauf bei exklusiver Deploymentsperre wird zum nächsten Termin nachgeholt.
 
 Zum Beenden unter der Deploymentsperre den zusätzlichen Timer mit `systemctl disable --now rainer-diary-routers.timer` abschalten. Nach Ende des laufenden Jobs die beiden Unit-Dateien und das Messskript entfernen, `systemctl daemon-reload` ausführen und die Variable aus der App-Konfiguration entfernen. Beim nächsten Neuerstellen des App-Containers fällt die Auswahl auf OSRM zurück. Die Reiseplanung nutzt weiterhin ihren eigenen Provider. Die Tabelle für den direkten Vergleich bleibt erhalten.
+
+### Anschlüsse und Sichtbarkeit
+
+Bei zwei direkt benachbarten automatischen Valhalla-Fußwegabschnitten derselben Gehphase entfernt die Anzeige den Umweg zum gemeinsamen GPS-Messpunkt, sofern beide projizierten Wegpunkte exakt übereinstimmen. Der Wegpunkt auf dem Weg bleibt in beiden Linien enthalten, auch bei einer Kehre. Die Regel verbindet weder getrennte Phasen noch Lücken oder manuell bearbeitete Kanten. Für diese Änderung ist nur die Version des Vergleichscaches maßgeblich.
+
+Die Quellenauswahl unter der Tageskarte betrifft die Anzeige und die zugehörigen Kartenmarkierungen. Sie beeinflusst weder die erfassten Daten noch die Berechnung. Die Auswahl wird für das jeweilige Konto im Browser gespeichert. Bei vorhandener Tagebuchspur ist diese zunächst die einzige sichtbare Quelle.

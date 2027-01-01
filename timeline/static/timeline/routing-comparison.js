@@ -1,4 +1,4 @@
-window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine) => {
+window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine, diaryVisible) => {
   const toggle = document.getElementById("timeline-comparison-toggle");
   if (!toggle || !pathMode) return;
 
@@ -110,6 +110,9 @@ window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine) => {
   map.on("timelinewaypointedit", () => {
     if (!controls.hidden) close();
   });
+  map.on("timelinesourcevisibility", ({source, visible}) => {
+    if (source === "diary" && !visible && !controls.hidden) close();
+  });
   toggle.hidden = false;
-  if (new URLSearchParams(location.search).get("vergleich") === "1") open();
+  if (diaryVisible && new URLSearchParams(location.search).get("vergleich") === "1") open();
 };

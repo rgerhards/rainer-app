@@ -2,16 +2,16 @@
 {% load static %}
 {% block title %}Zeitachse · {{ app_name }}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=12">
+<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=13">
 <script src="{% static 'timeline/day.js' %}" defer></script>
 {% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
 {% if map_segments or wifi_visits %}
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'timeline/waypoints.js' %}?v=12" defer></script>
-  {% if routing_comparison_url %}<script src="{% static 'timeline/routing-comparison.js' %}" defer></script>{% endif %}
-  <script src="{% static 'timeline/detail-map.js' %}?v=17" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}?v=13" defer></script>
+  {% if routing_comparison_url %}<script src="{% static 'timeline/routing-comparison.js' %}?v=2" defer></script>{% endif %}
+  <script src="{% static 'timeline/detail-map.js' %}?v=18" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -122,6 +122,20 @@
     </div>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
+    <fieldset id="timeline-source-visibility" data-account="{{ request.account.pk }}" hidden>
+      <legend>Standortquellen auf der Karte</legend>
+      <div class="timeline-source-options">
+        {% for source in map_sources %}
+          {% if source.segments or source.flightGaps %}
+            <label><input type="checkbox" data-source-key="{{ source.key }}" checked>
+              <span>{% if source.key == "tracks" %}Tracks (z. B. Outdooractive){% else %}{{ source.label }}{% endif %}</span>
+            </label>
+          {% endif %}
+        {% endfor %}
+        {% if wifi_visits %}<label><input type="checkbox" data-source-key="wifi" checked> <span>Bekannte Orte (WLAN)</span></label>{% endif %}
+      </div>
+      <p class="timeline-source-message" role="status"></p>
+    </fieldset>
     {% if routing_comparison_url %}
       <section id="timeline-comparison-info" aria-label="Vergleich der Straßenglättung" hidden>
         <p id="timeline-comparison-status" role="status"></p>

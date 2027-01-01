@@ -22,6 +22,35 @@
   const segments = rawSegments.map((segment) => unwrapLine(segment));
   const map = L.map(container, {minZoom: 0, maxZoom: 19, scrollWheelZoom: true, preferCanvas: true});
   map.attributionControl.setPrefix(false);
+  const sourceData = document.getElementById("timeline-map-sources");
+  const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
+  const visibility = document.getElementById("timeline-source-visibility");
+  const toggles = new Map(Array.from(visibility?.querySelectorAll("[data-source-key]") ?? [],
+    (input) => [input.dataset.sourceKey, input]));
+  const preferences = new Map();
+  const key = "rainer.timeline.sources." + visibility?.dataset.account;
+  if (visibility) {
+    try {
+      for (const [source, checked] of Object.entries(JSON.parse(localStorage.getItem(key) ?? "{}"))) {
+        if (typeof checked === "boolean") preferences.set(source, checked);
+      }
+    } catch { /* An unavailable or malformed preference leaves the default in effect. */ }
+    for (const [source, input] of toggles) {
+      input.checked = preferences.get(source) ?? (!toggles.has("diary") || source === "diary");
+    }
+  }
+  const sourceVisible = (source) => toggles.get(source)?.checked ?? true;
+  function sourcePane(source, kind = "overlay") {
+    if (!toggles.has(source)) return kind + "Pane";
+    const name = "source-" + source + "-" + kind;
+    if (!map.getPane(name)) {
+      const pane = map.createPane(name);
+      pane.classList.add("timeline-source-layer-" + source);
+      pane.style.zIndex = {overlay: 400, shadow: 500, marker: 600, tooltip: 650}[kind];
+      pane.hidden = !sourceVisible(source);
+    }
+    return name;
+  }
   const eventData = document.getElementById("timeline-events-data");
   if (eventData) {
     const events = JSON.parse(eventData.textContent);
@@ -34,7 +63,7 @@
     function selectEvent(index, fromMap, initial = false) {
       if (active !== null) {
         buttons.get(active).setAttribute("aria-pressed", "false");
-        markers.get(active).getElement().classList.remove("is-selected");
+        markers.get(active).getElement()?.classList.remove("is-selected");
         markers.get(active).setZIndexOffset(0);
       }
       active = index;
@@ -60,20 +89,34 @@
     document.querySelectorAll("[data-timeline-event]").forEach((button) => {
       buttons.set(Number(button.dataset.timelineEvent), button);
     });
-    events.forEach(({point, title}, index) => {
+    events.forEach(({point, title, source_key}, index) => {
       const button = buttons.get(index);
       if (!button || !point) return;
       const marker = L.marker([point[0], wrapLongitude(point[1], referenceLongitude)], {
         icon: L.divIcon({className: "timeline-event-marker", html: String(index + 1), iconSize: [28, 28]}),
-        title, alt: title,
+        title, alt: title, pane: sourcePane(source_key, "marker"),
       }).addTo(map);
       markers.set(index, marker);
       marker.on("click", () => selectEvent(index, true));
       button.addEventListener("click", () => selectEvent(index, false));
-      button.hidden = false;
+      button.hidden = !sourceVisible(source_key);
+      map.on("timelinesourcevisibility", ({source, visible}) => {
+        if (source !== source_key) return;
+        button.hidden = !visible;
+        if (!visible && active === index) {
+          marker.getElement()?.classList.remove("is-selected");
+          marker.setZIndexOffset(0);
+          button.setAttribute("aria-pressed", "false");
+          selection.hidden = true;
+          active = null;
+        }
+      });
     });
     if (markers.size) {
-      map.whenReady(() => selectEvent(markers.keys().next().value, false, true));
+      map.whenReady(() => {
+        const index = Array.from(markers.keys()).find((value) => sourceVisible(events[value].source_key));
+        if (index !== undefined) selectEvent(index, false, true);
+      });
     }
   }
   for (const kind of ["road", "foot", "road-preview"]) {
@@ -106,7 +149,14 @@
     });
     document.getElementById("timeline-path-choice").hidden = false;
   }
-  const bounds = L.latLngBounds(segments.flat());
+  const bounds = new Map();
+  let segmentOffset = 0;
+  for (const source of sources) {
+    bounds.set(source.key, L.latLngBounds(segments.slice(segmentOffset, segmentOffset + source.segments).flat()));
+    segmentOffset += source.segments;
+  }
+  const wifiBounds = L.latLngBounds([]);
+  bounds.set("wifi", wifiBounds);
   const wifiMarkers = new Map();
   for (const visit of wifiVisits) {
     const [latitude, longitude] = visit.point;
@@ -116,26 +166,34 @@
     wifiMarkers.get(id).visits.push(visit);
   }
   for (const {point, visits} of wifiMarkers.values()) {
-    bounds.extend(point);
+    wifiBounds.extend(point);
     const popup = document.createElement("ul");
     for (const {name, area, start, end} of visits) {
       const row = document.createElement("li");
       row.textContent = name + (area ? " · " + area : "") + " · " + start + " – " + end;
       popup.append(row);
     }
-    L.marker(point, {title: visits[0].name, alt: "Bekannter Ort · " + visits[0].name})
+    L.marker(point, {title: visits[0].name, alt: "Bekannter Ort · " + visits[0].name,
+      pane: sourcePane("wifi", "marker"), shadowPane: sourcePane("wifi", "shadow")})
       .bindPopup(popup)
       .addTo(map);
   }
   const editableGaps = [];
   let diaryTrack;
+  let didFit = false;
   const fitPoints = () => {
-    const visible = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
-    editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
+    const visible = L.latLngBounds([]);
+    for (const [source, extent] of bounds) {
+      if (sourceVisible(source) && extent.isValid()) visible.extend(extent);
+    }
+    if (sourceVisible("diary")) editableGaps.forEach(({line}) => line.getLatLngs().forEach((point) => visible.extend(point)));
+    if (!visible.isValid() && !didFit) {
+      for (const extent of bounds.values()) if (extent.isValid()) visible.extend(extent);
+    }
+    if (!visible.isValid()) return;
     map.fitBounds(visible, {padding: [24, 24], maxZoom: 16});
+    didFit = true;
   };
-  const sourceData = document.getElementById("timeline-map-sources");
-  const sources = sourceData ? JSON.parse(sourceData.textContent) : [{segments: segments.length}];
   if (sources.some(source => source.key === "diary" && (source.footSegments || source.footEdges || source.movement?.some(item => ["road", "drive"].includes(item.map_kind))))) {
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
@@ -149,10 +207,11 @@
     for (const [from, to] of source.flightGaps ?? []) {
       const start = [from[0], wrapLongitude(from[1], referenceLongitude)];
       const end = [to[0], wrapLongitude(to[1], start[1])];
-      bounds.extend(start).extend(end);
+      bounds.get(source.key).extend(start).extend(end);
+      const pane = sourcePane(source.key);
       const gap = L.layerGroup([
-        L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}),
-        L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}),
+        L.polyline([start, end], {...flightStroke, pane, color: "#ffffff", weight: 7}),
+        L.polyline([start, end], {...flightStroke, pane, color, weight: 4, timelineFlightGap: source.key}),
       ]).addTo(map);
       pathMode?.addEventListener("change", () => {
         if (pathMode.dataset.comparing) gap.remove();
@@ -169,7 +228,10 @@
   };
   // Keep matched lines above every raw source, even after reloading a saved
   // mode. SVG only captures clicks on paths, leaving diary points accessible.
-  map.createPane("timelineMatches").style.zIndex = "420";
+  const matchesPane = map.createPane("timelineMatches");
+  matchesPane.style.zIndex = "420";
+  matchesPane.classList.add("timeline-source-layer-diary");
+  matchesPane.hidden = !sourceVisible("diary");
   const overlay = {pane: "timelineMatches", renderer: L.svg({pane: "timelineMatches"})};
   const corrections = new Map();
 
@@ -210,8 +272,9 @@
     }
     const footSegments = source.key === "diary" ? source.footSegments ?? {} : {};
     const footEdges = source.key === "diary" ? source.footEdges ?? {} : {};
-    const rawOutline = L.polyline([], {color: "#ffffff", weight: 8, interactive: false}).addTo(map);
-    const rawLines = L.polyline([], {...style, weight: 4, interactive: false}).addTo(map);
+    const pane = sourcePane(source.key);
+    const rawOutline = L.polyline([], {pane, color: "#ffffff", weight: 8, interactive: false}).addTo(map);
+    const rawLines = L.polyline([], {pane, ...style, weight: 4, interactive: false}).addTo(map);
     const estimated = L.featureGroup().addTo(map);
     function draw() {
       estimated.clearLayers();
@@ -332,6 +395,7 @@
   let offset = 0;
   sources.forEach((source) => {
     const style = styles[source.key] ?? {color: "#235ba8"};
+    const pane = sourcePane(source.key);
     const group = segments.slice(offset, offset + source.segments);
     offset += source.segments;
     if (group.some((segment) => segment.length > 1) || source.movement?.some(s => s.doze_bridge && s.geometry)) {
@@ -347,7 +411,7 @@
         const lng = after[1] + 360 * Math.round((before[1] - after[1]) / 360);
         const endpoint = [after[0], lng];
         const line = L.polyline([before, endpoint], {
-          color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
+          pane, color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
         const replacesGap = source.movement?.some(s => s.geometry && s.map_kind === "drive" &&
           ((s.segment === i + 1 && s.from_stay) || (s.doze_bridge && s.gap_index === i)));
@@ -370,9 +434,9 @@
       const location = document.getElementById("diary-location");
       const visits = document.getElementById("diary-visits");
       const cursor = L.circleMarker([0, 0], {
-        color: "#fff", fillColor: "#142f55", weight: 3, radius: 9, fillOpacity: 1, interactive: false,
+        pane, color: "#fff", fillColor: "#142f55", weight: 3, radius: 9, fillOpacity: 1, interactive: false,
       });
-      const uncertainty = L.circle([0, 0], {color: "#142f55", weight: 1, interactive: false});
+      const uncertainty = L.circle([0, 0], {pane, color: "#142f55", weight: 1, interactive: false});
       const stride = Math.ceil(group.reduce((sum, segment) => sum + segment.length, 0) / 1500);
       // A gap splits the displayed times, but cannot prove a departure.
       function nearby(index) {
@@ -417,7 +481,7 @@
         if (fix.manual) uncertainty.remove();
         else uncertainty.setLatLng(fix.point).setRadius(fix.accuracy).addTo(map);
         cursor.setLatLng(fix.point).addTo(map).bringToFront();
-        if (focus && !map.getBounds().pad(-0.1).contains(fix.point)) map.panTo(fix.point, {animate: false});
+        if (focus && sourceVisible("diary") && !map.getBounds().pad(-0.1).contains(fix.point)) map.panTo(fix.point, {animate: false});
         if (summarize) nearby(index);
       }
       group.forEach((segment, segmentIndex) => segment.forEach((point, pointIndex) => {
@@ -435,10 +499,10 @@
         });
         if (index % stride && pointIndex !== segment.length - 1) return;
         const radius = L.circle(point, {
-          radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
+          pane, radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
         });
         const marker = L.circleMarker(point, {
-          color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
+          pane, color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
         }).bindPopup(`${sample.time} · Genauigkeit ca. ${Math.round(sample.accuracy)} m`)
           .on("popupopen", () => { select(index, false); radius.addTo(map).bringToBack(); })
           .on("popupclose", () => radius.remove())
@@ -481,7 +545,7 @@
           button.addEventListener("click", () => {
             map.closePopup();
             select(index);
-            container.scrollIntoView({block: "start"});
+            if (sourceVisible("diary")) container.scrollIntoView({block: "start"});
           });
         });
       }
@@ -489,14 +553,14 @@
         const [latitude, longitude] = stay.coordinates;
         const wrappedLongitude = longitude + 360 * Math.round((referenceLongitude - longitude) / 360);
         L.circleMarker([latitude, wrappedLongitude], {
-          color: style.color, fill: false, weight: 3, radius: 10, interactive: false,
+          pane, color: style.color, fill: false, weight: 3, radius: 10, interactive: false,
         }).addTo(map);
       });
       return;
     }
     group.filter((segment) => segment.length === 1).forEach(([point]) => {
       L.circleMarker(point, {
-        color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 2, radius: 7,
+        pane, color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 2, radius: 7,
       }).addTo(map);
     });
   });
@@ -541,11 +605,42 @@
     document.getElementById("timeline-source-gap").hidden = false;
     document.getElementById("timeline-road-info").hidden = false;
   }
-  window.enableTimelineWaypoints?.(map, editableGaps, pathMode, diaryTrack);
-  window.enableTimelineRoutingComparison?.(map, pathMode, unwrapLine);
+  window.enableTimelineWaypoints?.(map, editableGaps, pathMode, diaryTrack, {
+    overlay: sourcePane("diary"), marker: sourcePane("diary", "marker"),
+    shadow: sourcePane("diary", "shadow"), tooltip: sourcePane("diary", "tooltip"),
+  }, () => {
+    if (!sourceVisible("diary")) toggles.get("diary").click();
+  });
+  window.enableTimelineRoutingComparison?.(map, pathMode, unwrapLine, sourceVisible("diary"));
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const panel = document.getElementById("timeline-map-panel");
+  if (visibility) {
+    const reflectDiary = () => panel.classList.toggle("map-diary-hidden", !sourceVisible("diary"));
+    reflectDiary();
+    const status = visibility.querySelector(".timeline-source-message");
+    for (const [source, input] of toggles) {
+      input.addEventListener("change", () => {
+        if (source === "diary" && !input.checked && (pathMode?.disabled ||
+            document.querySelector("#timeline-waypoint-editor:not([hidden])"))) {
+          input.checked = true;
+          status.textContent = "Beende zuerst die Wegpunktbearbeitung.";
+          return;
+        }
+        status.textContent = "";
+        const visible = input.checked;
+        preferences.set(source, visible);
+        try {
+          localStorage.setItem(key, JSON.stringify(Object.fromEntries(preferences)));
+        } catch { /* The layer still changes when storage is disabled. */ }
+        map.closePopup();
+        container.querySelectorAll(".timeline-source-layer-" + source).forEach((pane) => { pane.hidden = !visible; });
+        reflectDiary();
+        map.fire("timelinesourcevisibility", {source, visible});
+      });
+    }
+    visibility.hidden = false;
+  }
   const dialog = document.getElementById("timeline-map-dialog");
   const expand = document.getElementById("timeline-map-expand");
   if (dialog?.showModal && panel && expand) {

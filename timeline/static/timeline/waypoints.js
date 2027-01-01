@@ -1,4 +1,4 @@
-window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
+window.enableTimelineWaypoints = (map, gaps, pathMode, diary, panes, showDiary) => {
   const form = document.getElementById("timeline-waypoint-editor");
   if (!form) return;
   const intervalList = document.getElementById("diary-interval");
@@ -97,6 +97,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
 
   function open(target, index, id, point, focus = false) {
     if (saving) return;
+    showDiary();
     map.fire("timelinewaypointedit");
     close();
     map.closePopup();
@@ -131,6 +132,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     if (id !== null) target.markers[index].remove();
     marker = L.marker(initial, {
       draggable: true, keyboard: false, alt: "Manueller Wegpunkt", zIndexOffset: 500,
+      pane: panes.marker, shadowPane: panes.shadow,
     }).addTo(map);
     marker.on("drag", () => preview(marker.getLatLng()));
     title.textContent = id === null ? "Wegpunkt hinzufügen" : "Wegpunkt " + (index + 1) + " bearbeiten";
@@ -235,6 +237,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
         return [latitude, longitude];
       });
       target.roadLine = L.polyline(vertices, {
+        pane: panes.overlay,
         color: "#3158ab", weight: 3, dashArray: "2 6", interactive: false, timelinePathKind: "road-preview",
       }).addTo(map);
       target.line.setStyle({opacity: 0.35});
@@ -275,6 +278,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
       });
       displayed[kind] ??= vertices;
       target.matched = L.polyline(vertices, {
+        pane: panes.overlay,
         color: kind === "foot" ? "#94235b" : "#3158ab", weight: kind === "foot" ? 5 : 4,
         dashArray: kind === "foot" ? "10 4" : "10 6",
         smoothFactor: 0, interactive: false, timelinePathKind: kind,
@@ -296,7 +300,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     target.markers = points.map(({id}, index) => {
       const label = target.continuous ? points[index].time + " · Manuell eingefügt · Wegpunkt bearbeiten"
         : "Wegpunkt " + (index + 1) + " bearbeiten";
-      return L.marker(vertices[index + 1], {icon: savedIcon, title: label, alt: label})
+      return L.marker(vertices[index + 1], {pane: panes.marker, icon: savedIcon, title: label, alt: label})
         .on("click", () => open(target, index, id, null, true)).addTo(map);
     });
     if (target.continuous) {
@@ -334,7 +338,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
         before: before.id, after: after.id, start: before.time, end: after.time,
         waypoints: points, routes: before.routes,
       },
-      line: L.polyline([], {color: "#b64c19", weight: 4, interactive: false}),
+      line: L.polyline([], {pane: panes.overlay, color: "#b64c19", weight: 4, interactive: false}),
     };
   }
 
@@ -529,9 +533,9 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     hovered = edge;
     container.style.cursor = "crosshair";
     const points = [diary.track[edge.i].point, diary.track[edge.i + 1].point];
-    L.polyline(points, {color: "#005aa3", weight: 6, interactive: false}).addTo(highlight);
+    L.polyline(points, {pane: panes.overlay, color: "#005aa3", weight: 6, interactive: false}).addTo(highlight);
     for (const p of points) {
-      L.circleMarker(p, {color: "#005aa3", fillColor: "#fff", fillOpacity: 1,
+      L.circleMarker(p, {pane: panes.overlay, color: "#005aa3", fillColor: "#fff", fillOpacity: 1,
         weight: 3, radius: 6, interactive: false}).addTo(highlight);
     }
     // At street zoom both fixes can be far outside the viewport.
@@ -541,7 +545,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     if (visible) {
       const middle = visible[0].add(visible[1]).divideBy(2);
       const below = middle.y - viewport.min.y < 55;
-      L.tooltip({direction: below ? "bottom" : "top", offset: [0, below ? 10 : -10]})
+      L.tooltip({pane: panes.tooltip, direction: below ? "bottom" : "top", offset: [0, below ? 10 : -10]})
         .setContent(edge.label).setLatLng(map.layerPointToLatLng(middle)).addTo(highlight);
     }
   }
