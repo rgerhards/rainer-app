@@ -89,7 +89,7 @@ def booking_import(request, pk):
                                    check_out=obj.check_out).exists():
                 return json_error("stay_exists", 409)
             last = draft.stages.order_by("-position").first()
-            obj.position = last.position + 1 if last else 0
+            obj.position = min(last.position + 1, 2147483647) if last else 0
         obj.save(force_insert=True)
         BookingReceipt.objects.create(draft=draft, key=key, digest=digest)
     return JsonResponse({"created": True}, status=201)

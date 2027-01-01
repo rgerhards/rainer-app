@@ -14,7 +14,7 @@ from core.models import AgentToken
 if "vacations" not in settings.APP_MODULES:
     raise SkipTest("Urlaubshistorie ist in diesem Lauf deaktiviert.")
 
-from .models import Destination, Itinerary, PlanningDraft, Stage
+from .models import Destination, Itinerary, PlanningDraft, Stage, Vacation, VacationSource
 
 
 class BookingAgentTests(TestCase):
@@ -78,3 +78,17 @@ class BookingAgentTests(TestCase):
         Itinerary.objects.create(draft=self.draft, flight=True, arrival_details="Manual")
         self.assertEqual(self.post(), 409)
         self.assertEqual(Itinerary.objects.get().arrival_details, "Manual")
+
+    def test_linked_trip_is_not_a_private_draft(self):
+        source = VacationSource.objects.create(owner=self.owner.user, checksum="own", text="trip")
+        self.draft.vacation = Vacation.objects.create(
+            source=source, first_line=1, last_line=1, destination="Insel",
+        )
+        self.draft.save()
+        self.assertEqual(self.post(), 409)
+        self.assertFalse(Itinerary.objects.exists())
+
+    def test_append_at_maximum_position(self):
+        Stage.objects.create(draft=self.draft, title="Last", position=2147483647)
+        self.assertEqual(self.post(kind="hotel"), 201)
+        self.assertEqual(self.draft.stages.last().title, "Hotel Sonne")
