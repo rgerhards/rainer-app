@@ -456,10 +456,22 @@ class FootIndex:
                 joined[last][-1] = list(points[last + 1])
                 paths.update(joined)
 
+    def window_path(self, pair):
+        """A longer candidate for a group of fixes. The caller checks timing."""
+        if self._origin is None:
+            return None
+        start, end = map(self._to_meters, pair)
+        distance = _distance(start, end)
+        if not MAX_SAMPLE_STEP < distance <= 800:
+            return None
+        result = self._sparse_edge(start, end, distance, window=True)
+        if result:
+            return [pair[0], *map(self._to_coordinate, result[0]), pair[1]]
+
     def _sparse_edge(self, start, end, distance, seconds=None, *, parked_start=False, parked_end=False,
-                     anchors=None):
+                     anchors=None, window=False):
         heading = start, end
-        bend = seconds is not None
+        bend = seconds is not None or window
         starts = self._sparse_candidates(start, heading, bend, parked_start)
         ends = self._sparse_candidates(end, heading, bend, parked_end)
         if not starts or not ends:
@@ -470,7 +482,9 @@ class FootIndex:
             return _distance(point, projection) <= (min(150, distance) if bend else SPARSE_CORRIDOR)
 
         budget = min(distance * 1.23 + 14, distance + 65)
-        if bend:
+        if window:
+            budget = distance * 1.55 + 55
+        elif bend:
             budget = min(distance * 2.4, distance + 190, seconds * 2.4 + 30)
         first, last = anchors or (None, None)
         route = self._search_sparse([first] if first else starts, [last] if last else ends,
@@ -478,7 +492,7 @@ class FootIndex:
         if not route:
             return None
         score, path = route
-        if bend and not anchors and min(_distance(start, path[0]), _distance(end, path[-1])) > MAX_OFFSET:
+        if bend and not window and not anchors and min(_distance(start, path[0]), _distance(end, path[-1])) > MAX_OFFSET:
             return None
 
         def deviates(point):
@@ -507,7 +521,10 @@ class FootIndex:
             return None
         display = [start, *interior, end]
         length = sum(_distance(a, b) for a, b in pairwise(display))
-        if length > (min(distance * 2.3, seconds * 2.4) if bend else distance * 1.2 + 5):
+        limit = distance * 1.55 if window else distance * 1.2 + 5
+        if seconds is not None:
+            limit = min(distance * 2.3, seconds * 2.4)
+        if length > limit:
             return None
         if not any(_distance(point, _project(point, start, end)[1]) >= 2 for point in interior):
             return None
