@@ -10,7 +10,8 @@ from django.views.decorators.debug import sensitive_variables
 
 
 URL_PREFIX = "valhalla+"
-NO_PATH_CODES = {154, 170, 171, 441, 442, 443, 444}
+# 172 means every pair of fixes exceeds the trace breakage distance.
+NO_PATH_CODES = {154, 170, 171, 172, 441, 442, 443, 444}
 NO_PATH_STATUSES = {"NoRoute", "NoSegment", "NoMatch"}
 
 
