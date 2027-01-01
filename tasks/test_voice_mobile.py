@@ -48,6 +48,23 @@ class VoiceMobileTests(TestCase):
             headers=self.headers, secure=True,
         )
 
+    @patch.dict("os.environ", VOICE_DIAGNOSTIC_TOKEN="x" * 40)
+    @patch("tasks.voice.HTTPSConnection")
+    def test_mobile_diagnostics_follow_paired_owner(self, connect):
+        from .voice_debug import set_enabled, VoiceDebugRecord
+        set_enabled(self.account.user, True)
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"text":"Test","task":{"titel":"Test"},"_trace":{"request":{},"response":{}}}'
+        headers = {**self.headers, "X-Recorded-At": str(int(timezone.now().timestamp() * 1000))}
+        result = self.client.post(self.voice_url, data=b"Test", content_type="text/plain", headers=headers, secure=True)
+        self.assertNotContains(result, "_trace")
+        self.assertEqual(VoiceDebugRecord.objects.get().consent.owner, self.account.user)
+        result = self.client.post(self.voice_url, data=b"audio", content_type="audio/mp4",
+                                  headers={**headers, "X-Voice-Mode": "transcribe"}, secure=True)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(VoiceDebugRecord.objects.count(), 1)
+
     def test_audio_uses_recorded_berlin_day_and_is_csrf_exempt(self):
         recorded_at = int(datetime(2026, 12, 30, 23, 30, tzinfo=UTC).timestamp() * 1000)
         from zoneinfo import ZoneInfo

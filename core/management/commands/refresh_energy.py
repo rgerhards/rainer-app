@@ -37,6 +37,12 @@ class Command(BaseCommand):
                 )
                 if not watch:
                     return
+            if watch and apps.is_installed("tasks"):
+                from tasks.voice_debug import purge
+                try:
+                    purge()
+                except DatabaseError:
+                    self.stderr.write("Voice diagnostic cleanup failed. Will retry.")
             if watch and apps.is_installed("water"):
                 today = timezone.localdate()
                 if last_cleanup != today:

@@ -28,6 +28,29 @@
       <button class="button primary" type="submit">Module speichern</button>
     </form>
   </section>
+  {% if "tasks" in module_keys %}
+  <section class="card personal-settings" id="aufgaben-ki-diagnose" aria-labelledby="voice-debug-title">
+    <h2 id="voice-debug-title">KI-Diagnose für Aufgaben</h2>
+    <p>Wenn du die Diagnose aktivierst, protokolliert die App die KI-Auswertung von Aufgabentexten im Web
+      und in der Android-App. Gespeichert werden die vollständige Anfrage an das Modell einschließlich
+      deines Textes, die unveränderte Modellantwort und der daraus erstellte Aufgabenvorschlag.
+      Das Protokoll enthält keine Audioaufnahmen.</p>
+    <p>Die Protokolle werden nach 30 Tagen automatisch gelöscht. Beim Deaktivieren werden alle
+      bisherigen Diagnoseprotokolle deines Kontos sofort gelöscht.</p>
+    {% if not voice_debug_configured %}
+      <p>Der Diagnosedienst ist derzeit nicht eingerichtet. Solange werden keine Protokolle gespeichert.</p>
+    {% endif %}
+    <p>{% if voice_debug_enabled %}Die Diagnose ist aktiviert.{% else %}Die Diagnose ist deaktiviert.{% endif %}</p>
+    <form method="post" action="{% url 'save_voice_debug' %}">
+      {% csrf_token %}
+      {% if voice_debug_enabled %}
+        <button class="button secondary" type="submit" name="action" value="disable">Deaktivieren und Protokolle löschen</button>
+      {% else %}
+        <button class="button secondary" type="submit" name="action" value="enable">Diagnose aktivieren</button>
+      {% endif %}
+    </form>
+  </section>
+  {% endif %}
   {% if departure_form %}
   <section class="card personal-settings" id="abfahrtsphase" aria-labelledby="departure-title">
     <h2 id="departure-title">Abfahrtsphase im Standorttagebuch</h2>
