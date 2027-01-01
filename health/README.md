@@ -6,6 +6,8 @@ Das optionale Django-Modul „Gesundheit“ archiviert Körpergewicht, Schlafsit
 
 Im Web unter „Gesundheit“ und auf der Android-Startseite „Gewicht erfassen“ wählen. Die Waage auf kg stellen und die Ziffern möglichst bildfüllend, mittig und gerade fotografieren. Spiegelungen vermeiden. Bei Bedarf den Ausschnitt vergrößern. Vor dem Speichern Ziffern und Komma mit dem Foto vergleichen. Eine Abweichung ab 3 kg wird hervorgehoben. Die Eingabe von Hand funktioniert auch ohne Foto.
 
+Der persönliche Abzug für Handy und Schlafanzug beträgt anfangs 100 g. Er lässt sich in der Gewichtserfassung ändern oder mit 0 g deaktivieren. Bei einer Anzeige von 82,4 kg werden mit dem Standardabzug 82,3 kg gespeichert und gegebenenfalls an Google übertragen. Für offline bestätigte Messungen gilt der bei der Bestätigung angezeigte Abzug. Importierte und bereits gespeicherte Werte bleiben unverändert.
+
 Die Siebensegment-Erkennung läuft auf dem Gerät. An den Server gehen nur der bestätigte Wert, die Messzeit und eine Kennung. Android hält das letzte Gewicht und noch nicht abgeglichene Messungen verschlüsselt vor. Der Abgleich läuft über Heimnetz oder VPN. Die Web-Erfassung braucht eine Verbindung zum Server.
 
 Für den Export unter „Gesundheit“ den Google-Zugang erneuern, „Neu erfasste Gewichte an Google Health übertragen“ auswählen und bei Google bestätigen. Dazu wird zusätzlich `health_metrics_and_measurements.writeonly` benötigt. Die Freigabe am Server beim ersten Speichern entscheidet auch bei nachträglich synchronisierten Android-Messungen. Frühere, bereits lokal gespeicherte Messungen bleiben lokal. Das Entfernen der Google-Verbindung löscht selbst erfasste Gewichte nicht. Für die Speicherung wird auch ohne Google-Verbindung `GOOGLE_HEALTH_FERNET_KEYS` benötigt.

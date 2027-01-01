@@ -24,9 +24,13 @@
     </div>
     <p role="status" id="reading"></p>
   </div>
-  <label for="kg">Gewicht in kg</label>
+  <label for="kg">Waagenanzeige in kg</label>
   <input id="kg" name="kilograms" type="text" inputmode="decimal" autocomplete="off" required
          pattern="[0-9]{1,3}([.,][0-9]{1,3})?" placeholder="z. B. 82,4" value="{{ kilograms }}">
+  <input type="hidden" name="tare_grams" value="{{ tare_grams|unlocalize }}">
+  <p>Abzug für Kleidung und Handy <strong>−{{ tare_grams }} g</strong><br>
+    <strong id="net" aria-live="polite"></strong>
+  </p>
   <p id="difference" aria-live="polite"></p>
   {% if write_authorized %}
     <p>Beim Übernehmen wird der Messwert an Google Health gesendet.</p>
@@ -38,6 +42,18 @@
     <a class="button subtle" href="{% url 'health:overview' %}">Abbrechen</a>
   </div>
 </form>
+<details class="card scale-form">
+  <summary>Persönlichen Abzug ändern</summary>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="tare">
+    <input type="hidden" name="tare_version" value="{{ tare_version|unlocalize }}">
+    <label for="tare">Abzug in Gramm</label>
+    <input id="tare" name="tare_grams" type="number" min="0" max="9999" step="1" inputmode="numeric" required value="{{ tare_grams|unlocalize }}">
+    <p>Standard für Handy und Schlafanzug sind 100 g. Mit 0 g entfällt der Abzug. Die Änderung gilt für neue Messungen. Speichere sie vor der Aufnahme.</p>
+    <button class="button secondary" type="submit">Abzug speichern</button>
+  </form>
+</details>
 <script src="{% static 'health/weight-ocr.js' %}" defer></script>
 <script src="{% static 'health/capture.js' %}" defer></script>
 {% endblock %}

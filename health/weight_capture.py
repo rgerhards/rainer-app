@@ -10,16 +10,52 @@ from django.db.models import Q
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from accounts.models import Account
+
 from .google import (
     CAPTURE_NOTE_PREFIX, GOOGLE_USER_ID, Client, Error, HealthError, WeightPoint,
     data_cipher, decrypt, get_json, google_weight_source_key, parse_weight,
 )
-from .models import CapturedWeight, GoogleHealthConnection, WeightMeasurement
+from .models import CapturedWeight, GoogleHealthConnection, WeightMeasurement, WeightTareSettings
 
 State = CapturedWeight.ExportState
 WEIGHT_UNIT = Decimal("0.000001")
 RECONCILE_DELAY = timedelta(hours=1)
 RECONCILE_PAGES = 3
+
+
+def get_tare(owner):
+    settings = WeightTareSettings.objects.filter(owner=owner).values("tare_grams", "tare_version").first()
+    return settings if settings is not None else {"tare_grams": WeightTareSettings.DEFAULT_GRAMS, "tare_version": 0}
+
+
+@transaction.atomic
+def set_tare(owner, *, tare_grams, tare_version, device=None):
+    if (
+        type(tare_grams) is not int or not 0 <= tare_grams <= WeightTareSettings.MAX_GRAMS
+        or type(tare_version) is not int or tare_version < 0
+    ):
+        raise ValidationError("Ungültige Tara oder Versionsnummer.", code="invalid_tare")
+
+    # Lock the account also for the first update, when no settings row exists yet.
+    # Device revocation and account settings changes use this same lock.
+    if device is None:
+        account = Account.objects.select_for_update(of=("self",)).filter(
+            user=owner, user__is_active=True, emergency=False,
+        ).only("user_id", "module_keys").first()
+    else:
+        from lunch.mobile import _lock_device_account
+
+        account = _lock_device_account(device)
+    if account is None or account.user_id != owner.pk or "health" not in account.module_keys:
+        raise ValidationError("Der Zugriff auf die Tara-Einstellung ist nicht mehr autorisiert.", code="unauthorized")
+
+    current = get_tare(owner)
+    if tare_version != current["tare_version"]:
+        raise ValidationError("Die Tara wurde inzwischen geändert.", code="conflict")
+    updated = {"tare_grams": tare_grams, "tare_version": tare_version + 1}
+    WeightTareSettings.objects.update_or_create(owner=owner, defaults=updated)
+    return updated
 
 
 @sensitive_variables()

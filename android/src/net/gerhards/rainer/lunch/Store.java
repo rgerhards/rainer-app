@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties;
 import android.util.AtomicFile;
 import org.json.*;
 import java.io.*;
+import java.math.BigDecimal;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -453,17 +454,95 @@ final class Store {
         }
     }
 
-    void queueWeight(String id, String kilograms, String measuredAt) throws Exception {
+    void queueWeight(String id, String kilograms, int tareGrams, String measuredAt) throws Exception {
         synchronized (LOCK) {
             checkServerAccess(pairing(), "health");
             JSONObject rows = copy(object(state, "weightOutbox"));
             if (!rows.has(id)) {
                 rows.put(id, new JSONObject().put("client_id", id).put("kilograms", kilograms)
+                        .put("tare_grams", Integer.toString(tareGrams))
                         .put("measured_at", measuredAt));
                 commit(copy(state).put("weightOutbox", rows));
             }
         }
         SyncJob.schedule(context);
+    }
+
+    JSONObject weightTareChange() {
+        synchronized (LOCK) {
+            return canSync() && module("health") ? object(state, "weightTareChange") : new JSONObject();
+        }
+    }
+
+    int weightTare() {
+        synchronized (LOCK) {
+            JSONObject change = weightTareChange();
+            if (!change.optBoolean("conflict") && change.has("tare_grams")) return change.optInt("tare_grams");
+            return cachedWeight().optInt("tare_grams", WeightValue.DEFAULT_TARE_GRAMS);
+        }
+    }
+
+    void queueWeightTare(int grams, long version, String expectedChange) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(pairing(), "health");
+            JSONObject current = weightTareChange();
+            if (!current.optString("id").equals(expectedChange) || tareVersion(cachedWeight()) != version)
+                throw new IOException("Die Tara wurde inzwischen geändert.");
+            JSONObject change = new JSONObject().put("id", UUID.randomUUID().toString())
+                    .put("tare_grams", grams).put("tare_version", version);
+            commit(copy(state).put("weightTareChange", change));
+        }
+        weightChanged();
+        SyncJob.schedule(context);
+    }
+
+    void discardWeightTare(String expectedChange) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(pairing(), "health");
+            JSONObject change = weightTareChange();
+            if (!change.optBoolean("conflict") || !change.optString("id").equals(expectedChange)) return;
+            commit(copy(state).put("weightTareChange", (Object)null));
+        }
+        weightChanged();
+    }
+
+    private static long tareVersion(JSONObject latest) {
+        return latest.optLong("tare_version", 0);
+    }
+
+    private void updateWeightTare(String token, JSONObject sent, JSONObject reply, boolean conflict) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(token, "health");
+            JSONObject latest = copy(object(state, "weightLatest"));
+            int grams = reply.getInt("tare_grams");
+            long version = reply.getLong("tare_version");
+            if (grams < 0 || grams > WeightValue.MAX_TARE_GRAMS || version < 0)
+                throw new IOException("Ungültige Tara.");
+            latest.put("tare_grams", grams).put("tare_version", version);
+            JSONObject current = weightTareChange();
+            if (current.has("id")) {
+                if (conflict && current.optInt("tare_grams") != grams)
+                    current = copy(current).put("conflict", true);
+                else if (current.optInt("tare_grams") == grams || current.optString("id").equals(sent.optString("id")))
+                    current = null;
+                else current = copy(current).put("tare_version", version);
+            }
+            commit(copy(state).put("weightLatest", latest).put("weightTareChange", current));
+        }
+        weightChanged();
+    }
+
+    private void syncWeightTare(String token) throws Exception {
+        JSONObject change = weightTareChange();
+        if (!change.has("id") || change.optBoolean("conflict")) return;
+        JSONObject body = new JSONObject().put("tare_grams", change.getInt("tare_grams"))
+                .put("tare_version", change.getLong("tare_version"));
+        try {
+            updateWeightTare(token, change, request("weight", body, token), false);
+        } catch (ApiError conflict) {
+            if (conflict.code != 409) throw conflict;
+            updateWeightTare(token, change, request("weight", null, token), true);
+        }
     }
 
     void discardRejectedWeight(String id) throws Exception {
@@ -489,6 +568,7 @@ final class Store {
 
     // Idempotent client IDs survive timeouts and are kept with the account when unpairing.
     private void syncWeight(String token) throws Exception {
+        syncWeightTare(token);
         List<String> ids = new ArrayList<>();
         synchronized (LOCK) { object(state, "weightOutbox").keys().forEachRemaining(ids::add); }
         for (String id : ids) {
@@ -498,7 +578,8 @@ final class Store {
             boolean rejected = false;
             JSONObject reply = null;
             try {
-                reply = request("weight", row, token);
+                JSONObject body = row.has("tare_grams") ? row : copy(row).put("tare_grams", "0");
+                reply = request("weight", body, token);
                 reply.getBoolean("exported");
                 reply.getBoolean("write_authorized");
             } catch (ApiError invalid) {
@@ -515,7 +596,9 @@ final class Store {
                     Instant old = WeightValue.time(latest.optString("measured_at"));
                     Instant measured = WeightValue.time(row.getString("measured_at"));
                     if (old == null || measured.isAfter(old)) {
-                        latest = copy(latest).put("kilograms", row.getString("kilograms"))
+                        BigDecimal raw = WeightValue.parse(row.getString("kilograms"));
+                        int grams = row.optInt("tare_grams", 0);
+                        latest = copy(latest).put("kilograms", WeightValue.net(raw, grams).toPlainString())
                                 .put("measured_at", row.getString("measured_at"));
                     }
                     latest = copy(latest).put("write_authorized", reply.getBoolean("write_authorized"));
@@ -941,7 +1024,7 @@ final class Store {
             JSONObject local = new JSONObject().put("scope", scope());
             for (String key : new String[]{"pending", "travel", "trip_ids", "diary", "wifi_places",
                     "wifi_base", "wifi_remote", "wifi_generation", "wifi_revision", "wifi_multi_ssid", "vehicles",
-                    "remindersOutbox", "weightOutbox", "restDraft", "dozeDraft", "restNetwork"}) {
+                    "remindersOutbox", "weightOutbox", "weightTareChange", "restDraft", "dozeDraft", "restNetwork"}) {
                 if (state.has(key)) local.put(key, state.get(key));
             }
             JSONObject reminders = readCache("reminders");

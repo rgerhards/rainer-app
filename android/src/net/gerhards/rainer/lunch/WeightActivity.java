@@ -40,10 +40,11 @@ public final class WeightActivity extends ModuleActivity {
         @Override public void onReceive(Context context, Intent intent) { renderReadings(); }
     };
     private AppStyle ui;
-    private TextView previous, status, difference;
+    private TextView previous, status, calculation, difference;
     private EditText input;
     private LinearLayout details, sync;
     private PreviousReading lastKnown;
+    private int reviewTare;
     private Session session;
     private String capture;
 
@@ -146,6 +147,7 @@ public final class WeightActivity extends ModuleActivity {
 
     private void render() {
         input = null;
+        calculation = null;
         difference = null;
         details.removeAllViews();
         renderReadings();
@@ -196,7 +198,7 @@ public final class WeightActivity extends ModuleActivity {
         input = new EditText(this);
         input.setId(View.generateViewId());
         input.setSaveEnabled(false);
-        TextView label = ui.text("Gewicht in kg", 16, AppStyle.INK, true);
+        TextView label = ui.text("Waagenanzeige in kg", 16, AppStyle.INK, true);
         label.setLabelFor(input.getId());
         ui.add(details, label, 12);
         input.setSingleLine(true);
@@ -209,6 +211,8 @@ public final class WeightActivity extends ModuleActivity {
         input.setText(session.draft);
         input.setSelectAllOnFocus(true);
         ui.add(details, input, 0);
+        calculation = ui.text("", 16, AppStyle.INK, true);
+        ui.add(details, calculation, 6);
         difference = ui.text("", 15, AppStyle.MUTED, false);
         ui.add(details, difference, 4);
         input.addTextChangedListener(new TextWatcher() {
@@ -227,7 +231,12 @@ public final class WeightActivity extends ModuleActivity {
                 input.requestFocus();
                 return;
             }
-            session.save(value);
+            if (WeightValue.net(value, reviewTare).signum() <= 0) {
+                input.setError("Die Waagenanzeige muss größer als der Abzug sein.");
+                input.requestFocus();
+                return;
+            }
+            session.save(value, reviewTare);
         }), 12);
         cameraButton("Neues Foto aufnehmen", false);
     }
@@ -239,12 +248,26 @@ public final class WeightActivity extends ModuleActivity {
     private void renderReadings() {
         lastKnown = lastReading(session.store);
         previous.setText(lastKnown.label());
+        reviewTare = session.store.weightTare();
         renderDifference();
         // Only this panel is refreshed so incoming sync cannot overwrite an input in progress.
         sync.removeAllViews();
         JSONObject rows = session.store.weightOutbox();
         JSONObject latest = session.store.cachedWeight();
-        sync.setVisibility(rows.length() == 0 && !latest.has("connected") ? View.GONE : View.VISIBLE);
+        sync.setVisibility(session.store.canSync() ? View.VISIBLE : View.GONE);
+        JSONObject change = session.store.weightTareChange();
+        ui.add(sync, ui.button("Tara ändern · " + reviewTare + " g", false, v -> editTare()), 0);
+        if (change.optBoolean("conflict")) {
+            ui.add(sync, ui.text("Die Tara wurde im Web oder auf einem anderen Gerät geändert. "
+                    + "Du kannst deinen vorgemerkten Abzug von " + change.optInt("tare_grams")
+                    + " g prüfen und erneut speichern.", 15, AppStyle.AMBER, false), 8);
+            ui.add(sync, ui.button("Tara vom Server behalten", false, v -> {
+                try { session.store.discardWeightTare(change.optString("id")); }
+                catch (Exception failed) { status.setText("Die Vormerkung konnte nicht entfernt werden."); }
+            }), 6);
+        } else if (change.has("id")) {
+            ui.add(sync, ui.text("Die Tara wartet auf den Abgleich.", 15, AppStyle.MUTED, false), 8);
+        }
         if (latest.has("connected") && !latest.optBoolean("connected")) {
             ui.add(sync, ui.text("Google Health ist noch nicht verbunden.", 15, AppStyle.MUTED, false), 0);
         } else if (latest.has("write_authorized") && !latest.optBoolean("write_authorized")) {
@@ -258,7 +281,7 @@ public final class WeightActivity extends ModuleActivity {
                 waiting++;
                 continue;
             }
-            ui.add(sync, ui.text("Nicht übernommen: " + reading(row), 15, AppStyle.INK, true), 8);
+            ui.add(sync, ui.text("Nicht übernommen: " + reading(row, true), 15, AppStyle.INK, true), 8);
             ui.add(sync, ui.button("Vormerkung entfernen", false, v -> secureDialog()
                     .setMessage("Soll diese lokale Vormerkung entfernt werden?")
                     .setNegativeButton("Abbrechen", null)
@@ -270,15 +293,54 @@ public final class WeightActivity extends ModuleActivity {
                 15, AppStyle.MUTED, false), 8);
     }
 
+    private void editTare() {
+        JSONObject change = session.store.weightTareChange();
+        long version = session.store.cachedWeight().optLong("tare_version", 0);
+        EditText grams = new EditText(this);
+        grams.setId(View.generateViewId());
+        grams.setSaveEnabled(false);
+        grams.setSingleLine(true);
+        grams.setInputType(InputType.TYPE_CLASS_NUMBER);
+        grams.setText(Integer.toString(change.optInt("tare_grams", reviewTare)));
+        grams.setSelectAllOnFocus(true);
+        LinearLayout form = ui.column();
+        form.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        TextView label = ui.text("Abzug für Handy und Schlafanzug in Gramm", 16, AppStyle.INK, false);
+        label.setLabelFor(grams.getId());
+        ui.add(form, label, 0);
+        ui.add(form, grams, 4);
+        android.app.AlertDialog dialog = secureDialog().setTitle("Tara einstellen")
+                .setView(form).setNegativeButton("Abbrechen", null).setPositiveButton("Speichern", null).show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int amount = WeightValue.tare(grams.getText().toString());
+            if (amount < 0) {
+                grams.setError("Bitte einen Wert von 0 bis 9.999 g eingeben.");
+                return;
+            }
+            try {
+                session.store.queueWeightTare(amount, version, change.optString("id"));
+                dialog.dismiss();
+                renderReadings();
+            } catch (Exception failed) {
+                dialog.dismiss();
+                status.setText("Die Tara konnte nicht gespeichert werden. Bitte öffne die Einstellung erneut.");
+            }
+        });
+    }
+
     static String previousWeight(Store store) {
         return lastReading(store).label();
     }
 
     private void renderDifference() {
         if (input == null || difference == null) return;
-        BigDecimal value = WeightValue.parse(input.getText().toString());
-        BigDecimal old = WeightValue.parse(lastKnown.row.optString("kilograms"));
-        if (value == null || old == null) {
+        BigDecimal raw = WeightValue.parse(input.getText().toString());
+        BigDecimal value = raw == null ? null : WeightValue.net(raw, reviewTare);
+        calculation.setText(raw == null ? "Abzug: " + reviewTare + " g"
+                : WeightValue.display(raw) + " kg − " + reviewTare + " g = "
+                + WeightValue.display(value) + " kg netto");
+        BigDecimal old = readingValue(lastKnown.row, lastKnown.local);
+        if (value == null || value.signum() <= 0 || old == null) {
             difference.setVisibility(View.GONE);
             return;
         }
@@ -317,14 +379,19 @@ public final class WeightActivity extends ModuleActivity {
         }
 
         String label() {
-            String reading = reading(row);
+            String reading = reading(row, local);
             if (reading.isEmpty()) return "Letztes Gewicht noch nicht verfügbar";
             return "Letztes Gewicht: " + reading + (local ? " · Abgleich ausstehend" : "");
         }
     }
 
-    private static String reading(JSONObject row) {
+    private static BigDecimal readingValue(JSONObject row, boolean queued) {
         BigDecimal value = WeightValue.parse(row.optString("kilograms"));
+        return value != null && queued ? WeightValue.net(value, row.optInt("tare_grams", 0)) : value;
+    }
+
+    private static String reading(JSONObject row, boolean queued) {
+        BigDecimal value = readingValue(row, queued);
         Instant time = WeightValue.time(row.optString("measured_at"));
         if (value == null || time == null) return "";
         return WeightValue.display(value) + " kg · " + WeightValue.date(time);
@@ -451,13 +518,13 @@ public final class WeightActivity extends ModuleActivity {
             show(Phase.REVIEW, value == null ? "Gewicht nicht eindeutig erkannt. Bitte den Wert prüfen oder eingeben." : "");
         }
 
-        void save(BigDecimal value) {
+        void save(BigDecimal value, int tare) {
             String requestId = id;
             String timestamp = Instant.ofEpochMilli(measuredAt).toString();
             show(Phase.SAVING, "");
             worker.execute(() -> {
                 try {
-                    store.queueWeight(requestId, value.toPlainString(), timestamp);
+                    store.queueWeight(requestId, value.toPlainString(), tare, timestamp);
                     deliver(() -> {
                         clearPhoto();
                         id = null;

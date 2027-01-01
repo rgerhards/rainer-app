@@ -14,8 +14,12 @@
   let bitmap;
 
   function compare() {
-    const value = Number(kg.value.replace(",", "."));
-    const delta = value - previous;
+    const grams = Math.round(Number(kg.value.replace(",", ".")) * 1000) - Number(kg.form.elements.tare_grams.value);
+    const value = grams / 1000;
+    kg.setCustomValidity(kg.value && value <= 0 ? "Die Anzeige muss größer als der Abzug sein." : "");
+    byId("net").textContent = kg.validity.valid && value > 0 ?
+      "Gespeichert werden " + value.toLocaleString("de-DE") + " kg" : "";
+    const delta = (grams - Math.round(previous * 1000)) / 1000;
     const valid = kg.validity.valid && value > 0 && Number.isFinite(delta);
     const unusual = valid && Math.abs(delta) >= 3;
     difference.classList.toggle("notice", unusual);

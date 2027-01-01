@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods
 
 from .google import HealthError
 from .models import GoogleHealthConnection
-from .weight_capture import capture_weight, latest_weight
+from .weight_capture import capture_weight, get_tare, latest_weight, set_tare
 
 
 def _access(user):
@@ -34,7 +34,11 @@ def _save(user, data, device=None):
     raw = data.get("kilograms")
     if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{1,3}(?:[.,][0-9]{1,3})?", raw):
         raise ValidationError("Ungültiges Gewicht.", code="invalid_weight")
-    kg = Decimal(raw.replace(",", "."))
+    # Use the deduction confirmed on the device, even after an offline settings change.
+    tare = data.get("tare_grams", "")
+    if not isinstance(tare, str) or not re.fullmatch(r"[0-9]{1,4}", tare):
+        raise ValidationError("Ungültiger Abzug in Gramm.", code="invalid_tare")
+    kg = Decimal(raw.replace(",", ".")) - Decimal(tare) / 1000
     if kg <= 0:
         raise ValidationError("Ungültiges Gewicht.", code="invalid_weight")
     measured_at = datetime.fromisoformat(data["measured_at"].replace("Z", "+00:00"))
@@ -58,13 +62,15 @@ def mobile_weight(request):
         if request.method == "GET":
             latest = latest_weight(user)
             return JsonResponse({
-                **access,
+                **access, **get_tare(user),
                 "kilograms": format(latest.kilograms, ".3f") if latest else None,
                 "measured_at": latest.measured_at.isoformat() if latest else None,
             })
         if request.content_type != "application/json" or int(request.META.get("CONTENT_LENGTH") or 0) > 2048:
             raise ValueError
         data = json.loads(request.body)
+        if isinstance(data, dict) and set(data) == {"tare_grams", "tare_version"}:
+            return JsonResponse(set_tare(user, device=device, **data))
         if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
             raise ValueError
         result = _save(user, data, device)
@@ -84,10 +90,18 @@ def mobile_weight(request):
 @sensitive_post_parameters()
 @sensitive_variables()
 def capture(request):
-    context = {**_access(request.user), "client_id": uuid4(), "measured_at": timezone.now().isoformat()}
+    context = {**_access(request.user), **get_tare(request.user), "client_id": uuid4(), "measured_at": timezone.now().isoformat()}
     try:
         context["latest"] = latest_weight(request.user)
         if request.method == "POST":
+            if request.POST.get("action") == "tare":
+                grams = request.POST.get("tare_grams", "")
+                version = request.POST.get("tare_version", "")
+                if not re.fullmatch(r"[0-9]{1,4}", grams) or not re.fullmatch(r"[0-9]{1,18}", version):
+                    raise ValidationError("Bitte den Abzug in ganzen Gramm zwischen 0 und 9999 eingeben.")
+                set_tare(request.user, tare_grams=int(grams), tare_version=int(version))
+                messages.success(request, "Persönlicher Gewichtsabzug gespeichert.")
+                return redirect("health:capture")
             context.update({key: request.POST.get(key, "") for key in ("kilograms", "client_id", "measured_at")})
             result = _save(request.user, request.POST)
             if result.exported:
