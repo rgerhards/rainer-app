@@ -16,9 +16,10 @@ from . import manual_routing, modes
 from .location_diary import _diary_data
 from .mode_models import RoutingComparisonDay
 from .movement_routing import RoutingUnavailable
+from .waypoints import anchor_points, anchor_shape_key
 
 
-COMPARISON_VERSION = 1
+COMPARISON_VERSION = 2
 MANUAL_BUDGET_SECONDS = 3
 MAX_DIFFERENCES = 12
 
@@ -29,6 +30,17 @@ def routing_bases():
     if osrm and valhalla and apps.is_installed("lunch"):
         return {"osrm": osrm, "valhalla": "valhalla+" + valhalla}
     return {}
+
+
+def diary_router_enabled(owner):
+    allowed_username = getattr(settings, "DIARY_ROUTER_USER", "")
+    return bool(allowed_username and owner.get_username() == allowed_username and routing_bases())
+
+
+def selected_diary_router(request):
+    if diary_router_enabled(request.user) and request.session.get("diary_router") == "valhalla":
+        return "valhalla"
+    return "osrm"
 
 
 @sensitive_variables()
@@ -83,27 +95,25 @@ def _provider_lines(owner, day, base, snapshot, segments, diary, anchors, second
     )
     rendered = modes.map_movement(owner, day, segments, diary["doze_edges"], sections=sections)
     lines = dict(_automatic_lines(rendered, diary))
-    manual_deadline = monotonic() + MANUAL_BUDGET_SECONDS
-    if deadline is not None:
-        manual_deadline = min(manual_deadline, deadline)
+    manual = {}
+    manual_deadline = min(monotonic() + MANUAL_BUDGET_SECONDS, deadline) if deadline is not None else None
     for key, start, end, left, via, right in anchors:
-        if monotonic() >= manual_deadline:
+        anchor_started = monotonic()
+        if manual_deadline is not None and anchor_started >= manual_deadline:
             pending = True
             break
-        points = [
-            [left.latitude, left.longitude],
-            *([point["latitude"], point["longitude"]] for point in via),
-            [right.latitude, right.longitude],
-        ]
+        points = anchor_points([left.latitude, left.longitude], via, [right.latitude, right.longitude])
+        anchor_deadline = manual_deadline if manual_deadline is not None else anchor_started + MANUAL_BUDGET_SECONDS
         try:
             routes = manual_routing.manual_shapes(
-                owner.pk, points, deadline=manual_deadline, base=base, include_foot=False, fresh=True,
+                owner.pk, points, deadline=anchor_deadline, base=base, include_foot=False, fresh=True,
             )
         except RoutingUnavailable:
             pending = True
             break
         if shape := routes.get("road"):
             lines[key] = (start, end, shape)
+            manual[anchor_shape_key(points)] = shape
     elapsed_ms = round((monotonic() - started) * 1000)
     return lines, {
         "sections": len(lines),
@@ -111,7 +121,7 @@ def _provider_lines(owner, day, base, snapshot, segments, diary, anchors, second
         "calculation_ms": elapsed_ms,
         "pending": pending,
         "lines": [shape for _, _, shape in lines.values()],
-    }
+    }, {"sections": sections, "manual": manual}
 
 
 @sensitive_variables()
@@ -192,7 +202,7 @@ def _differences(osrm, valhalla):
 
 
 @sensitive_variables()
-def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_seconds=None):
+def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_seconds=None, include_render=False):
     bases = routing_bases()
     if not bases:
         return None
@@ -218,19 +228,26 @@ def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_sec
             "result", flat=True,
         ).first()
         if previous is not None:
+            if not include_render:
+                previous.pop("valhalla_render")
             return previous
     lines = {}
     providers = {}
     for name, base in bases.items():
-        lines[name], providers[name] = _provider_lines(
+        lines[name], providers[name], render = _provider_lines(
             owner, day, base, snapshot, segments, diary, anchors, provider_seconds,
         )
+        if name == "valhalla":
+            valhalla_render = render
     complete = not any(provider["pending"] for provider in providers.values())
     result = {
         "providers": providers,
         "differences": _differences(lines["osrm"], lines["valhalla"]) if complete else [],
         "limited": limited,
+        "valhalla_render": valhalla_render,
     }
     if complete:
         RoutingComparisonDay.objects.update_or_create(**identity, defaults={"fingerprint": fingerprint, "result": result})
+    if not include_render:
+        result.pop("valhalla_render")
     return result

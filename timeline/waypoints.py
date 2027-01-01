@@ -1,6 +1,8 @@
 from collections import defaultdict
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from itertools import pairwise
+import json
 import math
 from time import monotonic
 from uuid import UUID
@@ -42,17 +44,35 @@ def chronological_waypoints(via):
 
 
 @sensitive_variables()
-def _shapes(owner, start, via, end, deadline):
+def anchor_points(start, via, end):
+    return [start, *([point["latitude"], point["longitude"]] for point in via), end]
+
+
+@sensitive_variables()
+def anchor_shape_key(points):
+    return sha256(json.dumps(points, separators=(",", ":")).encode()).hexdigest()
+
+
+@sensitive_variables()
+def _shapes(owner, start, via, end, deadline, *, base=None, road_results=None):
     from . import manual_routing
 
     if not via:
         return {}
-    points = [start, *([p["latitude"], p["longitude"]] for p in via), end]
+    points = anchor_points(start, via, end)
+    if road_results is not None:
+        # A normal Valhalla display reuses the already compared road geometry.
+        shapes = manual_routing.manual_shapes(owner.pk, points, deadline=deadline, base="")
+        if road := road_results.get(anchor_shape_key(points)):
+            shapes["road"] = road
+        return shapes
+    if base:
+        return manual_routing.manual_shapes(owner.pk, points, deadline=deadline, base=base)
     return manual_routing.manual_shapes(owner.pk, points, deadline=deadline)
 
 
 @sensitive_variables()
-def add_manual_routes(owner, geometry, source):
+def add_manual_routes(owner, geometry, source, *, road_results=None):
     """Apply manual anchors after automatic estimates, including older edits."""
     deadline = monotonic() + 3
     saved = source.get("segmentWaypoints", {})
@@ -62,11 +82,15 @@ def add_manual_routes(owner, geometry, source):
             for i, sample in enumerate(samples[:-1]):
                 key = sample["id"]
                 if key in saved:
-                    routes[key] = _shapes(owner, segment[i], saved[key], segment[i + 1], deadline)
+                    routes[key] = _shapes(
+                        owner, segment[i], saved[key], segment[i + 1], deadline, road_results=road_results,
+                    )
         source["manualRoutes"] = routes
     for i, gap in enumerate(source.get("gaps", [])):
         if gap.get("connected") and gap.get("waypoints"):
-            gap["routes"] = _shapes(owner, geometry[i][-1], gap["waypoints"], geometry[i + 1][0], deadline)
+            gap["routes"] = _shapes(
+                owner, geometry[i][-1], gap["waypoints"], geometry[i + 1][0], deadline, road_results=road_results,
+            )
 
 
 def _recorded_at(value, bounds):
@@ -139,15 +163,18 @@ def _editable_interval(owner, day, before, after):
     return None
 
 
-def _route_response(owner, day, interval, result):
+def _route_response(request, day, interval, result):
     # Routing must never hold the account row lock or roll back a saved point.
     if isinstance(result, JsonResponse):
         return result
     from .foot_cache import analyze_walks
+    from .routing_comparison import routing_bases, selected_diary_router
 
+    owner = request.user
     analyze_walks(owner, day)
     _, start, end = interval
-    routes = _shapes(owner, start, result["waypoints"], end, monotonic() + 3)
+    base = routing_bases().get("valhalla") if selected_diary_router(request) == "valhalla" else None
+    routes = _shapes(owner, start, result["waypoints"], end, monotonic() + 3, base=base)
     if routes:
         result["routes"] = routes
     return JsonResponse(result)
@@ -177,7 +204,7 @@ def waypoint_save(request):
     except (TypeError, ValueError, OverflowError):
         return JsonResponse({"error": "invalid_time"}, status=400)
     result = _save(request.user, day, before, after, waypoint_id, recorded_at, latitude, longitude, left, right)
-    return _route_response(request.user, day, interval, result)
+    return _route_response(request, day, interval, result)
 
 
 @sensitive_variables()
@@ -247,4 +274,4 @@ def waypoint_delete(request):
         waypoints = [_serialize(point) for point in gap]
     if interval[0][0] is not None:
         waypoints = chronological_waypoints(waypoints)
-    return _route_response(request.user, day, interval, {"waypoints": waypoints})
+    return _route_response(request, day, interval, {"waypoints": waypoints})

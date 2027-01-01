@@ -8,7 +8,7 @@ from django.views.decorators.debug import sensitive_variables
 from tracks.gpx import distance_between
 
 from .location_rests import rest_intersections
-from .waypoints import chronological_waypoints, manual_waypoints
+from .waypoints import add_manual_routes, chronological_waypoints, manual_waypoints
 
 
 # Even a 25-hour day at one fix per second fits. Marker density is capped separately.
@@ -295,7 +295,9 @@ def _map_samples(segments, departures, flight_links, waypoints):
 
 
 @sensitive_variables()
-def _diary_data(owner, day, *, flights_enabled=True, walks_only=False, for_routing_comparison=False):
+def _diary_data(
+    owner, day, *, flights_enabled=True, walks_only=False, for_routing_comparison=False, movement_sections=None,
+):
     owned = _owned_points(owner)
     if owned is None:
         return [], False, None
@@ -328,7 +330,10 @@ def _diary_data(owner, day, *, flights_enabled=True, walks_only=False, for_routi
         "points": samples,
         "segmentWaypoints": saved,
         "flightDetected": bool(flight_links),
-        "movement": map_movement(owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest)),
+        "movement": map_movement(
+            owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest),
+            sections=movement_sections,
+        ),
     }
     if walks_only:
         return segments, len(points) > POINT_LIMIT, summary
@@ -351,11 +356,27 @@ def _diary_data(owner, day, *, flights_enabled=True, walks_only=False, for_routi
 
 
 @sensitive_variables()
-def diary_map(owner, day, *, flights_enabled=True):
+def diary_map(owner, day, *, flights_enabled=True, router="osrm", with_manual_routes=False):
     from .foot_cache import apply_walks
 
-    segments, limited, summary = _diary_data(owner, day, flights_enabled=flights_enabled)
+    comparison = None
+    movement_sections = None
+    road_results = None
+    if router == "valhalla":
+        from .routing_comparison import compare_day
+
+        comparison = compare_day(owner, day, flights_enabled=flights_enabled, provider_seconds=8, include_render=True)
+        render = comparison["valhalla_render"] if comparison else {}
+        movement_sections = render.get("sections", [])
+        road_results = render.get("manual", {})
+    segments, limited, summary = _diary_data(
+        owner, day, flights_enabled=flights_enabled, movement_sections=movement_sections,
+    )
+    geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     if summary:
         apply_walks(owner, day, summary, segments)
-    geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
+        if with_manual_routes:
+            add_manual_routes(owner, geometry, summary, road_results=road_results)
+        if comparison and comparison["providers"]["valhalla"]["pending"]:
+            summary["routingPending"] = True
     return geometry, limited, summary

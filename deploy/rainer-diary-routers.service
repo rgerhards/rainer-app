@@ -1,0 +1,11 @@
+[Unit]
+Description=Temporary OSRM and Valhalla diary comparison
+After=network-online.target docker.service rainer-movement.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/homeserver-core/system/compose/rainerapp
+ExecStart=/usr/bin/flock --shared --nonblock --conflict-exit-code 75 /run/lock/rainerapp-bars-deploy.lock /usr/bin/python3 /usr/local/lib/rainer-diary-routers.py
+SuccessExitStatus=75
+TimeoutStartSec=11min
