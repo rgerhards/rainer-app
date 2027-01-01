@@ -19,7 +19,7 @@ from .movement_routing import RoutingUnavailable
 from .waypoints import anchor_points, anchor_shape_key
 
 
-COMPARISON_VERSION = 4
+COMPARISON_VERSION = 5
 MANUAL_BUDGET_SECONDS = 3
 MAX_DIFFERENCES = 12
 
@@ -254,6 +254,18 @@ def compare_day(owner, day, *, flights_enabled=True, refresh=False, provider_sec
         previous = RoutingComparisonDay.objects.filter(**identity, fingerprint=fingerprint).values_list(
             "result", flat=True,
         ).first()
+        if previous and walks_enabled and (walks := previous["valhalla_render"].get("walks")):
+            # Telemetry and permitted Health data can arrive after the fixes.
+            from .foot_cache import _fingerprint
+            from .walk_context import walk_bridges
+
+            sections = previous["valhalla_render"]["sections"]
+            summary = dict(diary, movement=modes.map_movement(
+                owner, day, segments, diary["doze_edges"], sections=sections,
+            ))
+            summary["_bridges"] = sorted(walk_bridges(owner, day, summary, segments))
+            if _fingerprint(summary, segments) not in walks:
+                previous = None
         if previous is not None:
             if not include_render:
                 previous.pop("valhalla_render")

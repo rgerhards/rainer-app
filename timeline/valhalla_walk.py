@@ -9,7 +9,7 @@ from django.views.decorators.debug import sensitive_variables
 from core.valhalla import ValhallaUnavailable, decode_shape, request_valhalla, route_locations
 from tracks.gpx import distance_between
 from .foot_cache import _fingerprint, SHAPES
-from .foot_display import _runs
+from .foot_display import _runs, add_pause_paths
 from .foot_match import MAX_OFFSET, MAX_SPARSE_STEP, SPARSE_OFFSET
 from .location_diary import _diary_data
 from .movement_routing import RoutingUnavailable
@@ -150,6 +150,7 @@ def compare_walks(owner, day, flights_enabled, sections, deadline):
                     if len(fixes) >= 6 and (path := _dense(fixes, deadline)):
                         display = geometry.setdefault("footSegments", {}).setdefault(str(n), raw.copy())
                         display[pos:pos + len(path)] = path
+        add_pause_paths(geometry, summary, segments, lambda pair: walk_shape(pair, deadline))
     except RoutingUnavailable:
         return {}, True
     return {_fingerprint(summary, segments): geometry}, False
