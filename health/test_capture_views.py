@@ -60,7 +60,7 @@ class CaptureViewTests(TestCase):
             response = api.post(url, self.data, content_type="application/json", secure=True)
             self.assertFalse(response.json()["exported"])
         self.assertEqual(CapturedWeight.objects.count(), 1)
-        self.assertEqual(float(api.get(url, secure=True).json()["kilograms"]), 82.4)
+        self.assertEqual(api.get(url, secure=True).json()["kilograms"], "82.400")
         for value, status in (("84", 409), ("NaN", 400), ("0", 400), ("-1", 400)):
             response = api.post(url, {**self.data, "kilograms": value}, content_type="application/json", secure=True)
             self.assertEqual(response.status_code, status)

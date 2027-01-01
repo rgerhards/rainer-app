@@ -59,7 +59,7 @@ def mobile_weight(request):
             latest = latest_weight(user)
             return JsonResponse({
                 **access,
-                "kilograms": str(latest.kilograms) if latest else None,
+                "kilograms": format(latest.kilograms, ".3f") if latest else None,
                 "measured_at": latest.measured_at.isoformat() if latest else None,
             })
         if request.content_type != "application/json" or int(request.META.get("CONTENT_LENGTH") or 0) > 2048:

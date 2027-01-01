@@ -19,6 +19,7 @@ from .models import CapturedWeight, GoogleHealthConnection, WeightMeasurement
 State = CapturedWeight.ExportState
 WEIGHT_UNIT = Decimal("0.000001")
 RECONCILE_DELAY = timedelta(hours=1)
+RECONCILE_PAGES = 3
 
 
 @sensitive_variables()
@@ -223,18 +224,25 @@ def find_google_weight(session, token, resource, google_id, point, capture_id):
     if start < datetime.max.replace(tzinfo=UTC, microsecond=0):
         end = start + timedelta(seconds=1)
         time_filter += f' AND {field} < "{end.isoformat()}"'
-    page = get_json(session, token, resource, params={
+    params = {
         "filter": time_filter,
         "pageSize": 1000,
         "dataSourceFamily": f"users/{google_id}/dataSourceFamilies/self-sources",
-    })
-    raw_points = page.get("dataPoints", [])
-    if not isinstance(raw_points, list):
-        raise HealthError(Error.RESPONSE)
-    for raw_point in raw_points:
-        fetched = parse_weight(google_id, raw_point)
-        if fetched.capture_id == capture_id and matches_capture(fetched, point):
-            return fetched.source_key
+    }
+    seen_tokens = set()
+    for _ in range(RECONCILE_PAGES):
+        page = get_json(session, token, resource, params=params)
+        raw_points, next_token = page.get("dataPoints", []), page.get("nextPageToken", "")
+        if not isinstance(raw_points, list) or not isinstance(next_token, str):
+            raise HealthError(Error.RESPONSE)
+        for raw_point in raw_points:
+            fetched = parse_weight(google_id, raw_point)
+            if fetched.capture_id == capture_id and matches_capture(fetched, point):
+                return fetched.source_key
+        if not next_token or next_token in seen_tokens:
+            break
+        seen_tokens.add(next_token)
+        params = {**params, "pageToken": next_token}
     return ""
 
 
