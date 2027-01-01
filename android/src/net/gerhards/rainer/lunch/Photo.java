@@ -94,6 +94,12 @@ public final class Photo {
         } catch (IOException ignored) { return bitmap; }
     }
 
+    static byte[] weightCameraJpeg(Context context, String name) throws IOException {
+        File capture = captureFile(context, name);
+        if (capture == null) throw new IOException("Kein Kamerafoto verfügbar.");
+        return fromSource(() -> new FileInputStream(capture), MAX_JPEG);
+    }
+
     static String fromDocument(Context context, Uri uri) throws IOException {
         if (uri == null) throw new IOException("Kein Foto ausgewählt.");
         return base64(fromSource(() -> context.getContentResolver().openInputStream(uri), MAX_JPEG));

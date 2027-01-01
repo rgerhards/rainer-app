@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Gewicht erfassen · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'health/weight-history.css' %}">{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Gewicht erfassen</h1></header>
+<form class="card scale-form" method="post" id="scale">
+  {% csrf_token %}
+  <input type="hidden" name="client_id" value="{{ client_id }}">
+  <input type="hidden" name="measured_at" value="{{ measured_at }}">
+  {% if error %}<p role="alert" class="notice warning">{{ error }}</p>{% endif %}
+  {% if latest %}
+    <p>Letzte Messung am {{ latest.measured_at|date:"d.m.Y" }} um {{ latest.measured_at|time:"H:i" }} Uhr<br>
+      <strong id="previous" data-kg="{{ latest.kilograms|unlocalize }}">{{ latest.kilograms|floatformat:"-3" }} kg</strong>
+    </p>
+  {% endif %}
+  <div id="camera" hidden>
+    <p>Stell die Waage auf kg und fotografiere die Ziffern möglichst gerade und mittig. Das Foto bleibt auf diesem Gerät.</p>
+    <button class="button secondary" type="button" id="take">Waage fotografieren</button>
+    <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+    <div id="preview" hidden>
+      <canvas aria-label="Ausschnitt der Waagenanzeige"></canvas>
+      <label>Ausschnitt vergrößern<input type="range" id="zoom" min="1" max="6" step="0.1" value="1"></label>
+    </div>
+    <p role="status" id="reading"></p>
+  </div>
+  <label for="kg">Waagenanzeige in kg</label>
+  <input id="kg" name="kilograms" type="text" inputmode="decimal" autocomplete="off" required
+         pattern="[0-9]{1,3}([.,][0-9]{1,3})?" placeholder="z. B. 82,4" value="{{ kilograms }}">
+  <input type="hidden" name="tare_grams" value="{{ tare_grams|unlocalize }}">
+  <p>Abzug für Kleidung und Handy <strong>−{{ tare_grams }} g</strong><br>
+    <strong id="net" aria-live="polite"></strong>
+  </p>
+  <p id="difference" aria-live="polite"></p>
+  {% if write_authorized %}
+    <p>Beim Übernehmen wird der Messwert an Google Health gesendet.</p>
+  {% else %}
+    <p>Diese Messung bleibt in der App. Für künftige Messungen kannst du <a href="{% url 'health:disclosure' %}">Google Health zum Schreiben freigeben</a>.</p>
+  {% endif %}
+  <div class="detail-actions">
+    <button class="button primary" type="submit">Übernehmen</button>
+    <a class="button subtle" href="{% url 'health:overview' %}">Abbrechen</a>
+  </div>
+</form>
+<details class="card scale-form">
+  <summary>Persönlichen Abzug ändern</summary>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="tare">
+    <input type="hidden" name="tare_version" value="{{ tare_version|unlocalize }}">
+    <label for="tare">Abzug in Gramm</label>
+    <input id="tare" name="tare_grams" type="number" min="0" max="9999" step="1" inputmode="numeric" required value="{{ tare_grams|unlocalize }}">
+    <p>Standard für Handy und Schlafanzug sind 100 g. Mit 0 g entfällt der Abzug. Die Änderung gilt für neue Messungen. Speichere sie vor der Aufnahme.</p>
+    <button class="button secondary" type="submit">Abzug speichern</button>
+  </form>
+</details>
+<script src="{% static 'health/weight-ocr.js' %}" defer></script>
+<script src="{% static 'health/capture.js' %}" defer></script>
+{% endblock %}

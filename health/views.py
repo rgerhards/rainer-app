@@ -19,23 +19,13 @@ from .archive_api import STREAMS, archive_key
 from .archive_charts import CHART_PERIODS, archive_chart, chart_metrics
 from .archive_display import display_point
 from .archive_sync import BLOCKED_ERRORS, FIRST_SUPPORTED_DAY, archive_start
-from .google import Client, HealthError, WeightPoint, data_cipher, decrypt
-from .models import ArchiveMeasurement, ArchiveStream, GoogleHealthAuthorization, GoogleHealthConnection, WeightMeasurement
+from .google import Client, HealthError, data_cipher, decrypt
+from .models import ArchiveMeasurement, ArchiveStream, CapturedWeight, GoogleHealthAuthorization, GoogleHealthConnection
 from .sync import SYNC_LEASE, synchronize
+from .weight_capture import weight_observations
 from .weight_history import describe_weights, find_outliers
 
 AUTHORIZATION_LIFETIME = timedelta(minutes=10)
-
-
-@sensitive_variables()
-def weight_observations(connection):
-    if connection is None:
-        return []
-    records = WeightMeasurement.objects.filter(connection=connection)
-    if not records:
-        return []
-    cipher = data_cipher()
-    return [(WeightPoint.from_record(record, cipher), record.missing_once) for record in records]
 
 
 @login_required
@@ -46,7 +36,7 @@ def overview(request):
     history = None
     error = ""
     try:
-        observations = weight_observations(connection)
+        observations = weight_observations(request.user)
         if observations:
             history = describe_weights(observations)
     except HealthError as exc:
@@ -63,11 +53,10 @@ def overview(request):
 @require_safe
 @sensitive_variables()
 def measurements(request):
-    connection = GoogleHealthConnection.objects.filter(owner=request.user).first()
     page, outliers, error = None, set(), ""
     only_outliers = request.GET.get("auffaellig") == "1"
     try:
-        observations = weight_observations(connection)
+        observations = weight_observations(request.user)
         outliers = find_outliers([measurement for measurement, _ in reversed(observations)])
         rows = [
             (measurement, missing, measurement.source_key in outliers)
@@ -181,8 +170,11 @@ def archive_charts(request):
 @login_required
 @require_safe
 def disclosure(request):
-    routes_authorized = GoogleHealthConnection.objects.filter(owner=request.user, routes_authorized=True).exists()
-    return render(request, "health/connect.html", {"routes_authorized": routes_authorized})
+    connection = GoogleHealthConnection.objects.filter(owner=request.user).first()
+    return render(request, "health/connect.html", {
+        "routes_authorized": bool(connection and connection.routes_authorized),
+        "weight_write_authorized": bool(connection and connection.weight_write_authorized),
+    })
 
 
 @login_required
@@ -201,7 +193,10 @@ def connect(request):
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     routes_consent = request.POST.get("routes_consent") == "1"
-    auth_url = client.authorization_url(verifier, state, routes_consent=routes_consent)
+    weight_write_consent = request.POST.get("weight_write_consent") == "1"
+    auth_url = client.authorization_url(
+        verifier, state, routes_consent=routes_consent, weight_write_consent=weight_write_consent,
+    )
     GoogleHealthAuthorization.objects.update_or_create(owner=request.user, defaults={
         "state_hash": digest(state),
         "session_hash": digest(request.session.session_key),
@@ -210,8 +205,11 @@ def connect(request):
         "consumed": False,
         "archive_consent": True,
         "routes_consent": routes_consent,
+        "weight_write_consent": weight_write_consent,
     })
-    response = render(request, "health/connect.html", {"auth_url": auth_url})
+    response = render(request, "health/connect.html", {
+        "auth_url": auth_url, "weight_write_consent": weight_write_consent,
+    })
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
@@ -252,11 +250,16 @@ def save_connection(request, authorization, client, google_user_id, encrypted_to
         return f"Dieses {APP_NAME}-Konto ist bereits mit einem anderen Google-Health-Konto verbunden."
     if connection is None:
         connection = GoogleHealthConnection(owner=request.user)
+    if connection.weight_write_authorized and not pending.weight_write_consent:
+        CapturedWeight.objects.filter(export_connection=connection).exclude(
+            export_state=CapturedWeight.ExportState.EXPORTED,
+        ).update(export_connection=None, retry_at=None)
     grant_routes = pending.routes_consent and not connection.routes_authorized
     connection.encrypted_google_user_id = client.cipher.encrypt(google_user_id.encode())
     connection.encrypted_refresh_token = encrypted_token
     connection.archive_authorized = True
     connection.routes_authorized = pending.routes_consent
+    connection.weight_write_authorized = pending.weight_write_consent
     if not connection.encrypted_archive_key:
         connection.encrypted_archive_key = client.cipher.encrypt(secrets.token_hex(32).encode())
     connection.sync_id = None
@@ -296,6 +299,7 @@ def oauth_callback(request):
         verifier = decrypt(client.cipher, authorization.encrypted_verifier)
         google_user_id, encrypted_token = client.authorize(
             verifier, state, codes[0], routes_consent=authorization.routes_consent,
+            weight_write_consent=authorization.weight_write_consent,
         )
         error = save_connection(request, authorization, client, google_user_id, encrypted_token)
     except HealthError as exc:
@@ -339,5 +343,5 @@ def remove(request):
     connection = GoogleHealthConnection.objects.select_for_update().filter(owner=request.user).first()
     if connection is not None:
         connection.delete()
-    messages.success(request, "Die lokale Verbindung und ihre Messwerte wurden gelöscht.")
+    messages.success(request, "Die Google-Health-Verbindung und das importierte Archiv wurden entfernt.")
     return redirect("health:overview")

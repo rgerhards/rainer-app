@@ -7,6 +7,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from .google import Client, Error, HealthError, WeightPoint, fetch_weights
 from .models import GoogleHealthConnection, WeightMeasurement
+from .weight_capture import export_due_weight, reconcile_imported_weights
 
 SYNC_LEASE = timedelta(minutes=2)
 
@@ -42,6 +43,7 @@ def current_connection(connection):
 def store_weights(current, weights, cipher, *, mark_missing=False):
     previous = {record.source_key: record for record in WeightMeasurement.objects.filter(connection=current)}
     fetched = {weight.source_key: weight for weight in weights}
+    reconcile_imported_weights(current, fetched.values(), cipher)
     snapshot = list(fetched.values())
     snapshot.extend(
         WeightPoint.from_record(record, cipher) for key, record in previous.items() if key not in fetched
@@ -87,6 +89,7 @@ def complete(connection, weights, refresh_token, cipher):
 
 @sensitive_variables()
 def synchronize(owner, *, retry_blocked=False, archive_only=False):
+    export_due_weight(owner)
     connection = start(owner, archive_only=archive_only)
     if connection is None:
         if archive_only:

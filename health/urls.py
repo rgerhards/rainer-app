@@ -1,9 +1,11 @@
 from django.urls import path
 
-from . import journal, training, vaccinations, views
+from . import capture_views, journal, training, vaccinations, views
 
 app_name = "health"
 urlpatterns = [
+    path("gewicht/erfassen/", capture_views.capture, name="capture"),
+    path("mobil/gewicht/", capture_views.mobile_weight, name="mobile_weight"),
     path("", views.overview, name="overview"),
     path("tagebuch/", journal.journal, name="journal"),
     path("tagebuch/<int:pk>/", journal.journal, name="journal_edit"),
