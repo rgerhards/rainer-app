@@ -171,3 +171,14 @@ Für den Einstieg können die Netto-Anhänge auch hier im Chat gelesen werden. D
 Mit manage.py import_assisted BENUTZER /privater/pfad/belege.json importieren. Ausgaben enthalten nur Zähler. Der Empfänger ist ein explizit gewähltes aktives persönliches Konto. Wiederholungen derselben Quelle werden erkannt. Der Bontext bleibt zur Prüfung erhalten. Der Chat-Import legt keine laufende KI-Verbindung an. Private Austauschdateien gehören außerhalb des Repositories.
 
 Bei mehreren gleichnamigen Anhängen einer Nachricht gehört die jeweilige Gmail-MIME-Teilkennung in das optionale Feld part_id. Bei eindeutigen Anhangnamen bleibt dieses Feld weg.
+## Archiv für Hinweise
+
+Nach der Migration von tasks mit dem ersten Archiv-Release
+`deploy/rainer-notification-archive.service` und `deploy/rainer-notification-archive.timer`
+unter `/etc/systemd/system/` installieren, `systemctl daemon-reload` und
+`systemctl enable --now rainer-notification-archive.timer` ausführen.
+Mit `systemctl list-timers rainer-notification-archive.timer` prüfen.
+Der Timer löscht stündlich mit `manage.py purge_notification_archive`
+ausschließlich seit mindestens 90 Tagen archivierte Hinweise ohne Aufgabe.
+Während einer Auslieferung entfällt der jeweilige Lauf. Die Anzeige endet
+unabhängig vom Timer nach 90 Tagen.

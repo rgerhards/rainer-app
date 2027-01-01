@@ -1,12 +1,20 @@
 {% extends "tasks/base.html" %}
-{% block title %}Benachrichtigungen · {{ app_name }}{% endblock %}
+{% block title %}{% if show_archive %}Archiv der Benachrichtigungen{% else %}Benachrichtigungen{% endif %} · {{ app_name }}{% endblock %}
 {% block content %}
 <div class="task-content">
   <header class="task-heading">
-    <h1>Benachrichtigungen</h1>
+    <h1>{% if show_archive %}Archiv der Benachrichtigungen{% else %}Benachrichtigungen{% endif %}</h1>
     {% include "tasks/navigation.html" %}
   </header>
-  <section aria-label="Benachrichtigungen">
+  <section class="task-section" aria-label="{% if show_archive %}Erledigte Hinweise{% else %}Benachrichtigungen{% endif %}">
+    {% if show_archive %}
+      <p>Erledigte Hinweise werden nach 90 Tagen aus dem Archiv gelöscht.</p>
+    {% elif can_archive_read %}
+      <form method="post" action="{% url 'tasks:archive_read_notifications' %}">
+        {% csrf_token %}
+        <button class="button secondary" type="submit">Alle gelesenen Hinweise erledigen</button>
+      </form>
+    {% endif %}
     {% if page.object_list %}
       <ul class="card task-list">
         {% for note in page %}
@@ -14,19 +22,27 @@
             <div class="task-row-copy">
               <h2 class="task-note-title">{{ note.title }}</h2>
               <ul class="task-meta">
-                {% if note.read_at %}<li>Gelesen</li>{% else %}<li class="task-unread">Ungelesen</li>{% endif %}
+                {% if show_archive %}
+                  <li>Erledigt am <time datetime="{{ note.archived_at|date:'c' }}">{{ note.archived_at|date:"d.m.Y, H:i" }}</time></li>
+                {% elif note.read_at %}
+                  <li>Gelesen</li>
+                {% else %}
+                  <li class="task-unread">Ungelesen</li>
+                {% endif %}
                 <li>{% if note.source == "task" %}Aufgabenerinnerung{% elif note.source == "manual" %}Mitteilung{% else %}{{ note.source }}{% endif %}</li>
                 <li>{% if note.area == "private" %}Privat{% else %}{{ note.area }}{% endif %}</li>
                 <li><time datetime="{{ note.at|date:'c' }}">{{ note.at|date:"d.m.Y, H:i" }}</time></li>
               </ul>
             </div>
-            {% if not note.read_at or note.task and not note.task.completed_at %}
+            {% if not show_archive %}
               <form class="task-row-actions" method="post" action="{% url 'tasks:notification_action' note.pk %}">
                 {% csrf_token %}
                 <input type="hidden" name="version" value="{{ note.version }}">
-                {% if note.task and not note.task.completed_at %}
+                {% if note.task_id %}
                   <button class="button secondary" type="submit" name="action" value="done" aria-label="Aufgabe erledigen – {{ note.title }}">Erledigen</button>
                   {% include "tasks/snooze.html" with title=note.title %}
+                {% else %}
+                  <button class="button secondary" type="submit" name="action" value="archive" aria-label="Erledigt – {{ note.title }}">Erledigt</button>
                 {% endif %}
                 {% if not note.read_at %}
                   <button class="button subtle" type="submit" name="action" value="read" aria-label="Als gelesen markieren – {{ note.title }}">Als gelesen markieren</button>
@@ -37,7 +53,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="card task-empty">Keine Benachrichtigungen im Benachrichtigungen.</p>
+      <p class="card task-empty">{% if show_archive %}Du hast noch keine Hinweise im Archiv.{% else %}Keine Benachrichtigungen im Posteingang.{% endif %}</p>
     {% endif %}
     {% include "tasks/pagination.html" %}
   </section>

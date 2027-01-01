@@ -1,28 +1,41 @@
 from django.apps import apps
 from django.db import transaction
 from django.http import JsonResponse, UnreadablePostError
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from .models import Task
-from .services import ACTIONS, act, active_notifications
+from .services import ACTIONS, ARCHIVE_RETENTION, act, active_notifications, archived_notifications
 
 
-def _snapshot(owner, *, include_tasks, applied=None):
-    notifications = list(active_notifications(owner).order_by("at", "id"))
-    payload = {"items": [
-        {
+def _snapshot(owner, *, include_tasks, include_archive=False, applied=None):
+    now = timezone.now()
+    notes = active_notifications(owner, now=now)
+    if include_archive:
+        notes = notes | archived_notifications(owner, now=now)
+    notifications = list(notes.order_by("at", "id"))
+    items = []
+    for item in notifications:
+        expires = item.expires
+        if item.archived_at:
+            expires = item.archived_at + ARCHIVE_RETENTION
+        entry = {
             "id": item.pk,
             "version": str(item.version),
             "title": item.title,
             "at": int(item.at.timestamp()),
-            "expires": int(item.expires.timestamp()) if item.expires is not None else None,
+            "expires": int(expires.timestamp()) if expires else None,
             "task": item.task_id is not None,
             "read": item.read_at is not None,
         }
-        for item in notifications
-    ]}
+        if item.archived_at:
+            entry["archived_at"] = int(item.archived_at.timestamp())
+        items.append(entry)
+    payload = {"items": items}
+    if include_archive:
+        payload["archive_supported"] = True
     if include_tasks:
         reminder_ids = {item.task_id: item.pk for item in notifications if item.task_id is not None}
         tasks = Task.objects.filter(owner=owner, completed_at__isnull=True).order_by("pk")
@@ -82,4 +95,5 @@ def mobile(request):
         if request.method == "POST":
             applied = act(owner, item_id, version, action)
         return _snapshot(owner, include_tasks=request.GET.get("tasks") == "1",
+                         include_archive=request.GET.get("archive") == "1",
                          applied=applied if request.headers.get("X-Rainer-App-Version") else None)
