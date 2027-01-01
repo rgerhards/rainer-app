@@ -333,6 +333,9 @@ def _diary_data(
         "flightDetected": bool(flight_links),
         "movement": map_movement(owner, day, segments, doze_edges, sections=movement_sections),
     }
+    from .walk_context import walk_bridges
+
+    summary["_bridges"] = sorted(walk_bridges(owner, day, summary, segments))
     if walks_only:
         return segments, len(points) > POINT_LIMIT, summary
     summary.update({
@@ -382,6 +385,7 @@ def diary_map(owner, day, *, flights_enabled=True, router="osrm", with_manual_ro
             apply_valhalla_walks(summary, segments, render.get("walks", {}))
         else:
             apply_walks(owner, day, summary, segments)
+        summary.pop("_bridges", None)
         if with_manual_routes:
             add_manual_routes(owner, geometry, summary, road_results=road_results, foot_results=foot_results)
         if comparison and (comparison["providers"]["valhalla"]["pending"] or render.get("walks_pending")):

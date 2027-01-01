@@ -1,6 +1,7 @@
 """Optional, local display geometry. Never write back to recorded routes."""
 from functools import lru_cache
 from itertools import pairwise
+from math import cos, radians
 import json
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
 from tracks.gpx import distance_between
-from .foot_match import FootIndex
+from .foot_match import FootIndex, MAX_SAMPLE_STEP, MAX_SPARSE_STEP, SPARSE_OFFSET, _project
 
 MAX_EXTRACT_BYTES = 16 * 1024 * 1024
 
@@ -127,3 +128,57 @@ def add_diary_paths(source, segments):
             if key not in paths:
                 paths[key] = [[p.latitude, p.longitude] for p in segment]
             paths[key][start:end] = result["footSegments"]["0"]
+    if source.get("_bridges") and settings.FOOT_OSM_FILE and (index := _index()):
+        add_pause_paths(source, source, segments, lambda pair: index.sparse_edges(pair).get(0))
+
+
+def _split_pause(line, points):
+    """Keep the original edge indices. Reject shortcuts past intermediate fixes."""
+    scale = cos(radians(points[0][0]))
+
+    def xy(p):
+        return p[0], p[1] * scale
+
+    def projection(i, fix):
+        a, b = line[i:i + 2]
+        t, _ = _project(xy(fix), xy(a), xy(b))
+        p = [x + t * (y - x) for x, y in zip(a, b)]
+        return distance_between(fix, p), i + t, p
+
+    start, position = line[0], 0
+    parts = []
+    for fix in points[1:-1]:
+        offset, end, p = min(projection(i, fix) for i in range(len(line) - 1))
+        if offset > SPARSE_OFFSET or not position < end < len(line) - 1:
+            return None
+        parts.append([start, *line[int(position) + 1:int(end) + 1], p])
+        start, position = p, end
+    parts.append([start, *line[int(position) + 1:]])
+    return parts
+
+
+@sensitive_variables()
+def add_pause_paths(output, summary, segments, route):
+    bridges = set(summary.get("_bridges", ()))
+    for s in summary["movement"]:
+        if not bridges or s["mode"] != "unknown" or s.get("doze_bridge"):
+            continue
+        n, a, b = s["segment"], s["from_index"], s["to_index"]
+        if not all((n, i) in bridges for i in range(a, b)):
+            continue
+        fixes = segments[n][a:b + 1]
+        points = [[p.latitude, p.longitude] for p in fixes]
+        endpoints = [points[0], points[-1]]
+        if not MAX_SAMPLE_STEP < distance_between(*endpoints) <= MAX_SPARSE_STEP:
+            continue
+        # A pause depresses average speed. Retain all upper speed limits.
+        line = route(endpoints)
+        if not line or not (parts := _split_pause(line, points)):
+            continue
+        if any(sum(distance_between(x, y) for x, y in pairwise(part)) >
+               2.4 * (right.recorded_at - left.recorded_at).total_seconds()
+               for part, (left, right) in zip(parts, pairwise(fixes))):
+            continue
+        output.setdefault("footEdges", {}).setdefault(str(n), {}).update(
+            {str(i): part for i, part in enumerate(parts, a)}
+        )

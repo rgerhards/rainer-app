@@ -1,4 +1,4 @@
-"""Persist only derived Android diary paths. Never use comparison tracks as inputs."""
+"""Persist only derived Android diary paths, never reference tracks."""
 from functools import lru_cache
 import hashlib
 import json
@@ -13,7 +13,7 @@ from .location_diary import _diary_data
 from .mode_models import MovementDay
 
 
-WALK_VERSION = 1
+WALK_VERSION = 2
 SHAPES = ("footEdges", "footSegments")
 
 
@@ -55,6 +55,7 @@ def _fingerprint(summary, segments):
                                       p.latitude, p.longitude, p.accuracy]).encode())
     digest.update(json.dumps([[s.get(k) for k in fields] for s in summary["movement"]]).encode())
     digest.update(json.dumps(summary["segmentWaypoints"], sort_keys=True).encode())
+    digest.update(json.dumps(summary.get("_bridges", [])).encode())
     return digest.hexdigest()
 
 
