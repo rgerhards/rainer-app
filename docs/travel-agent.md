@@ -1,7 +1,7 @@
 # Agentenzugriff auf den Reiseatlas
 
 Unter „Agent-Zugänge“ im eigenen Konto lassen sich bei aktiviertem Reisemodul
-zwei Rechte unabhängig voneinander vergeben. Jeder Aufruf braucht den Header
+drei Rechte unabhängig voneinander vergeben. Jeder Aufruf braucht den Header
 `Authorization: Bearer <Token>`. Für Schreibaufrufe kommt
 `Content-Type: application/json` hinzu.
 
@@ -70,3 +70,30 @@ Fehlende oder ungültige Tokens ergeben `401`, fehlende Rechte `403` und
 unbekannte oder fremde Zielobjekte `404`. Beim Anlegen entsteht pro Aufruf
 ein Eintrag. Bei einem Verbindungsabbruch kann ein Agent mit Leserecht vor
 dem erneuten Aufruf im Katalog prüfen, ob der Eintrag schon angelegt wurde.
+
+## Buchungen in private Entwürfe importieren
+
+Das separate Recht `vacations.booking_import` erlaubt ausschließlich
+`POST /urlaubshistorie/api/v1/planung/<id>/buchungen/`. Die ID stammt aus
+der Planungs-URL. Nur eigene, ungeteilte Entwürfe ohne verknüpfte Reise
+sind zulässig. Keine Leseberechtigung. Kurzlebigen Zugang nach Gebrauch widerrufen.
+
+Der JSON-Body enthält `booking_id` (stabiler technischer Schlüssel pro Entwurf,
+1–128 Zeichen aus A–Z, a–z, 0–9, Punkt, Unterstrich, Doppelpunkt und Bindestrich,
+keine Buchungsnummer), `kind` und das Objekt `fields`. Daten im Format JJJJ-MM-TT.
+
+- `flight` legt einen neuen Reiseplan mit `start_date`, `end_date`,
+  `arrival_place`, `departure_place`, `arrival_flight_number` und
+  `departure_flight_number` an. Optional sind `goal`, `roundtrip` (Boolean),
+  `arrival_details` und `departure_details`. Umstiege und Ortszeiten in den
+  Details festhalten. Den Status eines Buchungsauftrags unverändert übernehmen.
+- `hotel` ergänzt eine Unterkunftsstation mit `title`, `check_in`,
+  `check_out` und optional `notes` und `link`. Die Anreise bestimmt den Tag.
+
+201 bedeutet angelegt. 200 bedeutet bereits importiert, auch nach späterer
+Bearbeitung oder Löschung der Station. 409 bedeutet Konflikt (geänderter Inhalt
+zum selben Schlüssel, bestehender Plan, gleiche Unterkunft und Daten oder
+nicht mehr privater Entwurf). Bei Konflikten manuell prüfen. Der Importbeleg
+speichert nur Schlüssel und Prüfsumme neben dem Verweis auf den Entwurf.
+Bei späterer Freigabe sind auch Buchungsdetails sichtbar. Vorher sensible
+Angaben entfernen. Keine Zugangsdaten oder Zahlungslinks übernehmen.
