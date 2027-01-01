@@ -18,7 +18,7 @@
             <tr>
               <td><time datetime="{{ measurement.measured_at|date:'c' }}">{{ measurement.measured_at|date:"d.m.Y H:i" }}</time></td>
               <td>{{ measurement.kilograms|floatformat:"-3" }} kg{% if outlier %} · Auffälliger Messwert{% endif %}</td>
-              <td>{% if missing_once %}Fehlte bei einem späteren Abruf{% else %}Importiert{% endif %}</td>
+              <td>{% if measurement.export_label %}{{ measurement.export_label }}{% elif missing_once %}Fehlte bei einem späteren Abruf{% else %}Importiert{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

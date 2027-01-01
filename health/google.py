@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from functools import partial
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import requests
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
@@ -34,6 +35,8 @@ SCOPES = (
     "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
 )
 LOCATION_SCOPE = "https://www.googleapis.com/auth/googlehealth.location.readonly"
+WEIGHT_WRITE_SCOPE = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.writeonly"
+CAPTURE_NOTE_PREFIX = "Rainer-App: "
 AUTH_URI = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 API = "https://health.googleapis.com/v4"
@@ -68,8 +71,9 @@ def decrypt(cipher, encrypted):
         raise HealthError(Error.CONFIG) from None
 
 
-def authorization_scopes(routes_consent):
-    return (*SCOPES, LOCATION_SCOPE) if routes_consent else SCOPES
+def authorization_scopes(routes_consent, weight_write_consent=False):
+    scopes = (*SCOPES, LOCATION_SCOPE) if routes_consent else SCOPES
+    return (*scopes, WEIGHT_WRITE_SCOPE) if weight_write_consent else scopes
 
 
 @dataclass(frozen=True)
@@ -93,7 +97,7 @@ class Client:
         return cls(client_id, secret, data_cipher())
 
     @sensitive_variables()
-    def flow(self, verifier, state, *, routes_consent=False):
+    def flow(self, verifier, state, *, routes_consent=False, weight_write_consent=False):
         return Flow.from_client_config(
             {"web": {
                 "client_id": self.client_id,
@@ -101,7 +105,7 @@ class Client:
                 "auth_uri": AUTH_URI,
                 "token_uri": TOKEN_URI,
             }},
-            scopes=authorization_scopes(routes_consent),
+            scopes=authorization_scopes(routes_consent, weight_write_consent),
             redirect_uri=settings.WEBAUTHN_ORIGIN + reverse("health:oauth_callback"),
             state=state,
             code_verifier=verifier,
@@ -109,15 +113,15 @@ class Client:
         )
 
     @sensitive_variables()
-    def authorization_url(self, verifier, state, *, routes_consent=False):
-        flow = self.flow(verifier, state, routes_consent=routes_consent)
+    def authorization_url(self, verifier, state, *, routes_consent=False, weight_write_consent=False):
+        flow = self.flow(verifier, state, routes_consent=routes_consent, weight_write_consent=weight_write_consent)
         with flow.oauth2session:
             url, _ = flow.authorization_url(access_type="offline", prompt="consent select_account")
         return url
 
     @sensitive_variables()
-    def authorize(self, verifier, state, code, *, routes_consent=False):
-        flow = self.flow(verifier, state, routes_consent=routes_consent)
+    def authorize(self, verifier, state, code, *, routes_consent=False, weight_write_consent=False):
+        flow = self.flow(verifier, state, routes_consent=routes_consent, weight_write_consent=weight_write_consent)
         try:
             with flow.oauth2session:
                 token = flow.fetch_token(code=code, timeout=TIMEOUT)
@@ -132,7 +136,7 @@ class Client:
             granted = token.get("scope")
             if isinstance(granted, str):
                 granted = granted.split()
-            required = set(authorization_scopes(routes_consent))
+            required = set(authorization_scopes(routes_consent, weight_write_consent))
             if not isinstance(granted, (list, tuple)) or not required.issubset(granted):
                 raise HealthError(Error.ACCESS)
             with requests.Session() as session:
@@ -232,20 +236,24 @@ def has_reason(response, reason):
 
 
 @sensitive_variables()
+def google_weight_source_key(google_user_id, name):
+    prefix, _, point_id = name.rpartition("/")
+    if prefix not in {
+        "users/me/dataTypes/weight/dataPoints",
+        f"users/{google_user_id}/dataTypes/weight/dataPoints",
+    } or not point_id:
+        raise HealthError(Error.RESPONSE)
+    return digest(f"id:{point_id}")
+
+
+@sensitive_variables()
 def parse_weight(google_user_id, point):
     try:
         name = point.get("name", "")
         if not isinstance(name, str):
             raise ValueError
         if name:
-            prefix, _, point_id = name.rpartition("/")
-            prefixes = {
-                "users/me/dataTypes/weight/dataPoints",
-                f"users/{google_user_id}/dataTypes/weight/dataPoints",
-            }
-            if prefix not in prefixes or not point_id:
-                raise ValueError
-            source_key = digest(f"id:{point_id}")
+            source_key = google_weight_source_key(google_user_id, name)
         weight = point["weight"]
         physical_time = weight["sampleTime"]["physicalTime"]
         measured_at = parse_datetime(physical_time)
@@ -263,7 +271,16 @@ def parse_weight(google_user_id, point):
             ).hexdigest()
     except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError, OverflowError):
         raise HealthError(Error.RESPONSE) from None
-    return WeightPoint(source_key, measured_at, kilograms)
+    return WeightPoint(source_key, measured_at, kilograms, capture_id_from_note(weight.get("notes")))
+
+
+def capture_id_from_note(note):
+    if isinstance(note, str) and note.startswith(CAPTURE_NOTE_PREFIX):
+        try:
+            return UUID(note.removeprefix(CAPTURE_NOTE_PREFIX))
+        except ValueError:
+            pass
+    return None
 
 
 @dataclass(frozen=True)
@@ -271,6 +288,8 @@ class WeightPoint:
     source_key: str
     measured_at: datetime
     kilograms: Decimal
+    capture_id: UUID | None = None
+    export_label: str = ""
 
     @sensitive_variables()
     def encrypt(self, cipher):

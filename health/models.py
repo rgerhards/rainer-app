@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 from django.conf import settings
 from django.db import models
@@ -66,6 +67,7 @@ class GoogleHealthConnection(models.Model):
     last_error = models.CharField(max_length=20, choices=Error.choices, blank=True)
     archive_authorized = models.BooleanField(default=False)
     routes_authorized = models.BooleanField(default=False)
+    weight_write_authorized = models.BooleanField(default=False)
     encrypted_archive_key = models.BinaryField(null=True)
     retry_at = models.DateTimeField(null=True)
 
@@ -79,6 +81,34 @@ class GoogleHealthAuthorization(models.Model):
     consumed = models.BooleanField(default=False)
     archive_consent = models.BooleanField(default=False)
     routes_consent = models.BooleanField(default=False)
+    weight_write_consent = models.BooleanField(default=False)
+
+
+class CapturedWeight(PrivateHealthEntry):
+    class ExportState(models.TextChoices):
+        PENDING = "pending"
+        UNCERTAIN = "uncertain"
+        EXPORTED = "exported"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    client_id = models.UUIDField()
+    export_connection = models.ForeignKey(GoogleHealthConnection, null=True, on_delete=models.SET_NULL)
+    export_state = models.CharField(max_length=9, choices=ExportState.choices, default=ExportState.PENDING)
+    retry_at = models.DateTimeField(null=True)
+    google_source_key = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "client_id"], name="health_captured_weight_client_id"),
+        ]
+
+    @property
+    def exported(self):
+        return self.export_state == self.ExportState.EXPORTED
+
+    @property
+    def source_key(self):
+        return f"local:{self.pk}"
 
 
 class WeightMeasurement(models.Model):

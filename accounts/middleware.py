@@ -80,7 +80,7 @@ class AccountAccessMiddleware:
         view_name = match.url_name if match.app_name == "accounts" else None
         request.account = None
         if match.view_name in {"tasks:mobile", "tasks:voice_mobile", "tasks:voice_mobile_save",
-                               "water:mobile_previous", "water:mobile_photo", "water:mobile_save_photo"}:
+                               "health:mobile_weight", "water:mobile_previous", "water:mobile_photo", "water:mobile_save_photo"}:
             return self.device_access(request, match)
         if match.view_name in self.receipt_scan_mobile_views:
             return self.device_access(request, match)
