@@ -104,9 +104,10 @@
       {% if diary_router_enabled and diary.segments %}
         <form method="post" id="timeline-diary-router" aria-labelledby="timeline-diary-router-label" data-viewport-key="{{ request.user.pk }}:{{ day|date:'Y-m-d' }}">
           {% csrf_token %}
-          <span id="timeline-diary-router-label">Router für Autofahrten</span>
+          <span id="timeline-diary-router-label">Glättungsmodell</span>
           <button type="submit" class="button secondary" name="diary_router" value="osrm" aria-pressed="{% if diary_router == 'osrm' %}true{% else %}false{% endif %}">OSRM</button>
           <button type="submit" class="button secondary" name="diary_router" value="valhalla" aria-pressed="{% if diary_router == 'valhalla' %}true{% else %}false{% endif %}">Valhalla</button>
+          <p>OSRM nutzt für Spazierwege den bisherigen lokalen Abgleich.</p>
           <p id="timeline-router-hint" hidden>Wähle bei „Streckenverlauf“ Straßen oder Beides, um die Glättung zu sehen.</p>
           {% if diary_router_pending %}<p role="status">Die Straßenglättung ist noch unvollständig.</p>{% endif %}
         </form>

@@ -319,21 +319,19 @@ def _diary_data(
 
     waypoints = manual_waypoints(owner, day)
     samples, saved, editable = _map_samples(segments, departures, flight_links, waypoints)
+    doze_edges = list(doze_drive_edges(segments, plotted_points, intersects_rest))
     if for_routing_comparison:
         return segments, len(points) > POINT_LIMIT, {
             "points": samples,
             "segmentWaypoints": saved,
             "gaps": _gaps(segments, intersects_rest, flight_bridges, waypoints),
-            "doze_edges": list(doze_drive_edges(segments, plotted_points, intersects_rest)),
+            "doze_edges": doze_edges,
         }
     summary = {
         "points": samples,
         "segmentWaypoints": saved,
         "flightDetected": bool(flight_links),
-        "movement": map_movement(
-            owner, day, segments, doze_drive_edges(segments, plotted_points, intersects_rest),
-            sections=movement_sections,
-        ),
+        "movement": map_movement(owner, day, segments, doze_edges, sections=movement_sections),
     }
     if walks_only:
         return segments, len(points) > POINT_LIMIT, summary
@@ -360,23 +358,34 @@ def diary_map(owner, day, *, flights_enabled=True, router="osrm", with_manual_ro
     from .foot_cache import apply_walks
 
     comparison = None
+    render = {}
     movement_sections = None
     road_results = None
+    foot_results = None
     if router == "valhalla":
-        from .routing_comparison import compare_day
+        from .routing_comparison import compare_day, diary_router_enabled
 
+        if not diary_router_enabled(owner):
+            router = "osrm"
+    if router == "valhalla":
         comparison = compare_day(owner, day, flights_enabled=flights_enabled, provider_seconds=8, include_render=True)
         render = comparison["valhalla_render"] if comparison else {}
         movement_sections = render.get("sections", [])
         road_results = render.get("manual", {})
+        foot_results = render.get("manual_foot", {})
     segments, limited, summary = _diary_data(
         owner, day, flights_enabled=flights_enabled, movement_sections=movement_sections,
     )
     geometry = [[[point.latitude, point.longitude] for point in segment] for segment in segments]
     if summary:
-        apply_walks(owner, day, summary, segments)
+        if router == "valhalla":
+            from .valhalla_walk import apply_valhalla_walks
+
+            apply_valhalla_walks(summary, segments, render.get("walks", {}))
+        else:
+            apply_walks(owner, day, summary, segments)
         if with_manual_routes:
-            add_manual_routes(owner, geometry, summary, road_results=road_results)
-        if comparison and comparison["providers"]["valhalla"]["pending"]:
+            add_manual_routes(owner, geometry, summary, road_results=road_results, foot_results=foot_results)
+        if comparison and (comparison["providers"]["valhalla"]["pending"] or render.get("walks_pending")):
             summary["routingPending"] = True
     return geometry, limited, summary

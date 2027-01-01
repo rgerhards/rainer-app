@@ -54,25 +54,34 @@ def anchor_shape_key(points):
 
 
 @sensitive_variables()
-def _shapes(owner, start, via, end, deadline, *, base=None, road_results=None):
+def _shapes(owner, start, via, end, deadline, *, base=None, road_results=None, foot_results=None):
     from . import manual_routing
 
     if not via:
         return {}
     points = anchor_points(start, via, end)
     if road_results is not None:
-        # A normal Valhalla display reuses the already compared road geometry.
-        shapes = manual_routing.manual_shapes(owner.pk, points, deadline=deadline, base="")
-        if road := road_results.get(anchor_shape_key(points)):
-            shapes["road"] = road
-        return shapes
+        signature = anchor_shape_key(points)
+        return {
+            key: shape for key, source in (("road", road_results), ("foot", foot_results or {}))
+            if (shape := source.get(signature))
+        }
     if base:
-        return manual_routing.manual_shapes(owner.pk, points, deadline=deadline, base=base)
+        from .movement_routing import RoutingUnavailable
+        from .valhalla_walk import walk_shape
+
+        shapes = manual_routing.manual_shapes(owner.pk, points, deadline=deadline, base=base, include_foot=False)
+        try:
+            if foot := walk_shape(points, deadline):
+                shapes["foot"] = foot
+        except RoutingUnavailable:
+            pass
+        return shapes
     return manual_routing.manual_shapes(owner.pk, points, deadline=deadline)
 
 
 @sensitive_variables()
-def add_manual_routes(owner, geometry, source, *, road_results=None):
+def add_manual_routes(owner, geometry, source, *, road_results=None, foot_results=None):
     """Apply manual anchors after automatic estimates, including older edits."""
     deadline = monotonic() + 3
     saved = source.get("segmentWaypoints", {})
@@ -83,13 +92,15 @@ def add_manual_routes(owner, geometry, source, *, road_results=None):
                 key = sample["id"]
                 if key in saved:
                     routes[key] = _shapes(
-                        owner, segment[i], saved[key], segment[i + 1], deadline, road_results=road_results,
+                        owner, segment[i], saved[key], segment[i + 1], deadline,
+                        road_results=road_results, foot_results=foot_results,
                     )
         source["manualRoutes"] = routes
     for i, gap in enumerate(source.get("gaps", [])):
         if gap.get("connected") and gap.get("waypoints"):
             gap["routes"] = _shapes(
-                owner, geometry[i][-1], gap["waypoints"], geometry[i + 1][0], deadline, road_results=road_results,
+                owner, geometry[i][-1], gap["waypoints"], geometry[i + 1][0], deadline,
+                road_results=road_results, foot_results=foot_results,
             )
 
 

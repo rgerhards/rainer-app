@@ -101,7 +101,7 @@ Bei 16 Läufen pro regulärer Nacht sind theoretisch 48 ältere Konto-Tage mögl
 
 Die Tageskarte bietet „Glättung vergleichen“ an, wenn beide privaten Router konfiguriert sind und Standortdaten vorliegen. Der Parameter `vergleich=1` öffnet den Vergleich direkt. Links enthalten nur den Tag und den Ansichtsmodus. Beim Schließen kehrt die Karte zur vorherigen Darstellung zurück.
 
-Die normale Analyse bleibt bei OSRM. Der Vergleich berechnet die Straßenabschnitte für beide Dienste neu. Für reine GPS-Spuren prüft die Anwendung bei Valhalla die Projektionen und den Verlauf von `trace_attributes`, die Fahrzeit, Länge, Unterbrechungen und plausible Alternativen. Die interne Freigabestufe ist keine vom Router gemessene Wahrscheinlichkeit. Manuelle Stützpunkte bleiben verpflichtend. Fußwegabgleich, die Vorschau beim Bearbeiten einer Lücke und Ladeplanung ändern sich nicht.
+Die normale Analyse bleibt bei OSRM. Der Vergleich berechnet die Straßenabschnitte für beide Dienste neu. Für reine GPS-Spuren prüft die Anwendung bei Valhalla die Projektionen und den Verlauf von `trace_attributes`, die Fahrzeit, Länge, Unterbrechungen und plausible Alternativen. Die interne Freigabestufe ist keine vom Router gemessene Wahrscheinlichkeit. Manuelle Stützpunkte bleiben verpflichtend. Die Ladeplanung bleibt bei OSRM.
 
 `RoutingComparisonDay` speichert vollständige Ergebnisse je Konto, Datum und Flugeinstellung unabhängig von `MovementDay`. Änderungen der Quelldaten und Wegpunkte führen zu einem neuen Fingerabdruck. Nach einem Kartenwechsel beim Vorberechnen `--refresh` verwenden. Bei einer Änderung der Vergleichsregeln `COMPARISON_VERSION` erhöhen.
 
@@ -115,7 +115,7 @@ Für den Betrieb beide Router im privaten Compose-Netz unter verschiedenen Diens
 
 ### Temporärer Betrieb beider Straßenmodelle
 
-Mit `DIARY_ROUTER_USER` wird die Modellauswahl für genau einen Benutzernamen freigeschaltet. Ohne Wert bleibt OSRM für die Tageskarte aktiv. Die Sitzung merkt sich die Auswahl. Sie ändert nur die Straßenlinien im Standorttagebuch, einschließlich der manuellen Wegpunkte. Der Streckenverlauf muss auf „Straßen“ oder „Beides“ stehen. Der separate Vergleich bleibt verfügbar.
+Mit `DIARY_ROUTER_USER` wird die Modellauswahl für genau einen Benutzernamen freigeschaltet. Ohne Wert bleibt OSRM für die Tageskarte aktiv. Die Sitzung merkt sich die Auswahl. Sie steuert die Darstellung von Straßen und Spazierwegen im Standorttagebuch, einschließlich der manuellen Wegpunkte. Bei OSRM bleibt der lokale Fußwegabgleich aktiv. Valhalla nutzt das Fußgängerprofil für dicht gemessene Spuren und plausibilisierte einzelne Verbindungen. Ungeeignete Abschnitte behalten ihre Messlinie. Andere Quellen bleiben unverändert. Der Streckenverlauf legt unabhängig davon fest, welche Linien die Karte anpasst. Der separate Vergleich bleibt verfügbar.
 
 Auf grfcloud läuft die reguläre Bewegungsanalyse unverändert. Zwei Minuten nach ihrer geplanten Startzeit startet der zusätzliche systemd-Timer `rainer-diary-routers.timer` alle 15 Minuten den Befehl `prepare_diary_routers`. Dieser prüft die zehn jüngsten lokalen Kalendertage einschließlich heute, beginnend mit dem neuesten. Er verwendet den Vergleichscache bei unveränderten Eingaben. Die Standardansicht mit Flugerkennung wird vorberechnet. Die Variante ohne Flugerkennung lässt sich bei Bedarf separat laden. Fehlende Ergebnisse werden bei späteren Läufen erneut versucht.
 

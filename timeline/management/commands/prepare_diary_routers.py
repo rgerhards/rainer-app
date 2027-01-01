@@ -38,7 +38,7 @@ class Command(BaseCommand):
             if monotonic() >= deadline:
                 break
             result = compare_day(owner, day, provider_seconds=18)
-            if result and not any(p["pending"] for p in result["providers"].values()):
+            if result and not result.get("walks_pending") and not any(p["pending"] for p in result["providers"].values()):
                 ready += 1
             else:
                 pending += 1

@@ -105,7 +105,7 @@ class DayFallbackTests(TestCase):
             response = self.client.get(self.url)
         self.assertEqual(response.context["day"], health_day)
         self.assertEqual(response.context["map_segments"], [[[42, 8]]])
-        health.assert_called_once_with(self.owner, health_day, flights_enabled=True)
+        health.assert_called_once_with(self.owner, health_day, flights_enabled=True, diary_router="osrm")
 
     def test_flight_switch_defaults_on_and_persists_across_days(self):
         self.assertTrue(self.client.get(self.url).context["flights_enabled"])

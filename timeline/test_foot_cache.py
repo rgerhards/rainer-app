@@ -77,6 +77,26 @@ class FootCacheTests(TestCase):
             self.assertEqual(foot_cache.analyze_walks(self.owner, DAY), "cached")
             index.assert_not_called()
 
+    @override_settings(OSRM_URL="http://routing:5000", VALHALLA_URL="http://valhalla:8002",
+                       DIARY_ROUTER_USER="walker")
+    @patch("timeline.valhalla_walk.request_valhalla")
+    def test_pedestrian_profile_is_cached_separately_and_preserves_endpoints(self, request):
+        from .routing_comparison import compare_day
+        foot_cache.analyze_walks(self.owner, DAY)
+        request.return_value = {"matched_points": [
+            {"type": "matched", "lat": point.latitude, "lon": 9.00008} for point in self.points
+        ]}
+        comparison = compare_day(self.owner, DAY)
+        self.assertNotIn("valhalla_render", comparison)
+        self.assertEqual(request.call_args.args[2]["costing"], "pedestrian")
+        request.reset_mock()
+        raw, _, source = diary_map(self.owner, DAY, router="valhalla")
+        path = source["footSegments"]["0"]
+        self.assertEqual((path[0], path[-1]), (raw[0][0], raw[0][-1]))
+        self.assertAlmostEqual(path[5][1], 9.00008)
+        self.assertAlmostEqual(diary_map(self.owner, DAY)[2]["footSegments"]["0"][5][1], 9)
+        request.assert_not_called()
+
     def test_version_and_extract_updates_invalidate_walk_without_road_analysis(self):
         foot_cache.analyze_walks(self.owner, DAY)
         original = MovementDay.objects.get(owner=self.owner, day=DAY)
