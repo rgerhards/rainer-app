@@ -15,7 +15,6 @@ from .models import SNOW_SWITCH, Measurement, SyncState
 
 BATCH = 200  # Mit längsten Bemerkungen kann auch das zu groß sein, dann halbiert 413 das Paket.
 TIMEOUT = (10, 30)
-OLD_SNOW = "Schnee vor Juli 2023 kann die Annahmestelle nicht darstellen."
 
 
 class SyncError(Exception):
@@ -35,15 +34,18 @@ def _number(value):
 
 
 def _payload(row):
-    # Vor SNOW_SWITCH hätten die Schneefelder auf dem Server eine andere Bedeutung.
-    snow = not row.deleted and timezone.localdate(row.measured_at) >= SNOW_SWITCH
+    snow_cm, snow_lies = _number(row.snow_depth), row.snow_cover
+    if timezone.localdate(row.measured_at) < SNOW_SWITCH:
+        # Dort haben beide Felder auch auf dem Server die alte Bedeutung: Neuschnee und Schneehöhe.
+        snow_cm = _number(row.new_snow)
+        snow_lies = None if row.snow_depth is None else float(row.snow_depth)
     return {
         "kennung": str(row.uid),
         "version": row.version,
         "zeit": timezone.localtime(row.measured_at).isoformat(),
         "menge_mm": _number(row.amount),
-        "schnee_cm": _number(row.snow_depth) if snow else None,
-        "liegt_schnee": row.snow_cover if snow else None,
+        "schnee_cm": None if row.deleted else snow_cm,
+        "liegt_schnee": None if row.deleted else snow_lies,
         "bemerkung": row.note,
         "geloescht": row.deleted,
         "ersetzt_zeit": row.legacy_at,
@@ -109,14 +111,6 @@ def _bad_positions(response, count):
     return found or set(range(count))
 
 
-def _hold_old_snow(rows):
-    """Hält Werte zurück, die der Server falsch deuten würde, und gibt die übrigen Zeilen zurück."""
-    held = [row for row in rows if not row.deleted and timezone.localdate(row.measured_at) < SNOW_SWITCH
-            and (row.snow_depth or row.new_snow or row.snow_cover)]
-    _reject(held, OLD_SNOW)
-    return [row for row in rows if row not in held]
-
-
 def _transfer(owner):
     queue = list(_pending(owner).order_by("measured_at", "pk").values_list("pk", flat=True))
     size = BATCH
@@ -124,7 +118,7 @@ def _transfer(owner):
         batch = queue[:size]
         # Erst merken, dass gesendet wird: Danach hinterlässt jedes Löschen eine Löschmarke.
         Measurement.objects.filter(pk__in=batch, synced_version=None).update(synced_version=0)
-        rows = _hold_old_snow(list(_pending(owner).filter(pk__in=batch).order_by("measured_at", "pk")))
+        rows = list(_pending(owner).filter(pk__in=batch).order_by("measured_at", "pk"))
         if not rows:
             queue = queue[size:]
             continue

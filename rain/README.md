@@ -73,9 +73,9 @@ Ist die Übertragung ein, werden auch die Bemerkungen gesendet.
   Durchlauf. Abgelehnte Messungen und ein verweigerter Zugang stehen unter
   **Regen** und werden nicht wiederholt. Nach behobener Ursache
   `python manage.py sync_rain --retry` ausführen.
-- **Bekannte Lücke:** Die Wetterseite liest Schnee vor Juli 2023 nach der alten
-  Spaltenbedeutung, die Schnittstelle kennt dort aber keine Schneehöhe. Eine in
-  der App geänderte alte Messung mit Schnee wird deshalb zurückgehalten.
+- Für Messungen vor dem 1.7.2023 sendet die App die Schneefelder in der alten
+  Bedeutung aus `regen_manuell`, so liest sie auch die Wetterseite. „Schnee
+  liegt“ ohne Höhe gibt es dort nicht, das Formular verlangt dann eine Höhe.
 
 ### Umstellung
 

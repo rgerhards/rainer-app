@@ -172,19 +172,16 @@ class SyncTests(TestCase):
         self.assertTrue(Measurement.objects.filter(pk=deleted.pk, deleted=True).exists())
         self.assertNotIn(str(kept.uid), self.server.rows)
 
-    def test_old_snow_is_held_back_instead_of_misread(self):
-        snow = self.legacy("2023-01-20 08:00", new_snow=Decimal("4"), snow_depth=Decimal("12"), snow_cover=True)
-        plain = self.legacy("2023-01-21 08:00", new_snow=Decimal("0"), snow_depth=Decimal("0"))
-        for row in (snow, plain):
-            self.edit(row, amount="2", new_snow=str(row.new_snow), snow_depth=str(row.snow_depth))
-        self.assertRaisesMessage(CommandError, "Abgelehnte Messungen: 1", self.run_sync)
-        self.assertEqual([(r["kennung"], r["schnee_cm"], r["liegt_schnee"]) for r in self.server.requests[0]],
-                         [(str(plain.uid), None, None)])
-        self.assertContains(self.client.get(reverse("rain:overview")), "Schnee vor Juli 2023")
-        # Löschen geht auch hier.
-        self.delete(snow)
+    def test_old_snow_is_sent_with_its_old_meaning(self):
+        snow = self.legacy("2023-06-30 08:00", new_snow=Decimal("4"), snow_depth=Decimal("12.5"), snow_cover=True)
+        new = self.legacy("2023-07-01 08:00", snow_depth=Decimal("6"), snow_cover=True)
+        plain = self.legacy("2023-01-21 08:00")
+        self.edit(snow, amount="2", new_snow="4", snow_depth="12,5", snow_cover="on")
+        self.edit(new, amount="2", snow_depth="6", snow_cover="on")
+        self.edit(plain, amount="2")
         self.run_sync()
-        self.assertTrue(self.server.rows[str(snow.uid)]["geloescht"])
+        sent = {key: (row["schnee_cm"], row["liegt_schnee"]) for key, row in self.server.rows.items()}
+        self.assertEqual(sent, {str(snow.uid): ("4.0", 12.5), str(new.uid): ("6.0", True), str(plain.uid): (None, None)})
 
     def test_invalid_row_does_not_stop_the_others(self):
         rows = [self.measure(f"2026-12-{day} 08:00") for day in (27, 28, 29)]

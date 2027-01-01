@@ -85,6 +85,12 @@ class MeasurementViewTests(TestCase):
             "measured_at": "2026-12-27T08:00", "amount": "1", "snow_depth": "301", "note": "x" * 2001})
         self.assertEqual(set(response.context["form"].errors), {"snow_depth", "note"})
 
+    def test_old_snow_cover_needs_a_depth(self):
+        data = {"measured_at": "2023-06-30T08:00", "amount": "1", "snow_cover": "on"}
+        response = self.client.post(reverse("rain:create"), data)
+        self.assertEqual(set(response.context["form"].errors), {"snow_depth"})
+        self.assertRedirects(self.client.post(reverse("rain:create"), {**data, "snow_depth": "2"}), reverse("rain:overview"))
+
     def test_new_snow_is_only_offered_for_old_measurements(self):
         self.assertNotContains(self.client.get(reverse("rain:create")), "Neuschnee")
         row = self.measure("2023-01-20 08:00", new_snow=Decimal("4"))

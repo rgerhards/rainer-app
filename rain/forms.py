@@ -3,7 +3,7 @@ from datetime import timedelta
 from django import forms
 from django.utils import timezone
 
-from .models import Measurement
+from .models import SNOW_SWITCH, Measurement
 
 
 class MeasurementForm(forms.ModelForm):
@@ -46,4 +46,7 @@ class MeasurementForm(forms.ModelForm):
         data = super().clean()
         if data.get("snow_depth"):
             data["snow_cover"] = True
+        elif data.get("snow_cover") and data.get("measured_at") and timezone.localdate(data["measured_at"]) < SNOW_SWITCH:
+            # Die Wetterseite kennt für diese Zeit nur eine Höhe, kein Kennzeichen.
+            self.add_error("snow_depth", "Für Messungen vor Juli 2023 bitte die Schneehöhe angeben.")
         return data
