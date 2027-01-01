@@ -1,7 +1,7 @@
 """Optional, local display geometry. Never write back to recorded routes."""
 from functools import lru_cache
 from itertools import pairwise
-from math import cos, radians
+from math import ceil, cos, radians
 import json
 from pathlib import Path
 
@@ -128,11 +128,14 @@ def add_diary_paths(source, segments):
             if key not in paths:
                 paths[key] = [[p.latitude, p.longitude] for p in segment]
             paths[key][start:end] = result["footSegments"]["0"]
-    if source.get("_bridges") and settings.FOOT_OSM_FILE and (index := _index()):
+    if settings.FOOT_OSM_FILE and (index := _index()):
+        from .walk_window import improve_windows
+
         add_pause_paths(source, source, segments, lambda pair: index.sparse_edges(pair).get(0))
+        improve_windows(source, segments, source, index.window_path)
 
 
-def _split_pause(line, points):
+def _split_pause(line, points, offsets=None):
     """Keep the original edge indices. Reject shortcuts past intermediate fixes."""
     scale = cos(radians(points[0][0]))
 
@@ -147,11 +150,12 @@ def _split_pause(line, points):
 
     start, position = line[0], 0
     parts = []
-    for fix in points[1:-1]:
+    for k, fix in enumerate(points[1:-1]):
         offset, end, p = min(projection(i, fix) for i in range(len(line) - 1))
-        if offset > SPARSE_OFFSET or not position < end < len(line) - 1:
+        limit = SPARSE_OFFSET if offsets is None else offsets[k]
+        if offset > limit or not position < end < len(line) - 1:
             return None
-        parts.append([start, *line[int(position) + 1:int(end) + 1], p])
+        parts.append([start, *line[int(position) + 1:ceil(end)], p])
         start, position = p, end
     parts.append([start, *line[int(position) + 1:]])
     return parts
