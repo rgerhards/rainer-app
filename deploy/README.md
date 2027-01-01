@@ -171,6 +171,7 @@ Für den Einstieg können die Netto-Anhänge auch hier im Chat gelesen werden. D
 Mit manage.py import_assisted BENUTZER /privater/pfad/belege.json importieren. Ausgaben enthalten nur Zähler. Der Empfänger ist ein explizit gewähltes aktives persönliches Konto. Wiederholungen derselben Quelle werden erkannt. Der Bontext bleibt zur Prüfung erhalten. Der Chat-Import legt keine laufende KI-Verbindung an. Private Austauschdateien gehören außerhalb des Repositories.
 
 Bei mehreren gleichnamigen Anhängen einer Nachricht gehört die jeweilige Gmail-MIME-Teilkennung in das optionale Feld part_id. Bei eindeutigen Anhangnamen bleibt dieses Feld weg.
+
 ## Archiv für Hinweise
 
 Nach der Migration von tasks mit dem ersten Archiv-Release

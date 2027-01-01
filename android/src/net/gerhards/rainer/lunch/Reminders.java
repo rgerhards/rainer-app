@@ -26,6 +26,7 @@ final class Reminders {
     private static final String ENABLED = "reminder_notifications";
     private static final String LAST_SYNC = "last_sync";
     private static final String SYNC_FAILED = "sync_failed";
+    private static final String ARCHIVE_SUPPORTED = "archive_supported";
     private static final int NOTICE = 1;
 
     interface Request { JSONObject send(JSONObject body) throws Exception; }
@@ -37,10 +38,14 @@ final class Reminders {
             JSONObject action = pending(snapshot(store)).optJSONObject(0);
             boolean conflict = false;
             if (action != null) {
-                conflict = !matches(response.getJSONArray("items"), action);
-                if (!conflict) {
-                    response = request.send(action);
-                    conflict = !response.optBoolean("applied", true);
+                if (!alreadyArchived(response.getJSONArray("items"),action)) {
+                    if (canSend(response,action)) {
+                        response = request.send(action);
+                        conflict = !response.optBoolean("applied",true)
+                                && !alreadyArchived(response.getJSONArray("items"),action);
+                    } else {
+                        conflict = true;
+                    }
                 }
             }
             JSONArray items = response.getJSONArray("items");
@@ -66,7 +71,8 @@ final class Reminders {
                     state.put(LAST_SYNC,now());
                     state.remove(SYNC_FAILED);
                 }
-                store.cache(CACHE,state.put("tasks",tasks).put("items",items).put("pending",waiting).put("delivered",retained));
+                store.cache(CACHE,state.put("tasks",tasks).put("items",items).put("pending",waiting)
+                        .put("delivered",retained).put(ARCHIVE_SUPPORTED,archiveSupported(response)));
                 refresh(context);
                 changed(context);
             }
@@ -74,11 +80,26 @@ final class Reminders {
         }
     }
 
+    static boolean canSend(JSONObject response, JSONObject action) throws Exception {
+        return (!"archive".equals(action.optString("action")) || archiveSupported(response))
+                && matches(response.getJSONArray("items"),action);
+    }
+
     private static boolean matches(JSONArray items, JSONObject action) {
         for (int i=0; i<items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item != null && item.optLong("id")==action.optLong("id")
                     && item.optString("version").equals(action.optString("version"))) return true;
+        }
+        return false;
+    }
+
+    static boolean alreadyArchived(JSONArray items, JSONObject action) {
+        String verb = action.optString("action");
+        if (!"archive".equals(verb) && !"read".equals(verb)) return false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && item.optLong("id") == action.optLong("id") && archived(item)) return true;
         }
         return false;
     }
@@ -115,6 +136,7 @@ final class Reminders {
             if (!item.has("expires") || !item.isNull("expires")) item.getLong("expires");
             item.getBoolean("task");
             item.getBoolean("read");
+            if (archived(item)) item.getLong("archived_at");
         }
     }
 
@@ -157,7 +179,7 @@ final class Reminders {
 
     static String pendingAction(JSONObject state, JSONObject item) {
         JSONArray actions = pending(state);
-        for (int i = 0; i < actions.length(); i++) {
+        for (int i = actions.length() - 1; i >= 0; i--) {
             JSONObject action = actions.optJSONObject(i);
             if (item.optLong("id") == action.optLong("id")
                     && item.optString("version").equals(action.optString("version"))) {
@@ -173,25 +195,81 @@ final class Reminders {
         return !item.isNull("expires") && item.optLong("expires") <= now;
     }
 
-    static synchronized void queue(Context context, long id, String version, String action) throws Exception {
+    static boolean archiveSupported(JSONObject state) {
+        return state.optBoolean(ARCHIVE_SUPPORTED);
+    }
+
+    static boolean archived(JSONObject item) { return !item.isNull("archived_at"); }
+
+    static boolean readLocally(JSONObject state, JSONObject item) {
+        return item.optBoolean("read") || "read".equals(pendingAction(state,item));
+    }
+
+    static boolean canArchive(JSONObject state, JSONObject item, long now) {
+        String pending = pendingAction(state,item);
+        return archiveSupported(state) && !item.optBoolean("task") && !archived(item)
+                && item.optLong("at") <= now && !expired(item,now)
+                && (pending.isEmpty() || "read".equals(pending));
+    }
+
+    static synchronized boolean queue(Context context, long id, String version, String action) throws Exception {
         Store store = new Store(context);
         JSONObject state = store.cache(CACHE);
         JSONArray items = items(state);
+        long now = now();
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.getJSONObject(i);
-            if (item.getLong("id") != id || !item.getString("version").equals(version)
-                    || expired(item,now()) || !pendingAction(state,item).isEmpty()) continue;
-            boolean allowed = item.getBoolean("task") ? "done".equals(action) || "tomorrow".equals(action)
-                    : "read".equals(action) && !item.getBoolean("read");
-            if (!allowed) return;
+            if (item.getLong("id") != id || !item.getString("version").equals(version)) continue;
+            if (!canQueue(state,item,action,now)) return false;
             JSONArray waiting = pending(state);
-            waiting.put(new JSONObject().put("id",id).put("version",version).put("action",action));
-            store.cache(CACHE,state.put("pending",waiting));
-            refresh(context);
-            changed(context);
-            SyncJob.requestNow(context);
-            return;
+            // A read already in flight must keep its position until sync acknowledges it.
+            waiting.put(action(item,action));
+            savePending(context,store,state,waiting);
+            return true;
         }
+        return false;
+    }
+
+    static boolean canQueue(JSONObject state, JSONObject item, String action, long now) {
+        if ("archive".equals(action)) return canArchive(state,item,now);
+        if (archived(item) || expired(item,now) || !pendingAction(state,item).isEmpty()) return false;
+        if (item.optBoolean("task")) return "done".equals(action) || "tomorrow".equals(action);
+        return "read".equals(action) && !item.optBoolean("read");
+    }
+
+    static synchronized int queueReadArchive(Context context) throws Exception {
+        Store store = new Store(context);
+        JSONObject state = store.cache(CACHE);
+        int count = queueReadArchive(state,now());
+        if (count > 0) savePending(context,store,state,pending(state));
+        return count;
+    }
+
+    static int queueReadArchive(JSONObject state, long now) throws Exception {
+        JSONArray waiting = pending(state);
+        JSONArray rows = items(state);
+        int count = 0;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.getJSONObject(i);
+            if (readLocally(state,item) && canArchive(state,item,now)) {
+                waiting.put(action(item,"archive"));
+                count++;
+            }
+        }
+        if (count > 0) state.put("pending",waiting);
+        return count;
+    }
+
+    private static JSONObject action(JSONObject item, String verb) throws Exception {
+        return new JSONObject().put("id",item.getLong("id"))
+                .put("version",item.getString("version")).put("action",verb);
+    }
+
+    private static void savePending(Context context, Store store, JSONObject state, JSONArray waiting) throws Exception {
+        store.cache(CACHE,state.put("pending",waiting));
+        refresh(context);
+        changed(context);
+        SyncJob.requestNow(context);
     }
 
     private static void changed(Context context) {
@@ -267,7 +345,8 @@ final class Reminders {
         }
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.getJSONObject(i);
-            if (expired(item,now) || item.getBoolean("read") || !pendingAction(state,item).isEmpty()) continue;
+            if (archived(item) || expired(item,now) || item.getBoolean("read")
+                    || !pendingAction(state,item).isEmpty()) continue;
             long at = item.getLong("at");
             if (at > now) {
                 if (item.isNull("expires") || item.getLong("expires") > at) next = Math.min(next,at);

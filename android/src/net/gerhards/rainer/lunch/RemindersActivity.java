@@ -29,6 +29,7 @@ public final class RemindersActivity extends ModuleActivity {
     @Override String module() { return "tasks"; }
     private static final int REQUEST_NOTIFICATIONS = 13;
     private static final String REQUESTED_PERMISSION = "reminders_requested_permission";
+    private static final String SHOW_ARCHIVE = "show_archive";
     private static final DateTimeFormatter DATE = DateTimeFormatter
             .ofPattern("EEE, dd.MM.yyyy 'um' HH:mm",Locale.GERMANY).withZone(ZoneId.of("Europe/Berlin"));
 
@@ -39,6 +40,8 @@ public final class RemindersActivity extends ModuleActivity {
     private LinearLayout notifications, syncing;
     private Button permissionAction;
     private Button toggle;
+    private Button archiveToggle;
+    private boolean showArchive;
     private TextView notificationStatus, syncStatus, syncDetail;
     private final Runnable updateSyncStatus = new Runnable() {
         @Override public void run() {
@@ -54,7 +57,8 @@ public final class RemindersActivity extends ModuleActivity {
         super.onCreate(state);
         store = new Store(this,true);
         style = new AppStyle(this);
-        LinearLayout page = style.page("Aufgaben & Hinweise");
+        showArchive = state != null && state.getBoolean(SHOW_ARCHIVE);
+        LinearLayout page = style.page("Aufgaben & Hinweise",this::onBackPressed);
         voice = new TaskVoiceCapture(this, store, style, page);
         notifications = style.card(page,"Gerätebenachrichtigungen");
         notificationStatus = style.text("",15,AppStyle.MUTED,false);
@@ -79,11 +83,29 @@ public final class RemindersActivity extends ModuleActivity {
             Toast.makeText(this,SyncJob.reachable(this) ? "Abgleich angefordert."
                     : "Abgleich vorgemerkt. Verbinde dich mit WLAN oder VPN.",Toast.LENGTH_SHORT).show();
         }),8);
+        archiveToggle = style.button("Archiv öffnen",false,v -> setArchiveVisible(!showArchive));
+        archiveToggle.setVisibility(View.GONE);
+        style.add(page,archiveToggle,16);
         items = style.column();
         style.add(page,items,0);
         JSONObject snapshot = Reminders.snapshot(store);
         if (store.canSync() && (!snapshot.has("tasks")
                 || Reminders.syncStatus(snapshot) != ReminderSyncStatus.State.CURRENT)) SyncJob.schedule(this);
+    }
+
+    @Override public void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(SHOW_ARCHIVE,showArchive);
+    }
+
+    @Override protected void onUnlockedBackPressed() {
+        if (showArchive) setArchiveVisible(false);
+        else super.onUnlockedBackPressed();
+    }
+
+    private void setArchiveVisible(boolean visible) {
+        showArchive = visible;
+        render();
     }
 
     @Override protected void onStart() {
@@ -164,11 +186,17 @@ public final class RemindersActivity extends ModuleActivity {
                 ? "Benachrichtigungen erlauben" : "Android-Einstellungen öffnen");
         toggle.setText(enabled ? "Benachrichtigungen ausschalten" : "Benachrichtigungen einschalten");
         if (!store.cacheAllowed()) {
+            archiveToggle.setVisibility(View.GONE);
+            showArchive = false;
             empty(store.paired() ? "Die Kopplung wurde widerrufen." : "Bitte zuerst auf der Startseite koppeln.");
             return;
         }
         JSONObject snapshot = Reminders.snapshot(store);
         renderSyncStatus(snapshot);
+        boolean archiveSupported = Reminders.archiveSupported(snapshot);
+        if (!archiveSupported) showArchive = false;
+        archiveToggle.setVisibility(archiveSupported ? View.VISIBLE : View.GONE);
+        archiveToggle.setText(showArchive ? "Zurück zu Aufgaben und Hinweisen" : "Archiv öffnen");
         if (!snapshot.has("items")) {
             items.removeAllViews();
             return;
@@ -188,12 +216,19 @@ public final class RemindersActivity extends ModuleActivity {
         JSONArray tasks = snapshot.optJSONArray("tasks");
         Map<Long,JSONObject> reminders = new HashMap<>();
         ArrayList<JSONObject> notes = new ArrayList<>();
+        ArrayList<JSONObject> archive = new ArrayList<>();
         long now = Reminders.now();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject item = rows.optJSONObject(i);
             if (item == null || Reminders.expired(item,now)) continue;
             if (item.optBoolean("task")) reminders.put(item.optLong("id"),item);
-            else notes.add(item);
+            else if (Reminders.archived(item) || "archive".equals(Reminders.pendingAction(snapshot,item))) {
+                archive.add(item);
+            } else notes.add(item);
+        }
+        if (showArchive) {
+            renderArchive(archive);
+            return;
         }
         if (tasks == null) {
             // Previous server or cache format only contains reminders.
@@ -223,7 +258,45 @@ public final class RemindersActivity extends ModuleActivity {
             return;
         }
         notes.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("at")).reversed());
-        section("Hinweise",notes,snapshot);
+        if (!notes.isEmpty()) {
+            heading("Hinweise");
+            if (notes.stream().anyMatch(item -> Reminders.readLocally(snapshot,item)
+                    && Reminders.canArchive(snapshot,item,now))) {
+                style.add(items,style.button("Alle gelesenen Hinweise erledigen",false,v -> archiveRead()),8);
+            }
+            for (JSONObject note : notes) notification(style.card(items,note.optString("title")),note,snapshot);
+        }
+    }
+
+    private void renderArchive(ArrayList<JSONObject> archive) {
+        heading("Archiv");
+        if (archive.isEmpty()) {
+            style.add(items,style.text("Keine erledigten Hinweise vorhanden.",16,AppStyle.MUTED,false),8);
+            return;
+        }
+        style.add(items,style.text("Erledigte Hinweise werden nach 90 Tagen gelöscht.",15,AppStyle.MUTED,false),8);
+        archive.sort(Comparator.comparingLong((JSONObject item) -> item.optLong("archived_at",Long.MAX_VALUE))
+                .thenComparingLong(item -> item.optLong("id")).reversed());
+        for (JSONObject item : archive) {
+            LinearLayout card = style.card(items,item.optString("title"));
+            style.add(card,style.text("Hinweis vom " + DATE.format(Instant.ofEpochSecond(item.optLong("at"))),
+                    15,AppStyle.MUTED,false),4);
+            String status = Reminders.archived(item)
+                    ? "Erledigt am " + DATE.format(Instant.ofEpochSecond(item.optLong("archived_at")))
+                    : "Erledigt · Abgleich vorgemerkt";
+            style.add(card,style.text(status,15,AppStyle.MUTED,false),4);
+        }
+    }
+
+    private void archiveRead() {
+        try {
+            if (Reminders.queueReadArchive(this) > 0) {
+                Toast.makeText(this,"Gelesene Hinweise ins Archiv verschoben.",Toast.LENGTH_SHORT).show();
+            }
+            render();
+        } catch (Exception failure) {
+            Toast.makeText(this,"Änderung konnte nicht gespeichert werden.",Toast.LENGTH_LONG).show();
+        }
     }
 
     private void renderSyncStatus(JSONObject snapshot) {
@@ -276,7 +349,7 @@ public final class RemindersActivity extends ModuleActivity {
         String pending = Reminders.pendingAction(state,item);
         if (!pending.isEmpty()) {
             String description = "tomorrow".equals(pending) ? "Auf morgen verschieben"
-                    : "done".equals(pending) ? "Als erledigt markieren" : "Als gelesen markieren";
+                    : "done".equals(pending) ? "Als erledigt markieren" : "Gelesen";
             style.add(card,style.text(description+" · Abgleich vorgemerkt",
                     15,AppStyle.MUTED,false),8);
         } else if (item.optBoolean("task")) {
@@ -287,12 +360,16 @@ public final class RemindersActivity extends ModuleActivity {
         } else {
             action(card,item,label,"read","Als gelesen markieren");
         }
+        if (Reminders.canArchive(state,item,Reminders.now())) action(card,item,label,"archive","Erledigt");
     }
 
     private void action(LinearLayout card,JSONObject item,String title,String action,String label) {
         Button button = style.button(label,false,v -> {
             try {
-                Reminders.queue(this,item.getLong("id"),item.getString("version"),action);
+                if (Reminders.queue(this,item.getLong("id"),item.getString("version"),action)
+                        && "archive".equals(action)) {
+                    Toast.makeText(this,"Hinweis ins Archiv verschoben.",Toast.LENGTH_SHORT).show();
+                }
                 render();
             } catch (Exception failure) {
                 Toast.makeText(this,"Änderung konnte nicht gespeichert werden.",Toast.LENGTH_LONG).show();
