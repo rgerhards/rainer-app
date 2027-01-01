@@ -1,6 +1,7 @@
 """Standalone rg-ws pilot, outside the Django image. No request or audio logs."""
 import ctypes
 import gc
+import hmac
 import io
 import json
 import os
@@ -13,15 +14,19 @@ import numpy as np
 from faster_whisper import WhisperModel
 from llama_cpp import Llama
 
-PROMPT = """Extrahiere aus dem Diktat genau eine Aufgabe als JSON.
-titel: kurz ohne Termine. erinnerung: wann erinnert werden soll. frist: bis wann die Aufgabe erledigt sein muss.
-Behalte relative Tage bei. Keine Angaben erfinden. Fehlende Werte sind null.
-"Bis Montag das Auto waschen. Erinnere mich am Samstag um 11 Uhr."
-{"titel":"Auto waschen","erinnerung":"Samstag 11:00","frist":"Montag"}
-"Milch kaufen"
-{"titel":"Milch kaufen","erinnerung":null,"frist":null}
-"Erinnere mich morgen um acht Uhr den Müll rauszubringen"
-{"titel":"Müll rausbringen","erinnerung":"morgen 08:00","frist":null}"""
+PROMPT = """Trenne Aufgabe und Zeit wortgetreu als JSON. Alle Mengen im Titel behalten. Ohne Zeit: null.
+Montags um 9 Uhr Peter besuchen. => {"titel":"Peter besuchen","zeitangabe":"Montags um 9 Uhr"}
+Am Montag um 9 Uhr Peter besuchen. => {"titel":"Peter besuchen","zeitangabe":"Am Montag um 9 Uhr"}
+Jeden zweiten Mittwoch um 8 Uhr Müll rausbringen. => {"titel":"Müll rausbringen","zeitangabe":"Jeden zweiten Mittwoch um 8 Uhr"}
+Drei Äpfel kaufen. => {"titel":"Drei Äpfel kaufen","zeitangabe":null}"""
+
+TIME_PROMPT = """Zeit als JSON. tag: Wochentag oder null. zeit: HH:MM oder null. wochen: 0 einmalig, 1 wöchentlich, 2 zweiwöchentlich usw. Ohne Wiederholung immer 0. Halb neun ist 08:30.
+Montag um 9 Uhr => {"tag":"Montag","zeit":"09:00","wochen":0}
+Am Mittwoch um 19 Uhr => {"tag":"Mittwoch","zeit":"19:00","wochen":0}
+Montags um 9 Uhr => {"tag":"Montag","zeit":"09:00","wochen":1}
+Jeden zweiten Mittwoch um 8 Uhr => {"tag":"Mittwoch","zeit":"08:00","wochen":2}
+Donnerstags um halb zehn => {"tag":"Donnerstag","zeit":"09:30","wochen":1}
+Freitags => {"tag":"Freitag","zeit":null,"wochen":1}"""
 
 
 class IdleModel:
@@ -74,7 +79,19 @@ def transcribe(data):
     return "".join(segment.text for segment in segments).strip()
 
 
-def evaluate(data, audio, *, transcribe_only=False):
+def _ask(prompt, text, trace):
+    request = dict(messages=[{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+                   temperature=0, max_tokens=128, response_format={"type": "json_object"})
+    result = model.get().create_chat_completion(**request)
+    if trace is not None:
+        trace.update(request=request, response=result)
+    answer = json.loads(result["choices"][0]["message"]["content"])
+    if not isinstance(answer, dict):
+        raise ValueError
+    return answer
+
+
+def evaluate(data, audio, *, transcribe_only=False, trace=None):
     start = time.monotonic()
     text = transcribe(data) if audio else data.decode().strip()
     if not 0 < len(text) <= 500:
@@ -82,16 +99,21 @@ def evaluate(data, audio, *, transcribe_only=False):
     split = time.monotonic()
     if transcribe_only:
         return dict(text=text, asr_ms=round((split-start)*1000))
-    result = model.get().create_chat_completion(
-        messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
-        temperature=0, max_tokens=128, response_format={"type": "json_object"},
-    )
-    task = json.loads(result["choices"][0]["message"]["content"])
-    if not isinstance(task, dict) or not isinstance(task.get("titel"), str):
+    first = _ask(PROMPT, text, trace)
+    title = first.get("titel")
+    if not isinstance(title, str) or not title.strip():
         raise ValueError
-    for key in ("erinnerung", "frist"):
-        value = task.get(key)
-        task[key] = value if isinstance(value, str) and value.lower() not in ("null", "keine daten") else None
+    fragment = first.get("zeitangabe")
+    task = dict(titel=title.strip(), erinnerung=None, frist=None)
+    if isinstance(fragment, str) and fragment.strip().lower() not in ("", "null") and len(fragment) <= 500:
+        second = trace.setdefault("time", {}) if trace is not None else None
+        try:
+            timing = _ask(TIME_PROMPT, fragment.strip(), second)
+        except (ValueError, KeyError, TypeError, IndexError):
+            # The original transcript remains available to the date parser.
+            timing = {}
+        task["zeitplan"] = {key: timing.get(key) for key in ("tag", "zeit", "wochen")}
+        task["erinnerung"] = fragment
     return dict(text=text, task=task, asr_ms=round((split-start)*1000),
                 llm_ms=round((time.monotonic()-split)*1000))
 
@@ -108,6 +130,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.path == "/diagnostic":
+            token = os.environ.get("VOICE_DIAGNOSTIC_TOKEN", "")
+            if len(token) < 32 or not hmac.compare_digest(
+                self.headers.get("Authorization", "").encode(), ("Bearer " + token).encode()
+            ):
+                self.send_error(403)
+                return
+            self._process("/diagnostic", False)
+            return
         self._process("/", False)
 
     def do_PUT(self):
@@ -120,17 +151,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         started = time.monotonic()
         audio = self.headers["Content-Type"] != "text/plain"
+        trace = {} if path == "/diagnostic" else None
+        status = 200
         try:
             size = int(self.headers["Content-Length"])
             if not 0 < size <= 2097152:
                 raise ValueError
             if transcribe_only and not audio:
                 raise ValueError
-            result = evaluate(self.rfile.read(size), audio, transcribe_only=transcribe_only)
+            result = evaluate(self.rfile.read(size), audio, transcribe_only=transcribe_only, trace=trace)
+            if trace is not None:
+                result["_trace"] = trace
             body = json.dumps(result).encode()
         except (ValueError, TypeError, IndexError, KeyError, av.error.FFmpegError):
-            self.send_error(422)
-            return
+            if not trace:
+                self.send_error(422)
+                return
+            status = 422
+            body = json.dumps({"_trace": trace}).encode()
         finally:
             if audio and whisper.last_used >= started:
                 whisper.touch()
@@ -138,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
                 model.touch()
             # Release cyclic PyAV references and decoder threads between uploads.
             gc.collect()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

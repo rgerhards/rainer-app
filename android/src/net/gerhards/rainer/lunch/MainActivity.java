@@ -492,7 +492,7 @@ public class MainActivity extends ProtectedActivity {
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null || item.optLong("at", Long.MAX_VALUE) > now
-                    || item.optBoolean("read") || Reminders.expired(item, now)
+                    || item.optBoolean("read") || Reminders.archived(item) || Reminders.expired(item, now)
                     || !Reminders.pendingAction(snapshot, item).isEmpty()) continue;
             if (++due > 2) continue;
             if (due == 1) {

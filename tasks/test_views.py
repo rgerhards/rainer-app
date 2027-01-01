@@ -14,6 +14,80 @@ from .models import Notification, Task
 
 
 class TaskViewsTests(TestCase):
+    @patch("tasks.voice.HTTPSConnection")
+    def test_timing_answer_reaches_review_without_exposing_model_fields(self, connect):
+        import json
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        for text, weeks, expected in (
+            ("Jede Woche am Samstag um 15 Uhr Marlies anrufen", 1, 7),
+            ("Samstags um 15 Uhr Marlies anrufen", 0, 7),
+            ("Am Samstag um 15 Uhr Marlies anrufen", 1, 0),
+        ):
+            with self.subTest(text=text):
+                response.read.return_value = json.dumps({
+                    "text": text,
+                    "task": {"titel": "Marlies anrufen",
+                             "zeitplan": {"tag": "Samstag", "zeit": "15:00", "wochen": weeks}},
+                }).encode()
+                result = self.client.post(reverse("tasks:voice"), {"text": text}, secure=True).json()
+                self.assertNotIn("zeitplan", result["task"])
+                self.assertEqual(result["draft"]["repeat_days"], expected)
+                self.assertEqual(result["draft"]["due_time"], "15:00")
+                self.assertEqual(result["draft"]["reminder_mode"], "due")
+
+    @patch.dict("os.environ", VOICE_DIAGNOSTIC_TOKEN="x" * 40)
+    @patch("tasks.voice.HTTPSConnection")
+    def test_voice_diagnostics_require_current_personal_consent(self, connect):
+        import json
+        from accounts.services import encryption
+        from . import voice_debug
+        from .models import VoiceDebugRecord
+
+        url = reverse("tasks:voice")
+        connection = connect.return_value
+        response = connection.getresponse.return_value
+        response.status = 200
+        trace = {"request": {"messages": [{"role": "system", "content": "private prompt"}]},
+                 "response": {"choices": [{"message": {"content": "raw reply"}}]}}
+        response.read.return_value = json.dumps({
+            "text": "Samstags um 15 Uhr Test", "task": {"titel": "Test"}, "_trace": trace,
+        }).encode()
+        def submit():
+            return self.client.post(url, {"text": "Samstags um 15 Uhr Test"}, secure=True)
+
+        voice_debug.set_enabled(self.other, True)
+        self.assertNotContains(submit(), "private prompt")
+        self.assertEqual(connection.request.call_args.args[1], "/")
+        self.assertFalse(VoiceDebugRecord.objects.exists())
+        voice_debug.set_enabled(self.owner, True)
+        self.assertNotContains(submit(), "raw reply")
+        self.assertEqual(connection.request.call_args.args[1], "/diagnostic")
+        row = VoiceDebugRecord.objects.get()
+        self.assertEqual(row.consent.owner, self.owner)
+        payload = json.loads(encryption().decrypt(bytes(row.encrypted_data)))
+        self.assertEqual(payload["trace"], trace)
+        self.assertEqual(payload["draft"]["repeat_days"], 7)
+        self.assertEqual(payload["source"], "web")
+        old = row.consent
+        voice_debug.set_enabled(self.owner, False)
+        voice_debug.set_enabled(self.owner, True)
+        voice_debug.record(old, "web", trace, {}, timezone.localdate())
+        self.assertFalse(VoiceDebugRecord.objects.exists())
+        response.status = 422
+        self.assertNotContains(submit(), "raw reply", status_code=422)
+        VoiceDebugRecord.objects.update(created_at=timezone.now() - timedelta(days=30))
+        submit()
+        from django.core.management import call_command
+        from io import StringIO
+        with patch("core.management.commands.refresh_energy.refresh_gas_storage"), \
+             patch("core.management.commands.refresh_energy.refresh_electricity"), \
+             patch("core.management.commands.refresh_energy.close_old_connections"), \
+             patch("core.management.commands.refresh_energy.time.sleep", side_effect=KeyboardInterrupt), \
+             self.assertRaises(KeyboardInterrupt):
+            call_command("refresh_energy", watch=True, stdout=StringIO())
+        self.assertEqual(VoiceDebugRecord.objects.count(), 1)
+
     def setUp(self):
         # Keep session creation and requests on the same clock, including after
         # tests temporarily advance the time to check task status transitions.

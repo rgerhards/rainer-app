@@ -37,6 +37,13 @@ Beispiel für einen Bibliotheksbesuch
   Die Uhrzeiten für Fälligkeit und Wiedervorlage bleiben erhalten.
 
 Unter **Benachrichtigungen** findest du aktuelle Meldungen, auch solche ohne Aufgabe.
+Mit **Erledigt** verschiebst du einen einzelnen Hinweis ins **Archiv**.
+**Alle gelesenen Hinweise erledigen** erfasst nur bereits fällige, gelesene
+Hinweise ohne Aufgabe. Aufgabenerinnerungen bleiben davon unberührt.
+Archivierte Hinweise bleiben ab dem Erledigen 90 Tage einsehbar, auch wenn
+die ursprüngliche Meldung früher abgelaufen wäre. Bei Offline-Aktionen
+beginnt die Frist mit der Verarbeitung auf dem Server.
+
 Bei aktivem Aufgabenmodul zeigt jede angemeldete Web-Seite oben den neuesten
 fälligen, ungelesenen Hinweis und bei mehreren deren Anzahl. Antippen öffnet
 den Posteingang. Die sichtbare Seite prüft alle 30 Sekunden und bei Rückkehr
@@ -69,14 +76,16 @@ Die vollständige Aufgabenverwaltung bleibt in der Web-App. Deren private
 Aufgabenseiten sind vom Offline-Seitencache ausgeschlossen.
 
 Beim bestehenden Abgleich im bestätigten Heimnetz oder VPN ruft die APK
-GET /tasks/mobile/?tasks=1 auf. Ohne den Parameter liefert der Server wie
-bisher nur Benachrichtigungen. Der verschlüsselte Gerätespeicher enthält den
+GET /tasks/mobile/?tasks=1&archive=1 auf. Nur mit archive=1 enthält die Antwort
+auch archivierte Hinweise (archived_at und expires in Unix-Sekunden)
+und archive_supported=true. Ohne tasks=1 fehlen die Aufgabendetails.
+Der verschlüsselte Gerätespeicher enthält den
 letzten Stand und ausstehende Aktionen. Android plant lokale, ungenaue
 Alarme. Energiespareinstellungen und Standortintervalle bleiben unverändert.
 Eine neue oder geänderte Meldung erreicht das Telefon erst beim Abgleich.
 Auch zurückgezogene Termine können offline noch erscheinen.
 
-POST an denselben Pfad sendet id, version und action (read, done, tomorrow).
+POST an denselben Pfad sendet id, version und action (read, archive, done, tomorrow oder eine Verschiebeaktion).
 Veraltete Aktionen ändern keine neuere Fassung. Der Server liefert den
 aktuellen Stand zurück. Bei offline gewähltem „Auf morgen“ zählt der Tag
 der Verarbeitung auf dem Server. Ohne Abgleich ist kein neuer Termin bestätigt.

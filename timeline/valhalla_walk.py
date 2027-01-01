@@ -27,10 +27,10 @@ def _timeout(deadline):
 
 
 @sensitive_variables()
-def walk_shape(points, deadline):
+def walk_shape(points, deadline, *, window=False):
     """Keep exact anchors and reject excessive detours or ambiguous single gaps."""
     if not 2 <= len(points) <= 50 or any(
-        distance_between(a, b) > MAX_SPARSE_STEP for a, b in pairwise(points)
+        distance_between(a, b) > (800 if window else MAX_SPARSE_STEP) for a, b in pairwise(points)
     ):
         return None
     try:
@@ -151,6 +151,9 @@ def compare_walks(owner, day, flights_enabled, sections, deadline):
                         display = geometry.setdefault("footSegments", {}).setdefault(str(n), raw.copy())
                         display[pos:pos + len(path)] = path
         add_pause_paths(geometry, summary, segments, lambda pair: walk_shape(pair, deadline))
+        from .walk_window import improve_windows
+
+        improve_windows(summary, segments, geometry, lambda pair: walk_shape(pair, deadline, window=True))
     except RoutingUnavailable:
         return {}, True
     return {_fingerprint(summary, segments): geometry}, False

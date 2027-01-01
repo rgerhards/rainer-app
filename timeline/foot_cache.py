@@ -13,7 +13,7 @@ from .location_diary import _diary_data
 from .mode_models import MovementDay
 
 
-WALK_VERSION = 2
+WALK_VERSION = 3
 SHAPES = ("footEdges", "footSegments")
 
 
@@ -52,7 +52,8 @@ def _fingerprint(summary, segments):
         digest.update(b"|")
         for p in segment:
             digest.update(json.dumps([str(p.point_id), p.recorded_at.isoformat(),
-                                      p.latitude, p.longitude, p.accuracy]).encode())
+                                      p.latitude, p.longitude, p.accuracy, getattr(p, "missed", False),
+                                      getattr(p, "after_exclusion", False)]).encode())
     digest.update(json.dumps([[s.get(k) for k in fields] for s in summary["movement"]]).encode())
     digest.update(json.dumps(summary["segmentWaypoints"], sort_keys=True).encode())
     digest.update(json.dumps(summary.get("_bridges", [])).encode())

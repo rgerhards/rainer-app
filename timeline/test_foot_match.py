@@ -24,6 +24,16 @@ def way(vertices, *, highway="footway", nodes=None, **tags):
 
 
 class FootIndexTests(TestCase):
+    def test_long_window_requires_connected_osm_nodes(self):
+        pair = [point(0, 0), point(600, 0)]
+        left = way([(0, 0), (150, 40), (300, 90)])
+        right = way([(300, 90), (450, 40), (600, 0)], nodes=[3, 4, 5])
+        self.assertIsNone(FootIndex({"elements": [left, right]}).window_path(pair))
+        right["nodes"][0] = 2
+        index = FootIndex({"elements": [left, right]})
+        self.assertTrue(index.window_path(pair))
+        self.assertFalse(index.sparse_edges(pair))
+
     def test_walk_shares_projections_through_a_bend_and_the_last_corner(self):
         trail = way([(0, 0), (80, 8), (150, 0), (225, 85), (300, 0),
                      (375, -9), (450, 0), (525, 80), (600, 0)])

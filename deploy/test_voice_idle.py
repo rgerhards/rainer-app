@@ -29,6 +29,59 @@ IdleModel = voice_pilot.IdleModel
 
 
 class IdleModelTests(unittest.TestCase):
+    def test_second_call_uses_only_fragment_and_debug_preserves_both_calls(self):
+        first = {"choices": [{"message": {"content": '{"titel":"Besuch","zeitangabe":"Sonntags um 11 Uhr"}'}}]}
+        second = {"choices": [{"message": {"content": '{"tag":"Sonntag","zeit":"11:00","wochen":1}'}}]}
+        with patch.object(voice_pilot.model, "get") as get:
+            call = get.return_value.create_chat_completion
+            call.side_effect = [first, second]
+            trace = {}
+            result = voice_pilot.evaluate(b"Sonntags um 11 Uhr Besuch", False, trace=trace)
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(trace["response"], first)
+            self.assertEqual(trace["time"]["response"], second)
+            self.assertEqual(trace["time"]["request"], call.call_args.kwargs)
+            self.assertEqual(call.call_args.kwargs["messages"], [
+                {"role": "system", "content": voice_pilot.TIME_PROMPT},
+                {"role": "user", "content": "Sonntags um 11 Uhr"},
+            ])
+            self.assertEqual(result["task"]["zeitplan"], {"tag": "Sonntag", "zeit": "11:00", "wochen": 1})
+            self.assertNotIn("_trace", result)
+
+    def test_invalid_second_response_keeps_title_and_original_text(self):
+        with patch.object(voice_pilot.model, "get") as get:
+            get.return_value.create_chat_completion.side_effect = [
+                {"choices": [{"message": {"content": '{"titel":"Besuch","zeitangabe":"Montag"}'}}]},
+                {"choices": [{"message": {"content": "invalid"}}]},
+            ]
+            result = voice_pilot.evaluate(b"Montag Besuch", False)
+            self.assertEqual(result["task"]["titel"], "Besuch")
+            self.assertEqual(result["text"], "Montag Besuch")
+
+    def test_diagnostic_auth_and_exact_exchange(self):
+        handler = object.__new__(voice_pilot.Handler)
+        handler.path = "/diagnostic"
+        handler.headers = {}
+        handler.send_error = MagicMock()
+        handler._process = MagicMock()
+        with patch.dict(voice_pilot.os.environ, VOICE_DIAGNOSTIC_TOKEN="a" * 40):
+            handler.do_POST()
+            handler.send_error.assert_called_once_with(403)
+            handler._process.assert_not_called()
+            handler.headers["Authorization"] = "Bearer " + "a" * 40
+            handler.do_POST()
+            handler._process.assert_called_once_with("/diagnostic", False)
+        raw = {"choices": [{"message": {"content": '{"titel":"Test","frist":"null"}'}}]}
+        with patch.object(voice_pilot.model, "get") as get:
+            call = get.return_value.create_chat_completion
+            call.return_value = raw
+            trace = {}
+            result = voice_pilot.evaluate(b"Test", False, trace=trace)
+            self.assertEqual(call.call_count, 1)
+            self.assertEqual(trace, {"request": call.call_args.kwargs, "response": raw})
+            self.assertIsNone(result["task"]["frist"])
+            self.assertNotIn("_trace", result)
+
     def test_dictation_route_rejects_text_and_unknown_sources(self):
         handler = object.__new__(voice_pilot.Handler)
         handler.path = "/transcribe"

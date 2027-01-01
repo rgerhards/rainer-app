@@ -68,6 +68,7 @@ class RetentionTests(TestCase):
 
     def test_worker_only_once_per_day(self):
         with patch("core.management.commands.refresh_energy.refresh_gas_storage"), \
+             patch("core.management.commands.refresh_energy.close_old_connections"), \
              patch("core.management.commands.refresh_energy.refresh_electricity"), \
              patch("core.management.commands.refresh_energy.time.sleep", side_effect=[None, KeyboardInterrupt]), \
              patch("water.retention.cleanup", return_value={}) as run:

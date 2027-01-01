@@ -62,8 +62,19 @@ class Notification(models.Model):
     expires = models.DateTimeField(null=True, blank=True)
     task = models.ForeignKey(Task, on_delete=models.CASCADE, null=True, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     version = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:
         indexes = [models.Index(fields=["owner", "at", "id"], name="task_note_owner_at_idx")]
         constraints = [models.UniqueConstraint(fields=["task"], name="task_single_reminder")]
+
+class VoiceDebugConsent(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    generation = models.UUIDField(default=uuid4, editable=False)
+
+
+class VoiceDebugRecord(models.Model):
+    consent = models.ForeignKey(VoiceDebugConsent, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    encrypted_data = models.BinaryField()

@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -11,13 +12,30 @@ from django.utils import timezone
 from accounts.models import Account
 
 from .models import Notification, Task
-from .services import act, complete, notify, save_task, snooze, tomorrow
+from .services import act, archived_notifications, complete, notify, save_task, snooze, tomorrow
 
 
 NOW = datetime(2026, 3, 28, 12, tzinfo=UTC)
 
 
 class TaskServicesTests(TestCase):
+    def test_archive_retention_starts_at_completion_and_cannot_be_extended_by_replay(self):
+        note = notify(self.owner, "Hinweis", expires=NOW + timedelta(hours=1))
+        future = notify(self.owner, "Später", at=NOW + timedelta(days=1))
+        self.assertFalse(act(self.owner, future.pk, future.version, "archive"))
+        self.assertFalse(act(self.other, note.pk, note.version, "archive"))
+        self.assertFalse(act(self.owner, note.pk, uuid4(), "archive"))
+        self.assertTrue(act(self.owner, note.pk, note.version, "archive"))
+        end = NOW + timedelta(days=90)
+        with patch("tasks.services.timezone.now", return_value=end - timedelta(seconds=1)):
+            self.assertFalse(act(self.owner, note.pk, note.version, "archive"))
+            call_command("purge_notification_archive")
+            self.assertEqual(archived_notifications(self.owner).get(), note)
+        with patch("tasks.services.timezone.now", return_value=end):
+            self.assertFalse(archived_notifications(self.owner).exists())
+            call_command("purge_notification_archive")
+            self.assertEqual(list(Notification.objects.all()), [future])
+
     @classmethod
     def setUpTestData(cls):
         create = get_user_model().objects.create_user
@@ -193,6 +211,30 @@ class TaskMobileTests(TestCase):
         return self.api.post(
             url, payload, content_type="application/json", headers=self.headers, secure=True,
         )
+
+    def test_archive_is_opt_in_and_never_completes_tasks(self):
+        owner = self.account.user
+        note = notify(owner, "Meldung")
+        task = save_task(Task(owner=owner, title="Offen", remind_at=timezone.now()))
+        reminder = Notification.objects.get(task=task)
+        self.headers["X-Rainer-App-Version"] = "test"
+        def archive(item):
+            return self.api.post(
+                self.url + "?tasks=1&archive=1",
+                {"id": item.pk, "version": str(item.version), "action": "archive"},
+                content_type="application/json", headers=self.headers, secure=True,
+            ).json()
+
+        self.assertFalse(archive(reminder)["applied"])
+        snapshot = archive(note)
+        self.assertTrue(snapshot["archive_supported"])
+        self.assertTrue(snapshot["applied"])
+        self.assertEqual(snapshot["tasks"][0]["id"], task.pk)
+        archived = next(i for i in snapshot["items"] if i["id"] == note.pk)
+        self.assertTrue(archived["read"])
+        self.assertEqual(archived["expires"] - archived["archived_at"], 90 * 86400)
+        legacy = self.api.get(self.url, headers=self.headers, secure=True).json()
+        self.assertEqual([i["id"] for i in legacy["items"]], [reminder.pk])
 
     def test_mobile_snapshot_and_versioned_actions(self):
         now = timezone.now()

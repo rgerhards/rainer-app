@@ -21,6 +21,7 @@ services:
     pids_limit: 128
     environment:
       VOICE_KEEP_LOADED: "1"
+      VOICE_DIAGNOSTIC_TOKEN: "${VOICE_DIAGNOSTIC_TOKEN:-}"
     volumes:
       - type: bind
         source: ${VOICE_HOME:?}/small

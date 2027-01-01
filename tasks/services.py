@@ -15,17 +15,32 @@ SNOOZE_LABELS = {
     "snooze_tomorrow": "Morgen um 09:00 Uhr",
 }
 _SNOOZE_MINUTES = {"snooze_15": 15, "snooze_60": 60, "snooze_180": 180}
-ACTIONS = {"read", "done", "tomorrow", *SNOOZE_LABELS}
+ARCHIVE_RETENTION = timedelta(days=90)
+ACTIONS = {"read", "archive", "done", "tomorrow", *SNOOZE_LABELS}
 TASK_FIELDS = ("title", "due", "due_time", "revisit", "revisit_time", "remind_at", "repeat_days")
 
 
 def active_notifications(owner, *, now=None):
     now = timezone.now() if now is None else now
-    return Notification.objects.filter(owner=owner).filter(
+    return Notification.objects.filter(owner=owner, archived_at__isnull=True).filter(
         Q(expires__isnull=True) | Q(expires__gt=now),
     ).filter(
         Q(task__isnull=True) | Q(task__owner=owner, task__completed_at__isnull=True),
     )
+
+
+def archived_notifications(owner, *, now=None):
+    now = timezone.now() if now is None else now
+    return Notification.objects.filter(
+        owner=owner, task__isnull=True, archived_at__gt=now - ARCHIVE_RETENTION,
+    )
+
+
+def archive_read(owner):
+    now = timezone.now()
+    return active_notifications(owner, now=now).filter(
+        task__isnull=True, read_at__isnull=False, at__lte=now,
+    ).update(archived_at=now)
 
 
 def notify(owner, title, at=None, source="manual", area="private", expires=None):
@@ -170,7 +185,7 @@ def act(owner, id, version, action):
     except (AttributeError, TypeError, ValueError):
         return False
     # Every linked action acquires the task lock before the reminder lock.
-    candidates = Notification.objects.filter(owner=owner, pk=id, version=version)
+    candidates = Notification.objects.filter(owner=owner, pk=id, version=version, archived_at__isnull=True)
     candidate = candidates.values("task_id").first()
     if candidate is None:
         return False
@@ -186,6 +201,13 @@ def act(owner, id, version, action):
     ).select_for_update().first()
     if notification is None:
         return False
+    if action == "archive":
+        if task is not None or notification.at > now:
+            return False
+        notification.archived_at = now
+        notification.read_at = notification.read_at or now
+        notification.save(update_fields=["archived_at", "read_at"])
+        return True
     if action == "read":
         if notification.read_at is None:
             notification.read_at = now

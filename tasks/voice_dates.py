@@ -7,9 +7,10 @@ WEEK = "montag dienstag mittwoch donnerstag freitag samstag sonntag".split()
 MONTH = "januar februar märz april mai juni juli august september oktober november dezember".split()
 NUMBERS = "null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig einundzwanzig zweiundzwanzig dreiundzwanzig".split()
 NUM = r"(?:\d{1,2}|ein|" + "|".join(NUMBERS) + ")"
+WEEKDAYS = "|".join(WEEK)
 DAY = re.compile(
-    r"\b(?:heute|übermorgen|morgen|(?:nächsten? |kommenden? )?(?:" + "|".join(WEEK) +
-    r")|in " + NUM + r" tagen?|\d{1,2}\.\s*(?:\d{1,2}\.|" + "|".join(MONTH) +
+    rf"\b(?:heute|übermorgen|morgen|(?:nächsten? |kommenden? )?(?:{WEEKDAYS})s?"
+    r"|in " + NUM + r" tagen?|\d{1,2}\.\s*(?:\d{1,2}\.|" + "|".join(MONTH) +
     r")(?:\s*\d{4})?)(?!\w)"
 )
 CLOCK = re.compile(
@@ -22,7 +23,7 @@ REMINDER = re.compile(r"\berinner\w*")
 BERLIN = ZoneInfo("Europe/Berlin")
 ORDINALS = {"zweiten": 2, "dritten": 3, "vierten": 4, "fünften": 5,
             "sechsten": 6, "siebten": 7, "achten": 8, "neunten": 9, "zehnten": 10}
-WEEKDAYS = "|".join(WEEK)
+WEEKDAY_ADVERB = re.compile(rf"\b({WEEKDAYS})s\b")
 REPEAT_DAILY = re.compile(r"\b(?:täglich|jeden tag|jeden morgen|jeden abend|jeden mittag)\b")
 REPEAT_WEEKDAY = re.compile(
     rf"\bjeden(?:\s+(?P<ordinal>{'|'.join(ORDINALS)}))?\s+(?P<weekday>{WEEKDAYS})\b"
@@ -33,6 +34,12 @@ REPEAT_AMBIGUOUS = re.compile(
     r"\b(?:jedes mal|immer wenn|monatlich|jeden monat|alle \w+ monate?|"
     r"jeden werktag|werktags|an werktagen|montag bis freitag)\b"
 )
+WEEKLY_CUE = re.compile(
+    rf"\b(?:jede woche|wöchentlich) (?:am )?(?:{WEEKDAYS})\b"
+    rf"|\b(?:{WEEKDAYS}), (?:jede woche|wöchentlich)(?!\w)"
+)
+ONCE_OR_NEGATED = re.compile(r"\beinmalig\b|\b(?:nicht|nie) (?:jede woche|wöchentlich)\b")
+ALTERNATIVE_CLOCK = re.compile(rf"\bum (?:punkt (?P<hour>{NUM})|viertel (?P<quarter>{NUM}))\b")
 
 
 def number(token):
@@ -46,8 +53,9 @@ def day_for(token, base):
         return base + timedelta(days=("heute", "morgen", "übermorgen").index(token))
     if token.startswith("in "):
         return base + timedelta(days=number(token.split()[1]))
-    if token.split()[-1] in WEEK:
-        delta = (WEEK.index(token.split()[-1]) - base.weekday()) % 7
+    weekday = token.split()[-1].removesuffix("s")
+    if weekday in WEEK:
+        delta = (WEEK.index(weekday) - base.weekday()) % 7
         return base + timedelta(days=delta or 7)
     day, month, *year = token.replace(".", " ").split()
     month = int(month) if month.isdigit() else MONTH.index(month) + 1
@@ -89,7 +97,9 @@ def repeat_interval(text):
     days = list(REPEAT_DAYS.finditer(text))
     weeks = list(REPEAT_WEEKS.finditer(text))
     matches = len(daily) + len(weekdays) + len(days) + len(weeks)
-    if matches > 1:
+    adverbs = list(WEEKDAY_ADVERB.finditer(text))
+    # In "alle zwei Wochen dienstags", the adverb supplies the weekday.
+    if matches > 1 or len(adverbs) > 1 or (adverbs and matches and not weeks):
         return 0, True
     if daily:
         return 1, False
@@ -99,7 +109,32 @@ def repeat_interval(text):
         return number(days[0]["count"]), False
     if weeks:
         return 7 * number(weeks[0]["count"]), False
+    if adverbs:
+        return 7, False
     return 0, False
+
+
+def _weekday_suggestion(suggestion, days, text):
+    if len(days) != 1 or REMINDER.search(text) or not isinstance(suggestion, dict):
+        return {}
+    weekday = days[0].group().split()[-1].removesuffix("s")
+    tag = suggestion.get("tag")
+    if weekday in WEEK and isinstance(tag, str) and tag.lower() == weekday:
+        return suggestion
+    return {}
+
+
+def _supported_suggested_clock(text, proposed):
+    matches = list(ALTERNATIVE_CLOCK.finditer(text))
+    if not isinstance(proposed, str) or len(matches) != 1:
+        return ""
+    match = matches[0]
+    hour = number(match["hour"] or match["quarter"])
+    if hour > 23:
+        return ""
+    literal = f"um {hour} uhr" if match["hour"] else f"{(hour - 1) % 24:02}:15"
+    normalized = text[:match.start()] + literal + text[match.end():]
+    return proposed if clock_for(normalized) == proposed else ""
 
 
 def _nearest_reminder(day, clock, now):
@@ -112,7 +147,25 @@ def _nearest_reminder(day, clock, now):
     return target.strftime("%Y-%m-%dT%H:%M")
 
 
-def draft(text, title, recorded_on, *, now=None):
+def _review_title(text, title, fragment):
+    # Only remove a duplicated schedule when the model copied the entire
+    # transcript and the separate fragment contains no task words.
+    title = title.strip()
+    if not isinstance(fragment, str) or title != text.strip().rstrip("."):
+        return title
+    fragment = fragment.strip()
+    if not title.startswith(fragment + " "):
+        return title
+    day, sep, clock = fragment.lower().partition(" um ")
+    day = re.sub(r" (morgens|mittags|nachmittags|abends)$", "", day)
+    recurring = REPEAT_WEEKDAY.fullmatch(day) or WEEKDAY_ADVERB.fullmatch(day)
+    if sep and recurring and (CLOCK.fullmatch("um " + clock) or CLOCK.fullmatch(clock)):
+        return title[len(fragment):].strip() or title
+    return title
+
+
+def draft(text, title, recorded_on, *, now=None, suggestion=None, fragment=None):
+    title = _review_title(text, title, fragment)
     result = dict(title=(title.strip() or text.strip())[:240], due="", due_time="",
                   remind_at="", reminder_mode="off", repeat_days=0, warning="")
     text = " ".join(text.lower().split())
@@ -144,6 +197,13 @@ def draft(text, title, recorded_on, *, now=None):
         else:
             result["warning"] = warning
         return result
+    supported = _weekday_suggestion(suggestion, days, schedule_text)
+    suggested_weeks = supported.get("wochen")
+    if (
+        not repeat_days and type(suggested_weeks) is int and suggested_weeks == 1
+        and WEEKLY_CUE.search(schedule_text) and not ONCE_OR_NEGATED.search(schedule_text)
+    ):
+        result["repeat_days"] = 7
     for i, match in enumerate(days):
         start = days[i-1].end() if i else 0
         prefix = schedule_text[start:match.start()]
@@ -154,7 +214,13 @@ def draft(text, title, recorded_on, *, now=None):
             reminder = True
         try:
             day = day_for(match.group(), recorded_on).isoformat()
-            clock = clock_for(segment) or (clock_for(prefix) if not i else "")
+            if len(days) == 1 and not reminder and match.group().split()[-1].removesuffix("s") in WEEK:
+                # The daypart and the clock can be on opposite sides of the weekday.
+                clock = clock_for(schedule_text)
+            else:
+                clock = clock_for(segment) or (clock_for(prefix) if not i else "")
+            if not clock and supported:
+                clock = _supported_suggested_clock(schedule_text, supported.get("zeit"))
         except (ValueError, OverflowError):
             result["warning"] = warning
             continue

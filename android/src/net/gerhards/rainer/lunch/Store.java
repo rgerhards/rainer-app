@@ -23,7 +23,7 @@ final class Store {
     static final String WEIGHT_CHANGED = "net.gerhards.rainer.lunch.WEIGHT_CHANGED";
     private static final String HOST = "https://rainerapp.grf.gerhards.net";
     private static final String BASE = HOST + "/mittagessen/mobil/";
-    private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1";
+    private static final String REMINDERS = HOST + "/tasks/mobile/?tasks=1&archive=1";
     private static final String VOICE_COMPOSER = "voicecomposer";
     private static final String WATER = HOST + "/wasser/mobil/";
     private static final String RECEIPTS = HOST + "/einkaeufe/mobil/belege/";

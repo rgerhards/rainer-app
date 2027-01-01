@@ -1,6 +1,8 @@
 import time
 
 from django.apps import apps
+from django.conf import settings
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, close_old_connections
 from django.utils import timezone
@@ -35,6 +37,12 @@ class Command(BaseCommand):
                 )
                 if not watch:
                     return
+            if watch and apps.is_installed("tasks"):
+                from tasks.voice_debug import purge
+                try:
+                    purge()
+                except DatabaseError:
+                    self.stderr.write("Voice diagnostic cleanup failed. Will retry.")
             if watch and apps.is_installed("water"):
                 today = timezone.localdate()
                 if last_cleanup != today:
@@ -46,5 +54,11 @@ class Command(BaseCommand):
                     else:
                         self.stdout.write(f"Water photo retention {dict(counts)}")
                         last_cleanup = today
+            if watch and settings.RAIN_SYNC_ENABLED and apps.is_installed("rain"):
+                try:
+                    call_command("sync_rain", stdout=self.stdout)
+                except (CommandError, DatabaseError) as error:
+                    # Offene Messungen bleiben gespeichert und gehen beim nächsten Durchlauf mit.
+                    self.stderr.write(f"Rain sync: {error if isinstance(error, CommandError) else 'database error'}")
             close_old_connections()
             time.sleep(INTERVAL_SECONDS)

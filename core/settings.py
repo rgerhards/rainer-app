@@ -31,6 +31,13 @@ AUTH_FERNET_KEYS = os.environ.get("AUTH_FERNET_KEYS", "").split()
 ENTSOE_API_TOKEN = os.environ.get("ENTSOE_API_TOKEN", "").strip()
 # Where journeys start and end. Vacation maps hide the trip there and back.
 VACATION_HOME = {"name": "Großrinderfeld", "point": (49.6667, 9.7333), "radius_m": 25_000}
+# Übertragung zur Wetterseite: bleibt aus, bis der Server eingerichtet ist (rain/README.md).
+RAIN_SYNC_ENABLED = os.environ.get("RAIN_SYNC_ENABLED") == "1"
+RAIN_SYNC_USER = os.environ.get("RAIN_SYNC_USER", "").strip()
+RAIN_SYNC_URL = os.environ.get("RAIN_SYNC_URL", "").strip()
+RAIN_SYNC_TOKEN = os.environ.get("RAIN_SYNC_TOKEN", "").strip()
+RAIN_SYNC_CERT = os.environ.get("RAIN_SYNC_CERT", "").strip()
+RAIN_SYNC_KEY = os.environ.get("RAIN_SYNC_KEY", "").strip()
 APP_MODULES = os.environ.get("APP_MODULES", "purchases lunch vacations tracks timeline investments tasks water rain").split()
 if "tracks" in APP_MODULES and "vacations" not in APP_MODULES:
     raise ImproperlyConfigured("APP_MODULES must include vacations when tracks is enabled.")
