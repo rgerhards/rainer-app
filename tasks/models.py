@@ -62,6 +62,7 @@ class Notification(models.Model):
     expires = models.DateTimeField(null=True, blank=True)
     task = models.ForeignKey(Task, on_delete=models.CASCADE, null=True, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     version = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:

@@ -29,6 +29,7 @@ LISTS = {
 TASK_ACTIONS = {"done": services.complete, "tomorrow": services.tomorrow}
 ACTION_MESSAGES = {
     **{key: f"Erneut erinnern: {label}." for key, label in services.SNOOZE_LABELS.items()},
+    "archive": "Hinweis ins Archiv verschoben.",
     "read": "Als gelesen markiert.",
     "done": "Aufgabe erledigt.",
     "tomorrow": "Aufgabe auf morgen verschoben.",
@@ -241,11 +242,39 @@ def due_summary(request):
 def inbox(request):
     now = timezone.now()
     notes = services.active_notifications(request.user, now=now).filter(at__lte=now)
+    can_archive_read = notes.filter(task__isnull=True, read_at__isnull=False).exists()
     notes = notes.select_related("task").order_by(
         Case(When(read_at__isnull=True, then=0), default=1), "-at", "-pk"
     )
     page = Paginator(notes, 30).get_page(request.GET.get("seite"))
-    return render(request, "tasks/inbox.html", {"page": page, "snoozes": services.SNOOZE_LABELS})
+    return render(request, "tasks/inbox.html", {
+        "page": page,
+        "can_archive_read": can_archive_read,
+        "snoozes": services.SNOOZE_LABELS,
+    })
+
+
+@login_required
+@never_cache
+@require_safe
+def notification_archive(request):
+    notes = services.archived_notifications(request.user).order_by("-archived_at", "-pk")
+    page = Paginator(notes, 30).get_page(request.GET.get("seite"))
+    return render(request, "tasks/inbox.html", {"page": page, "show_archive": True})
+
+
+@login_required
+@never_cache
+@require_POST
+def archive_read_notifications(request):
+    count = services.archive_read(request.user)
+    if count == 1:
+        messages.success(request, "Ein gelesener Hinweis wurde ins Archiv verschoben.")
+    elif count:
+        messages.success(request, f"{count} gelesene Hinweise wurden ins Archiv verschoben.")
+    else:
+        messages.info(request, "Es gibt keine gelesenen Hinweise zum Archivieren.")
+    return redirect("tasks:inbox")
 
 
 @login_required

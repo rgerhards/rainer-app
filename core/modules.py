@@ -83,9 +83,10 @@ def navigation(request):
     match = request.resolver_match
     view_name = match.view_name if match else ""
     namespace = match.namespace if match else ""
+    in_notifications = view_name in {"tasks:inbox", "tasks:notification_archive"}
 
     def module_link(module, title=""):
-        current = namespace == module.key and view_name not in {"tasks:inbox", "lunch:mobile_manage"}
+        current = namespace == module.key and not in_notifications and view_name != "lunch:mobile_manage"
         return NavigationLink(module.key, title or module.title, module.url_name, current)
 
     today = NavigationLink("home", "Heute", "home", view_name == "home")
@@ -93,7 +94,7 @@ def navigation(request):
     mobile = [today]
     if "tasks" in remaining:
         tasks = module_link(remaining.pop("tasks"))
-        primary.extend((tasks, NavigationLink("inbox", "Hinweise", "tasks:inbox", view_name == "tasks:inbox")))
+        primary.extend((tasks, NavigationLink("inbox", "Hinweise", "tasks:inbox", in_notifications)))
         mobile.append(tasks)
     groups = [("", primary)]
     for label, definitions in NAVIGATION_GROUPS:
