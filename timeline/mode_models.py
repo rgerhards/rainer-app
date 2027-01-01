@@ -26,3 +26,19 @@ class MovementDay(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["owner", "day"], name="timeline_unique_movement_day"),
         ]
+
+
+class RoutingComparisonDay(models.Model):
+    """Private, replaceable routing output for a single diary day."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    day = models.DateField()
+    flights_enabled = models.BooleanField(default=True)
+    fingerprint = models.CharField(max_length=64)
+    result = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["owner", "day", "flights_enabled"], name="timeline_unique_routing_comparison_day",
+            ),
+        ]

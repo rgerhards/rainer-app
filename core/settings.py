@@ -7,6 +7,13 @@ from django.core.exceptions import ImproperlyConfigured
 
 FOOT_OSM_FILE = os.environ.get("FOOT_OSM_FILE", "")
 OSRM_URL = os.environ.get("OSRM_URL", "").rstrip("/")
+OSRM_ME_URL = os.environ.get("OSRM_ME_URL", "").rstrip("/")
+VALHALLA_URL = os.environ.get("VALHALLA_URL", "").rstrip("/")
+VACATION_ROUTER = os.environ.get("VACATION_ROUTER", "osrm")
+if VACATION_ROUTER not in {"osrm", "valhalla"}:
+    raise ImproperlyConfigured("VACATION_ROUTER must be osrm or valhalla.")
+if VACATION_ROUTER == "valhalla" and not VALHALLA_URL:
+    raise ImproperlyConfigured("Valhalla requires VALHALLA_URL.")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("APP_DEV") == "1"
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]

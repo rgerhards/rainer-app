@@ -100,6 +100,10 @@ def itinerary(request, pk):
         return bool(start and (not lower or end >= lower) and (not upper or start <= upper))
 
     route = [item for item in stages if visible(item.day, item.day) or visible(item.check_in, item.check_out or item.check_in)]
+    # Filtering must not invent a shortcut over a hidden stop.
+    for previous, current in zip(stages, stages[1:]):
+        if previous.latitude is not None and current.latitude is not None:
+            current.previous_id = previous.pk
     events = []
     for item in route:
         events.append((item.day or item.check_in, item.time, item.title, item))

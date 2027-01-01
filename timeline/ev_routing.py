@@ -61,8 +61,8 @@ def resolve(value):
 
 
 @sensitive_variables()
-def request_osrm(method, locations, options, timeout):
-    root = settings.OSRM_URL
+def request_osrm(method, locations, options, timeout, *, root=None):
+    root = settings.OSRM_URL if root is None else root
     if not root or urlsplit(root).scheme not in {"http", "https"}:
         raise PlanningError("Der lokale Routenplaner ist noch nicht eingerichtet.")
     coords = ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in locations)

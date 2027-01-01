@@ -400,7 +400,59 @@
 .timeline-map-toolbar > button {
   margin-inline-start: auto;
 }
-.timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden])) > :is(#diary-map-edit, #timeline-path-choice, .timeline-path-feedback) {
+.timeline-map-toolbar:has(#timeline-waypoint-editor:not([hidden])) > :is(#diary-map-edit, #timeline-path-choice, #timeline-comparison-toggle, .timeline-path-feedback),
+.is-routing-comparison .timeline-map-toolbar > :is(#diary-map-edit, #timeline-path-choice, .timeline-path-feedback) {
+  display: none;
+}
+#timeline-comparison-controls:not([hidden]) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+}
+#timeline-comparison-controls select,
+#timeline-comparison-toggle,
+#timeline-comparison-retry {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+}
+#timeline-comparison-info, .timeline-comparison-stats > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#timeline-comparison-status:empty { display: none; }
+.timeline-comparison-stats:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.timeline-comparison-stats dt {
+  font-weight: 600;
+}
+.timeline-comparison-stats dt::before {
+  content: "";
+  display: inline-block;
+  inline-size: 1.3em;
+  margin-inline-end: .4em;
+  vertical-align: middle;
+  border-top: 3px solid #b74300;
+}
+.timeline-comparison-stats dt.timeline-comparison-osrm::before {
+  border-top: 3px dashed #1749ac;
+}
+.timeline-comparison-stats dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+}
+.is-routing-comparison .timeline-source-diary::before {
+  border-block-start-color: #595d63;
+}
+.is-routing-comparison :is(.timeline-source-flight-google, .timeline-source-flight-diary, .timeline-source-flight-aircraft, .timeline-source-gap) {
   display: none;
 }
 .timeline-waypoint-editor {

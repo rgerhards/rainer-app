@@ -97,7 +97,7 @@
       // The control still works when storage is disabled.
     }
     pathMode.addEventListener("change", () => {
-      if (pathMode.disabled) return;
+      if (pathMode.disabled || pathMode.dataset.comparing) return;
       try {
         localStorage.setItem(key, pathMode.value);
       } catch {
@@ -140,6 +140,7 @@
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende');
   }
   const aircraftColor = "#006a80";
+  const diaryColor = () => pathMode?.dataset.comparing ? "#595d63" : "#b64c19";
   const flightColors = {google: "#30439f", diary: "#a2324f", aircraft: aircraftColor};
   const flightStroke = {dashArray: "16 8 3 8", lineCap: "butt", interactive: false};
   for (const source of sources) {
@@ -149,8 +150,14 @@
       const start = [from[0], wrapLongitude(from[1], referenceLongitude)];
       const end = [to[0], wrapLongitude(to[1], start[1])];
       bounds.extend(start).extend(end);
-      L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}).addTo(map);
-      L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}).addTo(map);
+      const gap = L.layerGroup([
+        L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}),
+        L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}),
+      ]).addTo(map);
+      pathMode?.addEventListener("change", () => {
+        if (pathMode.dataset.comparing) gap.remove();
+        else if (!map.hasLayer(gap)) gap.addTo(map);
+      });
     }
   }
   fitPoints();
@@ -233,7 +240,7 @@
         }
         // A manual line replaces its measured edge. Never draw a competing
         // estimate through it, or guess indices within a resampled path.
-        if (source.segmentWaypoints) {
+        if (source.segmentWaypoints && !pathMode?.dataset.comparing) {
           source.points[segmentIndex].forEach((sample, i) => {
             if (!source.segmentWaypoints[sample.id]?.length) return;
             sections = sections.filter(s => s.to_index <= i || s.from_index > i);
@@ -308,6 +315,7 @@
       }
       rawOutline.setLatLngs(raw);
       rawLines.setLatLngs(raw);
+      if (source.key === "diary") rawLines.setStyle({color: diaryColor()});
       if (foot.length) {
         result.point ??= foot[0][0];
         L.polyline(foot, {...overlay, color: "#fff", weight: 9, interactive: false}).addTo(estimated);
@@ -317,7 +325,7 @@
       }
       if (result.road || foot.length) corrections.set(source, result);
     }
-    if (roads.size || dozeRoads.size || Object.keys(footSegments).length || Object.keys(footEdges).length) pathMode?.addEventListener("change", draw);
+    if (source.key === "diary") pathMode?.addEventListener("change", draw);
     draw();
   }
 
@@ -330,6 +338,7 @@
       drawSourceLines(group, source, style);
     }
     if (source.key === "diary") {
+      const measurementMarkers = [];
       // Bridges are display-only. Never add interpolated fixes to the time cursor.
       source.gaps.forEach((gap, i) => {
         if (!gap.connected || gap.flight) return;
@@ -342,15 +351,14 @@
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
         const replacesGap = source.movement?.some(s => s.geometry && s.map_kind === "drive" &&
           ((s.segment === i + 1 && s.from_stay) || (s.doze_bridge && s.gap_index === i)));
-        if (replacesGap) {
-          const updateBridge = () => {
-            const hidden = ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length;
-            if (hidden) line.remove();
-            else if (!map.hasLayer(line)) line.addTo(map);
-          };
-          pathMode?.addEventListener("change", updateBridge);
-          updateBridge();
-        }
+        const updateBridge = () => {
+          const hidden = pathMode?.dataset.comparing ||
+            (replacesGap && ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length);
+          if (hidden) line.remove();
+          else if (!map.hasLayer(line)) line.addTo(map);
+        };
+        pathMode?.addEventListener("change", updateBridge);
+        updateBridge();
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];
@@ -429,13 +437,17 @@
         const radius = L.circle(point, {
           radius: sample.accuracy, color: style.color, fillOpacity: 0.12, interactive: false,
         });
-        L.circleMarker(point, {
+        const marker = L.circleMarker(point, {
           color: "#ffffff", fillColor: style.color, fillOpacity: 1, weight: 1, radius: 5,
         }).bindPopup(`${sample.time} · Genauigkeit ca. ${Math.round(sample.accuracy)} m`)
           .on("popupopen", () => { select(index, false); radius.addTo(map).bringToBack(); })
           .on("popupclose", () => radius.remove())
           .addTo(map);
+        measurementMarkers.push(marker);
       }));
+      pathMode?.addEventListener("change", () => {
+        measurementMarkers.forEach(marker => marker.setStyle({fillColor: diaryColor()}));
+      });
       if (track.length && control) {
         diaryTrack = {track, saved: source.segmentWaypoints, slider};
         if (document.getElementById("diary-interval")) {
@@ -530,6 +542,7 @@
     document.getElementById("timeline-road-info").hidden = false;
   }
   window.enableTimelineWaypoints?.(map, editableGaps, pathMode, diaryTrack);
+  window.enableTimelineRoutingComparison?.(map, pathMode, unwrapLine);
   if (editableGaps.some(({gap}) => gap.waypoints.length)) fitPoints();
   L.control.scale({imperial: false}).addTo(map);
   const panel = document.getElementById("timeline-map-panel");

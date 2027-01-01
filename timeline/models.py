@@ -3,7 +3,7 @@ from django.db import models
 
 from .ev_models import ChargingSite, DrivePlan
 from .flight_models import Flight
-from .mode_models import MovementDay
+from .mode_models import MovementDay, RoutingComparisonDay
 
 
 class TimelineSource(models.Model):

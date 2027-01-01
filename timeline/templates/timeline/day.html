@@ -2,15 +2,16 @@
 {% load static %}
 {% block title %}Zeitachse · {{ app_name }}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=10">
+<link rel="stylesheet" href="{% static 'timeline/detail.css' %}?v=11">
 <script src="{% static 'timeline/day.js' %}" defer></script>
 {% if has_pause_phases %}<script src="{% static 'timeline/rests.js' %}" defer></script>{% endif %}
 {% if map_segments or wifi_visits %}
   <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">
   <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
   <script src="{% static 'js/map-background.js' %}" defer></script>
-  <script src="{% static 'timeline/waypoints.js' %}?v=11" defer></script>
-  <script src="{% static 'timeline/detail-map.js' %}?v=15" defer></script>
+  <script src="{% static 'timeline/waypoints.js' %}?v=12" defer></script>
+  {% if routing_comparison_url %}<script src="{% static 'timeline/routing-comparison.js' %}" defer></script>{% endif %}
+  <script src="{% static 'timeline/detail-map.js' %}?v=16" defer></script>
 {% endif %}
 {% endblock %}
 {% block content %}
@@ -88,6 +89,18 @@
         <button type="button" class="button secondary" id="diary-map-edit" aria-pressed="false" aria-controls="timeline-map" hidden>Strecke bearbeiten</button>
       {% endif %}
       <button type="button" class="button secondary" id="timeline-map-expand" aria-controls="timeline-map-dialog" aria-expanded="false" hidden>Karte vergrößern</button>
+      {% if routing_comparison_url %}
+        <button type="button" class="button secondary" id="timeline-comparison-toggle" aria-controls="timeline-comparison-controls" aria-expanded="false" hidden>Glättung vergleichen</button>
+        <div id="timeline-comparison-controls" data-url="{{ routing_comparison_url }}" hidden>
+          <label for="timeline-comparison-mode">Autofahrten im Standorttagebuch</label>
+          <select id="timeline-comparison-mode" aria-controls="timeline-map">
+            <option value="original">Original (GPS)</option>
+            <option value="osrm">OSRM</option>
+            <option value="valhalla">Valhalla</option>
+            <option value="both" selected>Beide vergleichen</option>
+          </select>
+        </div>
+      {% endif %}
       {% if map_segments %}
         <div class="timeline-path-feedback">
           <span id="timeline-path-status" role="status"></span>
@@ -98,6 +111,17 @@
     </div>
     {{ map_sources|json_script:"timeline-map-sources" }}
     <div id="timeline-map" class="timeline-map" role="region" aria-label="Tageskarte der Standortpunkte"></div>
+    {% if routing_comparison_url %}
+      <section id="timeline-comparison-info" aria-label="Vergleich der Straßenglättung" hidden>
+        <p id="timeline-comparison-status" role="status"></p>
+        <button type="button" class="button secondary" id="timeline-comparison-retry" hidden>Erneut laden</button>
+        <dl class="timeline-comparison-stats" id="timeline-comparison-stats" hidden>
+          <div><dt class="timeline-comparison-osrm">OSRM</dt><dd id="timeline-comparison-osrm"></dd></div>
+          <div><dt class="timeline-comparison-valhalla">Valhalla</dt><dd id="timeline-comparison-valhalla"></dd></div>
+        </dl>
+        <p id="timeline-comparison-legend" hidden>GPS-Messspur in Grau · OSRM blau gestrichelt · Valhalla orange durchgezogen</p>
+      </section>
+    {% endif %}
     <details>
     <summary>Kartenlegende</summary>
     <ul class="timeline-map-legend" aria-label="Legende der Tageskarte">

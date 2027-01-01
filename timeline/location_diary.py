@@ -295,7 +295,7 @@ def _map_samples(segments, departures, flight_links, waypoints):
 
 
 @sensitive_variables()
-def _diary_data(owner, day, *, flights_enabled=True, walks_only=False):
+def _diary_data(owner, day, *, flights_enabled=True, walks_only=False, for_routing_comparison=False):
     owned = _owned_points(owner)
     if owned is None:
         return [], False, None
@@ -317,6 +317,13 @@ def _diary_data(owner, day, *, flights_enabled=True, walks_only=False):
 
     waypoints = manual_waypoints(owner, day)
     samples, saved, editable = _map_samples(segments, departures, flight_links, waypoints)
+    if for_routing_comparison:
+        return segments, len(points) > POINT_LIMIT, {
+            "points": samples,
+            "segmentWaypoints": saved,
+            "gaps": _gaps(segments, intersects_rest, flight_bridges, waypoints),
+            "doze_edges": list(doze_drive_edges(segments, plotted_points, intersects_rest)),
+        }
     summary = {
         "points": samples,
         "segmentWaypoints": saved,

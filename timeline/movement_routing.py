@@ -1,4 +1,4 @@
-"""Approximate road shapes via the explicitly configured, private OSRM service."""
+"""Approximate road shapes via the configured private routing service."""
 import json
 import math
 from itertools import pairwise
@@ -8,6 +8,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from django.views.decorators.debug import sensitive_variables
 
+from core.valhalla import URL_PREFIX, ValhallaUnavailable, decode_shape, request_valhalla, route_locations
 from tracks.gpx import distance_between
 
 
@@ -132,6 +133,86 @@ def _accepted_match(payload, points, direct_distance):
     return shape, round(distance), confidence
 
 
+def _valhalla_match_candidate(path, points, direct_distance):
+    traces, edges = path["matched_points"], path["edges"]
+    if len(traces) != len(points) or not edges:
+        return None
+    projections = []
+    previous_edge = 0
+    for point, trace in zip(points, traces):
+        if (trace["type"] not in {"matched", "interpolated"}
+                or trace.get("begin_route_discontinuity") or trace.get("end_route_discontinuity")):
+            return None
+        edge = trace["edge_index"]
+        if type(edge) is not int or not previous_edge <= edge < len(edges):
+            return None
+        previous_edge = edge
+        snapped = _coordinate((trace["lon"], trace["lat"]))
+        if distance_between((point.latitude, point.longitude), snapped) > 12:
+            return None
+        projections.append(snapped)
+    if any(a["end_shape_index"] != b["begin_shape_index"] for a, b in pairwise(edges)):
+        return None
+    seconds = (points[-1].recorded_at - points[0].recorded_at).total_seconds()
+    distance = sum(edge["length"] for edge in edges) * 1000
+    duration = edges[-1]["end_node"]["elapsed_time"]
+    if not 0 < distance <= min(direct_distance * 1.20 + 30, seconds * 83.4):
+        return None
+    if not 0 < duration <= seconds * 1.35 + 60:
+        return None
+    shape = decode_shape(path["shape"], MAX_GEOMETRY_POINTS)
+    if (len(shape) < 2 or edges[0]["begin_shape_index"] != 0
+            or edges[-1]["end_shape_index"] != len(shape) - 1
+            or distance_between(shape[0], projections[0]) > 5
+            or distance_between(shape[-1], projections[-1]) > 5):
+        return None
+    shape_distance = sum(distance_between(a, b) for a, b in pairwise(shape))
+    if abs(shape_distance - distance) > max(25, distance * 0.05):
+        return None
+    if len(points) == 2 and (
+        duration > seconds * 1.15 + 30 or not _two_fix_shape_fits(shape, projections, distance)
+    ):
+        return None
+    return shape, round(distance)
+
+
+@sensitive_variables()
+def _valhalla_match(base, points, direct_distance):
+    shape = [
+        {"lat": round(p.latitude, 6), "lon": round(p.longitude, 6),
+         "time": math.floor(p.recorded_at.timestamp()), "accuracy": max(3, p.accuracy), "radius": 12}
+        for p in points
+    ]
+    try:
+        result = request_valhalla(base, "trace_attributes", {
+            "shape": shape, "shape_match": "map_snap", "alternates": 1, "units": "kilometers",
+            "trace_options": {"search_radius": 12},
+            "filters": {
+                "action": "include",
+                "attributes": [
+                    "shape", "edge.length", "edge.begin_shape_index", "edge.end_shape_index",
+                    "node.elapsed_time", "matched.point", "matched.type", "matched.edge_index",
+                    "matched.begin_route_discontinuity", "matched.end_route_discontinuity",
+                ],
+            },
+        })
+        if result is None:
+            return None
+        best = _valhalla_match_candidate(result, points, direct_distance)
+        if best is None:
+            return None
+        for alternate in result["alternate_paths"]:
+            plausible = _valhalla_match_candidate(alternate, points, direct_distance)
+            if plausible is not None and plausible[0] != best[0]:
+                return None
+        # Valhalla's best-path confidence is relative to its alternatives.
+        # Expose an application score based on the independent fit checks.
+        score = DISPLAY_CONFIDENCE if len(points) >= 3 else STRONG_MATCH_CONFIDENCE
+        return *best, score
+    except (ValhallaUnavailable, ValueError, TypeError, KeyError, IndexError, OverflowError):
+        raise RoutingUnavailable from None
+
+
 @sensitive_variables()
 def _routing_payload(base, service, points, options):
     try:
@@ -172,6 +253,8 @@ def _routing_payload(base, service, points, options):
 
 @sensitive_variables()
 def road_match(base, points, direct_distance):
+    if base.startswith(URL_PREFIX):
+        return _valhalla_match(base.removeprefix(URL_PREFIX), points, direct_distance)
     payload = _routing_payload(base, "match", points, {
         "geometries": "geojson",
         "overview": "full",
@@ -271,16 +354,25 @@ def _context_route(base, points, *, confirmed_drive=False):
     alternatives = "false"
     if len(points) == 2:
         alternatives = str(MAX_DRIVE_ALTERNATIVES) if confirmed_drive else "true"
-    payload = _routing_payload(base, "route", points, {
-        "geometries": "geojson",
-        "overview": "full",
-        "radiuses": ";".join(f"{radius:.1f}" for radius in radiuses),
-        # OSRM computes alternatives for two waypoints. Intermediate fixes
-        # constrain longer routes and must be visited in order.
-        "alternatives": alternatives,
-        "continue_straight": "true",
-    })
     try:
+        if base.startswith(URL_PREFIX):
+            payload = request_valhalla(base.removeprefix(URL_PREFIX), "route", {
+                "locations": route_locations(fixes, radiuses, through=True),
+                "format": "osrm", "shape_format": "geojson", "directions_type": "none",
+                "alternates": MAX_DRIVE_ALTERNATIVES if len(points) == 2 else 0,
+            })
+            if payload is None:
+                return None
+        else:
+            payload = _routing_payload(base, "route", points, {
+                "geometries": "geojson",
+                "overview": "full",
+                "radiuses": ";".join(f"{radius:.1f}" for radius in radiuses),
+                # Alternatives only apply to two waypoints. Intermediate fixes
+                # constrain longer routes and must be visited in order.
+                "alternatives": alternatives,
+                "continue_straight": "true",
+            })
         if payload["code"] in {"NoRoute", "NoSegment"}:
             return None
         if payload["code"] != "Ok":
@@ -300,9 +392,20 @@ def _context_route(base, points, *, confirmed_drive=False):
         if not routes or (confirmed_drive and len(routes) > 1 + MAX_DRIVE_ALTERNATIVES):
             return None
         chosen = None
-        for route in routes:
+        for i, route in enumerate(routes):
+            route_projections = projections
+            if i and base.startswith(URL_PREFIX) and len(points) == 2:
+                # Valhalla supplies top-level waypoints only for the primary
+                # route. An alternate may use a different nearby carriageway.
+                alternate_shape = _route_shape(route["geometry"])
+                if alternate_shape is None:
+                    continue
+                route_projections = [alternate_shape[0], alternate_shape[-1]]
+                if any(distance_between(fix, snap) > radius
+                       for fix, snap, radius in zip(fixes, route_projections, radiuses)):
+                    continue
             shape = _accepted_context_shape(
-                route, projections, intervals, direct_distance, max_distance=max_distance, stops=stops,
+                route, route_projections, intervals, direct_distance, max_distance=max_distance, stops=stops,
                 confirmed_drive=confirmed_drive,
             )
             if shape is None:
@@ -317,5 +420,5 @@ def _context_route(base, points, *, confirmed_drive=False):
                 # these fixes. OSRM's ordering alone cannot decide which was used.
                 return None
         return chosen
-    except (ValueError, TypeError, KeyError, IndexError):
+    except (ValhallaUnavailable, ValueError, TypeError, KeyError, IndexError):
         raise RoutingUnavailable from None

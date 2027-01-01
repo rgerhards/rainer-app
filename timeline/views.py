@@ -6,13 +6,13 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Exists, F, OuterRef, Q
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_GET, require_http_methods, require_safe
 
 from core.home_week import FIRST_HOME_DAY, LAST_HOME_DAY, home_week
 from core.modules import active_modules, module_active
@@ -27,6 +27,7 @@ from .location_rests import day_rests, has_day_rests, latest_rest_day
 from .maps import map_segments, mixed_day_map, previous_drawable_day
 from .models import Flight, TimelinePoint, TimelineRecord, TimelineSource
 from .queries import latest_map_day, records_in_period
+from .routing_comparison import compare_day, routing_bases
 from .track_fallback import latest_track_day
 
 
@@ -128,6 +129,11 @@ def overview(request):
     distances = home_week(request, today, day, keys, day_only=True) if (
         FIRST_HOME_DAY <= day <= LAST_HOME_DAY
     ) else None
+    diary = next((source for source in source_legend if source["key"] == "diary"), None)
+    comparison_url = (
+        f"{reverse('timeline:routing_comparison')}?tag={day.isoformat()}"
+        if diary and diary["segments"] and routing_bases() else ""
+    )
     response = render(request, "timeline/day.html", {
         "day": day, "today": today, "day_form": day_form, "month_form": month_form,
         "previous_day": day - timedelta(days=1) if day > FIRST_MAP_DAY else None,
@@ -151,10 +157,30 @@ def overview(request):
         "has_light_doze_phases": any(phase["light_doze"] for phase in rest_phases),
         "has_pause_phases": any(not phase["light_doze"] for phase in rest_phases),
         "has_measurements_page": apps.is_installed("lunch"),
-        "diary": next((source for source in source_legend if source["key"] == "diary"), None),
+        "diary": diary,
+        "routing_comparison_url": comparison_url,
     })
     if "health" in keys:
         response["X-Rainer-Private"] = "1"
+    return response
+
+
+@login_required
+@require_GET
+@never_cache
+@sensitive_variables()
+def routing_comparison(request):
+    day_form = TimelineDay(request.GET)
+    if not day_form.is_valid() or not routing_bases():
+        raise Http404
+    result = compare_day(
+        request.user, day_form.cleaned_data["tag"],
+        flights_enabled=request.session.get("timeline_flights", True), provider_seconds=8,
+    )
+    if result is None:
+        raise Http404
+    response = JsonResponse(result)
+    response["X-Rainer-Private"] = "1"
     return response
 
 

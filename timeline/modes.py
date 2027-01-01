@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import hashlib
 from itertools import groupby, pairwise
 import json
+from time import monotonic
 
 from django.apps import apps
 from django.conf import settings
@@ -187,6 +188,18 @@ def analyze_day(owner, day):
         tuple(section["point_ids"]): section
         for section in old.segments if section.get("geometry")
     } if osrm_url and current else {}
+    stored, pending = _analyze_sections(segments, events, departures, bridges, osrm_url, matched)
+    if has_points:
+        MovementDay.objects.update_or_create(owner=owner, day=day, defaults={
+            "algorithm_version": ALGORITHM_VERSION, "source_fingerprint": fingerprint, "segments": stored, "match_pending": pending,
+        })
+    elif old:
+        old.delete()
+    return "pending" if pending else "updated"
+
+
+@sensitive_variables()
+def _analyze_sections(segments, events, departures, bridges, router_url, matched, *, deadline=None):
     stored = []
     by_id = {_point_ref(p): p for segment in segments for p in segment}
     pending = False
@@ -213,25 +226,29 @@ def analyze_day(owner, day):
         if tuple(refs) in matched:
             section = matched[tuple(refs)]
         elif (
-            osrm_url and not pending and mode == "car" and attempts < MAX_DAILY_MATCHES
+            router_url and not pending and mode == "car" and attempts < MAX_DAILY_MATCHES
             and _can_match_car_section(points, distance)
         ):
             attempts += 1
             try:
+                if deadline is not None and monotonic() >= deadline:
+                    raise RoutingUnavailable
                 routing_points = [origin, *points] if origin else points
                 if confirmed:
-                    match = drive_route(osrm_url, routing_points)
+                    match = drive_route(router_url, routing_points)
                 elif parking:
-                    match = context_route(osrm_url, routing_points)
+                    match = context_route(router_url, routing_points)
                 else:
-                    match = road_match(osrm_url, points, distance)
+                    match = road_match(router_url, points, distance)
                 if match is None and getattr(origin, "parking_return", False) and attempts < MAX_DAILY_MATCHES:
+                    if deadline is not None and monotonic() >= deadline:
+                        raise RoutingUnavailable
                     attempts += 1
                     if not confirmed:
                         section["start"] = _epoch_ms(points[0])
                     # Preserve inferred boundaries even if only the shorter
                     # geometry is available. It cannot replace the approach.
-                    match = drive_route(osrm_url, points) if confirmed else context_route(osrm_url, points)
+                    match = drive_route(router_url, points) if confirmed else context_route(router_url, points)
                     if match is not None:
                         section["partial_route"] = True
             except RoutingUnavailable:
@@ -264,13 +281,7 @@ def analyze_day(owner, day):
         stored.append(section)
         if len(stored) == MAX_DAY_SECTIONS:
             break
-    if has_points:
-        MovementDay.objects.update_or_create(owner=owner, day=day, defaults={
-            "algorithm_version": ALGORITHM_VERSION, "source_fingerprint": fingerprint, "segments": stored, "match_pending": pending,
-        })
-    elif old:
-        old.delete()
-    return "pending" if pending else "updated"
+    return stored, pending
 
 
 def _stored_sections(owner, day):
@@ -301,9 +312,9 @@ def _short_time(epoch_ms):
 
 
 @sensitive_variables()
-def map_movement(owner, day, segments, doze_edges=()):
+def map_movement(owner, day, segments, doze_edges=(), *, sections=None):
     """Only show a cached estimate if every supporting point is still contiguous."""
-    cached = _stored_sections(owner, day)
+    cached = _stored_sections(owner, day) if sections is None else sections
     if not cached:
         return []
     by_ref = defaultdict(list)

@@ -21,10 +21,11 @@
 <div class="explore" id="schedule">
 <section class="chart">
 <div id="journey-map" role="group" aria-label="Reisekarte"></div>
-<p id="map-hint" role="status">Auf die Karte tippen, um eine Station zu setzen. Die Linien zeigen Luftstrecken.</p>
+<p id="map-hint" role="status">Auf die Karte tippen, um eine Station zu setzen.</p>
+<p id="road-summary" role="status"></p>
 {% include "map_background.html" with control_id="journey-tiles" name="journey-layer" describedby="tile-info" only %}
 <small id="tile-info">OpenStreetMap und beim Luftbild Esri oder EOX erhalten IP-Adresse und Kartenausschnitt.</small>
-<div hidden id="route">{% for item in route %}<span data-id="{{ item.pk }}" data-lat="{{ item.latitude|unlocalize|default_if_none:'' }}" data-lon="{{ item.longitude|unlocalize|default_if_none:'' }}">{{ item.title }}</span>{% endfor %}</div>
+<div hidden id="route">{% for item in route %}<span data-id="{{ item.pk }}"{% if item.previous_id %} data-from="{{ item.previous_id }}" data-url="{% url 'vacations:road_leg' draft.pk item.previous_id item.pk %}"{% endif %} data-lat="{{ item.latitude|unlocalize|default_if_none:'' }}" data-lon="{{ item.longitude|unlocalize|default_if_none:'' }}">{{ item.title }}</span>{% endfor %}</div>
 </section>
 <section class="schedule">
 <h2>Zeitstrahl</h2>
