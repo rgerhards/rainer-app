@@ -94,6 +94,8 @@ class ValhallaAdapterTests(SimpleTestCase):
         call = opener.return_value.open
         call.side_effect = HTTPError(BASE, 400, "", {}, BytesIO(b'{"error_code":444}'))
         self.assertIsNone(road_match(PROVIDER, self.fixes, 225))
+        call.side_effect = HTTPError(BASE, 400, "", {}, BytesIO(b'{"error_code":172}'))
+        self.assertIsNone(road_match(PROVIDER, self.fixes, 225))
         call.side_effect = HTTPError(BASE, 503, "", {}, BytesIO(b'{}'))
         with self.assertRaises(RoutingUnavailable):
             road_match(PROVIDER, self.fixes, 225)
