@@ -97,6 +97,7 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
 
   function open(target, index, id, point, focus = false) {
     if (saving) return;
+    map.fire("timelinewaypointedit");
     close();
     map.closePopup();
     announce("");
@@ -251,6 +252,10 @@ window.enableTimelineWaypoints = (map, gaps, pathMode, diary) => {
     for (const target of anchored) {
       target.matched?.remove();
       target.matched = null;
+      if (pathMode?.dataset.comparing) {
+        target.line.remove();
+        continue;
+      }
       const {routes = {}} = target.gap;
       let kind;
       if (active?.target !== target) {

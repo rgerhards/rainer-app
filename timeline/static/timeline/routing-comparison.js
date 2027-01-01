@@ -63,7 +63,10 @@ window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine) => {
       }
       draw();
       const incomplete = Object.values(providers).some(({pending}) => pending);
-      status.textContent = incomplete ? "Mindestens ein Router war bei der Berechnung zeitweise nicht erreichbar." : "";
+      const notices = [];
+      if (incomplete) notices.push("Die Berechnung ist unvollständig.");
+      if (data.limited) notices.push("Der Vergleich umfasst einen Ausschnitt der Aufzeichnungen.");
+      status.textContent = notices.join(" ");
       retry.hidden = !incomplete;
       stats.hidden = legend.hidden = false;
     } catch {
@@ -96,7 +99,6 @@ window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine) => {
     toggle.setAttribute("aria-expanded", "false");
     toggle.textContent = "Glättung vergleichen";
     panel.classList.remove("is-routing-comparison");
-    // Restore the ordinary view without saving the comparison's temporary mode.
     pathMode.value = priorMode;
     delete pathMode.dataset.comparing;
     pathMode.dispatchEvent(new Event("change"));
@@ -105,6 +107,9 @@ window.enableTimelineRoutingComparison = (map, pathMode, unwrapLine) => {
   mode.addEventListener("change", draw);
   retry.addEventListener("click", load);
   toggle.addEventListener("click", () => controls.hidden ? open() : close());
+  map.on("timelinewaypointedit", () => {
+    if (!controls.hidden) close();
+  });
   toggle.hidden = false;
   if (new URLSearchParams(location.search).get("vergleich") === "1") open();
 };

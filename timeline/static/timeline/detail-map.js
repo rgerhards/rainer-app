@@ -150,8 +150,14 @@
       const start = [from[0], wrapLongitude(from[1], referenceLongitude)];
       const end = [to[0], wrapLongitude(to[1], start[1])];
       bounds.extend(start).extend(end);
-      L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}).addTo(map);
-      L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}).addTo(map);
+      const gap = L.layerGroup([
+        L.polyline([start, end], {...flightStroke, color: "#ffffff", weight: 7}),
+        L.polyline([start, end], {...flightStroke, color, weight: 4, timelineFlightGap: source.key}),
+      ]).addTo(map);
+      pathMode?.addEventListener("change", () => {
+        if (pathMode.dataset.comparing) gap.remove();
+        else if (!map.hasLayer(gap)) gap.addTo(map);
+      });
     }
   }
   fitPoints();
@@ -343,18 +349,16 @@
         const line = L.polyline([before, endpoint], {
           color: style.color, dashArray: gap.doze_bridge ? "5 9" : "9 8", weight: 3, opacity: 0.8, interactive: false,
         }).bindPopup((gap.doze_bridge ? "Doze-Pause · " : "Messlücke · ") + gap.start + " – " + gap.end).addTo(map);
-        pathMode?.addEventListener("change", () => line.setStyle({color: diaryColor()}));
         const replacesGap = source.movement?.some(s => s.geometry && s.map_kind === "drive" &&
           ((s.segment === i + 1 && s.from_stay) || (s.doze_bridge && s.gap_index === i)));
-        if (replacesGap) {
-          const updateBridge = () => {
-            const hidden = ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length;
-            if (hidden) line.remove();
-            else if (!map.hasLayer(line)) line.addTo(map);
-          };
-          pathMode?.addEventListener("change", updateBridge);
-          updateBridge();
-        }
+        const updateBridge = () => {
+          const hidden = pathMode?.dataset.comparing ||
+            (replacesGap && ["roads", "both"].includes(pathMode?.value) && !gap.waypoints.length);
+          if (hidden) line.remove();
+          else if (!map.hasLayer(line)) line.addTo(map);
+        };
+        pathMode?.addEventListener("change", updateBridge);
+        updateBridge();
         editableGaps.push({index: i, gap, line, before, after: endpoint});
       });
       const track = [];

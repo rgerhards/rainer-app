@@ -128,3 +128,24 @@ class RoadLegTests(TestCase):
         self.end.save()
         self.client.get(self.url())
         self.assertTrue(request.call_args.args[0].startswith("http://osrm.internal:5000/"))
+
+    @override_settings(VACATION_ROUTER="valhalla", VALHALLA_URL="http://valhalla.internal:8002")
+    @patch("vacations.road.build_opener")
+    @patch("core.valhalla.build_opener")
+    def test_select_valhalla_for_planning_leg(self, valhalla, osrm):
+        read = valhalla.return_value.open.return_value.__enter__.return_value.read
+        read.return_value = json.dumps({
+            "code": "Ok",
+            "waypoints": [{"distance": 1}, {"distance": 2}],
+            "routes": [{
+                "geometry": {"type": "LineString", "coordinates": [[10, 0], [11, 1]]},
+                "distance": 180000.5, "duration": 9000,
+            }],
+        }).encode()
+        self.assertEqual(self.client.get(self.url()).json(), {
+            "points": [[0, 10], [1, 11]], "meters": 180000.5, "seconds": 9000,
+        })
+        request = valhalla.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, "http://valhalla.internal:8002/route")
+        self.assertEqual(json.loads(request.data)["costing"], "auto")
+        osrm.assert_not_called()

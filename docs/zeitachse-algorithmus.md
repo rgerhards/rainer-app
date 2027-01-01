@@ -40,7 +40,7 @@ Eine Deep-Doze-Lücke bleibt in den Originaldaten erhalten. Eine gesonderte Fahr
 
 ## Straßenverlauf und Kartendarstellung
 
-[`timeline/movement_routing.py`](../timeline/movement_routing.py) fragt nur den über `OSRM_URL` konfigurierten Dienst an. Die dokumentierte Bereitstellung verwendet einen internen OSRM-Container. HTTP-Weiterleitungen und System-Proxys sind deaktiviert. Koordinaten werden nicht in die Anwendungslogs geschrieben. Die Verarbeitung begrenzt die Antwort auf 1 MB und die Geometrie auf 2.000 Punkte.
+[`timeline/movement_routing.py`](../timeline/movement_routing.py) nutzt für die reguläre Zeitachse den über `OSRM_URL` konfigurierten Dienst. Der optionale Vergleich verwendet zusätzlich `VALHALLA_URL`. Beide Dienste laufen im privaten Routingnetz. HTTP-Weiterleitungen und System-Proxys sind deaktiviert. Koordinaten werden nicht in die Anwendungslogs geschrieben. Die Verarbeitung begrenzt die Antwort auf 1 MB und die Geometrie auf 2.000 Punkte.
 
 | Ausgangsbasis | Berechnung und Anzeige |
 | --- | --- |
@@ -96,3 +96,19 @@ Bei 16 Läufen pro regulärer Nacht sind theoretisch 48 ältere Konto-Tage mögl
 - Änderungen am Verhalten der gespeicherten Bewegungsauswertung brauchen eine passende Aktualisierung von `ALGORITHM_VERSION`. Prüfe außerdem, ob neue Datenquellen in den Fingerabdruck einfließen müssen und ob der Fallback bei unvollständigen oder später eintreffenden Daten weiterhin greift.
 - Für Änderungen an Fahrtkandidaten und Rückkehr eignen sich die synthetischen Fälle in `timeline.test_drive_continuity`, `timeline.test_vehicle_context` und `timeline.test_movement`. `timeline.test_drive_route` und `timeline.test_context_route` prüfen Routenantworten und Mehrdeutigkeit ohne echte Standortdaten. `timeline.test_location_diary`, `timeline.test_road_gap` und `timeline.test_waypoints` prüfen Segmentgrenzen, Lücken und manuelle Korrekturen. `timeline.test_history_movement` prüft die historische Nachberechnung.
 - Für den integrierten Stand und die Karte gelten die Vorgaben aus [AGENTS.md](../AGENTS.md) und [deploy/RELEASE.md](../deploy/RELEASE.md). Im VM-Browser sowohl die Originalansicht als auch die geglättete Ansicht prüfen. Synthetische Messpunkte genügen, um einen festen Wegpunkt, eine widersprüchliche Fahrt und eine echte Lücke zu überprüfen.
+
+## Vergleich mit Valhalla
+
+Die Tageskarte bietet „Glättung vergleichen“ an, wenn beide privaten Router konfiguriert sind und Standortdaten vorliegen. Der Parameter `vergleich=1` öffnet den Vergleich direkt. Links enthalten nur den Tag und den Ansichtsmodus. Beim Schließen kehrt die Karte zur vorherigen Darstellung zurück.
+
+Die normale Analyse bleibt bei OSRM. Der Vergleich berechnet die Straßenabschnitte für beide Dienste neu. Für reine GPS-Spuren prüft die Anwendung bei Valhalla die Projektionen und den Verlauf von `trace_attributes`, die Fahrzeit, Länge, Unterbrechungen und plausible Alternativen. Die interne Freigabestufe ist keine vom Router gemessene Wahrscheinlichkeit. Manuelle Stützpunkte bleiben verpflichtend. Fußwegabgleich, die Vorschau beim Bearbeiten einer Lücke und Ladeplanung ändern sich nicht.
+
+`RoutingComparisonDay` speichert vollständige Ergebnisse je Konto, Datum und Flugeinstellung unabhängig von `MovementDay`. Änderungen der Quelldaten und Wegpunkte führen zu einem neuen Fingerabdruck. Nach einem Kartenwechsel beim Vorberechnen `--refresh` verwenden. Bei einer Änderung der Vergleichsregeln `COMPARISON_VERSION` erhöhen.
+
+```sh
+python manage.py compare_diary_routing --username NAME --start 2026-12-01 --end 2026-12-30 --refresh
+```
+
+Der Zeitraum ist inklusive. Die Ausgabe trennt einseitig akzeptierte Abschnitte von unterschiedlichen Linien für denselben Abschnitt. Der beidseitige Abstand zur jeweils anderen Linie wird an bis zu 64 Stellen pro Richtung geschätzt. Weder ein großer Abstand noch eine höhere Trefferzahl beweisen, welche Linie stimmt. Die Rechenzeit umfasst die jeweilige Analyse inklusive Routeranfragen und manueller Linien, ohne vorheriges Laden der gemeinsamen Eingabedaten.
+
+Für den Betrieb beide Router im privaten Compose-Netz unter verschiedenen Dienstnamen starten. Die App verwendet `OSRM_URL=http://routing:5000` und `VALHALLA_URL=http://valhalla:8002`. Das Autoprofil benötigt mindestens 32 Orte sowie drei Alternativen für Fahrten mit zwei Punkten. Die Reiseplanung wird mit `VACATION_ROUTER=valhalla` oder `VACATION_ROUTER=osrm` und Neuerstellung des App-Containers umgestellt. Ohne Auswahl gilt OSRM. Bei Nichterreichbarkeit kennzeichnet die Reiseplanung Luftlinien ohne Fahrzeit. Ohne Valhalla-URL entfällt die Vergleichsansicht.

@@ -444,6 +444,9 @@
 .is-routing-comparison .timeline-source-diary::before {
   border-block-start-color: #595d63;
 }
+.is-routing-comparison :is(.timeline-source-flight-google, .timeline-source-flight-diary, .timeline-source-flight-aircraft, .timeline-source-gap) {
+  display: none;
+}
 .timeline-waypoint-editor {
   flex: 1 1 31rem;
   min-width: 0;
