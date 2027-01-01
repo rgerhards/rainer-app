@@ -62,8 +62,9 @@ def _road_leg(start, end, vertices, start_limit, end_limit):
 
 
 @sensitive_variables()
-def _road_shape(points, deadline, base):
-    limits = [ROAD_ENDPOINT_SNAP_M, *([ROAD_VIA_SNAP_M] * (len(points) - 2)), ROAD_ENDPOINT_SNAP_M]
+def _road_shape(points, deadline, base, *, limits=None, shape_limit=MAX_SHAPE_POINTS):
+    if limits is None:
+        limits = [ROAD_ENDPOINT_SNAP_M, *([ROAD_VIA_SNAP_M] * (len(points) - 2)), ROAD_ENDPOINT_SNAP_M]
     radiuses = ";".join(map(str, limits))
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -79,7 +80,7 @@ def _road_shape(points, deadline, base):
             legs = data["trip"]["legs"]
             if len(legs) != len(points) - 1:
                 raise RoutingUnavailable
-            vertices = (decode_shape(leg["shape"], MAX_SHAPE_POINTS) for leg in legs)
+            vertices = (decode_shape(leg["shape"], shape_limit) for leg in legs)
         except ValhallaUnavailable:
             raise RoutingUnavailable from None
     else:
@@ -99,7 +100,7 @@ def _road_shape(points, deadline, base):
         line = [points[0]]
         for (start, end), (start_limit, end_limit), leg in zip(pairwise(points), pairwise(limits), vertices):
             line.extend(_road_leg(start, end, leg, start_limit, end_limit)[1:])
-            if len(line) > MAX_SHAPE_POINTS:
+            if len(line) > shape_limit:
                 return None
         return line
     except ValueError:

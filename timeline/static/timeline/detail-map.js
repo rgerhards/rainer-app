@@ -581,6 +581,11 @@
   window.enableOptionalMapBackground(map, toggle, document.getElementById("timeline-map-status"));
   const router = document.getElementById("timeline-diary-router");
   if (router) {
+    const showHint = () => {
+      document.getElementById("timeline-router-hint").hidden = ["roads", "both"].includes(pathMode.value);
+    };
+    pathMode.addEventListener("change", showHint);
+    showHint();
     const key = "rainer.timeline.router-view:" + router.dataset.viewportKey;
     router.addEventListener("submit", (event) => {
       if (pathMode?.disabled || pathMode?.dataset.comparing ||
