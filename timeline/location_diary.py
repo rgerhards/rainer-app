@@ -356,17 +356,15 @@ def _diary_data(
 @sensitive_variables()
 def diary_map(owner, day, *, flights_enabled=True, router="osrm", with_manual_routes=False):
     from .foot_cache import apply_walks
+    from .routing_comparison import compare_day, diary_router_enabled
 
+    if router == "valhalla" and not diary_router_enabled(owner):
+        router = "osrm"
     comparison = None
     render = {}
     movement_sections = None
     road_results = None
     foot_results = None
-    if router == "valhalla":
-        from .routing_comparison import compare_day, diary_router_enabled
-
-        if not diary_router_enabled(owner):
-            router = "osrm"
     if router == "valhalla":
         comparison = compare_day(owner, day, flights_enabled=flights_enabled, provider_seconds=8, include_render=True)
         render = comparison["valhalla_render"] if comparison else {}

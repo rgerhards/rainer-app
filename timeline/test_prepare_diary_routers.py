@@ -43,7 +43,10 @@ class PrepareDiaryRoutersTests(TestCase):
                 latitude=49, longitude=9, accuracy=8,
             )
         compare.side_effect = [
-            {"providers": {"osrm": {"pending": False}, "valhalla": {"pending": pending}}}
+            {
+                "providers": {"osrm": {"pending": False}, "valhalla": {"pending": False}},
+                "walks_pending": pending,
+            }
             for pending in (True, False)
         ]
         out = StringIO()

@@ -582,7 +582,7 @@
   const router = document.getElementById("timeline-diary-router");
   if (router) {
     const showHint = () => {
-      document.getElementById("timeline-router-hint").hidden = ["roads", "both"].includes(pathMode.value);
+      document.getElementById("timeline-router-hint").hidden = pathMode.value !== "original";
     };
     pathMode.addEventListener("change", showHint);
     showHint();
