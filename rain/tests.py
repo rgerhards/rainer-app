@@ -56,7 +56,7 @@ class MeasurementViewTests(TestCase):
         for at, amount, field in (
             ("2026-12-29T08:00", "-1", "amount"), ("2026-12-29T08:00", "501", "amount"),
             ("2026-12-29T08:00", "", "amount"), ("2026-12-29T08:00", "1,234", "amount"),
-            ("0202-12-29T08:00", "1", "measured_at"), (future, "1", "measured_at"),
+            ("2021-12-29T08:00", "1", "measured_at"), (future, "1", "measured_at"),
             ("2026-12-30T08:00", "1", "measured_at"),
         ):
             with self.subTest(at=at, amount=amount):
@@ -69,6 +69,32 @@ class MeasurementViewTests(TestCase):
         # 00:30 Ortszeit liegt in UTC noch am Vortag.
         self.assertEqual(self.measure("2026-12-30 00:30").rain_day.isoformat(), "2026-12-29")
         self.assertEqual(self.measure("2026-03-30 08:00").rain_day.isoformat(), "2026-03-29")
+
+    def test_snow_is_optional_and_depth_implies_cover(self):
+        for at, values, expected, text in (
+            ("2026-12-28T08:00", {}, (None, False), "–"),
+            ("2026-12-29T08:00", {"snow_cover": "on"}, (None, True), "liegt"),
+            ("2026-12-30T08:00", {"snow_depth": "3,5"}, (Decimal("3.5"), True), "3,5 cm"),
+        ):
+            with self.subTest(at=at):
+                self.client.post(reverse("rain:create"), {"measured_at": at, "amount": "1", **values})
+                row = Measurement.objects.get(measured_at=moment(at))
+                self.assertEqual((row.snow_depth, row.snow_cover), expected)
+                self.assertContains(self.client.get(reverse("rain:overview")), f"<td>{text}</td>", html=True)
+        response = self.client.post(reverse("rain:create"), {
+            "measured_at": "2026-12-27T08:00", "amount": "1", "snow_depth": "301", "note": "x" * 2001})
+        self.assertEqual(set(response.context["form"].errors), {"snow_depth", "note"})
+
+    def test_old_snow_cover_needs_a_depth(self):
+        data = {"measured_at": "2023-06-30T08:00", "amount": "1", "snow_cover": "on"}
+        response = self.client.post(reverse("rain:create"), data)
+        self.assertEqual(set(response.context["form"].errors), {"snow_depth"})
+        self.assertRedirects(self.client.post(reverse("rain:create"), {**data, "snow_depth": "2"}), reverse("rain:overview"))
+
+    def test_new_snow_is_only_offered_for_old_measurements(self):
+        self.assertNotContains(self.client.get(reverse("rain:create")), "Neuschnee")
+        row = self.measure("2023-01-20 08:00", new_snow=Decimal("4"))
+        self.assertContains(self.client.get(reverse("rain:edit", args=[row.pk])), "Neuschnee in cm")
 
     def test_edit_and_delete_needs_post(self):
         row = self.measure("2026-12-30 08:00:17")

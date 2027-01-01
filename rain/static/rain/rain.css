@@ -11,3 +11,9 @@
 .rain-table .text-link { display: inline-flex; align-items: center; min-height: 44px; }
 .rain-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .rain-pages { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 20px; }
+
+.rain-sync { margin-bottom: 16px; padding: 18px 20px; }
+.rain-sync h2 { margin: 0; }
+.rain-sync p { margin: 8px 0 0; }
+.rain-alert { padding: 10px 15px; border-radius: 9px; }
+.rain-alert a { color: inherit; }

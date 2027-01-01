@@ -10,7 +10,8 @@
   {{ form.non_field_errors }}
   {% if latest %}<p>Letzte Messung: <strong>{{ latest.amount_text }} mm</strong> am {{ latest.measured_at|date:"d.m.Y, H:i" }} Uhr</p>{% endif %}
   {% for field in form %}
-  <div class="rain-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="rain-hint" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}</div>
+  {% if field.name == "snow_cover" %}<label class="checkbox">{{ field }} {{ field.label }}</label>{% else %}
+  <div class="rain-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="rain-hint" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}</div>{% endif %}
   {% endfor %}
   <div class="page-actions">
     <button class="button primary" type="submit">Speichern</button>
