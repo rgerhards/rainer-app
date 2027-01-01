@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.apps import apps
@@ -22,8 +23,15 @@ from .browser_known_places import TILE_HOST, TILE_IMAGE
     DIARY_ROUTER_USER="routing-comparison-browser",
 )
 class Browser(StaticLiveServerTestCase):
-    def test_compare_matches_on_the_day_map(self):
+    @patch("timeline.maps.timed_track_segments")
+    @patch("timeline.maps.timed_health_segments")
+    def test_compare_matches_on_the_day_map(self, health, tracks):
         begin = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+        for offset, source in enumerate((health, tracks)):
+            source.return_value = ([[
+                (begin + timedelta(seconds=index * 35), [49.78 + index * .003, 9.93 + offset * .01])
+                for index in range(3)
+            ]], False)
         user = get_user_model().objects.create_user(username="routing-comparison-browser")
         account = full_account(user=user)
         self.client.force_login(user)
@@ -83,6 +91,7 @@ class Browser(StaticLiveServerTestCase):
                 page.on("console", lambda event: errors.append(event.text) if event.type == "error" else None)
                 page.on("response", lambda resp: errors.append((resp.url, resp.status)) if resp.status >= 400 else None)
                 page.goto(day_url)
+                self.check_source_visibility(page)
                 ordinary = page.locator("#timeline-path-mode")
                 self.assertTrue(ordinary.count(), (page.url, errors, page.locator("body").inner_text()[:500]))
                 ordinary.select_option("foot")
@@ -163,6 +172,49 @@ class Browser(StaticLiveServerTestCase):
                 self.assertEqual(bad_requests, [])
             finally:
                 browser.close()
+
+    def check_source_visibility(self, page):
+        controls = page.locator("#timeline-source-visibility")
+        diary, health, tracks = [
+            controls.locator(f'input[data-source-key="{key}"]') for key in ("diary", "health", "tracks")
+        ]
+        expect(diary).to_be_checked()
+        expect(health).not_to_be_checked()
+        expect(tracks).not_to_be_checked()
+        def check_layers(key, visible):
+            panes = page.locator(f"#timeline-map .timeline-source-layer-{key}")
+            self.assertGreater(panes.count(), 0)
+            self.assertTrue(panes.evaluate_all(
+                "(panes, visible) => panes.every(el => (getComputedStyle(el).display !== 'none') === visible)",
+                visible,
+            ))
+        check_layers("diary", True)
+        check_layers("tracks", False)
+        check_layers("health", False)
+        health.press("Space")
+        tracks.check()
+        diary.uncheck()
+        check_layers("diary", False)
+        check_layers("tracks", True)
+        check_layers("health", True)
+        page.reload()
+        expect(health).to_be_checked()
+        expect(tracks).to_be_checked()
+        expect(diary).not_to_be_checked()
+        check_layers("diary", False)
+        check_layers("health", True)
+        for width in (320, 390, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            for theme in ("light", "dark"):
+                page.emulate_media(color_scheme=theme)
+                page.evaluate("document.documentElement.style.fontSize = '200%'")
+                self.assertTrue(controls.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        page.evaluate("document.documentElement.style.removeProperty('font-size')")
+        page.set_viewport_size({"width": 390, "height": 900})
+        page.emulate_media(color_scheme="light")
+        diary.check()
+        health.uncheck()
+        tracks.uncheck()
 
     def check_router_layout(self, page, router, button):
         for width in (320, 390, 1440):

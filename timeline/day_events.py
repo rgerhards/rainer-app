@@ -17,21 +17,22 @@ def day_events(owner, day, segments, sources, rests, flights):
     for source in sources:
         group = segments[offset:offset + source["segments"]]
         offset += source["segments"]
-        events.extend({**event, "detail": source["label"]} for event in source.get("events", []))
+        events.extend({**event, "detail": source["label"], "source_key": source["key"]}
+                      for event in source.get("events", []))
         if source["key"] == "aircraft":
             flight_points = source["flightPoints"]
         if source["key"] != "diary":
             continue
-        events.extend({"at": stay["at"], "point": stay["coordinates"], "title": "Vermuteter Aufenthalt",
+        events.extend({"source_key": "diary", "at": stay["at"], "point": stay["coordinates"], "title": "Vermuteter Aufenthalt",
                        "detail": f'{stay["start"]} – {stay["end"]}', "url": "#aufzeichnung"}
                       for stay in source["stays"])
         for at, segment in zip(source["starts"], group):
-            events.append({"at": at, "point": segment[0], "title": "Standortspur",
+            events.append({"source_key": "diary", "at": at, "point": segment[0], "title": "Standortspur",
                            "detail": source["label"], "url": "#diary-track"})
         for waypoints in source["segmentWaypoints"].values():
             events.extend({
                 "at": waypoint["recorded_at"], "point": [waypoint["latitude"], waypoint["longitude"]],
-                "title": "Manuell eingefügt", "detail": "Standorttagebuch", "url": "#diary-track",
+                "source_key": "diary", "title": "Manuell eingefügt", "detail": "Standorttagebuch", "url": "#diary-track",
             } for waypoint in waypoints if waypoint.get("manual"))
         for section in source["movement"]:
             if section.get("doze_bridge"):
@@ -39,14 +40,14 @@ def day_events(owner, day, segments, sources, rests, flights):
             title = {"foot": "Zu Fuß", "car": "Autofahrt"}.get(section["mode"])
             if title:
                 at = datetime.fromtimestamp(section["start"] / 1000, timezone.get_current_timezone())
-                events.append({"at": at.isoformat(), "title": title, "detail": "Geschätzte Fortbewegung",
+                events.append({"source_key": "diary", "at": at.isoformat(), "title": title, "detail": "Geschätzte Fortbewegung",
                                "point": group[section["segment"]][section["from_index"]], "url": "#aufzeichnung"})
 
     events.extend({"at": phase["start"].isoformat(), "title": phase["place"] or "WLAN-Aufenthalt",
-                   "point": phase["poi_coordinates"], "detail": "WLAN-Aufenthalt", "url": "#ruhephasen"}
+                   "source_key": "wifi", "point": phase["poi_coordinates"], "detail": "WLAN-Aufenthalt", "url": "#ruhephasen"}
                   for phase in rests if phase["wifi"])
     events.extend({"at": flight.started_at.isoformat(), "title": f"{flight.number} · {flight.origin} → {flight.destination}",
-                   "point": flight_points.get(str(flight.pk)), "detail": "Importierte Flugspur",
+                   "source_key": "aircraft", "point": flight_points.get(str(flight.pk)), "detail": "Importierte Flugspur",
                    "url": f"#flug-{flight.pk}"} for flight in flights)
     if module_active(owner, "purchases"):
         from purchases.visit_history import visit_history

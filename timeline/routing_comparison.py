@@ -19,7 +19,7 @@ from .movement_routing import RoutingUnavailable
 from .waypoints import anchor_points, anchor_shape_key
 
 
-COMPARISON_VERSION = 3
+COMPARISON_VERSION = 4
 MANUAL_BUDGET_SECONDS = 3
 MAX_DIFFERENCES = 12
 
