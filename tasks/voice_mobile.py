@@ -54,7 +54,7 @@ def _recorded_day(value):
 @sensitive_post_parameters()
 @sensitive_variables()
 def voice_mobile(request):
-    _, _, denied = _device_owner(request)
+    _, owner, denied = _device_owner(request)
     if denied is not None:
         return denied
     try:
@@ -92,6 +92,10 @@ def voice_mobile(request):
     try:
         if transcribe_only:
             return voice.interpret(data, kind, recorded_on=recorded_on, transcribe_only=True)
+        from .voice_debug import active_consent
+        consent = active_consent(owner)
+        if consent is not None:
+            return voice.interpret(data, kind, recorded_on=recorded_on, consent=consent, source="android")
         return voice.interpret(data, kind, recorded_on=recorded_on)
     except (OSError, HTTPException, ValueError):
         return JsonResponse({"error": "Die Sprachauswertung ist gerade nicht verfügbar."}, status=503)

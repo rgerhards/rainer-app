@@ -11,6 +11,10 @@ export VOICE_REVISION=$1 VOICE_HOME="$HOME/rainer-voice-pilot"
 VOICE_UID=$(id -u)
 VOICE_GID=$(id -g)
 export VOICE_UID VOICE_GID
+if [[ -f "$VOICE_HOME/diagnostic.token" ]]; then
+    VOICE_DIAGNOSTIC_TOKEN=$(<"$VOICE_HOME/diagnostic.token")
+    export VOICE_DIAGNOSTIC_TOKEN
+fi
 mode=$2
 service=rainer-voice-pilot
 dir=$PWD/deploy/voice-service

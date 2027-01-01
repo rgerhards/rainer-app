@@ -6,8 +6,18 @@ from .voice_dates import clock_for, draft
 
 
 class DateTests(TestCase):
-    def proposal(self, phrase, *, now=None):
-        return draft(phrase, "Termin", date(2026, 12, 31), now=now)
+    def test_only_strip_a_duplicated_temporal_prefix(self):
+        for prefix, expected in (
+            ("Jeden Mittwoch abends um sieben", "joggen gehen"),
+            ("Jeden Mittwoch abends um sieben joggen", "Jeden Mittwoch abends um sieben joggen gehen"),
+        ):
+            title = "Jeden Mittwoch abends um sieben joggen gehen"
+            result = draft(title + ".", title, date(2027, 1, 1), fragment=prefix)
+            self.assertEqual(result["title"], expected)
+            self.assertEqual((result["due_time"], result["repeat_days"]), ("19:00", 7))
+
+    def proposal(self, phrase, *, now=None, suggestion=None):
+        return draft(phrase, "Termin", date(2026, 12, 31), now=now, suggestion=suggestion)
 
     def test_clocks(self):
         for phrase, clock in (
@@ -54,6 +64,91 @@ class DateTests(TestCase):
 
         every_three_days = self.proposal("Alle drei Tage gießen")
         self.assertEqual(every_three_days["repeat_days"], 3)
+
+    def test_samstags_matches_jeden_samstag(self):
+        result = self.proposal("Samstags um 15 Uhr Marlies anrufen")
+        self.assertEqual(result, self.proposal("Jeden Samstag um 15 Uhr Marlies anrufen"))
+        self.assertEqual(result["repeat_days"], 7)
+        self.assertEqual(result["due"], "2027-01-02")
+        self.assertEqual(result["due_time"], "15:00")
+        self.assertEqual(result["reminder_mode"], "due")
+        self.assertEqual(result["warning"], "")
+
+    def test_weekday_adverbs_repeat_weekly(self):
+        for weekday, due in (
+            ("montags", "2027-01-04"),
+            ("dienstags", "2027-01-05"),
+            ("mittwochs", "2027-01-06"),
+            ("donnerstags", "2027-01-07"),
+            ("freitags", "2027-01-01"),
+            ("sonntags", "2027-01-03"),
+        ):
+            with self.subTest(weekday=weekday):
+                result = self.proposal(f"Papier {weekday} um 8 Uhr wegbringen")
+                self.assertEqual((result["repeat_days"], result["due"], result["due_time"]), (7, due, "08:00"))
+                self.assertEqual(result["warning"], "")
+
+    def test_singular_weekday_is_a_one_time_date(self):
+        result = self.proposal("Am Samstag um 15 Uhr Marlies anrufen")
+        self.assertEqual(result["repeat_days"], 0)
+        self.assertEqual(result["due"], "2027-01-02")
+        self.assertEqual(result["due_time"], "15:00")
+        self.assertEqual(result["reminder_mode"], "due")
+        self.assertEqual(result["warning"], "")
+
+    def test_explicit_week_interval_with_weekday_adverb(self):
+        result = self.proposal(
+            "Alle zwei Wochen dienstags um 18 Uhr tanzen gehen",
+            suggestion={"tag": "Dienstag", "zeit": "18:00", "wochen": 1},
+        )
+        self.assertEqual((result["due"], result["due_time"], result["repeat_days"]), ("2027-01-05", "18:00", 14))
+        self.assertEqual(result["warning"], "")
+
+    def test_supported_structured_suggestion_fills_week_and_clock(self):
+        phrase = "Jede Woche am Dienstag um Viertel neun Zeitung holen"
+        result = self.proposal(phrase, suggestion={"tag": "Dienstag", "zeit": "08:15", "wochen": 1})
+        self.assertEqual((result["due"], result["due_time"], result["repeat_days"]), ("2027-01-05", "08:15", 7))
+        self.assertEqual(result["reminder_mode"], "due")
+        self.assertEqual(result["warning"], "")
+        self.assertEqual(self.proposal(phrase)["due_time"], "")
+        self.assertEqual(self.proposal(phrase)["repeat_days"], 0)
+
+    def test_suggested_values_need_matching_evidence(self):
+        for phrase, suggestion in (
+            ("Am Montag einkaufen", {"tag": "Montag", "zeit": "09:00", "wochen": 1}),
+            ("Am Montag wöchentlich aktualisierte Listen lesen", {"tag": "Montag", "zeit": None, "wochen": 1}),
+            ("Nicht wöchentlich am Montag Zeitung holen", {"tag": "Montag", "zeit": None, "wochen": 1}),
+            ("Wöchentlich am Montag einkaufen", {"tag": "Dienstag", "zeit": "09:00", "wochen": 1}),
+            ("Wöchentlich am Montag einkaufen", {"tag": "Montag", "zeit": "09:00", "wochen": 2}),
+            ("Wöchentlich am Montag einkaufen", {"tag": "Montag", "zeit": "09:00", "wochen": True}),
+            ("Montag um Viertel neun einkaufen", {"tag": "Montag", "zeit": "09:15", "wochen": 0}),
+            ("Montag um Viertel neun und Dienstag einkaufen", {"tag": "Montag", "zeit": "08:15", "wochen": 1}),
+            ("Erinnere mich am Montag um Viertel neun", {"tag": "Montag", "zeit": "08:15", "wochen": 1}),
+        ):
+            with self.subTest(phrase=phrase, suggestion=suggestion):
+                self.assertEqual(self.proposal(phrase, suggestion=suggestion), self.proposal(phrase))
+
+    def test_structured_suggestions_leave_parsed_clock_and_cadence_unchanged(self):
+        for time_phrase, clock in (
+            ("um halb zehn", "09:30"),
+            ("um Viertel vor zwölf", "11:45"),
+            ("um Viertel nach neun", "09:15"),
+            ("nachmittags um drei", "15:00"),
+            ("abends um sieben", "19:00"),
+            ("um drei", "03:00"),
+            ("um 18 Uhr 30", "18:30"),
+        ):
+            with self.subTest(time_phrase=time_phrase):
+                result = self.proposal(
+                    f"Jeden dritten Freitag {time_phrase} einkaufen",
+                    suggestion={"tag": "Freitag", "zeit": "03:30", "wochen": 0},
+                )
+                self.assertEqual((result["due_time"], result["repeat_days"]), (clock, 21))
+
+    def test_daypart_and_clock_can_surround_weekday(self):
+        for phrase in ("Abends am Montag um sieben joggen", "Um sieben am Montag abends joggen"):
+            result = self.proposal(phrase, suggestion={"tag": "Montag", "zeit": "07:00", "wochen": 0})
+            self.assertEqual(result["due_time"], "19:00")
 
     def test_unsupported_repeat_cadence_requests_clarification(self):
         for phrase in ("Jedes Mal daran denken", "Jeden Monat die Miete zahlen", "Alle zwei Monate gießen",

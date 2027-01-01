@@ -8,6 +8,52 @@
 | Quellen | [Python-Dienst](../voice_pilot.py), [Dockerfile](Dockerfile), [Paketversionen und SHA-256](requirements.lock), [Compose](compose.yaml), [Deployment](deploy.sh), [Django-Client](../../tasks/voice.py). |
 
 Der Sprachdienst hat einen eigenen Releasezyklus. Das grfcloud-Deployment aktualisiert ihn nicht.
+
+## Optionale KI-Diagnose für Aufgaben
+
+Die Diagnose ist standardmäßig aus. Jeder Benutzer entscheidet in den persönlichen
+Einstellungen über die eigenen Anfragen aus Web und Android. Reine Transkription
+und Tonaufnahmen werden nicht protokolliert. Sobald der Benutzer den Text zur
+Auswertung sendet, enthält die Modellanfrage auch den korrigierten oder diktierten Text.
+
+Für den Betrieb zuerst den Sprachdienst und danach Django samt Migration und
+Hintergrunddienst aktualisieren. Ein eigenes zufälliges Dienstgeheimnis (32
+Zufallsbytes als 64 Hexzeichen) auf rg-ws als private Datei
+`$HOME/rainer-voice-pilot/diagnostic.token` (rger, 0600) und bei der Django-App
+als `VOICE_DIAGNOSTIC_TOKEN` bereitstellen. Keine Anmeldedaten oder Schlüssel
+anderer Dienste wiederverwenden. Bei Rotation beide Dienste aktualisieren.
+Ohne Konfiguration auf Django-Seite bleibt der normale Aufruf aktiv.
+Bei abweichenden Geheimnissen weist der Pilot Diagnoseanfragen ab.
+
+Der interne Diagnosepfad erfordert die bekannte Quelladresse und das
+Dienstgeheimnis über TLS. Django entfernt den Diagnoseanteil vor der Ausgabe.
+`VoiceDebugRecord` enthält den mit dem bestehenden Fernet-Schlüsselbund
+verschlüsselten Modellaufruf samt Originalantwort und Aufgabenvorschlag.
+Bei einer unlesbaren Modellantwort fehlt der Vorschlag. Es gibt keinen
+öffentlichen Lese-Endpunkt. Nur für eine autorisierte Fehlersuche gezielt
+den betreffenden Datensatz des Benutzers über `consent__owner` und Zeitpunkt
+eingrenzen und mit `accounts.services.encryption().decrypt(bytes(row.encrypted_data))`
+im geschützten Django-Kontext entschlüsseln. Keine Inhalte in Betriebslogs kopieren.
+
+Deaktivieren löscht die Einträge des Benutzers sofort. Der laufende Dienst
+`refresh_energy --watch` entfernt Einträge ab 30 Tagen in jedem Durchlauf
+(normalerweise alle fünf Minuten). Die Frist betrifft die Anwendungsdatenbank.
+Für Sicherungen gilt die separate Aufbewahrung der jeweiligen Sicherung.
+
+## Sprachverarbeitung
+
+Bei einer Aufgabenauswertung trennt Qwen zunächst Titel und Zeitangabe.
+Nur bei einer Zeitangabe folgt ein zweiter Aufruf mit diesem Fragment.
+Er liefert den Wochentag, die Uhrzeit und den Abstand in Wochen. Beide
+Aufrufe verwenden dasselbe geladene Modell. Die Dauer `llm_ms` umfasst beide.
+Der reine Whisper-Aufruf für die Texteingabe startet keine Aufgabenauswertung.
+
+Django vergleicht den Zeitvorschlag mit dem ursprünglichen Text. Eindeutige
+Angaben wie „samstags“, „am Samstag“ und „halb acht“ haben Vorrang. Bei
+einer unlesbaren zweiten Antwort wird der Text weiterhin ausgewertet.
+Der Entwurf muss vor dem Speichern geprüft werden. Bei aktivierter Diagnose
+enthält `trace` die erste Anfrage und Antwort sowie unter `trace.time`
+die zweite Anfrage und Antwort, sofern der zweite Aufruf stattgefunden hat.
 Für das experimentelle Diktat zuerst den Sprachdienst auf rg-ws aktualisieren,
 danach Web und APK. Der neue interne Aufruf `PUT /transcribe` liefert nur
 `text` und `asr_ms` aus Whisper. Die eigene HTTP-Methode verhindert, dass ein

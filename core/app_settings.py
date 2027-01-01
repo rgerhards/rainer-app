@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.http import Http404, HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from accounts.models import Account
@@ -53,6 +54,12 @@ def _app_settings(request, *, esri_data=None, departure_form=None, status=200):
         preferences = DeparturePreferences.objects.filter(user=request.user).first() or DeparturePreferences()
         departure_form = DeparturePreferencesForm(instance=preferences)
     personal["departure_form"] = departure_form
+    if module_active(request.user, "tasks"):
+        from tasks.models import VoiceDebugConsent
+        from tasks.voice_debug import configured
+
+        personal["voice_debug_enabled"] = VoiceDebugConsent.objects.filter(owner=request.user).exists()
+        personal["voice_debug_configured"] = configured()
     if not request.account.manages_installation:
         return render(request, "core/app_settings.html", personal, status=status)
     configuration = AppConfiguration.current()
@@ -99,6 +106,26 @@ def save_departure_preferences(request):
     DeparturePreferences.objects.update_or_create(user=request.user, defaults=form.cleaned_data)
     messages.success(request, "Einstellungen für die Abfahrtsphase gespeichert.")
     return redirect("app_settings")
+
+
+@login_required
+@require_POST
+def save_voice_debug(request):
+    if not module_active(request.user, "tasks"):
+        raise Http404
+    action = request.POST.get("action")
+    if action not in {"enable", "disable"}:
+        return HttpResponseBadRequest("Unbekannte Aktion.")
+
+    from tasks.voice_debug import set_enabled
+
+    enabled = action == "enable"
+    set_enabled(request.user, enabled)
+    if enabled:
+        messages.success(request, "KI-Diagnose für Aufgaben aktiviert.")
+    else:
+        messages.success(request, "KI-Diagnose für Aufgaben deaktiviert. Die Protokolle wurden gelöscht.")
+    return redirect(f"{reverse('app_settings')}#aufgaben-ki-diagnose")
 
 
 @login_required
