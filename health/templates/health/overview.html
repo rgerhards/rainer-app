@@ -35,7 +35,10 @@
   </div>
 </header>
 
-<h2>Körpergewicht</h2>
+<div class="page-heading">
+  <h2>Körpergewicht</h2>
+  <a class="button secondary" href="{% url 'health:photo_archive' %}">Waagenfotos</a>
+</div>
 {% if history %}
   {% include "health/weight_dashboard.html" %}
 {% endif %}

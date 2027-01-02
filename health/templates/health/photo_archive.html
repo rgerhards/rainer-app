@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load static l10n %}
+{% block title %}Waagenfotos · {{ app_name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'health/photos.css' %}">{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'health:overview' %}">Gesundheit</a>
+<header class="page-heading"><h1>Waagenfotos</h1></header>
+<p>Unverändert bestätigte Fotos bleiben 3 Tage verfügbar, übrige Fotos 30 Tage. Angeheftete Fotos werden dauerhaft aufbewahrt.</p>
+{% if rows %}
+<ul class="scale-photo-list" role="list">
+  {% for photo, details, measured_at in rows %}
+  <li class="card scale-photo-card">
+    {% url 'health:photo_image' photo.pk as image_url %}
+    <figure>
+      <a href="{{ image_url }}{% if details.crop != 'null' %}?ausschnitt=1{% endif %}" aria-label="Waagenfoto vom {{ measured_at|date:'d.m.Y H:i' }} Uhr öffnen">
+        <img src="{{ image_url }}{% if details.crop != 'null' %}?ausschnitt=1{% endif %}" alt="Waagenanzeige vom {{ measured_at|date:'d.m.Y H:i' }} Uhr" loading="lazy" decoding="async">
+      </a>
+      {% if details.crop != 'null' %}<figcaption><a href="{{ image_url }}">Ganzes Foto öffnen</a></figcaption>{% endif %}
+    </figure>
+    <div>
+      <h2>{{ measured_at|date:"d.m.Y, H:i" }} Uhr</h2>
+      <dl class="scale-photo-details">
+        <dt>Erkannt</dt><dd>{% if details.detected %}{{ details.detected|floatformat:"-3" }} kg{% else %}Kein Wert{% endif %}</dd>
+        <dt>Bestätigt vor Tara</dt><dd>{% if details.confirmed %}{{ details.confirmed|floatformat:"-3" }} kg{% else %}Offen{% endif %}</dd>
+        {% if photo.pinned %}<dt>Aufbewahrung</dt><dd>Angeheftet</dd>
+        {% else %}<dt>Verfügbar bis</dt><dd>{{ photo.expires_at|date:"d.m.Y, H:i" }} Uhr</dd>{% endif %}
+      </dl>
+      {% if details.initial_reason %}<p>{{ details.initial_reason }}</p>{% endif %}
+      <div class="page-actions">
+        <form method="post" action="{% url 'health:photo_manage' photo.pk %}">
+          {% csrf_token %}
+          {% if photo.pinned %}
+            <button type="submit" class="button secondary" name="action" value="unpin">Anheftung lösen</button>
+          {% else %}
+            <button type="submit" class="button secondary" name="action" value="pin">Anheften</button>
+          {% endif %}
+        </form>
+        <a class="button subtle" href="{% url 'health:photo_manage' photo.pk %}">Löschen</a>
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="card empty">Es sind keine Waagenfotos vorhanden.</p>
+{% endif %}
+{% if page.has_other_pages %}
+<nav class="page-actions" aria-label="Seiten der Waagenfotos">
+  {% if page.has_previous %}<a class="button secondary" href="?seite={{ page.previous_page_number|unlocalize }}">Neuere Fotos</a>{% endif %}
+  <span>Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="button secondary" href="?seite={{ page.next_page_number|unlocalize }}">Ältere Fotos</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
