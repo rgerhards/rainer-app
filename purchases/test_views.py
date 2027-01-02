@@ -64,7 +64,9 @@ class PurchasesViewTests(TestCase):
         now = timezone.now()
         url = reverse("purchases:overview")
         PaybackMessage.objects.create(owner=self.other_owner, message_id="abc", received_at=now, points=999)
-        self.assertNotContains(self.client.get(url), "PAYBACK")
+        response = self.client.get(url)
+        self.assertNotIn("payback_points", response.context)
+        self.assertNotContains(response, "999 Punkte")
         PaybackMessage.objects.create(owner=self.owner, message_id="abc", received_at=now, points=14)
         self.assertContains(self.client.get(url), "14 Punkte (0,14 €)")
         connection = GmailConnection.objects.create(
@@ -84,7 +86,9 @@ class PurchasesViewTests(TestCase):
             owner=self.other_owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder",
             payback_points=14, payback_received=timezone.now(),
         )
-        self.assertNotContains(self.client.get(reverse("purchases:overview")), "PAYBACK")
+        response = self.client.get(reverse("purchases:overview"))
+        self.assertNotIn("payback_points", response.context)
+        self.assertNotContains(response, "14 Punkte")
         connection.owner = self.owner
         connection.save()
         self.assertContains(self.client.get(reverse("purchases:overview")), "14 Punkte (0,14 €)")
