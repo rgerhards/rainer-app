@@ -314,6 +314,13 @@ class ImportTests(TestCase):
         first.refresh_from_db(), second.refresh_from_db(), third.refresh_from_db()
         self.assertEqual((first.amount, second.deleted, third.amount, third.version), (9, True, Decimal("1.75"), 1))
 
+    def test_snow_depth_keeps_hundredths_on_both_sides_of_the_switch(self):
+        precise_dump = DUMP.replace("4,12.5)", "4,0.01)").replace("6,1)", "0.05,1)")
+        self.load(precise_dump, apply=True)
+        _, before, after, _ = self.rows()
+        self.assertEqual((before.snow_depth, before.new_snow, before.snow_cover), (Decimal("0.01"), 4, True))
+        self.assertEqual((after.snow_depth, after.new_snow, after.snow_cover), (Decimal("0.05"), None, True))
+
     def test_changed_time_is_flagged(self):
         self.load(apply=True)
         self.assertIn("doppelt angelegt: 2024-07-01", self.load(DUMP.replace("07:30:00", "07:00:00")))
