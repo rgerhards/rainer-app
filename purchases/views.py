@@ -447,8 +447,12 @@ def _overview(request, *, selected_receipt=None, notes_form=None, receipt_rating
             "pk", "name", "variant",
         ) if assignable_rows else [],
         "pack_units": sorted(PACK_UNITS),
-        "gmail": GmailConnection.objects.filter(owner=request.user).only("last_success").first(),
+        "gmail": GmailConnection.objects.filter(owner=request.user).only(
+            "last_success", "payback_points", "payback_received",
+        ).first(),
     }
+    if context["gmail"] and context["gmail"].payback_points is not None:
+        context["payback_value"] = _money(Decimal(context["gmail"].payback_points) / 100)
     return render(request, "purchases/overview.html", context)
 
 

@@ -659,6 +659,32 @@ class GmailImportTests(TestCase):
             owner=owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder"
         )
 
+    @patch("purchases.gmail._credentials")
+    @patch("purchases.gmail.AuthorizedSession")
+    @patch("purchases.gmail._api_get")
+    def test_payback_uses_latest_balance_even_after_redemption(self, get, session, credentials):
+        def message(timestamp, points):
+            html = f"Dein °Punktestand beträgt jetzt: {points} °P"
+            return {"internalDate": str(timestamp), "payload": {
+                "headers": [{"name": "From", "value": "PAYBACK Service <service@payback.de>"}],
+                "mimeType": "multipart/alternative",
+                "parts": [{"mimeType": "text/html", "body": {
+                    "data": base64.urlsafe_b64encode(html.encode()).decode().rstrip("="),
+                }}],
+            }}
+
+        get.side_effect = [
+            {"messages": [{"id": "new"}, {"id": "old"}]}, message(2000, 14), message(1000, 12),
+            {"messages": [{"id": "new"}, {"id": "redeemed"}]}, message(3000, 0),
+        ]
+        self.assertEqual(sync_mailbox(self.connection), (0, 0))
+        self.assertIn("from:service@payback.de", get.call_args_list[0].args[3]["q"])
+        self.connection.refresh_from_db()
+        self.assertEqual(self.connection.payback_points, 14)
+        self.assertEqual(sync_mailbox(self.connection), (0, 0))
+        self.connection.refresh_from_db()
+        self.assertEqual(self.connection.payback_points, 0)
+
     def test_matches_only_a_single_exact_from_address(self):
         self.assertTrue(_matches_sender([{"name": "From", "value": f"Netto <{SENDER.upper()}>"}]))
         for sender in (f"{SENDER}, other@example.invalid", f"Netto <{SENDER}.example.invalid>"):
