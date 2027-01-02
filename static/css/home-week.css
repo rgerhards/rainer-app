@@ -129,6 +129,31 @@ a.home-week__day:hover {
   stroke-width: 1.5px;
 }
 
+.home-week__days:has(.home-week__rain) .home-week__day {
+  height: 100%;
+  align-content: start;
+}
+
+.home-week__rain,
+.home-week__recent-rain {
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-week__rain {
+  margin-block-start: 4px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.home-week__recent-rain {
+  margin-block-end: 6px;
+}
+
+.home-week__recent-rain span {
+  white-space: nowrap;
+}
+
 .home-week__summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));

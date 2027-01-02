@@ -19,6 +19,24 @@
 {% if not page.object_list %}
 <p class="card empty">Noch keine Messungen.</p>
 {% else %}
+{% if chart %}
+<section class="card rain-chart" aria-labelledby="rain-week">
+  <h2 id="rain-week">Regen pro Tag in mm</h2>
+  <div class="rain-bars">
+    {% for bar in chart %}
+    <div>
+      <span class="rain-hidden">{{ bar.day|date:"d.m.Y" }}</span>
+      {% if bar.amount == None %}<span aria-hidden="true">–</span><span class="rain-hidden">Keine Messung</span>{% else %}{{ bar.amount|floatformat:"-2" }}{% endif %}
+      <svg aria-hidden="true" width="100%" height="80">
+        <rect width="100%" height="{{ bar.height }}%" rx="3"/>
+      </svg>
+      <span aria-hidden="true">{{ bar.day|date:"d.m." }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <small>– Keine Messung</small>
+</section>
+{% endif %}
 <section class="card" aria-labelledby="rain-measurements">
   <div class="card-heading"><h2 id="rain-measurements">Messungen</h2></div>
   <div class="table-wrap">

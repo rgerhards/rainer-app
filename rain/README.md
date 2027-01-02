@@ -12,6 +12,12 @@ ausgeschaltet.
   Messzeitpunkt berechnet (`Measurement.rain_day`) und nicht gespeichert.
   Schneehöhe und Schneedecke zählen für den Tag der Messung. Die Wetterseite
   ordnet beides genauso zu.
+- Die Balken zeigen die letzten sieben abgeschlossenen Kalendertage. Mehrere
+  Messungen für denselben Regentag werden addiert. Ein Strich bedeutet, dass
+  keine Messung vorliegt.
+- Auf **Heute** stehen die Tagesmengen im Bewegungskalender unter der Strecke.
+  Am Wochenanfang erscheinen Werte für gestern und vorgestern aus der
+  Vorwoche in einer zusätzlichen Zeile.
 - Neuschnee gibt es nur in Altdaten vor Juli 2023. Das Feld erscheint nur bei
   Messungen, die einen solchen Wert haben.
 
