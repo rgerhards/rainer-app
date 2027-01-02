@@ -28,7 +28,7 @@ public final class DiaryActivity extends ModuleActivity {
     private AppStyle ui;
     private TextView recording, status, charge, network, restAvailability;
     private BatteryChart chart;
-    private CheckBox activityLog, activityFix, deepFix;
+    private CheckBox activityLog, activityFix, deepFix, deepDrive;
     private CheckBox samples;
     private TextView activityStatus, sampleStatus;
     private TextView trackStatus, trackHint, rentalHint;
@@ -257,6 +257,18 @@ public final class DiaryActivity extends ModuleActivity {
         body.addView(deepFix);
         label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
             "Erlaubt auch Messungen bei Bewegung und Fahrzeugereignissen in Deep Doze. Kein zusätzlicher Wecker. Android kann die Messung verzögern oder verhindern.",14);
+        deepDrive = new CheckBox(this);
+        deepDrive.setText("Bei Autofahrten auch in Deep Doze messen");
+        deepDrive.setTextColor(INK);
+        deepDrive.setMinHeight(dp(48));
+        deepDrive.setEnabled(Build.VERSION.SDK_INT >= 31);
+        deepDrive.setOnClickListener(v -> {
+            prefs.edit().putBoolean(ActivityTransitions.DEEP_DRIVE,deepDrive.isChecked()).apply();
+            Tracking.deepDriveChanged();
+        });
+        body.addView(deepDrive);
+        label(Build.VERSION.SDK_INT < 31 ? "Diese Option benötigt Android 12 oder neuer." :
+            "Experimentell. Bei erkannter Autofahrt versucht die App auch in Deep Doze, den Messtakt einzuhalten. Android kann Messungen verzögern oder verhindern.",14);
         activityStatus = label("",14);
         label("Google Play-Dienste erkennen Fahrzeug, Gehen, Laufen, Radfahren und Stillstand. Während der Aufzeichnung werden Wechsel separat synchronisiert. Die regulären Messungen pausieren weiterhin an erkannten Orten.",14);
         samples=new CheckBox(this);
@@ -901,6 +913,7 @@ public final class DiaryActivity extends ModuleActivity {
         activityFix.setChecked(activityLog.isChecked() && prefs.getBoolean(ActivityTransitions.MEASURE,false));
         deepFix.setEnabled(Build.VERSION.SDK_INT >= 31 && activityFix.isChecked());
         deepFix.setChecked(deepFix.isEnabled() && prefs.getBoolean(ActivityTransitions.DEEP,false));
+        deepDrive.setChecked(deepDrive.isEnabled() && ActivityTransitions.deepDrive(this));
         activityStatus.setText(ActivityTransitions.status(this));
         samples.setChecked(prefs.getBoolean(ActivitySamples.ENABLED,false) && ActivityTransitions.allowed(this));
         sampleStatus.setText(ActivitySamples.status(this));

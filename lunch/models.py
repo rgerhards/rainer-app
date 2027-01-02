@@ -267,6 +267,7 @@ class LocationMeasurement(models.Model):
         CAR_END = "car_end"
         BT_START = "bt_start"
         BT_END = "bt_end"
+        DEEP_DRIVE = "deep_drive"
 
     account = models.ForeignKey("accounts.Account", on_delete=models.CASCADE)
     app_version = models.CharField(max_length=11, blank=True, null=True)
@@ -286,7 +287,7 @@ class LocationMeasurement(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     idle_mode = models.CharField(max_length=7, choices=IdleMode.choices, null=True, blank=True)
     end_idle_mode = models.CharField(max_length=7, choices=IdleMode.choices, null=True, blank=True)
-    trigger = models.CharField(max_length=9, choices=Trigger.choices, null=True, blank=True)
+    trigger = models.CharField(max_length=10, choices=Trigger.choices, null=True, blank=True)
     missed_intervals = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
@@ -368,6 +369,8 @@ class PowerEvent(models.Model):
         TEST_OFF = "test_off"
         SAMPLE_START = "sample_start"
         SAMPLE_END = "sample_end"
+        DRIVE_REQUEST = "drive_request"
+        DRIVE_RELEASE = "drive_release"
         VEHICLE_ENTER = "vehicle_enter"
         VEHICLE_EXIT = "vehicle_exit"
         WALK_ENTER = "walk_enter"
