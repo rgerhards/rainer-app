@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -216,7 +217,17 @@ def process_export(record_id, connection_id, *, send):
                 dispatched = True
                 source_key = create_google_weight(session, token, resource, google_id, body)
             else:
-                source_key = find_google_weight(session, token, resource, google_id, point, record.pk)
+                # This connection is locked until the lookup and assignment finish.
+                others = CapturedWeight.objects.filter(export_connection=connection).exclude(pk=record.pk)
+                ambiguous = any(
+                    matches_capture(WeightPoint.from_record(other, client.cipher), point)
+                    for other in others.filter(export_state=State.UNCERTAIN)
+                )
+                source_key = find_google_weight(
+                    session, token, resource, google_id, point, record.pk, allow_untagged=not ambiguous,
+                )
+                if source_key and others.filter(google_source_key=source_key).exists():
+                    return
         if source_key:
             mark_exported(record, source_key)
     except HealthError as error:
@@ -252,7 +263,7 @@ def create_google_weight(session, token, resource, google_id, body):
 
 
 @sensitive_variables()
-def find_google_weight(session, token, resource, google_id, point, capture_id):
+def find_google_weight(session, token, resource, google_id, point, capture_id, *, allow_untagged=True):
     instant = point.measured_at.astimezone(UTC)
     start = instant.replace(microsecond=0)
     field = "weight.sample_time.physical_time"
@@ -266,6 +277,8 @@ def find_google_weight(session, token, resource, google_id, point, capture_id):
         "dataSourceFamily": f"users/{google_id}/dataSourceFamilies/self-sources",
     }
     seen_tokens = set()
+    tagged = set()
+    untagged = set()
     for _ in range(RECONCILE_PAGES):
         page = get_json(session, token, resource, params=params)
         raw_points, next_token = page.get("dataPoints", []), page.get("nextPageToken", "")
@@ -273,10 +286,26 @@ def find_google_weight(session, token, resource, google_id, point, capture_id):
             raise HealthError(Error.RESPONSE)
         for raw_point in raw_points:
             fetched = parse_weight(google_id, raw_point)
-            if fetched.capture_id == capture_id and matches_capture(fetched, point):
-                return fetched.source_key
-        if not next_token or next_token in seen_tokens:
-            break
+            if not matches_capture(fetched, point):
+                continue
+            # parse_weight normalizes to microseconds and millionths of a kg.
+            # Do not let truncation or rounding turn a near miss into a match.
+            weight = raw_point["weight"]
+            if weight["weightGrams"] != point.kilograms * 1000 or re.search(
+                r"[.,][0-9]{6}[0-9]*[1-9]", weight["sampleTime"]["physicalTime"],
+            ):
+                continue
+            if fetched.capture_id == capture_id:
+                tagged.add(fetched.source_key)
+            elif allow_untagged and raw_point.get("name") and weight.get("notes") in (None, ""):
+                # Only the self-sources query establishes app provenance. An
+                # ordinary archive import can also include another scale.
+                untagged.add(fetched.source_key)
+        if not next_token:
+            candidates = tagged or untagged
+            return next(iter(candidates)) if len(candidates) == 1 else ""
+        if next_token in seen_tokens:
+            return ""
         seen_tokens.add(next_token)
         params = {**params, "pageToken": next_token}
     return ""

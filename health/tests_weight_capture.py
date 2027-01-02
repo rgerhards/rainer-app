@@ -14,7 +14,7 @@ from django.utils import timezone as django_timezone
 
 from core.tests.profiles import full_account
 
-from .google import SCOPES, WEIGHT_WRITE_SCOPE, Error, HealthError, data_cipher, parse_weight
+from .google import CAPTURE_NOTE_PREFIX, SCOPES, WEIGHT_WRITE_SCOPE, Error, HealthError, data_cipher, parse_weight
 from .models import CapturedWeight, GoogleHealthConnection
 from .sync import store_weights
 from .weight_capture import capture_weight, export_due_weight, latest_weight, weight_observations
@@ -55,6 +55,39 @@ class WeightCaptureTests(TestCase):
         return patch("health.weight_capture.Client.refresh_access", return_value=(
             "access-token", self.cipher.encrypt(b"refreshed"),
         ))
+
+    def save_uncertain(self, **overrides):
+        with self.refresh_access(), patch(
+            "health.weight_capture.get_json", side_effect=HealthError(Error.NETWORK),
+        ) as google:
+            saved = self.save(**overrides)
+        google.assert_called_once()
+        self.assertIn("body", google.call_args.kwargs)
+        self.assertEqual(saved.export_state, CapturedWeight.ExportState.UNCERTAIN)
+        return saved
+
+    def remote_point(self, *, name=None, measured_at=None, grams=None, notes=None):
+        weight = {
+            "sampleTime": {"physicalTime": (measured_at or self.measured_at).astimezone(timezone.utc).isoformat()},
+            "weightGrams": self.kilograms * 1000 if grams is None else grams,
+        }
+        if notes is not None:
+            weight["notes"] = notes
+        return {"name": name or self.name, "weight": weight}
+
+    def reconcile_uncertain(self, saved, pages):
+        CapturedWeight.objects.filter(pk=saved.pk).update(retry_at=django_timezone.now())
+        with self.refresh_access(), patch("health.weight_capture.get_json", side_effect=pages) as google:
+            export_due_weight(self.owner)
+        self.assertGreater(google.call_count, 0)
+        for request in google.call_args_list:
+            self.assertNotIn("body", request.kwargs)
+            self.assertEqual(request.args[2], self.resource)
+            self.assertEqual(
+                request.kwargs["params"]["dataSourceFamily"], "users/12345/dataSourceFamilies/self-sources",
+            )
+        saved.refresh_from_db()
+        return google.call_args_list
 
     def test_local_capture_is_encrypted_owner_scoped_and_idempotent(self):
         with patch("health.weight_capture.get_json") as google:
@@ -134,6 +167,105 @@ class WeightCaptureTests(TestCase):
             self.assertEqual(google.call_args.kwargs["params"]["pageToken"], "continuation")
             saved.refresh_from_db()
             self.assertTrue(saved.exported)
+
+    def test_noteless_export_matches_exact_utc_instant_and_decimal_across_pages(self):
+        connection = self.connection()
+        self.measured_at = self.measured_at.replace(microsecond=123456)
+        self.kilograms = Decimal("82.450125")
+        saved = self.save_uncertain()
+        match = self.remote_point()
+        requests = self.reconcile_uncertain(saved, [
+            {"dataPoints": [self.remote_point(name=f"{self.resource}/other", grams=Decimal("82450.126"))],
+             "nextPageToken": "continuation"},
+            {"dataPoints": [match]},
+        ])
+        self.assertEqual(requests[1].kwargs["params"]["pageToken"], "continuation")
+        self.assertTrue(saved.exported)
+        self.assertEqual(saved.google_source_key, parse_weight("12345", match).source_key)
+        store_weights(connection, [parse_weight("12345", match)], self.cipher)
+        self.assertEqual(len(weight_observations(self.owner)), 1)
+        with patch("health.weight_capture.get_json") as google:
+            self.assertTrue(self.save().exported)
+        google.assert_not_called()
+
+    def test_noteless_export_rejects_near_matches(self):
+        self.connection()
+        self.measured_at = self.measured_at.replace(microsecond=123456)
+        self.kilograms = Decimal("82.450125")
+        saved = self.save_uncertain()
+        self.reconcile_uncertain(saved, [{"dataPoints": [
+            self.remote_point(measured_at=self.measured_at + timedelta(microseconds=1)),
+            self.remote_point(name=f"{self.resource}/other", grams=Decimal("82450.124")),
+        ]}])
+        self.assertFalse(saved.exported)
+        self.assertEqual(saved.google_source_key, "")
+
+    def test_fallback_rejects_sub_microsecond_and_rounded_gram_differences(self):
+        self.connection()
+        saved = self.save_uncertain()
+        later = self.remote_point()
+        later["weight"]["sampleTime"]["physicalTime"] = "2026-12-31T07:25:00.000000001Z"
+        for point in (later, self.remote_point(grams=Decimal("82450.0001"))):
+            self.reconcile_uncertain(saved, [{"dataPoints": [point]}])
+            self.assertFalse(saved.exported)
+
+    def test_fallback_does_not_claim_another_capture_marker(self):
+        self.connection()
+        saved = self.save_uncertain()
+        self.reconcile_uncertain(saved, [{
+            "dataPoints": [self.remote_point(notes=f"{CAPTURE_NOTE_PREFIX}{uuid4()}")],
+        }])
+        self.assertFalse(saved.exported)
+
+    def test_explicit_marker_resolves_identical_uncertain_captures(self):
+        self.connection()
+        saved = self.save_uncertain()
+        other = self.save_uncertain(client_id=uuid4())
+        marked = self.remote_point(notes=f"{CAPTURE_NOTE_PREFIX}{saved.pk}")
+        self.reconcile_uncertain(saved, [{"dataPoints": [
+            self.remote_point(name=f"{self.resource}/other"), marked,
+        ]}])
+        self.assertEqual(saved.google_source_key, parse_weight("12345", marked).source_key)
+        other.refresh_from_db()
+        self.assertFalse(other.exported)
+
+    def test_fallback_rejects_two_matching_google_ids_across_pages(self):
+        self.connection()
+        saved = self.save_uncertain()
+        self.reconcile_uncertain(saved, [
+            {"dataPoints": [self.remote_point()], "nextPageToken": "continuation"},
+            {"dataPoints": [self.remote_point(name=f"{self.resource}/other")]},
+        ])
+        self.assertFalse(saved.exported)
+
+    def test_fallback_needs_complete_pagination(self):
+        self.connection()
+        saved = self.save_uncertain()
+        requests = self.reconcile_uncertain(saved, [
+            {"dataPoints": [self.remote_point()], "nextPageToken": "loop"},
+            {"nextPageToken": "loop"},
+        ])
+        self.assertEqual(len(requests), 2)
+        self.assertFalse(saved.exported)
+
+    def test_fallback_cannot_claim_google_id_already_linked_to_another_capture(self):
+        self.connection()
+        with self.refresh_access(), patch("health.weight_capture.get_json", return_value=self.operation):
+            exported = self.save(client_id=uuid4(), kilograms=Decimal("75"))
+        self.assertTrue(exported.exported)
+        saved = self.save_uncertain()
+        self.reconcile_uncertain(saved, [{"dataPoints": [self.remote_point()]}])
+        self.assertFalse(saved.exported)
+        self.assertEqual(saved.google_source_key, "")
+
+    def test_fallback_cannot_choose_between_two_identical_uncertain_captures(self):
+        self.connection()
+        first = self.save_uncertain()
+        second = self.save_uncertain(client_id=uuid4())
+        for capture in (first, second):
+            self.reconcile_uncertain(capture, [{"dataPoints": [self.remote_point()]}])
+            self.assertFalse(capture.exported)
+            self.assertEqual(capture.google_source_key, "")
 
     def test_write_scope_is_explicit_and_withdrawal_cancels_pending_export(self):
         account = full_account(user=self.owner)
