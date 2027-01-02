@@ -38,7 +38,7 @@ class Measurement(models.Model):
     # Die Obergrenze fängt Tippfehler ab, etwa ein vergessenes Komma.
     amount = models.DecimalField("Regenmenge in mm", max_digits=5, decimal_places=2,
                                  validators=[MinValueValidator(0), MaxValueValidator(500)])
-    snow_depth = models.DecimalField("Schneehöhe in cm", max_digits=4, decimal_places=1, null=True, blank=True,
+    snow_depth = models.DecimalField("Schneehöhe in cm", max_digits=5, decimal_places=2, null=True, blank=True,
                                      validators=[MinValueValidator(0), MaxValueValidator(300)])
     snow_cover = models.BooleanField("Schnee liegt", default=False, db_default=False)
     # Nur in Altdaten vor SNOW_SWITCH erfasst.
