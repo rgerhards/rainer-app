@@ -31,7 +31,7 @@
   font-size: clamp(.75rem, 3.6cqi, .95rem);
 }
 .rain-bars svg { display: block; max-width: 44px; width: 65%; margin: 5px auto; fill: var(--green); transform: scaleY(-1); }
-.rain-bars > div { white-space: nowrap; }
+.rain-bars > div { position: relative; white-space: nowrap; }
 .rain-column { display: block; contain: inline-size; }
 .rain-chart + .card { grid-template-columns: minmax(0, 1fr); }
 .rain-bars div > span:last-child, .rain-chart small { color: var(--muted); }
