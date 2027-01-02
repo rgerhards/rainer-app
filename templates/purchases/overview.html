@@ -23,8 +23,8 @@
   </div>
 </header>
 {% if payback_value %}
-<p><strong>PAYBACK · {{ gmail.payback_points }} Punkt{{ gmail.payback_points|pluralize:"e" }} ({{ payback_value }})</strong>
-  · Laut E-Mail vom {{ gmail.payback_received|date:"d.m.Y" }} um {{ gmail.payback_received|date:"H:i" }} Uhr</p>
+<p><strong>PAYBACK · {{ payback_points }} Punkt{{ payback_points|pluralize:"e" }} ({{ payback_value }})</strong>
+  · Laut E-Mail vom {{ payback_received|date:"d.m.Y" }} um {{ payback_received|date:"H:i" }} Uhr</p>
 {% endif %}
 
 {% include "purchases/merchant_filter.html" %}
@@ -321,7 +321,7 @@
   </form>
   <details class="assisted-import">
     <summary>Chat-Import</summary>
-    <p>Übernimm eine JSON-Datei mit den im Chat ausgelesenen Kassenbons. Die App erkennt bereits importierte Belege anhand ihrer Quellkennung.</p>
+    <p>Importiere eine JSON-Datei mit Kassenbons oder PAYBACK-Meldungen aus dem Chat. Für PAYBACK zählt der zuletzt gemeldete Punktestand.</p>
     <form method="post" action="{% url 'purchases:assisted_upload' %}" enctype="multipart/form-data" class="upload-form">
       {% csrf_token %}
       {% include "purchases/period_fields.html" %}

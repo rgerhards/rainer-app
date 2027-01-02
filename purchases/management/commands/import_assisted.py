@@ -7,13 +7,13 @@ from purchases.assisted import import_batch
 
 
 class Command(BaseCommand):
-    help = "Liest aus Gmail extrahierte Netto-Bontexte im Format netto-chat-v1."
+    help = "Liest aus Gmail extrahierte Netto-Bontexte (netto-chat-v1) und PAYBACK-Punktestände (payback-chat-v1)."
 
     def add_arguments(self, parser):
         parser.add_argument("username")
         parser.add_argument("datei", type=Path)
         parser.add_argument("--gmail-verified", action="store_true",
-                            help="Absender wurde für jede Nachrichten-ID direkt in Gmail geprüft.")
+                            help="Für Netto wurde der Absender jeder Nachrichten-ID direkt in Gmail geprüft.")
 
     def handle(self, *args, **options):
         owner = get_user_model().objects.filter(username=options["username"], is_active=True,

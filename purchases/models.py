@@ -267,6 +267,18 @@ class ReceiptLine(models.Model):
         return None
 
 
+class PaybackMessage(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    message_id = models.CharField(max_length=64)
+    received_at = models.DateTimeField()
+    points = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "message_id"], name="payback_owner_message"),
+        ]
+
+
 class GmailConnection(models.Model):
     owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     mailbox = models.EmailField()

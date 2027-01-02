@@ -173,6 +173,12 @@ Mit manage.py import_assisted BENUTZER /privater/pfad/belege.json importieren. A
 
 Bei mehreren gleichnamigen Anhängen einer Nachricht gehört die jeweilige Gmail-MIME-Teilkennung in das optionale Feld part_id. Bei eindeutigen Anhangnamen bleibt dieses Feld weg.
 
+PAYBACK-Meldungen separat als `payback-chat-v1` über denselben Chat-Import oder `import_assisted` einlesen. Nur die beiden Tabellenzellen mit dem Endstand aus dem HTML-Teil übernehmen. Die Empfangszeit stammt aus Gmail (`internalDate`, in ISO 8601 mit Zeitzone umwandeln). Absender und Nachrichtenkennung direkt im Postfach prüfen. Das JSON selbst belegt die Herkunft nicht.
+
+    {"format":"payback-chat-v1","meldungen":[{"message_id":"abc123","gmail_from":"service@payback.de","received_at":"2026-12-29T10:08:11Z","html":"<td>Dein °Punktestand beträgt jetzt:</td><td>10&nbsp;°P</td>"}]}
+
+Pro Konto und Nachrichtenkennung bleiben nur Empfangszeit, Punktestand und Kennung gespeichert. Identische Wiederholungen sind möglich. Bei widersprüchlichen Daten dieselbe Nachricht im Postfach prüfen. Unter „Einkäufe“ gilt der jüngste Stand aus Chat und direktem Gmail-Abruf. Bei gleicher Zeit hat Gmail Vorrang.
+
 ## Archiv für Hinweise
 
 Nach der Migration von tasks mit dem ersten Archiv-Release
