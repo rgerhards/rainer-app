@@ -80,6 +80,9 @@ public final class Tracking extends Service {
     private BluetoothDiagnostics bluetoothLog;
     private final VehicleFix vehicleFix = new VehicleFix();
     private final DepartureSampling departureSampling = new DepartureSampling();
+    private final DeepDrive deepDrive = new DeepDrive();
+    private DriveStream stream;
+    private long retryStreamAt;
     private final Runnable vehicleTick = this::tick;
     private VehicleFix.Request vehicleAttempt;
 
@@ -357,7 +360,10 @@ public final class Tracking extends Service {
             when,null,false);
         boolean offered = t.offerVehicleEdge(request);
         if (start && reschedule && !offered && t.departureSampling.startedAt(when)) t.rest.activityDetected();
-        return offered || reschedule;
+        boolean changed = t.deepDrive.activity(start,when,SystemClock.elapsedRealtime());
+        if (start && changed && !reschedule && !offered && Build.VERSION.SDK_INT>=31
+                && ActivityTransitions.deepDrive(t)) t.rest.activityDetected();
+        return offered || reschedule || changed;
     }
 
     static boolean departureMotion(String kind, long when) {
@@ -378,12 +384,19 @@ public final class Tracking extends Service {
         if (start && reschedule) t.rest.activityDetected();
         VehicleFix.Request request = new VehicleFix.Request(start ? VehicleFix.Trigger.BT_START : VehicleFix.Trigger.BT_END,
             when,tag,carAudio);
-        if (t.offerVehicleEdge(request) || reschedule) t.tick();
+        boolean changed = (!start || t.departureBluetoothAllowed(tag))
+            && t.deepDrive.bluetooth(start,tag,when,SystemClock.elapsedRealtime());
+        if (start && changed && !reschedule && Build.VERSION.SDK_INT>=31
+                && ActivityTransitions.deepDrive(t)) t.rest.activityDetected();
+        if (t.offerVehicleEdge(request) || reschedule || changed) t.tick();
     }
 
     static void departureBluetoothLost(String tag) {
         Tracking t=instance;
-        if (t!=null && t.running && t.departureSampling.bluetoothLost(tag,SystemClock.elapsedRealtime())) t.tick();
+        if (t==null || !t.running) return;
+        long now=SystemClock.elapsedRealtime();
+        boolean changed=t.deepDrive.bluetooth(false,tag,now,now);
+        if (t.departureSampling.bluetoothLost(tag,now) || changed) t.tick();
     }
 
     private boolean acceptsVehicleEdges() {
@@ -442,6 +455,7 @@ public final class Tracking extends Service {
     }
 
     static String deepStatus() {
+        if (instance!=null && instance.stream!=null) return "Deep Doze · Autofahrt · GPS angefordert";
         return instance!=null && instance.listener!=null
             ? "Deep Doze · Einzelmessung läuft" : "Deep Doze · Messtakt pausiert";
     }
@@ -1025,8 +1039,126 @@ public final class Tracking extends Service {
             wasPaused = true;
         }
         if (running) {
+            syncStream(SystemClock.elapsedRealtime());
             armNextWake();
             updateNotification();
+        }
+    }
+
+    static void deepDriveChanged() {
+        Tracking t=instance;
+        if (t==null) return;
+        t.retryStreamAt=0;
+        t.tick();
+    }
+
+    private long driveDeadline(long now) {
+        if (Build.VERSION.SDK_INT<31 || !idle.pausesGps() || !ActivityTransitions.deepDrive(this)
+                || !acceptsVehicleEdges() || listener!=null || !WifiStay.label().isEmpty()
+                || rest.paused() || !getSystemService(PowerManager.class).isDeviceIdleMode()) return 0;
+        long end=deepDrive.until(now,ActivityTransitions.enabled(this),this::departureBluetoothAllowed);
+        return Math.min(end,now+deadline(this)-System.currentTimeMillis());
+    }
+
+    private void stopStream() {
+        DriveStream old=stream;
+        if (old==null) return;
+        stream=null;
+        handler.removeCallbacks(old);
+        locations.removeUpdates(old);
+        long now=SystemClock.elapsedRealtime();
+        if (old.due<=now && old.due<old.end) {
+            long waited=Math.min(now,old.end)-old.due;
+            old.record(now,waited>=Math.min(FIX_TIMEOUT,old.seconds*SECOND) ? "timeout" : "cancelled",null);
+        }
+        diagnostics.record("drive_release");
+    }
+
+    // Android owns the expiry even if the main thread sleeps. No wake lock or idle alarm.
+    private void syncStream(long now) {
+        long end=driveDeadline(now);
+        if (end<=now || now<retryStreamAt) {
+            stopStream();
+            return;
+        }
+        DepartureSampling.Cadence cadence=periodicCadence(now);
+        if (stream!=null && stream.seconds==cadence.seconds && Math.abs(stream.end-end)<1000) return;
+        stopStream();
+        long due=cadence.due==0 ? now : Math.max(cadence.due,now);
+        if (due>=end) return;
+        stream=new DriveStream(now,due,end,cadence.seconds);
+        diagnostics.record("drive_request");
+        try {
+            if (locations.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                android.location.LocationRequest request=new android.location.LocationRequest.Builder(cadence.seconds*SECOND)
+                    .setMinUpdateIntervalMillis(cadence.seconds*SECOND/2)
+                    .setDurationMillis(end-now)
+                    .setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).build();
+                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER,request,getMainExecutor(),stream);
+                stream.arm(now);
+                return;
+            }
+        } catch (IllegalArgumentException | SecurityException error) {
+            Log.w("LocationDiary","Drive GPS unavailable",error);
+        }
+        retryStreamAt=now+cadence.seconds*SECOND;
+        stream.record(now,"unavailable",null);
+        stopStream();
+    }
+
+    private final class DriveStream implements LocationListener, Runnable {
+        final long end;
+        final int seconds;
+        long due,requested;
+
+        DriveStream(long start,long due,long end,int seconds) {
+            this.requested=start;
+            this.due=due;
+            this.end=end;
+            this.seconds=seconds;
+        }
+
+        void arm(long now) {
+            handler.removeCallbacks(this);
+            handler.postDelayed(this,Math.max(1L,Math.min(end,due+Math.min(FIX_TIMEOUT,seconds*SECOND))-now));
+        }
+
+        void record(long now,String result,Location fix) {
+            int target=Math.max(10,Math.min(30,settings(Tracking.this).getInt("accuracy",20)));
+            long slot=DeepDrive.timeoutSlot(due,Math.min(end-1,now),seconds);
+            long start=Math.min(now,Math.max(requested,slot));
+            Diary.record(Tracking.this,fix,now-start,result,seconds,target,
+                SampleSchedule.drive(start,due,seconds),idle,false);
+            if (!"cancelled".equals(result)) sampleStarted=fix==null ? Math.min(slot,now) : now;
+            requested=now;
+            due=Math.max(slot, sampleStarted)+seconds*SECOND;
+        }
+
+        @Override public void run() { receive(null); }
+        @Override public void onLocationChanged(Location location) { receive(location); }
+
+        void receive(Location fix) {
+            if (stream!=this) return;
+            long now=SystemClock.elapsedRealtime();
+            if (now>=end || driveDeadline(now)<=now) {
+                stopStream();
+                tick();
+                return;
+            }
+            if (fix!=null) {
+                long measured=TimeUnit.NANOSECONDS.toMillis(fix.getElapsedRealtimeNanos());
+                if (!fix.hasAccuracy() || !DeepDrive.usable(measured,now,requested,due,fix.getAccuracy())) return;
+                int target=Math.max(10,Math.min(30,settings(Tracking.this).getInt("accuracy",20)));
+                if (fix.getAccuracy()>target) return;
+                record(now,"fix",fix);
+                LastAltitude.remember(Tracking.this,fix,true);
+                WifiPlaces.Place place=WifiStay.check(fix);
+                if (place!=null && place.pause && !WifiStay.testingHome()) rest.arrive(place);
+            } else if (now>=due) {
+                record(now,"timeout",null);
+            }
+            if (stream==this) arm(now);
+            tick();
         }
     }
 
@@ -1090,6 +1222,7 @@ public final class Tracking extends Service {
 
     private void beginSample(SampleSchedule schedule,int interval) {
         if (flightPaused(this)) return;
+        stopStream();
         diagnostics.record("sample_start");
         attempt = schedule;
         best = null;
@@ -1248,6 +1381,9 @@ public final class Tracking extends Service {
     }
 
     private void clearVehicleSamples() {
+        stopStream();
+        deepDrive.reset(SystemClock.elapsedRealtime());
+        retryStreamAt=0;
         vehicleFix.clear();
         departureSampling.reset(SystemClock.elapsedRealtime());
         handler.removeCallbacks(vehicleTick);

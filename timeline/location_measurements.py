@@ -33,6 +33,7 @@ TRIGGER_LABELS = {
     "car_end": "Fahrtende erkannt",
     "bt_start": "Bluetooth-Verbindung zum Auto hergestellt",
     "bt_end": "Bluetooth-Verbindung zum Auto getrennt",
+    "deep_drive": "Autofahrt in tiefem Doze",
 }
 LIVE_DURATION_LABELS = {
     "first_fix": "Zeit bis zum ersten Fix",
@@ -55,6 +56,8 @@ POWER_EVENT_LABELS = {
     "test_off": "Doze-Test im Heimnetz ausgeschaltet",
     "sample_start": "Messung gestartet",
     "sample_end": "Messung beendet",
+    "drive_request": "Standortabfrage für Autofahrt in tiefem Doze gestartet",
+    "drive_release": "Standortabfrage für Autofahrt in tiefem Doze beendet",
     "vehicle_enter": "Fahrt begonnen",
     "vehicle_exit": "Fahrt beendet",
     "walk_enter": "Gehen begonnen",
@@ -175,6 +178,6 @@ def day_measurements(owner, day, page_number):
             row.idle_mode_label = IDLE_MODE_LABELS.get(row.idle_mode, "Unbekannt")
             row.end_idle_mode_label = IDLE_MODE_LABELS.get(row.end_idle_mode)
             row.trigger_label = TRIGGER_LABELS.get(row.trigger, "Unbekannt")
-            if row.result == "cancelled" and row.end_idle_mode == "deep":
+            if row.result == "cancelled" and row.end_idle_mode == "deep" and row.trigger != "deep_drive":
                 row.result_label = "Abbruch durch tiefen Android-Doze"
     return {"summary": summary, "page": page, "power_events": power_events}

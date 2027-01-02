@@ -13,6 +13,7 @@ import java.util.ArrayList;
 public final class ActivityTransitions extends BroadcastReceiver {
     static final String ENABLED = "activity_detection";
     static final String DEEP = "activity_deep_fix";
+    static final String DEEP_DRIVE = "activity_deep_drive";
     static final String MEASURE = "activity_measure";
     private static final String ACTION = "net.gerhards.rainer.lunch.TRANSITIONS";
     private static final int[] TYPES = {DetectedActivity.IN_VEHICLE, DetectedActivity.WALKING,
@@ -42,6 +43,10 @@ public final class ActivityTransitions extends BroadcastReceiver {
 
     static boolean allowDeep(Context c) {
         return Build.VERSION.SDK_INT >= 31 && measure(c) && Diary.prefs(c).getBoolean(DEEP,false);
+    }
+
+    static boolean deepDrive(Context c) {
+        return Diary.prefs(c).getBoolean(DEEP_DRIVE,true);
     }
 
     static String status(Context c) {
