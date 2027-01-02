@@ -17,7 +17,7 @@ from django.urls import reverse
 from core.tests.profiles import full_account
 from vacations.models import Vacation, VacationSource
 
-from .models import GmailConnection, Product, Receipt, ReceiptLine
+from .models import GmailConnection, PaybackMessage, Product, Receipt, ReceiptLine
 from .services import import_scanned_receipt
 from .tests import EDEKA_REFUND_TEXT, EDEKA_TEXT, SECOND_TEXT
 
@@ -56,6 +56,26 @@ class PurchasesViewTests(TestCase):
             description="Naturjoghurt", amount=Decimal("1.99"), quantity=1, quantity_unit="St",
             pack_size=size, pack_unit="g" if size else "", product=product, source_text="Naturjoghurt",
         )
+
+    def test_latest_payback_message_across_sources(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        now = timezone.now()
+        url = reverse("purchases:overview")
+        PaybackMessage.objects.create(owner=self.other_owner, message_id="abc", received_at=now, points=999)
+        self.assertNotContains(self.client.get(url), "PAYBACK")
+        PaybackMessage.objects.create(owner=self.owner, message_id="abc", received_at=now, points=14)
+        self.assertContains(self.client.get(url), "14 Punkte (0,14 €)")
+        connection = GmailConnection.objects.create(
+            owner=self.owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder",
+            payback_points=25, payback_received=now - timedelta(days=1),
+        )
+        self.assertContains(self.client.get(url), "14 Punkte (0,14 €)")
+        connection.payback_points = 0
+        connection.payback_received = now + timedelta(days=1)
+        connection.save()
+        self.assertContains(self.client.get(url), "0 Punkte (0,00 €)")
 
     def test_payback_is_private_and_shown_in_euros(self):
         from django.utils import timezone

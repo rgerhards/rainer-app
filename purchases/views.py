@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST, require_http_methods, req
 
 from .forms import DishRatingForm, ReceiptNotesForm, ReceiptRatingForm
 from .merchant_filter import MerchantFilter, current_merchant_filter, for_merchant, merchant_filter_context
-from .models import GmailConnection, Product, Receipt, ReceiptLine, ReceiptScan
+from .models import GmailConnection, PaybackMessage, Product, Receipt, ReceiptLine, ReceiptScan
 from .parser import MAX_PDF_BYTES, PACK_UNITS, article_discounts, is_netto_free_discount
 from .periods import PurchasePeriod, month_end, month_key, month_label, month_offset, numeric_id, period_url, read_period
 from .price_index import compare, product_observations
@@ -451,8 +451,16 @@ def _overview(request, *, selected_receipt=None, notes_form=None, receipt_rating
             "last_success", "payback_points", "payback_received",
         ).first(),
     }
-    if context["gmail"] and context["gmail"].payback_points is not None:
-        context["payback_value"] = _money(Decimal(context["gmail"].payback_points) / 100)
+    gmail = context["gmail"]
+    latest = PaybackMessage.objects.filter(owner=request.user).order_by("-received_at", "-pk").first()
+    if gmail and gmail.payback_received and (not latest or gmail.payback_received >= latest.received_at):
+        points, received = gmail.payback_points, gmail.payback_received
+    elif latest:
+        points, received = latest.points, latest.received_at
+    else:
+        points, received = None, None
+    if points is not None:
+        context.update(payback_points=points, payback_received=received, payback_value=_money(Decimal(points) / 100))
     return render(request, "purchases/overview.html", context)
 
 
