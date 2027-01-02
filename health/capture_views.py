@@ -104,6 +104,8 @@ def capture(request):
                 return redirect("health:capture")
             context.update({key: request.POST.get(key, "") for key in ("kilograms", "client_id", "measured_at")})
             result = _save(request.user, request.POST)
+            if request.POST.get("photo_error") == "1":
+                messages.warning(request, "Das Waagenfoto konnte nicht mit der Bestätigung abgeglichen werden.")
             if result.exported:
                 messages.success(request, "Gewicht gespeichert und an Google Health übertragen.")
             elif context["write_authorized"]:

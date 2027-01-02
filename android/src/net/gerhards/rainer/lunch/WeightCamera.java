@@ -21,7 +21,7 @@ public final class WeightCamera extends PrivateCamera {
     };
 
     @Override String module() { return "health"; }
-    @Override String hint() { return "Die kg-Anzeige mittig und möglichst gerade fotografieren."; }
+    @Override String hint() { return WeightActivity.FRAMING; }
 
     @Override boolean prepare() {
         file = Photo.captureFile(this, getIntent().getStringExtra("capture"));

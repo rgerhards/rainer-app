@@ -93,3 +93,37 @@ test("finds a centered low contrast LCD inside a portrait photo of the scale", (
   data.set(lcd.data, (height - lcd.height) / 2 * lcd.width * 4);
   assert.equal(recognizeWeight({data, width: lcd.width, height}), 96.5);
 });
+
+test("locates an off-center scale display and returns its crop in input pixels", () => {
+  const lcd = display("69.5", {background: 154, ink: 72, slope: -0.035});
+  const width = 780;
+  const height = 960;
+  const data = new Uint8ClampedArray(width * height * 4).fill(192);
+  const left = 473;
+  const top = 159;
+  for (let y = 0; y < lcd.height; y++) {
+    const row = y * lcd.width * 4;
+    data.set(lcd.data.subarray(row, row + lcd.width * 4), ((top + y) * width + left) * 4);
+  }
+  const result = analyzeWeight({data, width, height});
+  assert.equal(result.value, 69.5);
+  assert.equal(result.version, "2");
+  assert.equal(result.reason, "");
+  const [x, y, cropWidth, cropHeight] = result.crop;
+  assert.ok(x >= left && x + cropWidth <= left + lcd.width);
+  assert.ok(y >= top && y + cropHeight <= top + lcd.height);
+});
+
+test("declines a display with a digit cut off at the edge", () => {
+  const lcd = display("69.5");
+  const clipped = 23;
+  const width = lcd.width - clipped;
+  const data = new Uint8ClampedArray(width * lcd.height * 4);
+  for (let y = 0; y < lcd.height; y++) {
+    const row = y * lcd.width * 4;
+    data.set(lcd.data.subarray(row + clipped * 4, row + lcd.width * 4), y * width * 4);
+  }
+  const result = analyzeWeight({data, width, height: lcd.height});
+  assert.equal(result.value, null);
+  assert.ok(result.reason);
+});

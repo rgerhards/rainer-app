@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Waagenfoto löschen · {{ app_name }}{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>Waagenfoto löschen</h1></header>
+<form method="post" class="card">
+  {% csrf_token %}
+  <p>Das ganze Foto und sein Ausschnitt werden endgültig gelöscht. Ein gespeicherter Gewichtswert bleibt erhalten.</p>
+  <div class="page-actions">
+    <button class="button primary" type="submit" name="action" value="delete">Foto löschen</button>
+    <a class="button secondary" href="{% url 'health:photo_archive' %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

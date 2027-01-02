@@ -161,7 +161,7 @@ final class Store {
             case "reisen": case "shared-trips": return "vacations";
             case "reminders": case "voice": case "voice-save": return "tasks";
             case "water-photo": case "water-previous": case "water-confirm": return "water";
-            case "weight": return "health";
+            case "weight": case "weight-photo": return "health";
             case "tracks": return "tracks";
             default: return "timeline";
         }
@@ -448,6 +448,25 @@ final class Store {
         }
     }
 
+    void queueWeightPhoto(String id, Instant measuredAt, byte[] jpeg, JSONObject analysis,
+                          String confirmed) throws Exception {
+        synchronized (LOCK) {
+            checkServerAccess(pairing(), "health");
+            WeightPhotoQueue.prune(context);
+            new WeightPhotoQueue(context, state.getString("account")).put(id, measuredAt, jpeg, analysis, confirmed);
+        }
+        SyncJob.schedule(context);
+    }
+
+    private void syncWeightPhotos(String token) throws Exception {
+        String account;
+        synchronized (LOCK) {
+            checkServerAccess(token, "health");
+            account = state.getString("account");
+        }
+        new WeightPhotoQueue(context, account).drain(body -> request("weight-photo", body, token));
+    }
+
     JSONObject weightOutbox() {
         synchronized (LOCK) {
             return canSync() && module("health") ? object(state, "weightOutbox") : new JSONObject();
@@ -558,6 +577,7 @@ final class Store {
 
     void refreshWeight() throws Exception {
         synchronized (NETWORK) {
+            WeightPhotoQueue.prune(context);
             if (canSync() && module("health") && SyncJob.reachable(context)) syncWeight(pairing());
         }
     }
@@ -1416,6 +1436,7 @@ final class Store {
 
     void sync() throws Exception {
         synchronized (NETWORK) {
+            WeightPhotoQueue.prune(context);
             if (!canSync()) return;
             if (!SyncJob.reachable(context)) {
                 SyncJob.schedule(context);
@@ -1460,9 +1481,15 @@ final class Store {
                     try { waterClient().previousReading(); }
                     catch (Exception offline) { /* Keep the last confirmed reading for this account. */ }
                 }
+                Exception diagnosticFailure = null;
+                if (module("health")) {
+                    try { syncWeightPhotos(token); }
+                    catch (Exception unavailable) { diagnosticFailure = unavailable; }
+                }
                 if (remindersFailure != null) throw remindersFailure;
                 if (receiptFailure != null) throw receiptFailure;
                 if (weightFailure != null) throw weightFailure;
+                if (diagnosticFailure != null) throw diagnosticFailure;
                 synchronized (LOCK) {
                     if (!canSync()) return;
                     String now = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"));
@@ -1589,6 +1616,7 @@ final class Store {
             case "water-previous": address = WATER + "vortag/"; break;
             case "water-confirm": address = WATER + "speichern/"; break;
             case "weight": address = HOST + "/gesundheit/mobil/gewicht/"; break;
+            case "weight-photo": address = HOST + "/gesundheit/mobil/gewicht/foto/"; break;
             default: address = BASE + endpoint + "/";
         }
         HttpsURLConnection http=(HttpsURLConnection)new URL(address).openConnection();

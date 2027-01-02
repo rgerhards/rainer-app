@@ -22,6 +22,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         watch = options["watch"]
         last_cleanup = None
+        last_scale_cleanup = None
         while True:
             now = timezone.now()
             try:
@@ -54,6 +55,18 @@ class Command(BaseCommand):
                     else:
                         self.stdout.write(f"Water photo retention {dict(counts)}")
                         last_cleanup = today
+            if watch and apps.is_installed("health"):
+                today = timezone.localdate(now)
+                if last_scale_cleanup != today:
+                    from health.photos import cleanup
+
+                    try:
+                        count = cleanup(now, apply=True)
+                    except DatabaseError:
+                        self.stderr.write("Scale photo cleanup failed. Will retry.")
+                    else:
+                        self.stdout.write(f"Expired scale photos cleared: {count}")
+                        last_scale_cleanup = today
             if watch and settings.RAIN_SYNC_ENABLED and apps.is_installed("rain"):
                 try:
                     call_command("sync_rain", stdout=self.stdout)

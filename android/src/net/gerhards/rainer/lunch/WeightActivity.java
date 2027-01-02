@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -35,7 +36,9 @@ import java.util.concurrent.Executors;
 public final class WeightActivity extends ModuleActivity {
     private static final int CAMERA_PERMISSION = 701;
     private static final int TAKE_PHOTO = 1;
-    private static final String FRAMING = "Die kg-Anzeige mittig und möglichst gerade fotografieren.";
+    static final String FRAMING = "Du kannst die ganze Waage im Stehen oder die kg-Anzeige aus der Nähe fotografieren. Halte die Anzeige möglichst gerade.";
+    private static final String PHOTO_PRIVACY = "Waagenfotos werden zur Verbesserung der Erkennung befristet gespeichert: "
+            + "Fehlversuche und Korrekturen 30 Tage, bestätigte Treffer 3 Tage. Die Fotos kannst du im Web verwalten und löschen.";
     private final BroadcastReceiver readings = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { renderReadings(); }
     };
@@ -162,6 +165,7 @@ public final class WeightActivity extends ModuleActivity {
         status.setText(session.error.isEmpty() ? session.phase.hint : session.error);
         switch (session.phase) {
             case READY:
+                ui.add(details, ui.text(PHOTO_PRIVACY, 15, AppStyle.MUTED, false), 8);
                 cameraButton("Foto aufnehmen", true);
                 ui.add(details, ui.button("Gewicht von Hand eingeben", false,
                         v -> session.manual(System.currentTimeMillis())), 8);
@@ -412,6 +416,7 @@ public final class WeightActivity extends ModuleActivity {
         final Context context;
         final Store store;
         final ExecutorService worker = Executors.newFixedThreadPool(2);
+        final ExecutorService diagnostics = Executors.newSingleThreadExecutor();
         final Handler main = new Handler(Looper.getMainLooper());
         final WeightOcr ocr = new WeightOcr();
         Phase phase = Phase.READY;
@@ -421,6 +426,7 @@ public final class WeightActivity extends ModuleActivity {
         long measuredAt;
         Bitmap preview, reviewImage;
         byte[] jpeg;
+        JSONObject analysis;
         String recognizer = "";
         int zoom = 1;
 
@@ -442,6 +448,7 @@ public final class WeightActivity extends ModuleActivity {
             closed = true;
             ocr.close();
             worker.shutdown();
+            diagnostics.shutdown();
             clearPhoto();
         }
 
@@ -471,9 +478,11 @@ public final class WeightActivity extends ModuleActivity {
             draft = "";
             clearPhoto();
             show(Phase.READING, "");
+            String photoId = id;
             worker.execute(() -> {
                 try {
                     byte[] photo = Photo.weightCameraJpeg(context, name);
+                    putDiagnostic(photoId, measured, photo, analysis("", "Erkennung nicht abgeschlossen."), "");
                     Bitmap image = Photo.waterPreview(photo);
                     String script;
                     try { script = WeightOcr.script(context); }
@@ -497,6 +506,7 @@ public final class WeightActivity extends ModuleActivity {
             preview = null;
             reviewImage = null;
             jpeg = null;
+            analysis = null;
             recognizer = "";
         }
 
@@ -513,18 +523,52 @@ public final class WeightActivity extends ModuleActivity {
         }
 
         void recognized(String reading) {
-            BigDecimal value = WeightValue.parse(reading);
+            JSONObject result;
+            try { result = new JSONObject(reading); }
+            catch (JSONException unavailable) { result = new JSONObject(); }
+            BigDecimal value = WeightValue.parse(result.optString("value"));
+            String reason = result.optString("reason", "Erkennung nicht verfügbar.");
+            analysis = analysis(value == null ? "" : value.toPlainString(), reason);
+            try {
+                if (result.optJSONArray("crop") != null) analysis.put("crop", result.optJSONArray("crop"));
+            } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+            queueDiagnostic("");
             if (value != null) draft = WeightValue.display(value);
             show(Phase.REVIEW, value == null ? "Gewicht nicht eindeutig erkannt. Bitte den Wert prüfen oder eingeben." : "");
         }
 
+        private static JSONObject analysis(String detected, String reason) {
+            try {
+                return new JSONObject().put("detected", detected).put("crop", JSONObject.NULL).put("reason", reason);
+            } catch (JSONException invalid) { throw new IllegalStateException(invalid); }
+        }
+
+        private void queueDiagnostic(String confirmed) {
+            if (jpeg == null || analysis == null) return;
+            String photoId = id;
+            long measured = measuredAt;
+            byte[] photo = jpeg;
+            JSONObject result = analysis;
+            diagnostics.execute(() -> putDiagnostic(photoId, measured, photo, result, confirmed));
+        }
+
+        private void putDiagnostic(String photoId, long measured, byte[] photo, JSONObject result, String confirmed) {
+            try { store.queueWeightPhoto(photoId, Instant.ofEpochMilli(measured), photo, result, confirmed); }
+            catch (Exception unavailable) { /* A diagnostic failure must not block weight capture. */ }
+        }
+
         void save(BigDecimal value, int tare) {
             String requestId = id;
-            String timestamp = Instant.ofEpochMilli(measuredAt).toString();
+            long measured = measuredAt;
+            String timestamp = Instant.ofEpochMilli(measured).toString();
+            byte[] photo = jpeg;
+            JSONObject result = analysis;
             show(Phase.SAVING, "");
-            worker.execute(() -> {
+            diagnostics.execute(() -> {
                 try {
                     store.queueWeight(requestId, value.toPlainString(), tare, timestamp);
+                    if (photo != null && result != null)
+                        putDiagnostic(requestId, measured, photo, result, value.toPlainString());
                     deliver(() -> {
                         clearPhoto();
                         id = null;

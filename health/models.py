@@ -127,6 +127,21 @@ class WeightTareSettings(models.Model):
         ]
 
 
+class ScalePhoto(PrivateHealthEntry):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    client_id = models.UUIDField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, db_index=True)
+    pinned = models.BooleanField(default=False)
+    encrypted_photo = models.BinaryField(null=True)
+    encrypted_crop = models.BinaryField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "client_id"], name="health_scale_photo_client_id"),
+        ]
+
+
 class WeightMeasurement(models.Model):
     connection = models.ForeignKey(GoogleHealthConnection, on_delete=models.CASCADE)
     source_key = models.CharField(max_length=64)

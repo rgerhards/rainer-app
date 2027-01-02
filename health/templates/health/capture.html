@@ -14,8 +14,9 @@
       <strong id="previous" data-kg="{{ latest.kilograms|unlocalize }}">{{ latest.kilograms|floatformat:"-3" }} kg</strong>
     </p>
   {% endif %}
-  <div id="camera" hidden>
-    <p>Stell die Waage auf kg und fotografiere die Ziffern möglichst gerade und mittig. Das Foto bleibt auf diesem Gerät.</p>
+  <div id="camera" data-upload="{% url 'health:photo_upload' %}" hidden>
+    <p>Stell die Waage auf kg. Du kannst im Stehen die ganze Waage oder nur das Display fotografieren. Halte die Ziffern möglichst gerade und vermeide Spiegelungen.</p>
+    <p>Zur Analyse speichert dein Server auch Fehlversuche. Bestätigte Treffer bleiben 3 Tage, Korrekturen und Fehlversuche 30 Tage. <a href="{% url 'health:photo_archive' %}">Waagenfotos ansehen und löschen</a></p>
     <button class="button secondary" type="button" id="take">Waage fotografieren</button>
     <input type="file" id="photo" accept="image/*" capture="environment" hidden>
     <div id="preview" hidden>
@@ -23,6 +24,7 @@
       <label>Ausschnitt vergrößern<input type="range" id="zoom" min="1" max="6" step="0.1" value="1"></label>
     </div>
     <p role="status" id="reading"></p>
+    <p role="status" id="photo-status"></p>
   </div>
   <label for="kg">Waagenanzeige in kg</label>
   <input id="kg" name="kilograms" type="text" inputmode="decimal" autocomplete="off" required
