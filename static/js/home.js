@@ -35,10 +35,11 @@
         const content = document.createElement("template");
         content.innerHTML = html;
         const days = content.content.querySelectorAll(".home-week__day");
+        const metrics = ".home-week__bar, .home-week__rain";
         preview.querySelectorAll(".home-week__day").forEach((day, i) => {
           if (day.matches("a")) day.setAttribute("aria-label", days[i].getAttribute("aria-label"));
-          const bar = days[i].querySelector("svg");
-          if (bar) day.append(bar);
+          day.querySelectorAll(metrics).forEach(item => item.remove());
+          day.append(...days[i].querySelectorAll(metrics));
         });
         preview.querySelector("[data-week-results]").replaceWith(content.content.querySelector("[data-week-results]"));
       } catch {

@@ -10,6 +10,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts.models import Account
 
+from .daily import weekly_chart
 from .forms import MeasurementForm
 from .models import Measurement
 from .sync import status
@@ -19,7 +20,10 @@ from .sync import status
 @require_safe
 def overview(request):
     page = Paginator(Measurement.objects.visible(request.user), 30).get_page(request.GET.get("seite"))
-    return render(request, "rain/overview.html", {"page": page, "sync": status(request.user)})
+    return render(request, "rain/overview.html", {
+        "page": page, "sync": status(request.user),
+        "chart": weekly_chart(request.user) if page.number == 1 and page.paginator.count else None,
+    })
 
 
 def _lock_for_write(request):

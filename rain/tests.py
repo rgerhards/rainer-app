@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -36,6 +37,22 @@ class MeasurementViewTests(TestCase):
         page = self.client.get(reverse("rain:create"))
         self.assertNotContains(page, "Letzte Messung")
         self.assertLess(timezone.now() - page.context["form"].instance.measured_at, timedelta(minutes=2))
+
+    def test_chart_sums_local_rain_days_and_keeps_gaps(self):
+        self.measure("2026-03-29 00:01", "1.25")
+        self.measure("2026-03-29 23:59", "2.75")
+        self.measure("2026-03-30 00:00", "0")
+        self.measure("2026-03-31 08:00", deleted=True)
+        self.measure("2026-03-31 09:00", account=self.other)
+        self.measure("2026-04-04 00:00", "100")
+        self.measure("2026-04-03 08:00", "2")
+        with patch("rain.daily.timezone", wraps=timezone) as clock:
+            clock.localdate.return_value = moment("2026-04-03 10:00").date()
+            response = self.client.get(reverse("rain:overview"))
+        bars = response.context["chart"]
+        self.assertEqual([bar["amount"] for bar in bars], [None, 4, 0, None, None, None, 2])
+        self.assertEqual([bar["height"] for bar in bars], [0, 100, 0, 0, 0, 0, 50])
+        self.assertContains(response, "Regen pro Tag in mm")
 
     def test_create_accepts_comma_point_and_zero(self):
         for at, text, amount in (("2026-12-28T08:00", "4,2", "4.2"), ("2026-12-29T08:00", "10.25", "10.25"),
