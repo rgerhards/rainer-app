@@ -36,6 +36,21 @@ def home_week(request, today, selected, keys, *, pending=False, day_only=False):
     sunday = monday + timedelta(days=6)
     first = selected if day_only else monday
     last = min(today, selected if day_only else sunday)
+    rain = {}
+    recent_rain = []
+    show_rain = "rain" in keys and not day_only
+    if show_rain:
+        from rain.daily import daily_totals
+
+        rain_first = monday
+        if monday <= today <= sunday:
+            rain_first = min(monday, today - 2 * ONE_DAY)
+        rain_first = max(rain_first, FIRST_HOME_DAY)
+        rain_last = min(sunday, today - ONE_DAY, LAST_HOME_DAY)
+        if rain_first <= rain_last:
+            rain = daily_totals(request.user, rain_first, rain_last)
+            recent_rain = [(day, amount) for day, amount in sorted(rain.items()) if day < monday]
+
     totals = defaultdict(dict)
     limited = False
     sources = set()
@@ -80,6 +95,7 @@ def home_week(request, today, selected, keys, *, pending=False, day_only=False):
             "future": day > today,
             "total": total / 1000 if total is not None else None,
             "walk": walk / 1000 if walk is not None else None,
+            "rain": rain.get(day),
             "height": height,
             "offset": 56 - height,
             "foot_height": foot_height,
@@ -100,6 +116,8 @@ def home_week(request, today, selected, keys, *, pending=False, day_only=False):
             _summary("Ausgewählter Tag", [totals.get(selected, {})]),
         ],
         "tracks": bool(keys.intersection({"tracks", "health", "timeline"})),
+        "show_rain": show_rain,
+        "recent_rain": recent_rain,
         "pending": pending,
         "sources": sources,
         "duplicates": duplicates,

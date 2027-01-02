@@ -1,10 +1,12 @@
 from datetime import date, datetime, timedelta, timezone
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory, SimpleTestCase, TestCase
+from django.urls import reverse
 
+from accounts.models import Account
 from core.home_week import FIRST_HOME_DAY, LAST_HOME_DAY, home_week
 
 
@@ -29,6 +31,81 @@ class HomeWeekCalendarTests(SimpleTestCase):
         week = home_week(request, LAST_HOME_DAY, LAST_HOME_DAY, set())
         self.assertIsNone(week["next"])
         self.assertFalse(week["days"][-1]["available"])
+
+
+@skipUnless(apps.is_installed("rain") and apps.is_installed("timeline"), "Regen und Zeitachse erforderlich")
+class HomeWeekRainTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("weather")
+        self.account = Account.objects.create(user=self.user, module_keys=["timeline", "rain"])
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["account_epoch"] = self.account.epoch
+        session.save()
+
+    def add_rain(self, rain_day, amount):
+        from rain.models import Measurement
+
+        measured_at = datetime.combine(rain_day + timedelta(days=1), datetime.min.time(), timezone.utc)
+        Measurement.objects.create(owner=self.user, measured_at=measured_at, amount=amount)
+
+    def test_completed_calendar_days_have_rain_on_dashboard_and_preview(self):
+        today = date(2027, 1, 8)
+        for day, amount in [(4, "0"), (6, "1.25"), (7, "3.75"), (8, "19.25")]:
+            self.add_rain(date(2027, 1, day), amount)
+
+        with mock.patch("core.dashboard.timezone") as clock:
+            clock.localdate.return_value = today
+            home = self.client.get(reverse("home"))
+            preview = self.client.get(reverse("week_preview"), {"tag": today.isoformat()})
+
+        self.assertEqual(home.context["cards"], [])
+        for page in [home, preview]:
+            self.assertContains(page, "Bewegung und Regen")
+            self.assertContains(page, 'class="home-week__rain"', count=3)
+            self.assertContains(page, "0 Millimeter Regen")
+            self.assertContains(page, "1,25 Millimeter Regen")
+            self.assertContains(page, "3,75 Millimeter Regen")
+            self.assertNotContains(page, "19,25")
+
+    def test_recent_rain_remains_visible_across_week_boundary(self):
+        self.add_rain(date(2027, 1, 2), "1.25")
+        self.add_rain(date(2027, 1, 3), "3.75")
+        self.add_rain(date(2027, 1, 4), "4.25")
+        with mock.patch("core.dashboard.timezone") as clock:
+            clock.localdate.return_value = date(2027, 1, 4)
+            monday = self.client.get(reverse("home"))
+            previous = self.client.get(reverse("home"), {"tag": "2027-01-03"})
+            clock.localdate.return_value = date(2027, 1, 5)
+            tuesday = self.client.get(reverse("home"))
+
+        self.assertNotContains(monday, 'class="home-week__rain"')
+        self.assertContains(monday, "<span><time datetime=\"2027-01-02\">2.1.</time> · 1,25 mm</span>", html=True)
+        self.assertContains(monday, "<span><time datetime=\"2027-01-03\">3.1.</time> · 3,75 mm</span>", html=True)
+        self.assertContains(tuesday, "4,25 Millimeter Regen")
+        self.assertContains(tuesday, 'class="home-week__recent-rain"')
+        self.assertNotContains(tuesday, "1,25 mm")
+        self.assertContains(previous, 'class="home-week__rain"', count=2)
+        self.assertNotContains(previous, 'class="home-week__recent-rain"')
+
+    def test_rain_depends_on_module_access_and_keeps_optional_card(self):
+        today = date(2027, 1, 8)
+        self.add_rain(today - timedelta(days=1), "3.75")
+        self.client.post(reverse("dashboard_settings"), {
+            "layout": "full", "modules": ["timeline", "rain"], "options": ["rain.latest"],
+        })
+        with mock.patch("core.dashboard.timezone") as clock:
+            clock.localdate.return_value = today
+            enabled = self.client.get(reverse("home"))
+            self.account.module_keys = ["timeline"]
+            self.account.save(update_fields=["module_keys"])
+            disabled = self.client.get(reverse("home"))
+
+        self.assertContains(enabled, "3,75 Millimeter Regen")
+        self.assertEqual([card["value"] for card in enabled.context["cards"]], ["3,75 mm"])
+        self.assertContains(disabled, '<h2 id="home-week-title">Bewegung</h2>', html=True)
+        self.assertNotContains(disabled, 'class="home-week__rain"')
+        self.assertEqual(disabled.context["cards"], [])
 
 
 @skipUnless(apps.is_installed("tracks") and apps.is_installed("timeline"), "Tracks und Zeitachse erforderlich")

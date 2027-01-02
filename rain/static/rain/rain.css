@@ -17,3 +17,21 @@
 .rain-sync p { margin: 8px 0 0; }
 .rain-alert { padding: 10px 15px; border-radius: 9px; }
 .rain-alert a { color: inherit; }
+
+.rain-chart { margin-bottom: 16px; padding: 16px 10px; container-type: inline-size; }
+.rain-chart h2 { margin: 0; }
+.rain-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(max-content, 1fr));
+  column-gap: 2px;
+  overflow-x: auto;
+  margin: 14px 0 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(.75rem, 3.6cqi, .95rem);
+}
+.rain-bars svg { display: block; max-width: 44px; width: 65%; margin: 5px auto; fill: var(--green); transform: scaleY(-1); }
+.rain-bars > div { position: relative; white-space: nowrap; }
+.rain-column { display: block; contain: inline-size; }
+.rain-chart + .card { grid-template-columns: minmax(0, 1fr); }
+.rain-bars div > span:last-child, .rain-chart small { color: var(--muted); }

@@ -1,7 +1,7 @@
 <section class="home-week card" id="bewegung" {% if week.pending %}data-week-preview="{% url 'week_preview' %}?tag={{ week.selected|date:'Y-m-d' }}" {% endif %} aria-labelledby="home-week-title">
   <div class="home-week__header">
     <div>
-      <h2 id="home-week-title">Bewegung</h2>
+      <h2 id="home-week-title">Bewegung{% if week.show_rain %} und Regen{% endif %}</h2>
       <p class="home-week__period">
         <time datetime="{{ week.first|date:'Y-m-d' }}">{{ week.first|date:"j. F Y" }}</time>
         <span aria-hidden="true"> – </span><span class="visually-hidden"> bis </span>
@@ -38,7 +38,7 @@
             <a class="home-week__day{% if day.today %} home-week__day--today{% endif %}"
                href="?tag={{ day.iso }}"
                {% if day.selected %}aria-current="date"{% endif %}
-               aria-label="{% if day.today %}Heute, {% endif %}{{ day.date|date:'l, j. F Y' }}{% if day.total != None %}, {{ day.total|floatformat:'1g' }} Kilometer insgesamt{% elif not day.future and not week.pending %}, keine Streckendaten{% endif %}{% if day.walk != None %}, davon {{ day.walk|floatformat:'1g' }} Kilometer zu Fuß{% endif %}">
+               aria-label="{% if day.today %}Heute, {% endif %}{{ day.date|date:'l, j. F Y' }}{% if day.total != None %}, {{ day.total|floatformat:'1g' }} Kilometer insgesamt{% elif not day.future and not week.pending %}, keine Streckendaten{% endif %}{% if day.walk != None %}, davon {{ day.walk|floatformat:'1g' }} Kilometer zu Fuß{% endif %}{% if day.rain != None %}, {{ day.rain|floatformat:'-2' }} Millimeter Regen{% endif %}">
           {% else %}
             <span class="home-week__day">
           {% endif %}
@@ -56,6 +56,7 @@
                   <line class="home-week__bar-empty" x1="5" x2="13" y1="53" y2="53"/>
                 {% endif %}
               </svg>{% endif %}
+              {% if day.rain != None %}<span class="home-week__rain" aria-hidden="true">{{ day.rain|floatformat:"-2" }} mm</span>{% endif %}
           {% if day.available %}</a>{% else %}</span>{% endif %}
         </li>
       {% endfor %}
@@ -63,6 +64,13 @@
   </nav>
 
   <div data-week-results>
+  {% if week.recent_rain %}
+    <p class="home-week__recent-rain">Regen vom
+      {% for date, amount in week.recent_rain %}
+        <span><time datetime="{{ date|date:'Y-m-d' }}">{{ date|date:"j.n." }}</time> · {{ amount|floatformat:"-2" }} mm</span>{% if not forloop.last %}, {% endif %}
+      {% endfor %}
+    </p>
+  {% endif %}
   {% if week.pending %}
     <p class="home-week__note" role="status">Streckendaten werden geladen …</p>
   {% elif week.tracks %}
