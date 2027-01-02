@@ -22,6 +22,10 @@
     </details>
   </div>
 </header>
+{% if payback_value %}
+<p><strong>PAYBACK · {{ gmail.payback_points }} Punkt{{ gmail.payback_points|pluralize:"e" }} ({{ payback_value }})</strong>
+  · Laut E-Mail vom {{ gmail.payback_received|date:"d.m.Y" }} um {{ gmail.payback_received|date:"H:i" }} Uhr</p>
+{% endif %}
 
 {% include "purchases/merchant_filter.html" %}
 

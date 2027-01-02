@@ -99,7 +99,8 @@ class WalkContextTests(SimpleTestCase):
 
     def test_telemetry_veto_cannot_be_overridden_by_health(self):
         for field, value in [("missed_intervals", 1), ("idle_mode", "deep"), ("end_idle_mode", "light"),
-                             ("trigger", "car_start"), ("result", "timeout"), ("interval_s", 60)]:
+                             ("trigger", "car_start"), ("trigger", "deep_drive"),
+                             ("result", "timeout"), ("interval_s", 60)]:
             with self.subTest(field=field):
                 self.rows.clear()
                 setattr(self.measurement(2), field, value)

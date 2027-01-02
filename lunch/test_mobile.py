@@ -556,6 +556,20 @@ class MobileLunchTests(TestCase):
         event = self._power_event(kind="activity_deep", activity_elapsed_ms=120_000)
         self.assertEqual(self._post("diagnostics", {"events": [event]}, token).status_code, 400)
 
+    def test_deep_drive_events_are_uploaded_with_the_power_state(self):
+        token = self._pair()
+        events = [
+            self._power_event(kind="drive_request", deep_idle=True),
+            self._power_event(kind="drive_release", deep_idle=False),
+        ]
+        response = self._post("diagnostics", {"events": events}, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"event_ids": [event["id"] for event in events]})
+        self.assertCountEqual(
+            PowerEvent.objects.filter(account=self.owner).values_list("kind", "deep_idle"),
+            [("drive_request", True), ("drive_release", False)],
+        )
+
     def test_diagnostics_reject_invalid_batches_without_partial_writes(self):
         token = self._pair()
         missing_key = self._power_event()
@@ -882,7 +896,7 @@ class MobileLunchTests(TestCase):
 
     def test_measurements_accept_and_acknowledge_car_triggers_on_retry(self):
         token = self._pair()
-        triggers = ("car_start", "car_end", "bt_start", "bt_end")
+        triggers = ("car_start", "car_end", "bt_start", "bt_end", "deep_drive")
         measurements = [
             self._timed_measurement(trigger=trigger, target_m=5, accuracy=5.0)
             for trigger in triggers

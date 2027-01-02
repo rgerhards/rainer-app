@@ -89,7 +89,7 @@ def _diary_support(points, rows):
             continue
         if (row.result not in {"fix", "first_fix"} or row.missed_intervals
                 or row.idle_mode in {"deep", "light"} or row.end_idle_mode in {"deep", "light"}
-                or row.trigger in {"car_start", "car_end", "bt_start", "bt_end", "resume"}):
+                or row.trigger in {"car_start", "car_end", "bt_start", "bt_end", "deep_drive", "resume"}):
             return False
         if (row.mode == "periodic" and row.missed_intervals == 0 and row.idle_mode == "active"
                 and row.trigger in {"interval", "motion", "activity"}):

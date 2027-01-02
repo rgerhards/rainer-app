@@ -215,6 +215,34 @@ class LocationMeasurementDayTests(TestCase):
         self.assertNotContains(response, "Empfangsverzögerung")
         self.assertNotContains(response, "Unbekanntes Ereignis")
 
+    def test_deep_drive_diagnostics_show_requests_and_measurement_outcomes(self):
+        self.power_event(START, "drive_request", deep_idle=True)
+        self.measurement(
+            START + timedelta(seconds=2), planned_at=START, started_at=START,
+            idle_mode="deep", trigger="deep_drive", missed_intervals=0,
+            result="fix", point_id=uuid4(), accuracy=8, interval_s=45,
+        )
+        second_due = START + timedelta(seconds=45)
+        self.measurement(
+            second_due + timedelta(seconds=40), planned_at=second_due, started_at=second_due,
+            idle_mode="deep", trigger="deep_drive", missed_intervals=0, result="timeout", interval_s=45,
+        )
+        third_due = second_due + timedelta(seconds=45)
+        self.measurement(
+            third_due + timedelta(seconds=2), planned_at=third_due, started_at=third_due,
+            idle_mode="deep", end_idle_mode="deep", trigger="deep_drive",
+            missed_intervals=0, result="cancelled", interval_s=45,
+        )
+        self.power_event(third_due + timedelta(seconds=2), "drive_release", deep_idle=True)
+        response = self.client.get(self.url, {"tag": DAY.isoformat()})
+        self.assertContains(response, "Standortabfrage für Autofahrt in tiefem Doze gestartet")
+        self.assertContains(response, "Standortabfrage für Autofahrt in tiefem Doze beendet")
+        self.assertContains(response, "<dt>Auslöser</dt><dd>Autofahrt in tiefem Doze</dd>", count=3)
+        self.assertContains(response, "Periodisch · Fix")
+        self.assertContains(response, "Periodisch · Zeitlimit · ohne Position")
+        self.assertContains(response, "Periodisch · Abgebrochen")
+        self.assertNotContains(response, "Abbruch durch tiefen Android-Doze")
+
     def test_wifi_diagnostics_show_reasons_in_chronological_order(self):
         events = [
             ("wifi_grace", "WLAN-Verbindung unterbrochen, 15 Sekunden Wartezeit gestartet"),
