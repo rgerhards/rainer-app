@@ -4,11 +4,13 @@ import os
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
+from unittest import skipUnless
 from uuid import uuid4
 
 from cryptography.fernet import Fernet
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -17,7 +19,7 @@ from core.tests.profiles import full_account
 
 from .google import data_cipher
 from .models import ScalePhoto
-from .photos import cleanup
+from .photos import MAX_BYTES, cleanup
 
 
 class ScalePhotoTests(TestCase):
@@ -27,7 +29,7 @@ class ScalePhotoTests(TestCase):
         self.addCleanup(environment.stop)
         self.owner = get_user_model().objects.create_user("photo-owner")
         self.other = get_user_model().objects.create_user("photo-other")
-        self.login(self.owner)
+        self.account = self.login(self.owner)
         self.at = timezone.now() - timedelta(minutes=1)
         image = Image.new("RGB", (80, 60), "gray")
         exif = Image.Exif()
@@ -47,6 +49,7 @@ class ScalePhotoTests(TestCase):
         session = self.client.session
         session["account_epoch"] = account.epoch
         session.save()
+        return account
 
     def upload(self, **overrides):
         return self.client.post(
@@ -89,6 +92,24 @@ class ScalePhotoTests(TestCase):
         record = ScalePhoto.objects.get()
         self.assertEqual(record.expires_at, self.at + timedelta(days=3))
         self.assertEqual(record.get_details()["initial_reason"], "")
+
+    @skipUnless("lunch" in settings.INSTALLED_APPS, "Mobile pairing requires lunch")
+    def test_mobile_upload_accepts_full_size_and_requires_a_paired_device(self):
+        from lunch.mobile import _digest
+        from lunch.models import MobileDevice
+
+        token = "z" * 43
+        device = MobileDevice.objects.create(
+            account=self.account, account_epoch=self.account.epoch, token_digest=_digest("token", token),
+            expires_at=timezone.now(), paired_at=timezone.now(),
+        )
+        raw = base64.b64decode(self.capture["photo"]).ljust(MAX_BYTES, b"\0")
+        payload = self.capture | {"photo": base64.b64encode(raw).decode()}
+        client = Client(enforce_csrf_checks=True, HTTP_AUTHORIZATION=f"Bearer {token}")
+        url = reverse("health:mobile_photo")
+        self.assertEqual(client.post(url, payload, secure=True, content_type="application/json").status_code, 200)
+        device.delete()
+        self.assertEqual(client.post(url, payload, secure=True, content_type="application/json").status_code, 401)
 
     def test_owner_can_protect_release_or_delete_and_other_users_cannot_access(self):
         self.assertEqual(self.upload().status_code, 200)
