@@ -272,6 +272,8 @@ class GmailConnection(models.Model):
     mailbox = models.EmailField()
     encrypted_credentials = models.BinaryField()
     last_success = models.DateTimeField(null=True, blank=True)
+    payback_points = models.PositiveIntegerField(null=True, blank=True)
+    payback_received = models.DateTimeField(null=True, blank=True)
     cursor = models.DateTimeField(null=True, blank=True)
 
 

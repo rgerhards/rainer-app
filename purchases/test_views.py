@@ -17,7 +17,7 @@ from django.urls import reverse
 from core.tests.profiles import full_account
 from vacations.models import Vacation, VacationSource
 
-from .models import Product, Receipt, ReceiptLine
+from .models import GmailConnection, Product, Receipt, ReceiptLine
 from .services import import_scanned_receipt
 from .tests import EDEKA_REFUND_TEXT, EDEKA_TEXT, SECOND_TEXT
 
@@ -56,6 +56,18 @@ class PurchasesViewTests(TestCase):
             description="Naturjoghurt", amount=Decimal("1.99"), quantity=1, quantity_unit="St",
             pack_size=size, pack_unit="g" if size else "", product=product, source_text="Naturjoghurt",
         )
+
+    def test_payback_is_private_and_shown_in_euros(self):
+        from django.utils import timezone
+
+        connection = GmailConnection.objects.create(
+            owner=self.other_owner, mailbox="example@example.invalid", encrypted_credentials=b"placeholder",
+            payback_points=14, payback_received=timezone.now(),
+        )
+        self.assertNotContains(self.client.get(reverse("purchases:overview")), "PAYBACK")
+        connection.owner = self.owner
+        connection.save()
+        self.assertContains(self.client.get(reverse("purchases:overview")), "14 Punkte (0,14 €)")
 
     def setUp(self):
         self.client.force_login(self.owner)
