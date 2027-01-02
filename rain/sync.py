@@ -35,6 +35,9 @@ def _number(value):
 
 def _payload(row):
     snow_cm, snow_lies = _number(row.snow_depth), row.snow_cover
+    # Das bisherige Übertragungsformat für ganze und zehntel cm beibehalten.
+    if row.snow_depth is not None and row.snow_depth * 10 % 1 == 0:
+        snow_cm = f"{row.snow_depth:.1f}"
     if timezone.localdate(row.measured_at) < SNOW_SWITCH:
         # Dort haben beide Felder auch auf dem Server die alte Bedeutung: Neuschnee und Schneehöhe.
         snow_cm = _number(row.new_snow)
